@@ -1,0 +1,16 @@
+@rift/agent-driver
+Copyright 2026 Rift contributors
+
+This package contains code derived from rocky-proxy, the agent-provider layer of BugleRock's Rocky
+desktop app (packages/rocky-proxy: core, claude-cli and codex), licensed under the Apache License,
+Version 2.0. Reuse approved for Rift on 2026-10-11 (ADR-0016 §2a).
+
+rocky-proxy itself is part of a project forked from an upstream codebase:
+Copyright 2026 General Action, Inc.
+Licensed under the Apache License, Version 2.0.
+
+Files derived from rocky-proxy carry a header naming the original file and stating
+"Modified for Rift" with a summary of the changes. Patterns borrowed from T3 Code (MIT), codex-acp
+(Apache-2.0) and @openai/codex-sdk (Apache-2.0) were re-implemented, not copied.
+
+The full licence text is in the LICENSE file in this directory.
