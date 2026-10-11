@@ -136,13 +136,18 @@ export class BotHub {
           mentionIds: mentioned.map((p) => p.id),
           ...(cmd.quotedId ? { quotedId: cmd.quotedId } : {}),
         });
-        this.receipts.set(message.id, { ...message.status });
-        return this.send(ws, {
+        // Start every recipient at "sent" so an instant "delivered" (recipient online) is reported.
+        this.receipts.set(
+          message.id,
+          Object.fromEntries(Object.keys(message.status).map((id) => [id, "sent" as const])),
+        );
+        this.send(ws, {
           type: "ack",
           requestId: cmd.requestId,
           messageId: message.id,
           chatId: chat.id,
         });
+        return this.emitReceipts(ws, message);
       }
       case "typing":
         if (state.chat(cmd.chatId)?.members.includes(riftId)) {

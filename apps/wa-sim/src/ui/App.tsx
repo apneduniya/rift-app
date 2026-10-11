@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChatView } from "./ChatView.js";
-import {
-  ForwardDialog,
-  GroupInfoDialog,
-  NewChatDialog,
-  NewGroupDialog,
-  PeopleDialog,
-} from "./dialogs.js";
+import { ForwardDialog, NewChatDialog, NewGroupDialog, PeopleDialog } from "./dialogs.js";
+import { GroupInfoDialog } from "./GroupInfoDialog.js";
 import { useSim } from "./sim-client.js";
 import { Sidebar } from "./Sidebar.js";
 

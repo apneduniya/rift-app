@@ -27,6 +27,7 @@ async function main(): Promise<void> {
     canMessage: bot.canMessage,
     pacer: new OutboundPacer({ perMinute: 20, burst: 3, jitterMs: [400, 1200] }),
     onConnectionState: (s) => say(`[state] ${JSON.stringify(s)}`),
+    onInboundError: (error) => say(`[error] inbound handler failed: ${String(error)}`),
     onMembership: (e) =>
       say(`[membership] ${e.action} in "${e.chatName}" by …${e.actor.slice(-4)}`),
   });

@@ -38,6 +38,8 @@ export interface SimulatorAdapterOptions {
   onReceipt?: (receipt: { messageId: string; by: string; status: SimDeliveryStatus }) => void;
   /** Send blue ticks for inbound messages. Off by default, like the Baileys adapter. */
   sendReadReceipts?: boolean;
+  /** An `onInbound` handler threw; the queue carries on. */
+  onInboundError?: (error: unknown, messageId: string) => void;
   backoff?: BackoffOptions;
   requestTimeoutMs?: number;
   random?: () => number;
@@ -232,8 +234,9 @@ export class SimulatorAdapter implements ChannelAdapter {
       if (this.opts.sendReadReceipts && ws === this.ws) {
         this.fire({ type: "read", chatId: message.chatId, messageIds: [message.id] });
       }
-    } catch {
+    } catch (error: unknown) {
       // The gateway owns retries; one bad message must not stop the queue.
+      this.opts.onInboundError?.(error, message.id);
     }
   }
 

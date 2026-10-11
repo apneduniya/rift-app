@@ -142,6 +142,20 @@ describe("outbound", () => {
     expect(await b.next(is("receipt"))).toMatchObject({ status: "read" });
   });
 
+  it("reports delivered at once when the recipient is online", async () => {
+    const b = await bot();
+    await b.next(is("welcome"));
+    await tab("Arjun");
+    await new Promise((r) => setTimeout(r, 50)); // let the tab's "act" land
+    b.send({ type: "send", requestId: "s3", chatId: familyId(), text: "Noted." });
+    const ack = await b.next(is("ack"));
+    expect(await b.next(is("receipt"))).toMatchObject({
+      messageId: ack.messageId,
+      by: "+99910000002",
+      status: "delivered",
+    });
+  });
+
   it("errors on an unknown number and shows typing and presence to the UI", async () => {
     const b = await bot();
     await b.next(is("welcome"));
