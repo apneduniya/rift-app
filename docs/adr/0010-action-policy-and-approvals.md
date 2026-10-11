@@ -1,6 +1,6 @@
 # ADR-0010: Permissions — act freely where users expect it, ask once for the rest, and keep a few hard lines
 
-- **Status:** Proposed — revised 2026-10-11 to be more lenient at Adarsh's request; relaxes DEC-17, so **Shaurya must log a new DEC** ([Q22](../open-questions.md))
+- **Status:** Accepted (Adarsh, 2026-10-12, go-ahead to build) — more lenient than DEC-17, so **Shaurya should still log the new DEC** ([Q22](../open-questions.md)); product defaults may be tuned without changing the enforcement design
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh (enforcement), Shaurya (product defaults, DEC-17)
 - **Notion record:** revises DEC-17 (was: ask before messages, bookings, personal/work changes; agreed family events auto)

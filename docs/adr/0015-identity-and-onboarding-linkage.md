@@ -1,6 +1,6 @@
 # ADR-0015: Prove identity by user-initiated messages and bind web steps with single-use codes
 
-- **Status:** Proposed
+- **Status:** Accepted (Adarsh, 2026-10-12, go-ahead to build)
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** implements DEC-1 (closed, allowlisted beta); fixes RIFT-2 (phone ownership proof, no tenant data leakage)

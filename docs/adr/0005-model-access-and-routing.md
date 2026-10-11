@@ -1,6 +1,6 @@
 # ADR-0005: Run each user's agent on their own connected Claude Code or Codex account; Rift keys only for onboarding and internal tasks
 
-- **Status:** Proposed — direction set by Adarsh 2026-10-11; connection method and runtime design pending Adarsh's input; provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
+- **Status:** Accepted (Adarsh, 2026-10-12, go-ahead to build). Connection runs through the box driver's sign-in link (ADR-0016 §2a, §3); provider-terms review deferred, not blocking ([Q1](../open-questions.md))
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh (technical), founders (terms risk, commercial impact)
 - **Notion record:** continues DEC-2 (users bring their own Claude/ChatGPT plan) in a new form; keeps DEC-5 and DEC-12

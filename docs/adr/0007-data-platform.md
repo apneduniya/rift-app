@@ -1,6 +1,6 @@
 # ADR-0007: Use Postgres (self-run in v1, RDS later) with pgvector, Drizzle and row-level security; KMS envelope encryption for secrets; S3 for media
 
-- **Status:** Proposed
+- **Status:** Accepted (Adarsh, 2026-10-12, go-ahead to build)
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** to be logged

@@ -1,6 +1,6 @@
 # ADR-0011: Build the portal on Next.js 16.4 App Router with Cache Components, a data access layer, and Better Auth
 
-- **Status:** Proposed
+- **Status:** Accepted (Adarsh, 2026-10-12, go-ahead to build)
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** to be logged; respects DEC-3 (no dashboard screen without a written job)
