@@ -4,7 +4,7 @@
 
 **Scope.** This compares Rift's planned memory ([ADR-0008](../adr/0008-memory-architecture.md)) with consumer assistants (ChatGPT, Claude, Poke, Instinct and others), memory frameworks (Mem0, Zep/Graphiti, Letta) and the two open-instinct clones. It ends with recommended changes to ADR-0008. Nothing here changes an ADR; each recommendation needs an ADR edit and a Decisions Log entry if accepted.
 
-**Evidence labels.** [V] verified on an official page or in code; [S] secondary source (review, third-party write-up); [I] our inference. Benchmark numbers are **vendor-reported** unless stated, and vendors dispute each other's numbers (see §4).
+**Evidence labels.** [V] verified on an official page or in code; [S] secondary source (review, third-party write-up); [I] our inference. Benchmark numbers are **vendor-reported** unless stated, and vendors dispute each other's numbers (see §3.3).
 
 ---
 
@@ -97,7 +97,7 @@ Cells are short; details and sources follow in §3.
 - **Core memory blocks** (e.g. `human`, `persona`): labelled, size-limited text always in context, which the agent edits itself with tools. **Archival memory**: searchable passages. **Recall memory**: searchable conversation history.
 - **Sleep-time agents**: a second agent shares the blocks and reorganises memory in the background between conversations. The sleep-time compute paper reports ~5× less test-time compute for the same accuracy and 2.5× lower cost per query when several queries share a context ([arXiv 2504.13171](https://arxiv.org/abs/2504.13171)).
 - Storage is Postgres + pgvector. Current docs describe background "dreaming" subagents that consolidate memory after N steps or on compaction ([sleep-time docs](https://docs.letta.com/guides/agents/architectures/sleeptime)).
-- Letta reports **74.0% on LoCoMo with plain files** (conversation history in files + grep/search tools, gpt-4o-mini), above Mem0's reported 68.5%; Mem0 disputes this ([Letta blog](https://www.letta.com/blog/benchmarking-ai-agent-memory)). Lesson: the retrieval mechanism matters less than giving the agent a good index and good tools.
+- Letta reports **74.0% on LoCoMo with plain files** (conversation history in files + grep/search tools, gpt-4o-mini), above Mem0-graph's reported ~68.4–68.5%; Mem0 disputes this ([Letta blog](https://www.letta.com/blog/benchmarking-ai-agent-memory)). Lesson: the retrieval mechanism matters less than giving the agent a good index and good tools.
 
 ### 3.3 Benchmarks
 
@@ -170,8 +170,8 @@ Cost basis: Rift-keyed `fast` role on Haiku 5.5 at $0.10 / $0.50 per MTok ([cost
 - Source: ADR-0016 §1 (workspace holds CLI session transcripts); ADR-0008 consequences (forget-leak eval).
 - Cost: one lost warm cache per forget or correction (rare). No new infra.
 
-**3. Add `scope` separate from `visibility`.**
-- Change: `scope` = `user | household | group:{id}`; `visibility` stays for user-scope facts. The toolhost **forces** `scope = group:{id}` for every write in a group-context turn and only retrieves that group's facts there. Group facts never promote to user or household scope without the member saying so in a private chat.
+**3. Add a `group` visibility.**
+- Change: extend `visibility` to `private | household | group` with a nullable `group_id`. Group rows are readable only in a turn running with that group's context (RLS + toolhost), and private or household rows are never readable there. The toolhost **forces** `visibility = group` and the group's id on every write in a group-context turn. Group facts never move to private or household without the member saying so in a private chat.
 - Why: FM-6 and ADR-0016 §4.7 say group memory holds only what the group said; today nothing enforces it. Group-to-private leakage is the Tomo anti-pattern.
 - Source: [competitors.md](competitors.md) (Pally, Tomo); ADR-0002 §7.
 - Cost: one column + RLS policy + toolhost check + eval cases.
@@ -183,7 +183,8 @@ Cost basis: Rift-keyed `fast` role on Haiku 5.5 at $0.10 / $0.50 per MTok ([cost
 - Cost: a filter in the extractor and toolhost; ~10 eval cases.
 
 **5. Reduce friction: "Saved:" receipts for chat-stated facts; `proposed` only for bulk sources.**
-- Change: state the split explicitly. Facts the user states in a 1:1 chat save immediately as `confirmed`, and Rift adds a one-line receipt with the source ("Saved: Ava's swim is Fridays 4pm — from your message"), with "undo" or "that's wrong" as the reply. Facts inferred from chat are `inferred` (usable, hedged). Only first-run Google reads, imports and email-derived facts start `proposed`. Fix the layer table to list `proposed`.
+- Change: state the split explicitly. Facts the user states in a 1:1 chat save immediately as `confirmed`, and Rift adds a one-line receipt with the source ("Saved: Ava's swim is Fridays 4pm — from your message"), with "undo" or "that's wrong" as the reply. Facts inferred from chat, and ongoing email or forward facts, are `inferred`: used, hedged ("I think…") and shown with their source, within item 4's limits. Only the first-run Google read and imports start `proposed` (as ADR-0008 already says), so school-email facts can drive the morning brief without a tap. Fix the layer table to list `proposed`.
+- Mechanics: a same-reply receipt requires the agent to call `memory_write` in the turn before replying; the async extractor then returns NOOP for facts already written in that turn, so nothing is saved twice.
 - Why: auto-save is the norm (ChatGPT, Poke, Luzia); confirming everything would make Rift feel slower without improving trust. The receipt keeps DEC-18 visibility in chat, where [competitors.md](competitors.md) says it should live.
 - Source: [ChatGPT memory FAQ](https://help.openai.com/en/articles/8590148-memory-faq); Luzia flow (Notion agent flows); competitors.md "Memory a 45-year-old can audit".
 - Cost: prompt and copy only. Receipts should be rate-limited (at most one per reply) so they don't nag.
@@ -204,6 +205,7 @@ Cost basis: Rift-keyed `fast` role on Haiku 5.5 at $0.10 / $0.50 per MTok ([cost
 
 **8. Background consolidation ("sleep-time") as a DBOS workflow.**
 - Change: a per-user DBOS schedule (nightly in the user's time zone, plus when a conversation goes idle) that: merges duplicate facts, resolves conflicts left by the in-turn extractor, rebuilds the core profile (item 6), writes episodic summaries (item 10), recomputes confidence (item 12) and pre-computes what tomorrow's brief needs. In-turn extraction stays cheap and narrow.
+- Proactive rule: a brief surfaces a memory only when it bears on today's item ("Leo's swim moved to Thursdays, so pickup clashes with your 4pm"), never as a show of what Rift knows; Muse's leaked prompt says the same, "or it feels creepy" [S].
 - Why: background synthesis is now the market norm: ChatGPT Dreaming, Town's nightly pass, Instinct's daily job [S], Muse's hourly/nightly jobs [S], Letta's dreaming subagents and Codex's idle-time updates. The sleep-time paper reports ~5× less test-time compute and 2.5× lower cost per query when work is shared across queries. Rift's morning brief is the predictable query that benefits most.
 - Source: [arXiv 2504.13171](https://arxiv.org/abs/2504.13171); [Codex memories](https://developers.openai.com/codex/memories); ADR-0006.
 - Cost: about 20k input + 2k output tokens per active user per night ≈ $0.003/day ≈ $0.10/user/month at the cost-model price [I]. Batching in-turn extraction per conversation window (≈5 batches × 6k tokens/day) costs about the same again.
