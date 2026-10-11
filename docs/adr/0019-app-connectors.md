@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (disclosure: Harshith previously interned at Composio; the comparison below uses only the vendors' published pages)
+- **Deciders:** Adarsh (disclosure: Adarsh previously interned at Composio; the comparison below uses only the vendors' published pages)
 - **Notion record:** resolves DEC-9 (Pipedream Connect vs Composio) for apps beyond Google; to be logged
 - **Related:** ADR-0009 (Google direct), ADR-0010 (permissions), ADR-0016 (toolhost), RIFT-1/RIFT-3 (previous Pipedream token leak)
 

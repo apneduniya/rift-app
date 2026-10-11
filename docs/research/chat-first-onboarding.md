@@ -1,5 +1,7 @@
 > Status: Research · 2026-10-12
 
+> **Decisions after this research (Adarsh, 2026-10-12):** (1) Connecting the user's own Claude or ChatGPT/Codex plan is **mandatory**, so the "pending Google" limited mode in §2 is replaced: nobody uses Rift without an account and a connected plan (see [byo-plan-onboarding.md](byo-plan-onboarding.md)). (2) Accounts with Google granted but WhatsApp never sent are **not deleted automatically** (row "path A incomplete" in §4 is overruled).
+
 # Chat-first onboarding: unknown senders, the pre-Google state, non-invited numbers and retention
 
 Research input for PRD ON-1 … ON-8a, [ADR-0002](../adr/0002-messaging-channel.md) and [ADR-0015](../adr/0015-identity-and-onboarding-linkage.md). It builds on [onboarding-research.md](onboarding-research.md) §4.4–4.5 and §7 items 7–8, which left open what a WhatsApp-first user may do before linking Google and when incomplete accounts are deleted. ADRs decide; this page recommends.

@@ -1,7 +1,7 @@
 # Rift — Product Requirements Document (PRD)
 
 > Status: **Draft for review** · Version 0.1 · 2026-10-11
-> Product owner: Shaurya (decides product scope) · Tech lead: Harshith (decides how) · PRD author: drafted with Claude from the sources listed at the end
+> Product owner: Shaurya (decides product scope) · Tech lead: Adarsh (decides how) · PRD author: drafted with Claude from the sources listed at the end
 > Canonical decision record: the Notion **Rift Decisions Log** (`DEC-##`). This PRD cites those IDs and flags where research contradicts them.
 
 ## 1. Summary
@@ -88,7 +88,7 @@ Benchmarks from the Notion onboarding work and the 5 Oct sync (≤10 screens, on
 | ON-3 | Allowlist enforced server-side (DEC-1). A non-allowlisted number gets one polite reply and a waitlist link, nothing else. | P0 |
 | ON-4 | Short adaptive interview with one-tap answers (WhatsApp buttons, numbered-reply fallback): what to take off your plate; what a usual day looks like; time zone; when and how to check in (quiet hours, morning-brief time); what Rift may do without asking. "Tell you later" is always valid. Never re-ask a confirmed fact. | P0 |
 | ON-5 | A useful result before any connection — e.g. turn "Ava has swim Fridays 4pm, Leo has chess Tuesdays" into confirmed reminders. | P0 |
-| ON-5a | Connect your AI plan (with a plain-language tip on turning off training in the user's Claude/ChatGPT settings): after the first useful result, Rift sends one link to sign in to the user's own Claude or ChatGPT/Codex account on the provider's own page (Claude: copy the code back; Codex: type the shown code). Until then Rift answers on its onboarding model. Plain words: "Connect your Claude or ChatGPT plan so I can do more for you." If the plan signs out later, one reconnect link (ADR-0016). | P0 |
+| ON-5a | **Connect your AI plan — required (Adarsh, 2026-10-12):** no one uses Rift without connecting their own Claude or ChatGPT/Codex plan; where it sits in the flow is decided with the onboarding order ([byo-plan-onboarding.md](../research/byo-plan-onboarding.md)). Includes a plain-language tip on turning off training in the user's Claude/ChatGPT settings. Rift sends one link to sign in to the user's own Claude or ChatGPT/Codex account on the provider's own page (Claude: copy the code back; Codex: type the shown code). Until then Rift only guides setup on its onboarding model. Plain words: "Connect your Claude or ChatGPT plan so I can do more for you." If the plan signs out later, one reconnect link (ADR-0016). | P0 |
 | ON-6 | WhatsApp-first users, and extra accounts: connect Google from a single signed link in chat that opens Google consent directly, asking the same day-one scopes as sign-up; multiple accounts each labelled (personal / work / client). | P0 |
 | ON-7 | End onboarding by proposing 1–2 routines matched to the chosen job (e.g. morning brief, Friday pickup check). Nothing runs until confirmed (RIFT-39). | P0 |
 | ON-8 | Save progress at every step; resume from where the person left off, in chat or via a secure portal link. | P0 |
@@ -156,7 +156,7 @@ Rift handles the everyday asks people send any personal agent, using memory and 
 |---|---|---|
 | MM-1 | Rift remembers people, places, routines, preferences, goals and commitments, each with source (message, email, event, import), date, and confirmed/inferred status. | P0 |
 | MM-2 | In chat: "what do you know about Leo?", "what do you know about me?", "forget that", "that's wrong — it's Thursdays" work, and corrections apply to all future answers. **Chat is the only place to review and correct memory in v1.** | P0 |
-| MM-3 | Portal memory list. **Not in v1** — memory is not browsable in the portal (Adarsh, 2026-10-12: not a good UX for now). Data export (PT) still includes memory. | Later |
+| MM-3 | Portal: **import memories only** (upload, e.g. from ChatGPT or Claude); the imported facts are confirmed in chat. Viewing, correcting, updating or exporting memory is **not** in the portal (Adarsh, 2026-10-12); corrections happen in chat (MM-2). | P1 |
 | MM-4 | Household visibility per fact: private (default) or shared with household. Health and work details are never auto-shared. | P0 |
 | MM-5 | Relationship map view (exploration, not a requirement for a graph engine). | P2 |
 
@@ -191,7 +191,7 @@ Dashboard screens exist only with a written job (DEC-3).
 |---|---|---|
 | PT-1 | Sign in via a magic link sent in the user's existing WhatsApp chat with Rift, or Google sign-in (RIFT-25). | P0 |
 | PT-2 | Connections: every account with status, last sync, reconnect, remove (story 12, RIFT-43). | P0 |
-| PT-3 | Web chat with Rift (same agent and memory). **Not in v1** (Harshith, 2026-10-11); revisit after a ban or before ~100 users (ADR-0002 §5). | Later |
+| PT-3 | Web chat with Rift (same agent and memory). **Not in v1** (Adarsh, 2026-10-11); revisit after a ban or before ~100 users (ADR-0002 §5). | Later |
 | PT-4 | Routines (RT-2) and approvals history. (Memory review is in chat only, MM-2.) | P1 |
 | PT-4a | "What Rift is told" (the prompt layers and where each comes from) and "what did you do today" (actions, tools, approvals) views; also answerable in chat. | P1 |
 | PT-5 | Usage shown only where measurable (DEC-20). Billing when decided. | P2 |
@@ -249,11 +249,11 @@ Measured from the first beta user. Targets are hypotheses to validate, not commi
 
 These come from verified research (2026-10-11) and change earlier assumptions. Details: [platform-constraints.md](../research/platform-constraints.md).
 
-1. **WhatsApp policy.** Meta bars general-purpose AI assistants from the official WhatsApp Business Platform for Singapore and India users. Unofficial linked-device libraries (Baileys) breach WhatsApp's consumer terms. The tech lead chose a Rift-owned number on Baileys, WhatsApp-only, for the closed beta (ADR-0002, accepted technically by Harshith 2026-10-11); **the founders' sign-off on the ToS risk is pending** ([Q6](../open-questions.md)). Consequences: ban risk to the shared number; strict ban hygiene; required Google sign-in (ON-8a) so users can be emailed and sign in to the portal; a ban is an accepted outage in v1 until a new number is warmed.
+1. **WhatsApp policy.** Meta bars general-purpose AI assistants from the official WhatsApp Business Platform for Singapore and India users. Unofficial linked-device libraries (Baileys) breach WhatsApp's consumer terms. The tech lead chose a Rift-owned number on Baileys, WhatsApp-only, for the closed beta (ADR-0002, accepted technically by Adarsh 2026-10-11); **the founders' sign-off on the ToS risk is pending** ([Q6](../open-questions.md)). Consequences: ban risk to the shared number; strict ban hygiene; required Google sign-in (ON-8a) so users can be emailed and sign in to the portal; a ban is an accepted outage in v1 until a new number is warmed.
 2. **Bringing your own Claude/ChatGPT plan (DEC-2) is only possible through narrow, provider-sanctioned routes.**
    - **Claude:** Anthropic does not let products route requests through users' Free/Pro/Max credentials, offer Claude.ai login in their own app, or collect/store/intermediate those tokens; products and Agent SDK apps must use API keys. The one exception: a platform may host the **unmodified Claude Code binary** and let each user sign in to it with their own subscription through Anthropic's own flow, under Anthropic's Commercial Terms. Whether Rift's agent driving that hosted Claude Code counts as permitted is unclear; Anthropic's page says to contact sales for such cases.
    - **ChatGPT/Codex:** OpenAI's "Sign in with ChatGPT" lets users spend their plan in partner apps, but paid or hosted apps must join a waitlist and be approved.
-   - **Direction (Harshith, 2026-10-11):** the backend generates the Claude Code / Codex login link, the user connects their account, and Rift runs their agent on it; Rift keys only for onboarding and internal tasks. This sits partly outside the published Claude terms (see above), so founders' sign-off is pending. See ADR-0005 and [Q1](../open-questions.md).
+   - **Direction (Adarsh, 2026-10-11):** the backend generates the Claude Code / Codex login link, the user connects their account, and Rift runs their agent on it; Rift keys only for onboarding and internal tasks. This sits partly outside the published Claude terms (see above), so founders' sign-off is pending. See ADR-0005 and [Q1](../open-questions.md).
 3. **Gmail access needs Google verification.** `gmail.readonly` and `gmail.modify` are restricted scopes: OAuth verification plus an annual CASA security assessment. Until verified, a project is capped at **100 users for its lifetime** (counted as Google accounts that grant access, not Rift users), and "Testing" status expires tokens after 7 days. Calendar scopes are not restricted. **Plan:** ship calendar-based features first; start verification and CASA immediately; separate GCP projects for dev and prod (ADR-0009).
 4. **Privacy law.** 18+ only; itemised consent per data source; breach runbooks for PDPA (assess ≤30 days, notify ≤3 days after) and DPDP (Board report ≤72 h). Children's data inside parents' school mail needs a counsel review under DPDP s.9 (open question).
 

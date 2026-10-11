@@ -229,7 +229,7 @@ Filters: (1) ≤ $60 total infra at 10–30 users, i.e. ≤ ≈ $20–30 for box
 - Today's cheapest Singapore entry points are a c7i-flex.large/m7i.large nested host (**$71–92**, to verify against the ADR's $184 figure) or OVH Advance-1 (**$136**).
 - Neither fits $60 alongside the control plane.
 
-If adopted, this changes ADR-0016 §6a and the cost-model v1 line. That needs an ADR amendment and Harshith's sign-off, which this page does not make.
+If adopted, this changes ADR-0016 §6a and the cost-model v1 line. That needs an ADR amendment and Adarsh's sign-off, which this page does not make.
 
 ## 8. Sources (all checked 2026-10-12)
 

@@ -2,13 +2,13 @@
 
 - **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Maritime** (§6a) pending the substrate comparison ([box-substrate-alternatives.md](../research/box-substrate-alternatives.md)); the self-hosted fleet in §7 is the later target. Still conditional on the founders' provider-terms sign-off and the Claude code hand-off answer ([Q1](../open-questions.md)) and the M0 driver spike
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged
 - **Related:** ADR-0004 (amended by this ADR), ADR-0005, ADR-0006, ADR-0010; reference designs [Maritime](https://maritime.sh/docs/how-it-works) and [Cantelop](https://cantelop.com/guides/claude-code)
 
 ## Context
 
-Harshith decided (2026-10-11) that each user connects their own Claude Code or Codex account through a login link Rift generates, and Rift runs that user's agent on it (ADR-0005). That requires running the **provider's own CLI** per user, signed in as that user, which ADR-0004's "no per-tenant containers" rule did not anticipate.
+Adarsh decided (2026-10-11) that each user connects their own Claude Code or Codex account through a login link Rift generates, and Rift runs that user's agent on it (ADR-0005). That requires running the **provider's own CLI** per user, signed in as that user, which ADR-0004's "no per-tenant containers" rule did not anticipate.
 
 What the market does (verified 2026-10-11):
 
@@ -101,7 +101,7 @@ The box agent never reads, logs or returns provider credential files.
 
 ### 2a. Agent driver: a trimmed fork of rocky-proxy (decided 2026-10-11)
 
-The box agent drives the CLIs through `packages/agent-driver`, a **fork of the team's rocky-proxy** (Apache-2.0; reuse approved by Harshith on 2026-10-11, an explicit exception to "no code from earlier projects" in ADR-0003). It keeps the Apache-2.0 headers and adds a NOTICE entry. Research and alternatives: [cli-driver-research.md](../research/cli-driver-research.md).
+The box agent drives the CLIs through `packages/agent-driver`, a **fork of the team's rocky-proxy** (Apache-2.0; reuse approved by Adarsh on 2026-10-11, an explicit exception to "no code from earlier projects" in ADR-0003). It keeps the Apache-2.0 headers and adds a NOTICE entry. Research and alternatives: [cli-driver-research.md](../research/cli-driver-research.md).
 
 - **Kept:** `core` (unified event model, process spawning), `claude-cli` (drives the unmodified `claude` binary over stream-json and the control protocol), `codex` (drives `codex app-server` over JSON-RPC: steer, interrupt, resume, device-code sign-in, rate limits).
 - **Dropped:** rocky-proxy's `claude` package and `sdk` facade. Both use the Claude Agent SDK, which requires API-key auth for products and cannot run on a user's subscription ([platform-constraints §5](../research/platform-constraints.md)).
@@ -202,7 +202,7 @@ A self-hosted fleet needs nested-virtualisation instances (cheapest in Singapore
 
 ### 7. Substrate (later): self-hosted Firecracker on AWS in Singapore
 
-Harshith chose to build Rift's own micro-VM layer now rather than rent one. The **box manager interface** (`provision`, `wake`, `turn`, `cancel`, `auth*`, `release`, `destroy`, `usage`) stays a Rift-owned abstraction, so a managed provider (Cantelop, E2B, Maritime) remains a fallback if the build slips.
+Adarsh chose to build Rift's own micro-VM layer now rather than rent one. The **box manager interface** (`provision`, `wake`, `turn`, `cancel`, `auth*`, `release`, `destroy`, `usage`) stays a Rift-owned abstraction, so a managed provider (Cantelop, E2B, Maritime) remains a fallback if the build slips.
 
 ```mermaid
 flowchart TB
@@ -270,7 +270,7 @@ flowchart TB
 
 **Schedules stay in the control plane** (DBOS), never inside a box; routines that need the box pre-assign one ~10 s before.
 
-**Build plan for the self-hosted fleet (later; owner: Harshith)**
+**Build plan for the self-hosted fleet (later; owner: Adarsh)**
 1. Spike (1 week): one host, jailer + Firecracker + vsock + egress proxy; Claude Code and Codex sign-in inside a VM; measure boot, assign, first-token latency and memory.
 2. `boxd` + box agent + workspace sync + leases; isolation and chaos tests.
 3. Fleet (ASG, image pipeline, draining), observability, runbook.
@@ -284,7 +284,7 @@ flowchart TB
   - Plan limits ("ordinary, individual usage"): heavy proactive use may hit limits; Rift must show the plan's own limit messages honestly and decide on fallback (Q1, Q2).
   - Latency: wake + CLI start + model. Mitigated by warm idle window (default 10 min after a message), pre-wake on WhatsApp "typing…" and before routines, and lightweight answers (`fast` role) for trivial acks.
   - Cost of boxes is now per active user; idle users cost ~0.
-  - **Google data (Q17, risk accepted by Harshith 2026-10-11):** Gmail- and Calendar-derived content may enter boxes. Consumer Claude and ChatGPT/Codex plans train on content by default, and Google's User Data Policy forbids transferring Google user data (including derived data) to train AI models beyond that user's own. Mitigations: the connect flow asks the user to turn off training on their plan and shows how; consent text discloses it; the toolhost returns only what a task needs (no bulk mailbox dumps). Residual risk: Google's verification/CASA review may object, or Gmail access may be revoked. Founders' sign-off is part of Q1/Q6-style risk acceptance.
+  - **Google data (Q17, risk accepted by Adarsh 2026-10-11):** Gmail- and Calendar-derived content may enter boxes. Consumer Claude and ChatGPT/Codex plans train on content by default, and Google's User Data Policy forbids transferring Google user data (including derived data) to train AI models beyond that user's own. Mitigations: the connect flow asks the user to turn off training on their plan and shows how; consent text discloses it; the toolhost returns only what a task needs (no bulk mailbox dumps). Residual risk: Google's verification/CASA review may object, or Gmail access may be revoked. Founders' sign-off is part of Q1/Q6-style risk acceptance.
   - Personal data in turn prompts stays in Rift's Singapore region on the box side, but reaches the user's own model provider; disclose in consent.
   - Operating cost: Rift now runs a VM fleet (images, patching, capacity, on-call) — the price of owning the region and the layer.
 - **Amends ADR-0004:** the stateless worker and durable workflows remain the control plane; Rift's in-process harness now runs only Rift-key roles (onboarding, fast tasks, fallback). The user's main agent loop runs in the box. "No per-tenant containers" becomes "no per-tenant containers **in the control plane**; per-user micro-VMs only in the box substrate".

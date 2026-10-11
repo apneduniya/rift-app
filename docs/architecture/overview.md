@@ -1,6 +1,6 @@
 # Rift — System Architecture
 
-> Status: **Proposed** · 2026-10-11 · Owner: Harshith (tech lead)
+> Status: **Proposed** · 2026-10-11 · Owner: Adarsh
 > Every structural choice here links to an ADR in [`docs/adr`](../adr/README.md). If this document and an ADR disagree, the ADR wins and this document has a bug.
 
 ## 1. Architecture at a glance

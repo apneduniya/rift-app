@@ -1,8 +1,8 @@
 # ADR-0003: Build a TypeScript monorepo (pnpm + Turborepo) on Node 26 LTS
 
-- **Status:** Accepted (Harshith, 2026-10-11). Bootstrap runs on Node 24 LTS (installed locally); move to Node 26 after it becomes Active LTS on 2026-10-28, per the fallback clause below
+- **Status:** Accepted (Adarsh, 2026-10-11). Bootstrap runs on Node 24 LTS (installed locally); move to Node 26 after it becomes Active LTS on 2026-10-28, per the fallback clause below
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** to be logged; supersedes the codebase question in DEC-8 / RIFT-7 for this repo (clean rewrite, no code from rift-app or the Warocky fork)
 
 ## Context

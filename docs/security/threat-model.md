@@ -1,6 +1,6 @@
 # Threat model
 
-> Status: **Draft** · 2026-10-11 · Owner: Harshith · Review before each milestone gate and whenever a new data source, channel or action type is added.
+> Status: **Draft** · 2026-10-11 · Owner: Adarsh · Review before each milestone gate and whenever a new data source, channel or action type is added.
 
 ## Scope and assets
 

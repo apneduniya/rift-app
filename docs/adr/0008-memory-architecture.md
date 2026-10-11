@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (technical), Shaurya (product behaviour, DEC-18)
+- **Deciders:** Adarsh (technical), Shaurya (product behaviour, DEC-18)
 - **Notion record:** implements DEC-18 (memory built in, visible, correctable)
 - **Related:** ADR-0007; stories 10–11; Memory migration research (Notion, 4 Oct)
 

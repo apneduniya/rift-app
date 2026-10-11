@@ -1,8 +1,8 @@
 # ADR-0005: Run each user's agent on their own connected Claude Code or Codex account; Rift keys only for onboarding and internal tasks
 
-- **Status:** Proposed — direction set by Harshith 2026-10-11; connection method and runtime design pending his input; provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
+- **Status:** Proposed — direction set by Adarsh 2026-10-11; connection method and runtime design pending Adarsh's input; provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (technical), founders (terms risk, commercial impact)
+- **Deciders:** Adarsh (technical), founders (terms risk, commercial impact)
 - **Notion record:** continues DEC-2 (users bring their own Claude/ChatGPT plan) in a new form; keeps DEC-5 and DEC-12
 - **Related:** RIFT-22 (OpenRouter onboarding model), DEC-20 (usage display)
 
@@ -26,8 +26,9 @@
 
 ## Decision
 
-Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Harshith's design input on how users connect.
+Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Adarsh's design input on how users connect.
 
+0. **Connecting the user's own plan is mandatory (Adarsh, 2026-10-12).** Nobody uses Rift without an account and a connected Claude (Pro/Max) or ChatGPT/Codex plan. Rift's own keys guide onboarding, run background roles (`fast`) and cover a capped fallback when a connected plan is temporarily out; they never run an ongoing assistant for someone with no plan.
 1. **Primary path: user-connected provider account.**
    - The backend generates the provider's own login link (Claude Code or Codex sign-in) and sends it in chat as a signed Rift link.
    - The user completes sign-in on the provider's page. Credentials are held only inside that user's provider session and never enter Rift's database, logs or model context.
@@ -37,9 +38,9 @@ Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Harshit
 
    | Role | Use | Runs on |
    |---|---|---|
-   | `onboarding` | chat before the user connects an account (DEC-12) | cheap model via OpenRouter, Rift key |
+   | `onboarding` | guides setup until the plan is connected (DEC-12); not a free tier | cheap model via OpenRouter, Rift key |
    | `fast` | routing, notification gate, memory extraction, auto-review | small model, Rift key (keeps background work off the user's plan) |
-| `automation` | routines and one-shot recipes (morning brief, first-run read of Google, weekly review) | user's connected plan in their box; **fallback** to the Rift-keyed small model when no plan is connected or the plan's limit is hit (Harshith, 2026-10-11) |
+| `automation` | routines and one-shot recipes (morning brief, first-run read of Google, weekly review) | user's connected plan in their box; **fallback** to the Rift-keyed small model when no plan is connected or the plan's limit is hit (Adarsh, 2026-10-11) |
    | `conversation`, `deep`, `vision` | the user's agent | user's connected Claude Code / Codex account; Rift-key fallback **TBD** (on/off, budget) |
 
 3. **Model router in `packages/models`** keeps roles, not providers, in code, so a user-connected session and an API-key provider are interchangeable behind one interface.

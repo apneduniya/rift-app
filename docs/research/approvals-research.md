@@ -275,7 +275,7 @@ How users grant "always":
 
 ### 3.3a Decision needed: routines triggered by untrusted content
 
-**The conflict.** The flagship routine trigger in PRD RT-1 is "new school email", and a school email is untrusted content. Under a strict taint rule (§3.4), every outward action from such a routine falls back to asking. The lenient routine grant would then never apply to the routine families care most about. Harshith and Shaurya should pick one option:
+**The conflict.** The flagship routine trigger in PRD RT-1 is "new school email", and a school email is untrusted content. Under a strict taint rule (§3.4), every outward action from such a routine falls back to asking. The lenient routine grant would then never apply to the routine families care most about. Adarsh and Shaurya should pick one option:
 
 **Option A: strict (matches Muse tainted egress and Town's trifecta hardening).**
 - A routine triggered by untrusted content may only take internal actions, write to the user's own calendar, write agreed family events (if `household-auto` is on) and message the user.

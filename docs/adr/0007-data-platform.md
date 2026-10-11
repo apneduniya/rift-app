@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** to be logged
 - **Related:** ADR-0006, ADR-0008; RIFT-1 (tenant credential isolation), RIFT-34 (household privacy)
 

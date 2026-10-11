@@ -1,6 +1,6 @@
 # v1 cost model (closed beta)
 
-> Status: **Estimate** · 2026-10-11 · Owner: Harshith · Prices: AWS Singapore (ap-southeast-1), on-demand, USD. **Verified** from the AWS price list / ec2.shop on 2026-10-11: Fargate, RDS, EC2 m7i/c7i/r7i, t4g. **≈ approximate** (from memory, check in the AWS calculator): NAT gateway, ALB, WAF, KMS, Secrets Manager, CloudWatch, EBS, Route 53. Usage numbers are assumptions, stated inline.
+> Status: **Estimate** · 2026-10-11 · Owner: Adarsh · Prices: AWS Singapore (ap-southeast-1), on-demand, USD. **Verified** from the AWS price list / ec2.shop on 2026-10-11: Fargate, RDS, EC2 m7i/c7i/r7i, t4g. **≈ approximate** (from memory, check in the AWS calculator): NAT gateway, ALB, WAF, KMS, Secrets Manager, CloudWatch, EBS, Route 53. Usage numbers are assumptions, stated inline.
 
 ## v1 build (chosen 2026-10-11): ≈ $60/month infrastructure
 

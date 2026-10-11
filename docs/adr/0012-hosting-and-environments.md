@@ -1,8 +1,8 @@
 # ADR-0012: Host on AWS in ap-southeast-1 — one EC2 server for v1, ECS Fargate later — with infrastructure as code (CDK)
 
-- **Status:** Accepted (Harshith, 2026-10-11) — the v1 single-server profile is what we build now; the ECS layout is the target. Still needs DEC-6 (which AWS account)
+- **Status:** Accepted (Adarsh, 2026-10-11) — the v1 single-server profile is what we build now; the ECS layout is the target. Still needs DEC-6 (which AWS account)
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** DEC-6 (Needs decision), RIFT-9 (stand up rift-prod), RIFT-29 (deploy runbook), RIFT-24 (session persistence)
 
 ## Context
@@ -66,7 +66,7 @@ Move to the ECS layout when uptime needs, load or team size justify it.
 
 - Positive: managed, boring infrastructure; credits apply; clear blast-radius separation.
 - Negative: Fargate costs more per vCPU than EC2 at scale; acceptable for beta.
-- Follow-ups: founders decide DEC-6; Harshith writes the deploy runbook; cost alarms per account.
+- Follow-ups: founders decide DEC-6; Adarsh writes the deploy runbook; cost alarms per account.
 
 ## References
 

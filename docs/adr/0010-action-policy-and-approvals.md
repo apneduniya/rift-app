@@ -1,8 +1,8 @@
 # ADR-0010: Permissions — act freely where users expect it, ask once for the rest, and keep a few hard lines
 
-- **Status:** Proposed — revised 2026-10-11 to be more lenient at Harshith's request; relaxes DEC-17, so **Shaurya must log a new DEC** ([Q22](../open-questions.md))
+- **Status:** Proposed — revised 2026-10-11 to be more lenient at Adarsh's request; relaxes DEC-17, so **Shaurya must log a new DEC** ([Q22](../open-questions.md))
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (enforcement), Shaurya (product defaults, DEC-17)
+- **Deciders:** Adarsh (enforcement), Shaurya (product defaults, DEC-17)
 - **Notion record:** revises DEC-17 (was: ask before messages, bookings, personal/work changes; agreed family events auto)
 - **Plain-language guide:** [permissions.md](../product/permissions.md)
 - **Related:** ADR-0002 (WhatsApp rules), ADR-0006, ADR-0016 (toolhost enforces), ADR-0017 (vault), ADR-0018 (browser); research: [approvals-research.md](../research/approvals-research.md)
@@ -28,7 +28,7 @@ The open-source clones show the failure mode at the other extreme: open-instinct
 
 ### 0. One policy descriptor for every tool (the standard)
 
-Added 2026-10-11 at Harshith's request, so that new features, new Composio apps and new MCP servers plug into the same rules without changing the policy code.
+Added 2026-10-11 at Adarsh's request, so that new features, new Composio apps and new MCP servers plug into the same rules without changing the policy code.
 
 Every tool the agent can call — native, Google, Composio action, any MCP server's tool, browser action, vault fill — is registered in the toolhost with a **policy descriptor**. The policy engine only ever reads descriptors; it never branches on tool names.
 
@@ -100,7 +100,7 @@ Users grant "always" from the approval card — *Approve once · Always OK to em
 
 ### 3. Automations never block on a permission
 
-Unattended work must finish on its own (Claude's scheduled tasks and headless allowlists, OpenInstinct's mode-scoped tools, Town's routine modes). Adopted by Harshith, 2026-10-11.
+Unattended work must finish on its own (Claude's scheduled tasks and headless allowlists, OpenInstinct's mode-scoped tools, Town's routine modes). Adopted by Adarsh, 2026-10-11.
 
 - **Capability manifest.** Creating or confirming an automation (routine, recipe, first-run read) approves a manifest: the tools it may use, fixed recipients, sites, calendars and a message template or topic. One YES grants exactly that, as a **routine grant**. The first run is a **preview** for any step that reaches other people.
 - **Mode per automation** (shown on the routine card, changeable any time):
@@ -134,7 +134,7 @@ Unattended work must finish on its own (Claude's scheduled tasks and headless al
 
 ### 5a. People and agents other than the user
 
-Who may ask Rift for what, and what Rift may reveal about the user to them. Enforced by the toolhost, like grants; the model never decides tier. Adopted by Harshith 2026-10-11 (pattern: open-instinct's tiers); defaults pending Shaurya (Q21).
+Who may ask Rift for what, and what Rift may reveal about the user to them. Enforced by the toolhost, like grants; the model never decides tier. Adopted by Adarsh 2026-10-11 (pattern: open-instinct's tiers); defaults pending Shaurya (Q21).
 
 | Capability | Me | Household adult | Family | Helper (driver, nanny) | Friend | Contact (school, coach, service) | Unknown |
 |---|---|---|---|---|---|---|---|

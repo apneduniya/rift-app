@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** to be logged; respects DEC-3 (no dashboard screen without a written job)
 - **Related:** RIFT-25 (Google sign-in), RIFT-43 (connections), RIFT-44 (routines), PRD §6.8
 
@@ -17,11 +17,11 @@ Verified 2026-10-11: Next.js 16.4.0 is current stable with React 19.3; Turbopack
 - **Auth:** Better Auth (MIT) with:
   - **WhatsApp magic link** (also proves the WhatsApp side; ADR-0015 reverse OTP): the user asks Rift "open my portal" (or taps a link Rift sends in an existing conversation); the link carries a single-use, 10-minute token bound to the user.
   - **Google sign-in** (RIFT-25) is also the default **sign-up** (ADR-0015 §2a): one consent for sign-in plus Calendar and Gmail scopes (ADR-0009 §2), `access_type=offline`. The refresh token from that flow is stored only as an envelope-encrypted `connected_account` (ADR-0007), never in the auth library's own account table. For a WhatsApp-first user, Google sign-in links to the same user only after phone ownership is proven.
-  - **No passkeys in v1** (Harshith, 2026-10-11). **Google sign-in is required** for every user; it is the non-WhatsApp way into the portal if WhatsApp is unavailable (ADR-0002 §5).
+  - **No passkeys in v1** (Adarsh, 2026-10-11). **Google sign-in is required** for every user; it is the non-WhatsApp way into the portal if WhatsApp is unavailable (ADR-0002 §5).
   - Cookie sessions (httpOnly, Secure, SameSite=Lax), rotation, server-side revocation.
 - **Authorisation:** `proxy.ts` does optimistic session-cookie checks and redirects only. All authorisation lives in `packages/db` DAL functions marked `import "server-only"`, which set `app.user_id` for RLS. Every Server Action re-validates the session and input (zod) because Server Actions are public endpoints. React Taint APIs on token-bearing objects.
 - **UI:** Tailwind CSS v4 + shadcn/ui in `packages/ui`; accessible by default (WCAG 2.2 AA); designed mobile-first at 360 px width (users arrive from WhatsApp on phones).
-- **No web chat in v1** (Harshith, 2026-10-11): WhatsApp is the only chat channel. The portal is for onboarding, connections, permissions, routines, vault and data controls. **Memory is not browsable in the portal in v1** (Adarsh, 2026-10-12); it is reviewed and corrected in chat (PRD MM-2). Web chat can be added later through the `web` channel adapter without touching the agent.
+- **No web chat in v1** (Adarsh, 2026-10-11): WhatsApp is the only chat channel. The portal is for onboarding, connections, permissions, routines, vault and data controls. **Memory in the portal is import-only** (Adarsh, 2026-10-12): users can upload memories to import; they cannot view, correct, update or export memory there. Review and correction happen in chat (PRD MM-2). Web chat can be added later through the `web` channel adapter without touching the agent.
 - **Webhooks and callbacks** (`/api/hooks/gmail`, `/api/hooks/calendar`, `/api/oauth/google/callback`) are Route Handlers that verify, persist and enqueue via the DBOS client — no business logic inline.
 - **Self-hosting:** Docker on ECS Fargate (ADR-0012) with `output: "standalone"`, shared cache handler when >1 instance, fixed Server Actions key, `deploymentId` from the image tag.
 - **Agent guidance:** keep Next.js's managed `AGENTS.md` block; coding agents read `node_modules/next/dist/docs/` before writing Next.js code.

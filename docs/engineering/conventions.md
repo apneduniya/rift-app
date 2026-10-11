@@ -1,6 +1,6 @@
 # Engineering conventions
 
-> Status: **Draft** · 2026-10-11 · Owner: Harshith · Applies to humans and coding agents alike. Team process (roles, board, cadence) lives in the Notion SOP; this file covers how code is written and merged.
+> Status: **Draft** · 2026-10-11 · Owner: Adarsh · Applies to humans and coding agents alike. Team process (roles, board, cadence) lives in the Notion SOP; this file covers how code is written and merged.
 
 ## 1. Workflow
 
