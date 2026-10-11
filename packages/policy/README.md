@@ -6,18 +6,18 @@ no I/O, no database, no clock (the caller passes `now`). The toolhost calls it; 
 
 ## API
 
-| Export | Purpose |
-|---|---|
-| `CAPABILITIES`, `capabilitySpec()`, `isNever()`, `grantKindAllowed()` | §0 vocabulary (v1) with effect, §1 default, allowed grant kinds, scope target, draftable |
-| `renderMatrixMarkdown()` | Generates the §1 matrix from the vocabulary (snapshot-tested) |
-| `defineTool()`, `PolicyDescriptorSchema` | Refuses any tool without a valid descriptor (rule 1) |
-| `unmappedThirdPartyDescriptor()` | `apps.write` · outward · ask each · no grants · untrusted output |
-| `tightenWithVendorHints()` | MCP/Composio hints; can only make a descriptor stricter |
-| `GrantSchema`, `findMatchingGrant()`, `grantMismatch()`, `defaultGrantExpiry()` | §2 grants, keyed on capability + scope, never tool names |
-| `decide(descriptor, args, context)` | `{ outcome: auto \| auto_notify \| ask \| draft \| deny, reason, grantId?, offer, needsOk, unattended, draftable, reviewRequired, notifyOwner }` |
-| `applyAutoReview(decision, "ok" \| "flag")` | §4 auto-review; can only downgrade |
-| `learningOffer()` | §5 "Always OK?" offer after 3 unedited approvals in 30 days |
-| `actAccess()`, `dataAccess()` | §5a people tiers |
+| Export                                                                          | Purpose                                                                                                                                          |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CAPABILITIES`, `capabilitySpec()`, `isNever()`, `grantKindAllowed()`           | §0 vocabulary (v1) with effect, §1 default, allowed grant kinds, scope target, draftable                                                         |
+| `renderMatrixMarkdown()`                                                        | Generates the §1 matrix from the vocabulary (snapshot-tested)                                                                                    |
+| `defineTool()`, `PolicyDescriptorSchema`                                        | Refuses any tool without a valid descriptor (rule 1)                                                                                             |
+| `unmappedThirdPartyDescriptor()`                                                | `apps.write` · outward · ask each · no grants · untrusted output                                                                                 |
+| `tightenWithVendorHints()`                                                      | MCP/Composio hints; can only make a descriptor stricter                                                                                          |
+| `GrantSchema`, `findMatchingGrant()`, `grantMismatch()`, `defaultGrantExpiry()` | §2 grants, keyed on capability + scope, never tool names                                                                                         |
+| `decide(descriptor, args, context)`                                             | `{ outcome: auto \| auto_notify \| ask \| draft \| deny, reason, grantId?, offer, needsOk, unattended, draftable, reviewRequired, notifyOwner }` |
+| `applyAutoReview(decision, "ok" \| "flag")`                                     | §4 auto-review; can only downgrade                                                                                                               |
+| `learningOffer()`                                                               | §5 "Always OK?" offer after 3 unedited approvals in 30 days                                                                                      |
+| `actAccess()`, `dataAccess()`                                                   | §5a people tiers                                                                                                                                 |
 
 `decide` runs named rules in order (`RULES` in `decide.ts`), and the first verdict wins:
 
@@ -41,7 +41,7 @@ The §3 unattended transform then applies to automation runs, so they never retu
 ## Ambiguities resolved (stricter reading)
 
 - **Source:** §0 is read from `origin/docs/adr-review-1`, because the ADR on `main` has no §0.
-- **Never classes:** "the last five are never" is taken literally: `apps.send`, `payment`, `external.delete`, `account.change` and `policy.change`. `apps.send` is never, even though ADR-0019 says writes to others "ask first". `policy.change` is never *as a tool*: the verified chat/portal card flow lives outside the tool path. Never-class descriptors still load, so mappings can classify them, but `decide` always denies them.
+- **Never classes:** "the last five are never" is taken literally: `apps.send`, `payment`, `external.delete`, `account.change` and `policy.change`. `apps.send` is never, even though ADR-0019 says writes to others "ask first". `policy.change` is never _as a tool_: the verified chat/portal card flow lives outside the tool path. Never-class descriptors still load, so mappings can classify them, but `decide` always denies them.
 - **Typed slots (§3):** they rescue only an automation's manifest or routine grant. They never rescue interactive runs or other standing grants.
 - **New email recipients:** a new recipient asks (or is drafted in an automation) even inside a manifest or under a domain grant. Only a once approval of the exact action hash sends.
 - **Dictated send:** it applies to `email.send` only. It also needs the verified owner, an interactive run, no group turn, and no `askEach`. It returns `auto_notify`, because the undo window is the notice.
