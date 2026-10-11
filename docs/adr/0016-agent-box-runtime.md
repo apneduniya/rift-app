@@ -102,7 +102,7 @@ A plan can be personal or shared with the household (ADR-0005). The CLI's sign-i
 | `POST /auth/start {provider}` | run the CLI's own sign-in (`claude auth login` per Cantelop's guide; `codex login --device-auth` per Maritime's docs — verify in spike); return the provider's URL (and one-time code for Codex) |
 | `POST /auth/code {code}` | Claude only: pass the code the user copied from Anthropic's page to the CLI's stdin |
 | `GET /auth/status` | run `claude auth status` / `codex login status`; returns signed-in yes/no and plan type, **never tokens** |
-| `POST /turn {turnId, prompt, mode: queue/steer}` | run one headless CLI turn (Claude Code print mode with streamed JSON output and session resume; `codex exec` with JSON events and resume) with Rift's system prompt, MCP config and tool allowlist; stream events. Exact flags verified in the spike |
+| `POST /turn {turnId, prompt, mode: queue/steer}` | run one headless CLI turn (Claude Code print mode with streamed JSON output and session resume; `codex app-server` turns with resume) with Rift's system prompt, MCP config and tool allowlist; stream events. Exact flags verified in the spike |
 | `POST /cancel {turnId}` | stop the running turn |
 
 The box agent never reads, logs or returns provider credential files.
@@ -126,6 +126,7 @@ The box agent drives the CLIs through `packages/agent-driver`, a **fork of the t
   - Cancel through the CLI's interrupt control request; killing the process is only the fallback.
   - Copy no credential handling from T3 Code or sandbox-agent: both manage users' provider sign-in files themselves. Rift uses only the CLIs' own sign-in.
   - CLI versions pinned in the box image, with replay tests.
+- **As built (PR #11, 2026-10-12):** turns carry a `cwd` (each member's or group's folder, §1a). Claude runs with `--print`, `--setting-sources project`, a strict `rift`-only MCP config whose turn token sits in a 0600 file (never on argv), and file-tool deny rules for the sign-in folder, token files and other members' folders. Codex sign-in, status and turns all run through `codex app-server` (device-code login via `account/login/start`), not `codex exec`. Steer interrupts the running turn and starts the new one. CLI versions pinned: claude 2.1.296, codex 0.162.1.
 - **Spike (M0):**
   - Claude headless sign-in over pipes vs a pseudo-terminal.
   - Codex per-thread MCP and sandbox config.
