@@ -43,7 +43,7 @@ Every tool the agent can call — native, Google, Composio action, any MCP serve
 | `undo` | `none` · `delay` (undo-send window) · `compensate` (named tool) | `delay` |
 | `modes` | Which automation modes may run it unattended (§3) | Do it (with grant) · Draft for me (as draft) |
 
-**Capability vocabulary (v1):** `mail.read`, `calendar.read`, `memory.read`, `web.read`, `apps.read`, `memory.write`, `note.write`, `list.write`, `reminder.self`, `draft.write`, `message.self`, `calendar.write_own`, `calendar.write_family`, `calendar.invite`, `email.send`, `whatsapp.send`, `group.post`, `vault.use`, `booking.create`, `browser.submit`, `apps.write`, `apps.send`, `payment`, `external.delete`, `account.change`, `policy.change`. The last five are `never` in v1.
+**Capability vocabulary (v1):** `mail.read`, `calendar.read`, `memory.read`, `web.read`, `apps.read`, `memory.write`, `note.write`, `list.write`, `reminder.self`, `draft.write`, `message.self`, `calendar.write_own`, `calendar.write_family`, `calendar.invite`, `email.send`, `whatsapp.send`, `group.post`, `vault.use`, `booking.create`, `browser.submit`, `apps.write`, `apps.send`, `payment`, `external.delete`, `account.change`, `policy.change`. The last four are `never` in v1 (`policy.change` is never a tool: permissions change only through the verified card flow in §1). `apps.send` — an app action that reaches other people (Composio send/post) — is ask first with recipient-scoped grants, as ADR-0019 says (corrected 2026-10-12).
 
 **Rules:**
 
@@ -76,6 +76,7 @@ Legend — **auto**: runs, logged · **auto+notify**: runs, then tells the user 
 | Booking with no payment (table, appointment) | ask first per site/merchant | per site |
 | Browser form submit that sends, posts or changes settings | ask each | no |
 | Purchases, payments | never in v1 (payment links) | no |
+| App action that reaches other people (Composio send/post, `apps.send`) | ask first per recipient | per recipient, per routine |
 | Deletes of external data | never in v1 | no |
 | Account settings, auth grants, password changes; OTP/CAPTCHA | never — handed to the user | no |
 | Changing Rift's own permissions or grants | only from the user's verified chat or portal, confirmed by card | — |
