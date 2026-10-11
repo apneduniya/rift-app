@@ -35,3 +35,6 @@ test-results/
 .claude/
 .wa-dev/
 .box-dev/
+
+# wa-sim local state (fictional data only)
+.data/
