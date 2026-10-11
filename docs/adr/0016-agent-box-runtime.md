@@ -115,6 +115,8 @@ The box agent drives the CLIs through `packages/agent-driver`, a **fork of the t
   - Locked-down flags (max turns, setting sources, Bash/WebFetch/WebSearch denied).
   - An `auth_required` event.
   - Bounded stderr.
+  - Cancel through the CLI's interrupt control request; killing the process is only the fallback.
+  - Copy no credential handling from T3 Code or sandbox-agent: both manage users' provider sign-in files themselves. Rift uses only the CLIs' own sign-in.
   - CLI versions pinned in the box image, with replay tests.
 - **Spike (M0):**
   - Claude headless sign-in over pipes vs a pseudo-terminal.

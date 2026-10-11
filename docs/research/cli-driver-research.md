@@ -114,7 +114,15 @@ Also note: `status()` returns the account email. The box should return only sign
 
 ## 3. Alternatives
 
-**Finding: every multi-provider driver available today runs Claude through the Agent SDK.** That covers T3 Code, the ACP adapter, sandbox-agent (via ACP) and happy. rocky-proxy's `claude-cli` is the only TypeScript driver found that speaks to the `claude` binary directly. That makes it the right base for a subscription-signed, unmodified-binary box. On Codex, everyone serious has converged on `codex app-server` JSON-RPC.
+**Finding: every maintained multi-provider driver runs Claude through the Agent SDK.** That covers T3 Code, the ACP adapter, sandbox-agent (via ACP) and happy's remote mode.
+
+The Agent SDK itself also spawns the `claude` binary. The difference is contractual: the SDK docs say third parties may not offer claude.ai login or rate limits through it ([Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)).
+
+Only two other projects drive the binary directly:
+- **vibe-kanban** (Apache-2.0, Rust, sunsetting) implements the control protocol itself (`crates/executors/src/executors/claude.rs`, `claude/protocol.rs`).
+- **Crystal** (MIT, deprecated) runs it through node-pty.
+
+That leaves rocky-proxy's `claude-cli` as the only maintained TypeScript option. That makes it the right base for a subscription-signed, unmodified-binary box. On Codex, everyone serious has converged on `codex app-server` JSON-RPC.
 
 - **T3 Code**: MIT, very active.
   - Claude: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` imports `query` from the Agent SDK and points `pathToClaudeCodeExecutable` at the local binary.
@@ -132,7 +140,18 @@ Also note: `status()` returns the account email. The box should return only sign
   - ACP itself is an editor-to-agent protocol. It adds a layer Rift does not need between the box agent and the CLI.
 - **rivet-dev sandbox-agent**: Apache-2.0. A Rust daemon inside the sandbox exposes a universal HTTP API and launches agents through ACP adapters (`sandbox-agent/server/packages/agent-management/src/agents.rs`), so its Claude path is the Agent SDK. It is the closest product analogue to Rift's box agent; use it as an API design reference, not as a dependency.
 - **coder/agentapi**: MIT, deprecated and archived. It emulates a terminal around the TUI. Not suitable.
-- **happy**: MIT. The `happy-cli` package depends on the Agent SDK; Codex runs through a `codex mcp-server` bridge with an app-server migration planned. Not suitable.
+- **happy** (`slopus/happy`, `packages/happy-cli`): MIT.
+  - Remote mode uses the Agent SDK. Local mode runs `claude` with inherited stdio.
+  - Codex runs through app-server (`src/codex/codexAppServerClient.ts`).
+  - Not suitable.
+- **vibe-kanban**: Apache-2.0, Rust, sunsetting.
+  - Claude: `claude -p --output-format=stream-json --input-format=stream-json --include-partial-messages --replay-user-messages --permission-prompt-tool=stdio`.
+  - Codex: app-server.
+  - Its Rust control-protocol types are a useful cross-check for the wire subtypes Anthropic does not document (`can_use_tool`, `initialize`, `interrupt`, `set_permission_mode`).
+- **Anti-patterns, do not copy:**
+  - T3 Code runs its own ChatGPT PKCE OAuth and writes the tokens into a managed `CODEX_HOME` (`provider/CodexChatGptAuth.ts`).
+  - sandbox-agent extracts `~/.claude/.credentials.json` and `~/.codex/auth.json` (`server/packages/agent-credentials`).
+  - Both mean the host handles user credentials, which ADR-0016 forbids. Use only the CLI's own `codex login --device-auth` / `account/login/start {chatgptDeviceCode}` and `claude auth login`.
 - **`@openai/codex-sdk`**: Apache-2.0, official.
   - It spawns the unmodified `codex` binary (`sdk/typescript/src/exec.ts`: `exec --experimental-json`, repeated `--config key=value`, `resume <threadId>`).
   - It uses whatever sign-in sits in `CODEX_HOME` (ChatGPT or API key) and only sets `CODEX_API_KEY` if one is passed.
@@ -198,6 +217,12 @@ interface AgentDriver {
   cancel(turnId: string): Promise<void>;                         // POST /cancel
 }
 ```
+
+CLI facts that affect the driver (verified against [cli-reference](https://code.claude.com/docs/en/cli-reference), [authentication](https://code.claude.com/docs/en/authentication) and [headless](https://code.claude.com/docs/en/headless)):
+- **Cancel through the `interrupt` control request.** SIGTERM exits with code 143 and leaves the turn unfinished. Kill the process only after the interrupt has timed out.
+- **`--permission-prompt-tool stdio` is undocumented.** The docs describe that flag as naming an MCP tool. Pin the CLI version, and evaluate the documented `--permission-prompts host|none` (v2.1.259+).
+- **`--max-turns` leaves queued stream-json messages queued.** This is another reason to run one process per turn.
+- **`claude auth status` prints JSON by default** and exits 0 when signed in, 1 when not. `authMethod` tells claude.ai sign-in apart from an API key, which supports the env-strip check.
 
 Caveats:
 - Hosted Codex on a ChatGPT plan still depends on OpenAI's Sign in with ChatGPT waitlist (platform-constraints §5).
