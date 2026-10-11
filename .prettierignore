@@ -5,3 +5,4 @@ dist/
 .turbo/
 coverage/
 packages/db/migrations/
+.claude/
