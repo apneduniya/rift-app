@@ -1,6 +1,6 @@
 # ADR-0016: Run each user's agent in a per-user "box" — unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace
 
-- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Maritime** (§6a) pending the substrate comparison ([box-substrate-alternatives.md](../research/box-substrate-alternatives.md)); the self-hosted fleet in §7 is the later target. Still conditional on the founders' provider-terms sign-off and the Claude code hand-off answer ([Q1](../open-questions.md)) and the M0 driver spike
+- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Boat** (boat.dev, §6a; Adarsh, 2026-10-12, using the team's credits) with the accepted risks listed there; the self-hosted fleet in §7 is the later target. Provider-terms review (Q1) deferred, not blocking
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged
@@ -86,10 +86,10 @@ flowchart LR
 
   Google tokens, the Composio key and all policy live here. Every tool declares a policy descriptor (ADR-0010), so new tools and new MCP servers plug into the same permission rules.
 
-### 1a. Shared household plan (Adarsh, 2026-10-12)
+### 1a. Workspace layout and shared household plans (Adarsh, 2026-10-12)
 
 A plan can be personal or shared with the household (ADR-0005). The CLI's sign-in lives in **one workspace per plan**, so a shared plan means one box serving several members. Isolation inside it:
-- Each member has their own folder (`/workspace/members/<id>`), their own CLI session and their own `CLAUDE.md`/`AGENTS.md`; a turn runs with its working directory set to that member's folder, and file tools are restricted to it. The same rule gives group turns their own folder (memory-design §1).
+- **Workspace layout (personal or shared):** `/workspace/members/<user_id>/` per member and `/workspace/groups/<group_id>/` per group, each with its own CLI session and its own `CLAUDE.md`/`AGENTS.md`. The workspace root holds no instruction files. A turn runs with its working directory in its own folder and per-turn permission rules deny file tools outside it (including other members' folders, group folders, CLI transcripts and the CLI config directories). Group turns never resume a private session, and vice versa (ADR-0008 Scope).
 - The turn token names the member, so the toolhost applies that member's memory, grants and tier; one member can never read another's private memory through tools.
 - Sign-in state is shared (it is the plan owner's) and is never readable by members' turns.
 - The spike checks that the CLIs don't load instruction files from parent folders; if they do, member folders move to separate mount points.
@@ -175,7 +175,7 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 4. The box runs one CLI turn with a **short-lived turn token** (user id, turn id, allowed tool tiers, 10-minute TTL) in its MCP config. Every tool call goes to the toolhost, which enforces RLS, the action policy (ADR-0010) and idempotency; outward actions only create approval cards.
 5. The CLI's final answer is delivered only through `send_to_user`; free text outside the tool is ignored.
 6. **No replay of box turns.** DBOS re-runs an incomplete step on recovery, so the turn workflow uses two steps: step A records `dispatched` (turn id, box id) and completes; step B calls the box. On recovery, a turn that is `dispatched` but not `completed` is marked `interrupted`, the box is never called again for it, and the user gets a short note; queued work continues. Toolhost calls are idempotent by (turn id, tool call id), so a duplicate call from a retried CLI step does nothing twice.
-7. **Groups.** A mention in a family group (ADR-0002 §7) runs in the **mentioning member's** box if they are an active Rift user with a connected plan, with **group-scoped context only** (group memory and the group's messages; never that member's private memory). If the member is not a Rift user or has no connected plan, Rift answers on the Rift-keyed model with the same group-only context and no outward tools, or stays silent if the request needs tools.
+7. **Groups.** A mention in a family group (ADR-0002 §7) runs in the **mentioning member's** box if they are an active Rift user with a connected plan, with **group-scoped context only** (group memory and the group's messages; never that member's private memory), in the group's own folder and CLI session with file tools confined to it (§1a). If the member is not a Rift user or has no connected plan, Rift answers on the Rift-keyed model with the same group-only context and no outward tools, or stays silent if the request needs tools.
 
 ### 5. CLI configuration (inside the box)
 
@@ -195,18 +195,32 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 | Resources | Per-box vCPU/RAM caps; per-user turn rate and wall-clock limits |
 | Lifecycle | Box state destroyed after use; only the workspace persists; warm pool boxes are fresh, never recycled |
 
-### 6a. v1 substrate: Maritime (decided 2026-10-11, budget)
+### 6a. v1 substrate: Boat (decided 2026-10-12, replaces Maritime)
 
-A self-hosted fleet needs nested-virtualisation instances (cheapest in Singapore: m7i.xlarge, $184/month), which does not fit v1's budget. v1 runs the same box image on **Maritime** behind the same box-manager interface ([cost-model.md](../engineering/cost-model.md)):
+Adarsh chose **Boat** ([boat.dev](https://boat.dev), Dedale AI, YC F26) for v1, using the team's credits; research and pricing in [boat-dev.md](../research/boat-dev.md), comparison in [box-substrate-alternatives.md](../research/box-substrate-alternatives.md). Maritime (decided 2026-10-11) is dropped: US hosting, an awake-machine cap that forces plan upgrades from ~30 users, a 30 s request limit shorter than our turns, and month-long billing for deleted machines.
 
-- Each Rift user = one Maritime machine (`provision({ externalId: rift_user_id })`), its persistent `/data` volume = the user's workspace (provider sign-in, CLI sessions, Rift-written context files). Machines sleep when idle (free) and wake in ~1 s.
-- The box image is our own container (custom framework): box agent + pinned, unmodified Claude Code and Codex CLIs, implementing Maritime's `/health` + `/chat` contract in front of our box contract (§2). Maritime's LLM proxy is **not** used; the CLIs talk to Anthropic/OpenAI with the user's own sign-in.
-- Browser VMs (ADR-0018) are separate Maritime machines created per task and deleted afterwards.
-- Schedules stay in Rift's control plane; Maritime only wakes machines on our calls.
-- The toolhost is reachable from Maritime over the public internet behind Cloudflare, with turn-token auth on every call (ADR-0012).
-- **Concurrency cap (worst-case protection):** the box manager never runs more boxes awake than the plan allows (Starter 5, Growth 25). Extra turns wait in the per-user DBOS queue (priority to user messages) or get a short reply from the fast model ("one moment…"); plans are upgraded by a person, never automatically.
-- **Open:** Maritime's hosting region (likely outside Singapore) and DPA — disclose as a sub-processor (Q25).
-- **Move to §7** when concurrency or data-region needs justify ~$150+/month more, or Maritime pricing changes.
+How Rift uses Boat, behind the same box-manager interface:
+- **One Boat machine per plan workspace** (personal or household, §1a), forked from Rift's box template (box agent + pinned, unmodified Claude Code and Codex). The workspace lives under `/home/user/workspace`, which Boat keeps across stops; `/workspace` paths in this ADR map there.
+- **Browser VMs** (ADR-0018) are separate machines forked from a browser template per task and deleted afterwards.
+- Driven through Boat's TypeScript SDK (`@boatdev/sdk`, MIT) from the box manager; schedules stay in Rift's DBOS. Machines are stopped when idle; the box manager **extends the auto-stop deadline on every turn** (exec doesn't).
+- **Fresh box:** Boat keeps the disk across stops, so the box manager re-forks from the template on a schedule (and on every image update), carrying over only the workspace folder.
+- **Never use Boat's "connect subscription" feature** — it stores users' Claude/ChatGPT tokens on Boat's servers. Sign-in happens only inside the box through the CLIs' own flows (§3).
+- **Turn off Boat's command monitoring** (it keeps commands and output for 90 days otherwise).
+- **Start limits (worst-case protection):** every wake and browser VM counts as a start (Starter plan: 12/min, 60/h, 200/day). The box manager staggers routine pre-wakes over the preceding minutes, rate-limits its own resumes and keeps a concurrency cap; extra turns queue (user messages first) or get a short fast-model reply. Plans are upgraded by a person, never automatically.
+- The toolhost is reached over the public internet behind Cloudflare with turn-token auth on every call (ADR-0012).
+
+**Accepted risks (Adarsh, 2026-10-12):**
+
+| Risk | What we do about it |
+|---|---|
+| **EU hosting** (Germany, Finland, France); no Singapore region | Disclose Boat as a sub-processor with an EU transfer in the privacy notice; measure Singapore–EU latency in the spike; ask Boat for an APAC region |
+| **No egress allowlist outside the machine** (public IP, open internet) | Firewall inside the guest (nftables allowlist: provider APIs and auth, toolhost) applied at boot by root; the CLIs and box agent run as an unprivileged user without sudo; inbound closed except the box-manager path; alert if the rules are missing |
+| **KVM VM, hypervisor and jailer not documented**; falls back to slower Hetzner VMs under load | Still one VM per workspace, never shared across households; nothing else of Rift's runs there |
+| **Young vendor:** SOC 2 in progress, DPA by email, no SLA, liability capped | Get the DPA signed before real users; keep the box-manager interface substrate-neutral so Fly.io (Singapore) or §7 can replace Boat without app changes |
+| **Wake is a reboot** ("a few seconds", unpublished) | Measure in the spike; warm the box on "typing…" and before routines (staggered) |
+| **Snapshot retention** unclear (docs: life of the sandbox; Terms: ~30 days) | Get it in writing. Postgres is the system of record, so a lost workspace costs the user only a re-login and CLI history; alert on any missing workspace |
+
+**Move off Boat** if the spike fails (sign-in, wake time, firewall), if the DPA can't be signed, or when Singapore hosting is required: Fly.io Machines in Singapore is the fallback, the self-hosted fleet (§7) the target.
 
 ### 7. Substrate (later): self-hosted Firecracker on AWS in Singapore
 

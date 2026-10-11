@@ -82,7 +82,7 @@ Benchmarks from the Notion onboarding work and the 5 Oct sync (≤10 screens, on
 
 | # | Requirement | Pri |
 |---|---|---|
-| ON-0 | **Default entry from the website: "Continue with Google"** (Town-style). One Google consent signs the user up and grants Calendar (and Gmail, once verified or under the beta cap) so the first read starts at once and the **morning brief works from day one**. Then "Say hi on WhatsApp" links their number with a prefilled code. If they untick Gmail or Calendar on Google's screen, Rift works with what was granted and offers the rest later. | P0 |
+| ON-0 | **Onboarding order D (Adarsh, 2026-10-12):** (1) invite + "which plan do you have?" (no eligible plan → explanation, links to the providers' pricing pages, invite held 14 days); (2) **Sign in with Google** (sign-in only); (3) **connect your Claude or ChatGPT plan** (or a household plan shared with you); (4) **Calendar + Gmail** in one incremental Google consent, so the first read starts at once on the user's plan and the **morning brief works from day one**; (5) **Say hi on WhatsApp** with the prefilled code. If they untick Gmail or Calendar, Rift works with what was granted and offers the rest later. WhatsApp-first arrivals get setup help only and a link that continues this flow where they stopped. Flow, screens and copy: [byo-plan-onboarding.md](../research/byo-plan-onboarding.md) §4. | P0 |
 | ON-1 | Entry from a WhatsApp message to the Rift number, or a website "say hello" that opens WhatsApp with a prefilled text containing a one-time code (no QR trap on phones). The code links the web session to the phone number. WhatsApp-first users connect Google from a link in chat (ON-6). | P0 |
 | ON-2 | Phone ownership is proven only by a message the user sends from their WhatsApp. Rift never initiates a chat with a number that has not messaged it first (RIFT-2, ban hygiene). | P0 |
 | ON-3 | Allowlist enforced server-side (DEC-1). A non-allowlisted number gets one polite reply and a waitlist link, nothing else. | P0 |
@@ -261,7 +261,7 @@ These come from verified research (2026-10-11) and change earlier assumptions. D
 
 ```mermaid
 flowchart LR
-    M0["M0 · Foundations<br/>repo, infra, CI, data model,<br/>box runtime spike (Maritime),<br/>Google verification started"] --> M1["M1 · Talk to Rift<br/>WhatsApp, onboarding,<br/>connect Claude/Codex, box fleet,<br/>memory, reminders, lists, notes"]
+    M0["M0 · Foundations<br/>repo, infra, CI, data model,<br/>box runtime spike (Boat),<br/>Google verification started"] --> M1["M1 · Talk to Rift<br/>WhatsApp, onboarding,<br/>connect Claude/Codex, box fleet,<br/>memory, reminders, lists, notes"]
     M1 --> M2["M2 · Connected<br/>Google Calendar (multi-account),<br/>first run (calendar), morning brief,<br/>household, approvals"]
     M2 --> M2V["M2b · Vault + agent browser<br/>secure form, logins, personal details,<br/>browser VMs, redaction"]
     M2V --> G1{{"Gate: UAT on rift-prod,<br/>no P0 open, vault pen test"}}

@@ -393,7 +393,7 @@ sequenceDiagram
     end
 ```
 
-### 6.6a Sign up with Google (default web entry)
+### 6.6a Web sign-up, order D (default entry)
 
 ```mermaid
 sequenceDiagram
@@ -402,20 +402,26 @@ sequenceDiagram
     participant WEB as web
     participant GO as Google OAuth
     participant WK as worker
+    participant BX as user's box
     participant WA as WhatsApp
 
-    U->>WEB: "Continue with Google"
-    WEB->>U: one-line explanation of each permission
-    WEB->>GO: authorize: openid email profile + calendar.events (+ gmail.readonly if flag on), offline, PKCE
-    GO-->>U: consent screen (user may untick Calendar or Gmail)
-    GO-->>WEB: code
-    WEB->>GO: exchange → tokens + granted scopes
-    WEB->>WEB: create user (allowlist check), store refresh token envelope-encrypted, enable features for granted scopes only
-    WEB->>WK: start first-run read automation + push watches
+    U->>WEB: invite link + "which plan do you have?"
+    WEB->>GO: Sign in with Google: openid email profile, PKCE
+    GO-->>WEB: code → tokens
+    WEB->>WEB: create user (invite check), state plan_pending
+    U->>WEB: "Connect Claude" (or ChatGPT, or a shared household plan)
+    WEB->>WK: create workspace + box
+    WK->>BX: auth start → provider sign-in link
+    U->>BX: signs in on the provider's page (code / device code)
+    BX-->>WK: signed in, plan type (never tokens)
+    WEB->>U: one-line explanation of Calendar and Gmail
+    WEB->>GO: incremental: calendar.events (+ gmail.readonly if flag on), offline
+    GO-->>WEB: tokens + granted scopes (user may untick)
+    WEB->>WK: start first-run read in the user's box + push watches
     WEB->>U: "Say hi on WhatsApp" (wa.me link with one-time code)
     U->>WA: sends prefilled text
-    WA->>WK: inbound proves the number → bind to user
-    WK->>WA: first-run results + proposed routines (morning brief from tomorrow)
+    WA->>WK: inbound proves the number → bind to user (account complete)
+    WK->>WA: first-run results to confirm + proposed routines
 ```
 
 ### 6.7 Pre-meeting nudge that follows calendar changes
@@ -599,7 +605,7 @@ flowchart LR
         S3[("S3: backups, media, workspaces")]
         KMS["KMS"]
     end
-    subgraph MAR["Maritime (managed Firecracker)"]
+    subgraph MAR["Boat (managed VMs, EU)"]
         BOX["user boxes<br/>(unmodified Claude Code / Codex)"]
         BRV["browser VMs per task"]
     end
