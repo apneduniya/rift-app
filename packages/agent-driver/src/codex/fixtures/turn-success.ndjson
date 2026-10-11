@@ -1,0 +1,14 @@
+// Synthetic replay fixture: app-server notifications after turn/start (codex-cli 0.162.1 shapes).
+// TODO(spike): re-record from the pinned binary (versions.ts) and replace this file.
+{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"{{threadId}}","turn":{"id":"{{turnId}}","status":"inProgress","error":null,"durationMs":null}}}
+{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","item":{"type":"reasoning","id":"rs_1","summary":[],"content":[]}}}
+{"jsonrpc":"2.0","method":"item/reasoning/summaryTextDelta","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","itemId":"rs_1","delta":"Looking at the list."}}
+{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","item":{"type":"mcpToolCall","id":"mcp_1","server":"rift","tool":"list_update","status":"inProgress","arguments":{"list":"groceries","add":["milk"]},"result":null,"error":null,"durationMs":null}}}
+{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","item":{"type":"mcpToolCall","id":"mcp_1","server":"rift","tool":"list_update","status":"completed","arguments":{"list":"groceries","add":["milk"]},"result":{"content":[{"type":"text","text":"ok"}]},"error":null,"durationMs":120}}}
+{"jsonrpc":"2.0","method":"error","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","willRetry":true,"error":{"message":"Reconnecting... 1/5","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}},"additionalDetails":null}}}
+{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","itemId":"msg_1","delta":"Added "}}
+{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","itemId":"msg_1","delta":"milk."}}
+{"jsonrpc":"2.0","method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1791800000},"secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1792200000},"credits":null,"planType":"plus"}}}
+{"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","tokenUsage":{"total":{"totalTokens":5200,"inputTokens":5000,"cachedInputTokens":3000,"outputTokens":200,"reasoningOutputTokens":50},"last":{"totalTokens":5200,"inputTokens":5000,"cachedInputTokens":3000,"outputTokens":200,"reasoningOutputTokens":50},"modelContextWindow":272000}}}
+{"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"{{threadId}}","status":{"type":"idle"}}}
+{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"{{threadId}}","turn":{"id":"{{turnId}}","status":"completed","error":null,"durationMs":1800}}}
