@@ -1,9 +1,9 @@
-import type { proto, WAMessage } from "baileys";
+import { proto, type WAMessage } from "baileys";
 import { describe, expect, it, vi } from "vitest";
 import { mediaHandle, type NormalizeContext, normalizeWAMessage } from "./normalize.js";
 
 // Fictional fixtures only (AGENTS.md): libphonenumber example numbers and made-up LIDs.
-const RIFT_PN = "6591234567:3@s.whatsapp.net";
+const RIFT_PN = "99912345678:3@s.whatsapp.net";
 const RIFT_LID = "900000000000001@lid";
 const USER_PN = "6581234567@s.whatsapp.net";
 const USER_LID = "900000000000002@lid";
@@ -160,7 +160,7 @@ describe("normalizeWAMessage: groups (ADR-0002 §7)", () => {
         imageMessage: {
           mimetype: "image/jpeg",
           caption: "@Rift add this",
-          contextInfo: { mentionedJid: ["6591234567@s.whatsapp.net"] },
+          contextInfo: { mentionedJid: ["99912345678@s.whatsapp.net"] },
         },
       }),
       ctx(),
@@ -211,5 +211,57 @@ describe("normalizeWAMessage: ignored messages", () => {
 
   it.each(ignored)("skips %s", async (_name, msg) => {
     expect(await normalizeWAMessage(msg, ctx())).toBeNull();
+  });
+});
+
+const decoded = (m: proto.IMessage): proto.IMessage =>
+  proto.Message.decode(proto.Message.encode(m).finish());
+
+// Real traffic is protobuf-decoded (decode-wa-message.js uses proto.Message.decode), not literals.
+describe("normalizeWAMessage: protobuf-decoded content", () => {
+  it("reads captions and mentions from a decoded image", async () => {
+    const event = await normalizeWAMessage(
+      inGroup(
+        decoded({
+          imageMessage: {
+            mimetype: "image/jpeg",
+            caption: "@Rift add this",
+            contextInfo: { mentionedJid: [RIFT_LID], isForwarded: true },
+          },
+        }),
+      ),
+      ctx(),
+    );
+    expect(event).toMatchObject({ text: "@Rift add this", addressedToRift: true, forwarded: true });
+  });
+
+  it("reads decoded extended text with a quote of Rift", async () => {
+    const event = await normalizeWAMessage(
+      inGroup(
+        decoded({
+          extendedTextMessage: {
+            text: "that one",
+            contextInfo: { stanzaId: "RIFTMSG", participant: RIFT_PN },
+          },
+        }),
+      ),
+      ctx(),
+    );
+    expect(event).toMatchObject({ text: "that one", addressedToRift: true, forwarded: false });
+  });
+
+  it("reads a decoded voice note", async () => {
+    const event = await normalizeWAMessage(
+      dm(decoded({ audioMessage: { mimetype: "audio/ogg; codecs=opus", ptt: true } })),
+      ctx(),
+    );
+    expect(event?.media).toEqual([
+      {
+        kind: "audio",
+        mimeType: "audio/ogg; codecs=opus",
+        handle: mediaHandle("MSG1"),
+        voice: true,
+      },
+    ]);
   });
 });

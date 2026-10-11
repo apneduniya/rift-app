@@ -22,7 +22,7 @@ class FakeSocket implements WhatsAppSocket {
       this.emitter.on(event, listener);
     },
   };
-  user: Contact | undefined = { id: "6591234567:3@s.whatsapp.net", lid: "900000000000001@lid" };
+  user: Contact | undefined = { id: "99912345678:3@s.whatsapp.net", lid: "900000000000001@lid" };
   private n = 0;
   readonly sendMessage = vi.fn((jid: string, _content: { text: string }) =>
     Promise.resolve({ key: { remoteJid: jid, id: `OUT${++this.n}`, fromMe: true } } as WAMessage),
@@ -170,10 +170,10 @@ describe("BaileysAdapter connection lifecycle", () => {
 
   it("requests a pairing code with digits only once the socket asks to pair", async () => {
     const { adapter, sock, states } = await setup();
-    const code = adapter.requestPairingCode("+6591234567");
+    const code = adapter.requestPairingCode("+99912345678");
     sock.emit("connection.update", { qr: "qr-data" });
     await expect(code).resolves.toBe("ABCD1234");
-    expect(sock.requestPairingCode).toHaveBeenCalledWith("6591234567");
+    expect(sock.requestPairingCode).toHaveBeenCalledWith("99912345678");
     expect(states).toContainEqual({ status: "pairing_required" });
   });
 });

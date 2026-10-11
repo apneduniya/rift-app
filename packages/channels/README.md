@@ -37,3 +37,7 @@ Only this package imports Baileys. The version is pinned exactly because v7 is s
 - Socket options (`markOnlineOnConnect`, `syncFullHistory`, `shouldSyncHistoryMessage`, `generateHighQualityLinkPreview`): rc14 `lib/Types/Socket.d.ts`. Presence on connect: `lib/Socket/chats.js`. Read receipts are sent only through `readMessages`: `lib/Socket/messages-send.js`.
 - `DisconnectReason` codes: rc14 `lib/Types/index.d.ts`. The pairing code needs digits only: the [Baileys README](https://github.com/WhiskeySockets/Baileys#starting-socket-with-pairing-code) and `lib/Socket/socket.js` (`requestPairingCode`).
 - `makeCacheableSignalKeyStore` (wrapped around the stored keys) and `fetchLatestBaileysVersion`: the [Baileys README](https://github.com/WhiskeySockets/Baileys) and `lib/Utils/auth-utils.d.ts`.
+
+### Licence note (needs a decision)
+
+Baileys is MIT, but its runtime dependency `libsignal` (WhiskeySockets/libsignal-node) is **GPL-3.0**. Baileys also pulls in `sharp` as an auto-installed peer, which bundles LGPL-3.0 `libvips`. Neither licence is on the conventions §7 allowlist, so keeping them needs an ADR. Nothing from them is copied into this repo.

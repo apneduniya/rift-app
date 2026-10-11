@@ -57,13 +57,14 @@ const IGNORED_FIELDS = [
   "pinInChatMessage",
 ] as const satisfies readonly (keyof Content)[];
 
+/** First non-empty text; `||` because decoded protos may carry "" rather than null. */
 function textOf(content: Content): string {
   return (
-    content.conversation ??
-    content.extendedTextMessage?.text ??
-    content.imageMessage?.caption ??
-    content.videoMessage?.caption ??
-    content.documentMessage?.caption ??
+    content.conversation ||
+    content.extendedTextMessage?.text ||
+    content.imageMessage?.caption ||
+    content.videoMessage?.caption ||
+    content.documentMessage?.caption ||
     ""
   );
 }
