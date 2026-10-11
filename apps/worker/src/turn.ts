@@ -1,0 +1,277 @@
+import { join } from "node:path";
+import { DBOS } from "@dbos-inc/dbos-sdk";
+import { uuidv7 } from "@rift/core";
+import { type Database, schema, type Scope, withUser } from "@rift/db";
+import { signTurnToken, V1_TOOLS } from "@rift/tools";
+import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { type BoxEndpoint, type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
+import { buildPrompt, type PromptMessage } from "./prompt.js";
+
+export interface WorkerConfig {
+  db: Database;
+  turnTokenKey: string;
+  /** The toolhost's MCP URL as the box reaches it. */
+  toolhostUrl: string;
+  /** Local development: one box agent. Production: resolved per user by the box manager. */
+  box: BoxEndpoint;
+  workspaceRoot: string;
+  /** Used when a user has no connected plan row yet (local development only). */
+  devProvider?: "claude" | "codex";
+  maxTurns: number;
+  wallClockMs: number;
+}
+
+let config: WorkerConfig | undefined;
+export function configureWorker(c: WorkerConfig): void {
+  config = c;
+}
+function cfg(): WorkerConfig {
+  if (!config) throw new Error("worker not configured");
+  return config;
+}
+
+const MCP_TOOLS = V1_TOOLS.map((t) => `mcp__rift__${t.name}`);
+const BATCH = 20;
+const HISTORY = 12;
+
+export interface OpenedTurn {
+  turnId: string;
+  conversationId: string;
+  scope: Scope;
+  scopeKey: string;
+  provider: "claude" | "codex";
+  resumeId: string | null;
+  prompt: string;
+  tainted: boolean;
+}
+
+/**
+ * One conversation's turns, one at a time (queue partitioned by conversation). Messages that arrive
+ * while a turn runs are picked up by the next loop iteration, so nothing waits for a new trigger.
+ */
+async function conversationTurnImpl(conversationId: string, userId: string): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    const turn = await DBOS.runStep(() => openTurn(conversationId, userId), { name: "openTurn" });
+    if (!turn) return;
+    await DBOS.runStep(() => setStatus(userId, turn.turnId, "dispatched"), { name: "dispatched" });
+    const outcome = await DBOS.runStep(() => callBox(userId, turn), { name: "callBox" });
+    await DBOS.runStep(() => finishTurn(userId, turn, outcome), { name: "finishTurn" });
+  }
+}
+
+export const conversationTurn = DBOS.registerWorkflow(conversationTurnImpl, {
+  name: "conversationTurn",
+});
+
+async function openTurn(conversationId: string, userId: string): Promise<OpenedTurn | null> {
+  const { db, devProvider } = cfg();
+  return withUser(db, userId, async (tx) => {
+    const [conv] = await tx
+      .select()
+      .from(schema.conversations)
+      .where(eq(schema.conversations.id, conversationId));
+    if (!conv) return null;
+    const m = schema.messages;
+    const pending = await tx
+      .select()
+      .from(m)
+      .where(
+        and(
+          eq(m.conversationId, conversationId),
+          eq(m.direction, "inbound"),
+          isNull(m.turnId),
+          eq(m.addressedToRift, true),
+        ),
+      )
+      .orderBy(asc(m.sentAt))
+      .limit(BATCH);
+    if (pending.length === 0) return null;
+
+    const [plan] = await tx
+      .select({ provider: schema.aiPlans.provider })
+      .from(schema.aiPlans)
+      .where(sql`${schema.aiPlans.status} = 'connected'`)
+      .orderBy(sql`${schema.aiPlans.ownerUserId} = ${userId} desc`)
+      .limit(1);
+    const provider = plan?.provider ?? devProvider;
+    if (!provider) return null; // No plan: onboarding model path (ADR-0005), not in this build yet.
+
+    const turnId = uuidv7();
+    const scope: Scope = conv.groupId
+      ? { kind: "group", groupId: conv.groupId }
+      : { kind: "private" };
+    const scopeKey = conv.groupId ? `group:${conv.groupId}` : "me";
+    await tx.insert(schema.turns).values({ id: turnId, userId, conversationId, provider });
+    for (const p of pending) await tx.update(m).set({ turnId }).where(eq(m.id, p.id));
+
+    const history = await tx
+      .select()
+      .from(m)
+      .where(
+        and(eq(m.conversationId, conversationId), lt(m.sentAt, pending[0]?.sentAt ?? new Date())),
+      )
+      .orderBy(desc(m.sentAt))
+      .limit(HISTORY);
+    const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId));
+    const facts = conv.groupId
+      ? []
+      : await tx
+          .select({ statement: schema.memoryFacts.statement, status: schema.memoryFacts.status })
+          .from(schema.memoryFacts)
+          .orderBy(desc(schema.memoryFacts.lastSeenAt))
+          .limit(30);
+    const [session] = await tx
+      .select({ resumeId: schema.cliSessions.resumeId })
+      .from(schema.cliSessions)
+      .where(
+        and(
+          eq(schema.cliSessions.provider, provider),
+          eq(schema.cliSessions.scope, scopeKey),
+          isNull(schema.cliSessions.retiredAt),
+        ),
+      );
+
+    const toPrompt = (x: typeof m.$inferSelect): PromptMessage => ({
+      direction: x.direction,
+      text: x.text,
+      forwarded: x.forwarded,
+      sentAt: x.sentAt,
+      ...(conv.groupId && x.senderUserId !== userId && x.direction === "inbound"
+        ? { sender: "Group member" }
+        : {}),
+    });
+    const prompt = buildPrompt({
+      userName: user?.displayName ?? null,
+      timeZone: user?.timeZone ?? "Asia/Singapore",
+      now: new Date(),
+      isGroup: Boolean(conv.groupId),
+      profile: facts.map((f) =>
+        f.status === "confirmed" ? f.statement : `${f.statement} (inferred)`,
+      ),
+      history: history.toReversed().map(toPrompt),
+      incoming: pending.map(toPrompt),
+    });
+    const tainted = Boolean(conv.groupId) || pending.some((p) => p.forwarded);
+    return {
+      turnId,
+      conversationId,
+      scope,
+      scopeKey,
+      provider,
+      resumeId: session?.resumeId ?? null,
+      prompt,
+      tainted,
+    };
+  });
+}
+
+async function setStatus(userId: string, turnId: string, status: "dispatched"): Promise<void> {
+  await withUser(cfg().db, userId, (tx) =>
+    tx.update(schema.turns).set({ status }).where(eq(schema.turns.id, turnId)),
+  );
+}
+
+/**
+ * Calls the box at most once per turn: the status moves dispatched → running atomically, and a
+ * replayed step that finds it already running reports `interrupted` instead of calling again.
+ */
+export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurnOutcome> {
+  const c = cfg();
+  const claimed = await withUser(c.db, userId, (tx) =>
+    tx
+      .update(schema.turns)
+      .set({ status: "running" })
+      .where(and(eq(schema.turns.id, turn.turnId), eq(schema.turns.status, "dispatched")))
+      .returning({ id: schema.turns.id }),
+  );
+  if (claimed.length === 0) return { status: "interrupted", errorCode: "recovered", toolCalls: [] };
+
+  const turnToken = await signTurnToken(
+    {
+      userId,
+      turnId: turn.turnId,
+      conversationId: turn.conversationId,
+      scope: turn.scope,
+      tainted: turn.tainted,
+      run: { kind: "interactive" },
+    },
+    c.turnTokenKey,
+  );
+  const folder =
+    turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId);
+  return runBoxTurn(c.box, {
+    provider: turn.provider,
+    turnId: turn.turnId,
+    prompt: turn.prompt,
+    mode: "queue",
+    cwd: join(c.workspaceRoot, folder),
+    ...(turn.resumeId ? { resumeId: turn.resumeId } : {}),
+    mcp: { url: c.toolhostUrl, turnToken },
+    allowedTools: MCP_TOOLS,
+    maxTurns: c.maxTurns,
+    wallClockMs: c.wallClockMs,
+  });
+}
+
+async function finishTurn(
+  userId: string,
+  turn: OpenedTurn,
+  outcome: BoxTurnOutcome,
+): Promise<void> {
+  const status =
+    outcome.status === "success"
+      ? "completed"
+      : outcome.status === "interrupted"
+        ? "interrupted"
+        : "failed";
+  await withUser(
+    cfg().db,
+    userId,
+    async (tx) => {
+      await tx
+        .update(schema.turns)
+        .set({ status, outcome: { ...outcome } })
+        .where(eq(schema.turns.id, turn.turnId));
+      if (outcome.sessionId && outcome.sessionId !== turn.resumeId) {
+        const s = schema.cliSessions;
+        await tx
+          .update(s)
+          .set({ retiredAt: new Date() })
+          .where(
+            and(eq(s.provider, turn.provider), eq(s.scope, turn.scopeKey), isNull(s.retiredAt)),
+          );
+        await tx.insert(s).values({
+          id: uuidv7(),
+          userId,
+          provider: turn.provider,
+          scope: turn.scopeKey,
+          resumeId: outcome.sessionId,
+        });
+      }
+      const note = noteFor(outcome);
+      if (note) {
+        await tx
+          .insert(schema.outboxMessages)
+          .values({
+            id: uuidv7(),
+            userId,
+            conversationId: turn.conversationId,
+            idempotencyKey: `${turn.turnId}:note`,
+            payload: { text: note },
+          })
+          .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+      }
+    },
+    turn.scope,
+  );
+}
+
+/** What the user hears when a turn couldn't finish, so they're never left waiting in silence. */
+function noteFor(outcome: BoxTurnOutcome): string | null {
+  if (outcome.status === "success") return null;
+  if (outcome.errorCode === "auth_required")
+    return "I've been signed out of your AI plan. I'll send you a link to reconnect.";
+  if (outcome.errorCode === "recovered")
+    return "Sorry, I lost track of your last message while restarting. Could you send it again?";
+  return "Sorry, something went wrong on my side. Could you try again in a moment?";
+}

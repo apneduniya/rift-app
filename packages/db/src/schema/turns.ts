@@ -1,0 +1,76 @@
+import { sql } from "drizzle-orm";
+import { index, jsonb, pgPolicy, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { app, currentUserId, id, timestamps } from "./common.js";
+import { conversations } from "./messaging.js";
+import { users } from "./identity.js";
+
+export const turnStatus = app.enum("turn_status", [
+  "assembling",
+  "dispatched",
+  "running",
+  "completed",
+  "failed",
+  "interrupted",
+]);
+
+/**
+ * One agent turn. `dispatched` is recorded in its own step before the box is called, so a
+ * recovered workflow never calls the box twice for the same turn (ADR-0006, ADR-0016 §4.6).
+ */
+export const turns = app
+  .table(
+    "turns",
+    {
+      id: id(),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "cascade" }),
+      conversationId: uuid("conversation_id")
+        .notNull()
+        .references(() => conversations.id, { onDelete: "cascade" }),
+      status: turnStatus("status").notNull().default("assembling"),
+      provider: text("provider"),
+      /** Outcome for the run log: error code, numbers of tool calls; never content. */
+      outcome: jsonb("outcome"),
+      ...timestamps,
+    },
+    (t) => [
+      index("turns_conversation_idx").on(t.conversationId, t.createdAt),
+      pgPolicy("turns_owner", {
+        for: "all",
+        using: sql`${t.userId} = ${currentUserId}`,
+        withCheck: sql`${t.userId} = ${currentUserId}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/** The CLI's session (Claude) or thread (Codex) id per user, provider and folder, for resume. */
+export const cliSessions = app
+  .table(
+    "cli_sessions",
+    {
+      id: id(),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "cascade" }),
+      provider: text("provider").notNull(),
+      /** `me` or `group:<id>` (ADR-0016 §1a). */
+      scope: text("scope").notNull(),
+      resumeId: text("resume_id").notNull(),
+      /** Set after forget or correction so the next turn starts fresh (ADR-0008). */
+      retiredAt: timestamp("retired_at", { withTimezone: true }),
+      ...timestamps,
+    },
+    (t) => [
+      uniqueIndex("cli_sessions_live_uq")
+        .on(t.userId, t.provider, t.scope)
+        .where(sql`${t.retiredAt} is null`),
+      pgPolicy("cli_sessions_owner", {
+        for: "all",
+        using: sql`${t.userId} = ${currentUserId}`,
+        withCheck: sql`${t.userId} = ${currentUserId}`,
+      }),
+    ],
+  )
+  .enableRLS();

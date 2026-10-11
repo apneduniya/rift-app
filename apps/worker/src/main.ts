@@ -1,0 +1,31 @@
+import { DBOS } from "@dbos-inc/dbos-sdk";
+import { createDatabase } from "@rift/db";
+import { configureWorker } from "./turn.js";
+import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+const { db } = createDatabase(required("DATABASE_URL"));
+const devProvider = process.env["WORKER_DEV_PROVIDER"];
+configureWorker({
+  db,
+  turnTokenKey: required("TURN_TOKEN_KEY"),
+  toolhostUrl: required("TOOLHOST_MCP_URL"),
+  box: { url: required("BOX_AGENT_URL"), token: required("BOX_AGENT_TOKEN") },
+  workspaceRoot: required("BOX_WORKSPACE_ROOT"),
+  ...(devProvider === "claude" || devProvider === "codex" ? { devProvider } : {}),
+  maxTurns: 12,
+  wallClockMs: 3 * 60_000,
+});
+DBOS.setConfig({
+  name: "rift",
+  systemDatabaseUrl: required("DBOS_DATABASE_URL"),
+  systemDatabaseSchemaName: "dbos",
+});
+await DBOS.launch();
+await DBOS.registerQueue(TURN_QUEUE, turnQueueOptions(Number(process.env["BOX_CONCURRENCY"] ?? 5)));
+process.stdout.write("worker running\n");
