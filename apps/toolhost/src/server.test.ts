@@ -1,0 +1,120 @@
+import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { uuidv7 } from "@rift/core";
+import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
+import { seed, seedUser } from "@rift/db/testing";
+import { signTurnToken, type TurnClaims, v1Tools } from "@rift/tools";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createToolhost } from "./server.js";
+
+const KEY = "test-only-turn-token-key-0123456789";
+const { db, pool } = createDatabase(inject("appUrl"));
+const server = createToolhost({ db, turnTokenKey: KEY, tools: v1Tools() });
+let base = "";
+let claims: TurnClaims;
+let inboundId = "";
+
+// +999 is an unassigned country code: never a real person (AGENTS.md).
+const PHONE = "+99933330001";
+
+beforeAll(async () => {
+  await new Promise<void>((r) => server.listen(0, r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const adminUrl = inject("adminUrl");
+  const priya = await seedUser(adminUrl, "Priya");
+  await seed(adminUrl, [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), priya, PHONE],
+    ],
+  ]);
+  const rec = await withSystem(db, (tx) =>
+    recordInbound(tx, {
+      channel: "whatsapp",
+      shard: 0,
+      sender: PHONE,
+      channelMessageId: "m-1",
+      text: "Leo has chess on Tuesdays",
+      media: [],
+      forwarded: false,
+      addressedToRift: true,
+      sentAt: new Date(),
+    }),
+  );
+  inboundId = rec?.messageId ?? "";
+  const turnId = uuidv7();
+  await withUser(db, priya, (tx) =>
+    tx.update(schema.messages).set({ turnId }).where(eq(schema.messages.id, inboundId)),
+  );
+  claims = {
+    userId: priya,
+    turnId,
+    conversationId: rec?.conversationId ?? "",
+    scope: { kind: "private" },
+    tainted: false,
+    run: { kind: "interactive" },
+  };
+});
+
+afterAll(async () => {
+  await new Promise<void>((r) => server.close(() => r()));
+  await pool.end();
+});
+
+async function client(token: string | null): Promise<Client> {
+  const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+  const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+    requestInit: { headers },
+  });
+  const c = new Client({ name: "test-box", version: "0" });
+  await c.connect(transport as unknown as Transport);
+  return c;
+}
+
+describe("toolhost (ADR-0016 §1)", () => {
+  it("refuses requests without a valid turn token", async () => {
+    await expect(client(null)).rejects.toThrow();
+    await expect(client(await signTurnToken(claims, `${KEY}-other`))).rejects.toThrow();
+  });
+
+  it("lists the v1 tools with JSON schemas", async () => {
+    const c = await client(await signTurnToken(claims, KEY));
+    const { tools } = await c.listTools();
+    expect(tools.map((t) => t.name)).toContain("send_to_user");
+    expect(tools.find((t) => t.name === "reminder_set")?.inputSchema.type).toBe("object");
+    await c.close();
+  });
+
+  it("grounds memory in the turn's own message and carries the receipt to send_to_user", async () => {
+    const c = await client(await signTurnToken(claims, KEY));
+    const saved = await c.callTool({
+      name: "memory_write",
+      arguments: {
+        statement: "Leo has chess on Tuesdays",
+        kind: "routine",
+        evidence_quote: "chess on Tuesdays",
+      },
+    });
+    expect(saved.isError).toBeFalsy();
+    expect(JSON.stringify(saved.content)).toContain("confirmed");
+    // A second HTTP request in the same turn still sees the receipt.
+    const c2 = await client(await signTurnToken(claims, KEY));
+    await c2.callTool({ name: "send_to_user", arguments: { text: "Noted!" } });
+    const out = await withUser(db, claims.userId, (tx) => tx.select().from(schema.outboxMessages));
+    expect(out.map((o) => (o.payload as { text: string }).text)).toContain(
+      "Noted!\n\nSaved: Leo has chess on Tuesdays.",
+    );
+    await c.close();
+    await c2.close();
+  });
+
+  it("returns tool errors to the model instead of failing the request", async () => {
+    const c = await client(await signTurnToken(claims, KEY));
+    const r = await c.callTool({ name: "reminder_set", arguments: { text: "x", at: "yesterday" } });
+    expect(r.isError).toBe(true);
+    await c.close();
+  });
+});

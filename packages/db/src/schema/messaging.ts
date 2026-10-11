@@ -80,6 +80,12 @@ export const messages = app
         for: "select",
         using: sql`exists (select 1 from app.conversations c where c.id = ${t.conversationId})`,
       }),
+      // The worker tags inbound messages with the turn that handles them (only `turn_id` is granted).
+      pgPolicy("messages_tag_turn", {
+        for: "update",
+        using: sql`${t.direction} = 'inbound' and exists (select 1 from app.conversations c where c.id = ${t.conversationId})`,
+        withCheck: sql`${t.direction} = 'inbound'`,
+      }),
     ],
   )
   .enableRLS();
