@@ -1,0 +1,4 @@
+// Synthetic replay fixture: the turn hit --max-turns.
+// TODO(spike): re-record from the pinned binary.
+{"type":"system","subtype":"init","session_id":"{{sessionId}}","cwd":"{{cwd}}","tools":["Read"],"mcp_servers":[]}
+{"type":"result","subtype":"error_max_turns","is_error":true,"duration_ms":900,"num_turns":8,"errors":["Reached maximum number of turns (8)"]}
