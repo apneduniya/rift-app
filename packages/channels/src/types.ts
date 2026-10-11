@@ -17,11 +17,16 @@ export interface InboundEvent {
   /** Which Rift number received it (ADR-0002 §4 `shard`). */
   shard: number;
   messageId: string;
-  /** Sender, E.164 for WhatsApp. */
+  /**
+   * Sender, E.164 for WhatsApp. When WhatsApp only gave a LID (`…@lid`) that could not be mapped to
+   * a phone number, this is the LID and `fromKind` is `"lid"`: treat the sender as unknown.
+   */
   from: string;
+  /** How `from` is expressed. Absent means `"phone"` (older adapters). */
+  fromKind?: "phone" | "lid";
   /** Present for group messages: the group's id on the channel. */
   groupId?: string;
-  /** True when Rift was @-mentioned or replied to in a group. */
+  /** True for direct messages, and in groups when Rift was @-mentioned or its message was quoted. */
   addressedToRift: boolean;
   text: string;
   media: MediaRef[];

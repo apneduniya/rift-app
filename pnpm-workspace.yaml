@@ -1,3 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+# Install scripts we deliberately skip: baileys (Node engine check) and protobufjs (version check).
+ignoredBuiltDependencies:
+  - baileys
+  - protobufjs

@@ -8,4 +8,32 @@ Channel layer (ADR-0002). Nothing outside this package imports a channel library
 - `OutboundPacer`: per-number token bucket with jitter, so bursts like the 7:00 briefs are spread out. `withinProactiveCap` sets the per-user daily limit.
 - `toE164` / `jidToE164`: phone numbers parsed with libphonenumber, defaulting to Singapore (or India), never assuming US.
 
-The Baileys adapter, which owns the socket, keeps its auth state encrypted in Postgres and holds the single-owner lease, comes next.
+## WhatsApp adapter (`src/whatsapp/`, Baileys 7.0.0-rc14, MIT)
+
+Only this package imports Baileys. The version is pinned exactly because v7 is still a release candidate.
+
+- `createAuthState(store)`: a Baileys `AuthenticationState` over an injected `KeyValueStore` (`get`, `set`, `delete` of strings). The gateway backs the store with an encrypted Postgres table and holds the single-owner lease (ADR-0002 §2). Values are serialised with `BufferJSON` and keyed `creds` and `keys/<type>/<id>`. Every signal key type is stored generically, so the v7 `lid-mapping`, `device-list` and `tctoken` keys need no special handling. `InMemoryKeyValueStore` is for tests.
+- `normalizeWAMessage(msg, ctx)`: Baileys `WAMessage` → `InboundEvent | null`. Returns null for Rift's own messages, status/broadcast/newsletter traffic, system stubs, protocol messages (edits and deletes), reactions, poll votes, and anything with neither text nor media. It reads text from the conversation, extended text and captions. Media (image, audio and voice notes, video, document, sticker) becomes an opaque handle, and nothing is downloaded here. It also sets the forwarded flag, the reply id and, in groups, `groupId` and `addressedToRift`: true when Rift's PN or LID is in `mentionedJid`, or when the message quotes a Rift message. Direct messages are always `addressedToRift: true`.
+- **LID senders.** A `…@lid` sender is resolved in this order:
+  1. the PN that WhatsApp sends alongside (`key.remoteJidAlt` for direct messages, `key.participantAlt` in groups);
+  2. the injected `resolveLid` callback (by default, Baileys' `signalRepository.lidMapping.getPNForLID`);
+  3. otherwise `from` is the LID with `fromKind: "lid"`, and the gateway must treat the sender as unknown.
+
+  Nothing ever messages an unresolved LID first.
+
+- `BaileysAdapter implements ChannelAdapter`.
+  - **Ban hygiene (ADR-0002 §3):** `markOnlineOnConnect: false` (Baileys then sends `unavailable` presence), `syncFullHistory: false`, `shouldSyncHistoryMessage: () => false`, `generateHighQualityLinkPreview: false`, no presence updates, and read receipts only if `sendReadReceipts` is set.
+  - **`send()`:** checks the gateway's `canMessage` gate (throws `ReplyFirstViolation`), waits `pacer.reserve()` ms, renders with `renderWhatsApp`, then sends. An in-memory, bounded idempotency map (key → in-flight or finished send) dedupes concurrent and repeated sends. Durable idempotency belongs to the outbox.
+  - **Inbound:** only `messages.upsert` events of type `notify` are processed, one at a time, in order.
+  - **Disconnects:** reconnects with exponential backoff and jitter. A restart (515) after pairing reconnects at once. `loggedOut` (401), `connectionReplaced` (440, another owner holds the number) and `forbidden` (403, possible ban) emit a terminal state and stop; re-pairing or investigation is a runbook step. `stop()` calls `end`, never `logout`, which would unlink the device.
+  - **Pairing:** `requestPairingCode("+65…")` uses the pairing-code flow for headless servers. It waits until the socket asks to pair (the first `qr` in `connection.update`), then sends digits only.
+  - **Media:** `downloadMedia(handle)` downloads a cached inbound message's media for the gateway's media step (ADR-0014 §1).
+  - **Testing and version:** `makeSocket` is a test seam. The gateway should pass `version` from `fetchLatestBaileysVersion()`.
+
+### Baileys v7 facts relied on
+
+- Auth state shape (`AuthenticationState`, `SignalDataTypeMap` incl. `lid-mapping`, `device-list`, `tctoken`): rc14 `lib/Types/Auth.d.ts`. The reference implementation and the `AppStateSyncKeyData.fromObject` rehydration come from rc14 `lib/Utils/use-multi-file-auth-state.js`. `BufferJSON` comes from rc14 `lib/Utils/generics.js`.
+- LIDs, `remoteJidAlt` / `participantAlt`, and `lidMapping.getPNForLID`, which only knows pairs Baileys has already seen: [baileys.wiki/migration/v7](https://baileys.wiki/migration/v7.md), plus rc14 `lib/Utils/decode-wa-message.js` (`extractAddressingContext`) and `lib/Signal/lid-mapping.d.ts`.
+- Socket options (`markOnlineOnConnect`, `syncFullHistory`, `shouldSyncHistoryMessage`, `generateHighQualityLinkPreview`): rc14 `lib/Types/Socket.d.ts`. Presence on connect: `lib/Socket/chats.js`. Read receipts are sent only through `readMessages`: `lib/Socket/messages-send.js`.
+- `DisconnectReason` codes: rc14 `lib/Types/index.d.ts`. The pairing code needs digits only: the [Baileys README](https://github.com/WhiskeySockets/Baileys#starting-socket-with-pairing-code) and `lib/Socket/socket.js` (`requestPairingCode`).
+- `makeCacheableSignalKeyStore` (wrapped around the stored keys) and `fetchLatestBaileysVersion`: the [Baileys README](https://github.com/WhiskeySockets/Baileys) and `lib/Utils/auth-utils.d.ts`.
