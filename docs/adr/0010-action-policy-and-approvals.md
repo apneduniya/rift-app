@@ -1,0 +1,151 @@
+# ADR-0010: Permissions — act freely where users expect it, ask once for the rest, and keep a few hard lines
+
+- **Status:** Proposed — revised 2026-10-11 to be more lenient at Harshith's request; relaxes DEC-17, so **Shaurya must log a new DEC** ([Q22](../open-questions.md))
+- **Date:** 2026-10-11
+- **Deciders:** Harshith (enforcement), Shaurya (product defaults, DEC-17)
+- **Notion record:** revises DEC-17 (was: ask before messages, bookings, personal/work changes; agreed family events auto)
+- **Plain-language guide:** [permissions.md](../product/permissions.md)
+- **Related:** ADR-0002 (WhatsApp rules), ADR-0006, ADR-0016 (toolhost enforces), ADR-0017 (vault), ADR-0018 (browser); research: [approvals-research.md](../research/approvals-research.md)
+
+## Context
+
+The first version asked before every outward action. That is safe but tiring, and it is not what leading agents do. Research on 2026-10-11 (49 sources) found:
+
+- **Meta Muse:** a separate Sentinel agent decides every connector call and egress; grants are "strict capabilities" — once, for this task, for this site, always for a connector, time-bound; a run that has read user data loses auto-allow ("tainted egress").
+- **Grok Bot:** Allow once / Always allow / Deny plus user rules where "Ask first wins"; approvals for unattended work expire after ~10 minutes and the expired card can offer to save an always-allow rule.
+- **OpenAI Dots:** rules per action: act without asking / if pre-approved / ask before / hand off; "Approving one message does not give… ongoing permission"; password changes and money transfers are always handed to the user.
+- **Town:** per-tool Auto / Ask each time / Always allow; per-routine modes; trusted contacts; "sending an email to yourself… is considered safe".
+- **Claude (Cowork, Chrome):** Manual / Auto / Skip modes, per-site and per-scheduled-task always-allow; permission changes always ask.
+- **Pally, Folk:** a send the user explicitly asked for counts as the approval.
+- **Martin, Zapia, Poke, Instinct:** no documented approval for some sends; Instinct's terms let it make binding agreements — the trust gap Rift avoids.
+- No product documents automatic "learned" grants; the closest are Grok's expired-card offer and Town's advice to promote tools you keep approving.
+
+The open-source clones show the failure mode at the other extreme: open-instinct lets the owner tier send email with no approval; OpenInstinct removed tool approvals entirely ([comparison](../research/open-instinct-comparison.md)).
+
+## Decision
+
+**Core idea:** an approval can be a **scoped capability**, not only a single-use token, as long as **code** stores the scope and re-checks it when the action runs (Muse's "strict capabilities, not conversational suggestions").
+
+### 1. Default matrix
+
+Legend — **auto**: runs, logged · **auto+notify**: runs, then tells the user with undo · **ask first**: asks the first time per scope and offers a standing grant · **ask each**: asks every time · **never**: the tool does not exist in v1.
+
+| Action class | Default | Standing grant? |
+|---|---|---|
+| Read: own mail, calendar, memory, web search, browse | auto | — |
+| Internal: memory, notes, lists, reminders to self, drafts, labels | auto | — |
+| Message the user themself (answers, briefs, nudges) | auto, through the notification gate | — |
+| Write to the user's own calendar, no attendees | auto+notify | — |
+| Agreed family event/reminder on the shared family calendar | auto+notify once the user enables it | per calendar |
+| Calendar change that notifies others (invite, edit/cancel with attendees, accept/decline) | ask first per recipient set | per contact / household / routine |
+| Email as the user, **dictated by the user** this turn, to a **known** recipient | auto with a short undo-send delay | — |
+| Email as the user, composed by Rift | ask each unless a grant covers it | per recipient or domain, per routine, time-bound |
+| Email to a **new** recipient | ask each | **no** |
+| WhatsApp from the Rift number to a known person who has messaged Rift | ask first per recipient | per recipient, per routine |
+| WhatsApp to anyone who has **not** messaged Rift | **never** | no (ADR-0002) |
+| Post into a group | ask each, asked in private; never proactive | routine-scoped only, for a group the user named |
+| Use a saved vault login | ask first per site | per site |
+| Booking with no payment (table, appointment) | ask first per site/merchant | per site |
+| Browser form submit that sends, posts or changes settings | ask each | no |
+| Purchases, payments | never in v1 (payment links) | no |
+| Deletes of external data | never in v1 | no |
+| Account settings, auth grants, password changes; OTP/CAPTCHA | never — handed to the user | no |
+| Changing Rift's own permissions or grants | only from the user's verified chat or portal, confirmed by card | — |
+
+**"Dictated" is a code check, not a model judgement:** the recipient (address, or a contact code resolves unambiguously) and the full body appear verbatim in the triggering message from the verified identity, in the same turn, and the turn is untainted (§4). Otherwise the action gets a card.
+
+### 2. Standing grants
+
+A grant is a row checked by the toolhost at execution: `user`, `tool_class` (e.g. `email.send`, `calendar.invite`, `wa.send`, `vault.login`, `browser.book`), `account`, `scope` (recipient set · site · routine · calendar), optional `content_bounds` (template/topic, max recipients, no attachments), `expires_at`, optional `max_uses`, `created_via` (card · chat · portal · routine), `source_approval_id`.
+
+| Grant type | Default expiry |
+|---|---|
+| Once (exact action hash, single use) | 24 h |
+| **This chat** ("OK for the rest of this chat") — same tool class and scope, repeated use in one conversation | 2 h after the last message |
+| For this task | task end or 24 h |
+| Per recipient / household | 90 days, renewable in one tap; household members may be non-expiring |
+| Per site | 90 days |
+| Per routine | lifetime of the routine version |
+| Time-bound ("this weekend") | as stated |
+
+Users grant "always" from the approval card — *Approve once · Always OK to email Priya Shah from you@example.com · Edit · Cancel* (the scope is always named in plain words, never a bare "always") — or in chat ("you can always email Ms Tan"; Rift echoes the parsed scope as a card and it activates on a verified YES), or in the portal grants ledger (list, edit, expiry, revoke). Grants used in a week are summarised in the weekly brief.
+
+### 3. Automations never block on a permission
+
+Unattended work must finish on its own (Claude's scheduled tasks and headless allowlists, OpenInstinct's mode-scoped tools, Town's routine modes). Adopted by Harshith, 2026-10-11.
+
+- **Capability manifest.** Creating or confirming an automation (routine, recipe, first-run read) approves a manifest: the tools it may use, fixed recipients, sites, calendars and a message template or topic. One YES grants exactly that, as a **routine grant**. The first run is a **preview** for any step that reaches other people.
+- **Mode per automation** (shown on the routine card, changeable any time):
+
+  | Mode | What runs unattended | Default for |
+  |---|---|---|
+  | **Do it** | Every step in the manifest | Automations that only touch the user (briefs, reminders, own calendar, notes) |
+  | **Draft for me** | Reads and internal steps; anything to other people is prepared as a ready-to-send draft for one tap | Automations that message, invite or book with others, until the user switches them to *Do it* after the preview |
+  | **Just tell me** | Reads only; results reported | Watchers ("tell me if the school emails about fees") |
+
+- **Out-of-manifest step = no mid-run question.** The step is **drafted or skipped**, the rest of the run completes, and the run's outcome (ADR-0006) lists it: "1 thing needs your OK: invite Arjun to Saturday swim — Approve · Always allow for this routine · Skip". Approving runs that one prepared action as a fresh, once-only approval; "Always allow for this routine" adds it to the manifest. Nothing waits, nothing expires mid-run, nothing runs without the user.
+- **Taint still applies** (§4): an untrusted-triggered step that carries free text, links or new recipients becomes a draft, never an automatic send (typed slots below are the exception).
+- **Editing** a routine's recipients, tools or template invalidates only the changed part of its manifest; the user re-confirms the change.
+
+**Routines triggered by untrusted content (e.g. "new school email") — typed slots (Option B, adopted as the default; Shaurya to confirm, Q22):** the routine grant still applies when the untrusted content only fills **typed, validated slots** — a parsed and range-checked date/time, a title ≤ 60 characters with no URLs, phones or emails, a value from a fixed list — in a **fixed template** rendered by code, sent to **fixed recipients** named at confirmation. Any free text, URL, attachment or recipient taken from the untrusted content, or any failed validation, means ask. Example: "When school moves an event, update the family calendar and WhatsApp my spouse 'School event {title} moved to {date} {time}'" runs; "forward the circular to my spouse" asks. (Option A — untrusted-triggered routines may only act internally and on own/family calendars — is the fallback if Option B proves risky in evals.)
+
+### 4. Guardrails that do not relax
+
+| Guardrail | Precedent |
+|---|---|
+| **Taint:** if untrusted content (email body, forward, group message, web page) is in the run's context, standing grants for outward tools do not apply — ask, except typed slots (§3) | Muse tainted egress; Dots; Town |
+| **Auto-review** (small model, separate prompt) runs before every outward action, granted or not; it can only downgrade to ask, never approve | Grok "Ask first wins"; Dots; Claude |
+| **Consent is decided by code:** a YES counts only from the user's verified identity (or authenticated portal session), answering exactly one open approval bound to a hash of the exact tool and arguments, before expiry; grants re-checked at execution | Muse Sentinel; open-instinct argument hash |
+| No WhatsApp first contact; Rift messages as itself, never as the user on WhatsApp in v1 | ADR-0002; Fo |
+| New email recipients always ask | Dots |
+| No payments, external deletes, account/auth changes in v1; credentials, OTPs and CAPTCHAs go to the user | Dots, Grok, Gemini, Claude |
+| Approvals never asked or settled in a group; never proactive in groups | Pally; ADR-0002 |
+| Grants visible, named in plain words, expiring, revocable; imported or inferred facts never create grants | Muse; PRD ON-10 |
+| Every proposal, review verdict, grant, use, denial and execution is an `audit_event` | Muse activity log; Town |
+| Idempotent execution (key = approval or grant use id); "sent" only with delivery evidence | — |
+
+### 5a. People and agents other than the user
+
+Who may ask Rift for what, and what Rift may reveal about the user to them. Enforced by the toolhost, like grants; the model never decides tier. Adopted by Harshith 2026-10-11 (pattern: open-instinct's tiers); defaults pending Shaurya (Q21).
+
+| Capability | Me | Household adult | Family | Helper (driver, nanny) | Friend | Contact (school, coach, service) | Unknown |
+|---|---|---|---|---|---|---|---|
+| Talk to Rift about me / leave a message for me | yes | yes | yes | yes | yes | yes | one intro, relayed, 3/day |
+| See my free/busy | yes | yes | yes | only for tasks they're part of | yes | no | no |
+| See event titles and details | yes | shared household events | no | only their own tasks (e.g. pickup time and place) | no | no | no |
+| Children's shared schedule | yes | yes | yes, if I share | only items assigned to them | no | no | no |
+| Approximate location (city, home/away) | yes | yes | yes | no | no | no | no |
+| Exact location | yes | yes | no | no | no | no | no |
+| My preferences (food, habits) | yes | most | some | no | little | no | no |
+| Propose times / plans | yes | yes | yes | yes | yes | yes | no |
+| Book or commit for me | yes (per §1) | ask me | ask me | no | no | no | no |
+| My mail, files, memory, vault, settings | yes | no | no | no | no | no | no |
+
+- **Tiers are set by the user** ("Ravi is our driver", "put Meera at friend") or by accepting an invite that names a tier. Everyone else is **Unknown**. Household adults are linked via ADR-0015 §5.
+- **Their agents inherit their person's tier** when agent-to-agent arrives; until then this table governs what Rift reveals in groups and to people who message Rift.
+- **Decline and tell the user:** a request beyond a person's tier gets a polite no, and the user gets one line ("Ravi asked for your calendar; I declined") — at most one notice per person per hour.
+- **Relayed requests are labelled** ("From Meera, relayed by Arjun's Rift — not Arjun's request").
+- **Impersonation:** an email or forward claiming to be the user is never the user; only the verified WhatsApp identity or portal session is.
+- **Groups:** a group turn runs at the **lowest tier present** (ADR-0002 §7).
+- **Grants for people:** the user can widen a person's access for a purpose and a time window ("Ravi can see Friday pickups this month"); grants expire and never exceed the user's own rights.
+
+### 5. Learning grants — offer, never auto-grant
+
+After the user approves the same tool class for the same recipient or site, unedited, **3 times in 30 days**, the next card adds: "You've approved emails to Ms Tan 3 times. Always OK to email her from you@example.com?" Accepting creates a 90-day grant. Edits, cancels and undo-sends reset the count. Never offered for new recipients, payments, deletes, groups, tainted runs or `never` classes. A declined offer is not repeated for 60 days. Unused grants expire after 90 days.
+
+## Consequences
+
+- Positive: far fewer interruptions — dictated sends, own-calendar writes, routine actions, trusted recipients and trusted sites flow; matches what users of Muse, Grok, Dots, Town and Claude expect.
+- Negative: more policy surface in the toolhost (grant store, matcher, slot validators); a mis-scoped grant can send something the user did not intend — mitigated by plain-language scopes, expiry, undo-send delays, weekly summaries, taint and auto-review.
+- Follow-ups: eval sets for dictated-send detection, slot validation and taint (including injection that tries to add recipients); portal grants ledger (PRD AP-5).
+
+## Validation
+
+- Zero outward actions outside a matching grant or approval in audit replays.
+- Interruptions per active user per week tracked; target: < 3 approval cards per week for a typical family user after week 2.
+
+## References
+
+- [approvals-research.md](../research/approvals-research.md) (Muse, Grok Bot, Dots, Town, Claude, Lindy, Pally, Folk, Fo, Martin, Zapia, Poke, Instinct)
+- [open-instinct-comparison.md](../research/open-instinct-comparison.md)
+- [threat-model.md](../security/threat-model.md)

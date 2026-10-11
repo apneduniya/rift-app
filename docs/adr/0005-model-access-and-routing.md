@@ -1,0 +1,69 @@
+# ADR-0005: Run each user's agent on their own connected Claude Code or Codex account; Rift keys only for onboarding and internal tasks
+
+- **Status:** Proposed — direction set by Harshith 2026-10-11; connection method and runtime design pending his input; provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
+- **Date:** 2026-10-11
+- **Deciders:** Harshith (technical), founders (terms risk, commercial impact)
+- **Notion record:** continues DEC-2 (users bring their own Claude/ChatGPT plan) in a new form; keeps DEC-5 and DEC-12
+- **Related:** RIFT-22 (OpenRouter onboarding model), DEC-20 (usage display)
+
+## Context
+
+- **DEC-2** (users bring their own Claude/ChatGPT login; terms risk accepted) conflicts with current provider terms as written:
+  - Anthropic's Claude Code legal page: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, or Max plan credentials on behalf of their users… developers may not collect, store, or intermediate Claude.ai credentials or session tokens — sign-in to a Claude account must complete through Anthropic's own flow." Products using the Agent SDK "should use API key authentication". Enforcement began January 2026.
+  - **Narrow exception:** under the Commercial Terms, a platform may host the *unmodified* Claude Code binary ("in hosted sandboxes or other agent infrastructure") and an end user may sign in to it with their own subscription; the platform may not "pay for, resell, or intermediate" that usage. Pro/Max limits "assume ordinary, individual usage". Whether Rift's own agent loop may drive a user's hosted Claude Code session is not stated; Anthropic directs such questions to sales.
+  - OpenAI's "Sign in with ChatGPT" lets users spend their ChatGPT plan in partner apps; paid or hosted apps must join a waitlist.
+- **DEC-5** (charge for runtime and memory, not model usage) holds if users' own plans pay for the main agent; Rift still pays for onboarding and internal tasks.
+- **DEC-12** (Claude first; cheap OpenRouter model before a user is activated; users never pick a model; model layer swappable; no Bedrock) stays valid.
+- Current Claude API prices per million tokens (input/output): Opus 5.5 $4/$20, Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50; cache reads are ~5–10% of input price; minimum cacheable prompt 512 tokens ([platform-constraints §5](../research/platform-constraints.md)).
+- First-party inference location can be `global` or `us` only; no Singapore/India pinning.
+
+## Decision drivers
+
+1. Users' own plans pay for the main agent (DEC-2, DEC-5).
+2. Stay as close as possible to provider terms; know exactly where we are outside them.
+3. Quality for conversation and planning; speed for classification.
+4. Swap providers by configuration, not code (RIFT-22 acceptance).
+
+## Decision
+
+Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Harshith's design input on how users connect.
+
+1. **Primary path: user-connected provider account.**
+   - The backend generates the provider's own login link (Claude Code or Codex sign-in) and sends it in chat as a signed Rift link.
+   - The user completes sign-in on the provider's page. Credentials are held only inside that user's provider session and never enter Rift's database, logs or model context.
+   - The user's agent turns (`conversation`, `deep` roles) then run through that session.
+   - **Runtime designed in [ADR-0016](0016-agent-box-runtime.md)** (per-user box running the unmodified CLI, tools via Rift's MCP toolhost). Remaining TBD: where each session lives (likely a per-user sandbox running the *unmodified* CLI, which amends ADR-0004's "no per-tenant containers"); how Rift's tools are exposed to the session (likely an MCP server calling back into Rift with a scoped, short-lived token, so Google tokens still stay server-side); warm/cold session handling and latency targets; reconnect when a session expires.
+2. **Rift-owned keys stay for a few roles:**
+
+   | Role | Use | Runs on |
+   |---|---|---|
+   | `onboarding` | chat before the user connects an account (DEC-12) | cheap model via OpenRouter, Rift key |
+   | `fast` | routing, notification gate, memory extraction, auto-review | small model, Rift key (keeps background work off the user's plan) |
+| `automation` | routines and one-shot recipes (morning brief, first-run read of Google, weekly review) | user's connected plan in their box; **fallback** to the Rift-keyed small model when no plan is connected or the plan's limit is hit (Harshith, 2026-10-11) |
+   | `conversation`, `deep`, `vision` | the user's agent | user's connected Claude Code / Codex account; Rift-key fallback **TBD** (on/off, budget) |
+
+3. **Model router in `packages/models`** keeps roles, not providers, in code, so a user-connected session and an API-key provider are interchangeable behind one interface.
+3a. **Fallback budget (worst-case protection):** Rift-keyed fallback for a user whose plan is out or signed out is capped at **$1 per user per month** (configurable). After the cap Rift answers only with the onboarding model and asks the user to reconnect or upgrade their own plan. A global monthly cap stops all Rift-paid fallback at a set amount and alerts the team.
+4. **Prompt caching and metering:** cache-stable prompts as in the architecture; every call writes a `usage_event`. For user-connected sessions we record what the CLI reports and never show invented remaining-usage numbers (DEC-20).
+5. **Data handling:** no-training / zero-retention settings on Rift keys; consent notices say the user's own provider account processes their agent's requests.
+
+## Consequences
+
+- Positive: users' plans carry most model cost (DEC-5 holds); Claude or Codex as each user prefers.
+- Negative / accepted risks (need founders' sign-off, Q1):
+  - **Claude:** Anthropic forbids routing requests through users' Free/Pro/Max credentials and collecting, storing or intermediating Claude.ai tokens; Agent SDK products "should use API key authentication". The exception covers hosting the unmodified Claude Code binary that a user signs in to through Anthropic's own flow, without Rift paying for, reselling or intermediating usage. Rift's agent driving that session is not covered by the published text; Anthropic says to contact sales. Enforcement may come "without prior notice".
+  - **Codex/ChatGPT:** Codex docs point programmatic use to API keys; OpenAI's sanctioned route for hosted apps (Sign in with ChatGPT) requires waitlist approval.
+  - Pro/Max limits "assume ordinary, individual usage"; an always-on agent may hit limits or be flagged.
+  - Per-user sessions bring back per-user compute and cold-start latency (the problem measured with OpenClaw).
+- Follow-ups: ADR-0016 (box runtime, done as Proposed) and its substrate spike; founders sign off on terms risk (Q1); apply to OpenAI's Sign in with ChatGPT and ask Anthropic in writing, to reduce the risk over time.
+
+## Validation
+
+- Cost per weekly active user and cache hit rate on the ops dashboard.
+- Eval suite per role before switching any default model.
+
+## References
+
+- [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) · [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+- [OpenAI Sign in with ChatGPT](https://developers.openai.com/siwc/quickstart)
+- [Vercel AI SDK](https://github.com/vercel/ai) · [OpenRouter AI SDK provider](https://github.com/OpenRouterTeam/ai-sdk-provider) (Apache-2.0)

@@ -1,0 +1,38 @@
+# ADR-0011: Build the portal on Next.js 16.4 App Router with Cache Components, a data access layer, and Better Auth
+
+- **Status:** Proposed
+- **Date:** 2026-10-11
+- **Deciders:** Harshith
+- **Notion record:** to be logged; respects DEC-3 (no dashboard screen without a written job)
+- **Related:** RIFT-25 (Google sign-in), RIFT-43 (connections), RIFT-44 (routines), PRD §6.8
+
+## Context
+
+Verified 2026-10-11: Next.js 16.4.0 is current stable with React 19.3; Turbopack is the default bundler; `proxy.ts` replaces `middleware.ts` and should do optimistic cookie checks only; Cache Components (`"use cache"`) is recommended for every app and becomes the default in Next 17; data fetching is dynamic by default. The official auth guide recommends an auth library, Server Actions for forms, cookie sessions, and authorisation centralised in a server-only Data Access Layer (DAL). Self-hosting via Docker/Node supports every feature; multi-instance hosting needs a shared cache handler, a fixed `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, and a `deploymentId`. Next.js ships version-matched docs in `node_modules/next/dist/docs/` and manages an `AGENTS.md` block for coding agents.
+
+## Decision
+
+- **Framework:** Next.js 16.4, App Router only, React Server Components by default, `"use client"` only at interactive leaves. `cacheComponents: true` with `partialPrefetching: true`.
+- **Caching rule:** nothing user-scoped is cached with `"use cache"` unless the cache key includes the user id and the data is not sensitive; per-user pages are dynamic. Static marketing/legal pages are cached.
+- **Auth:** Better Auth (MIT) with:
+  - **WhatsApp magic link:** the user asks Rift "open my portal" (or taps a link Rift sends in an existing conversation); the link carries a single-use, 10-minute token bound to the user.
+  - **Google sign-in** (RIFT-25) is also the default **sign-up** (ADR-0015 §2a): one consent for sign-in plus Calendar and Gmail scopes (ADR-0009 §2), `access_type=offline`. The refresh token from that flow is stored only as an envelope-encrypted `connected_account` (ADR-0007), never in the auth library's own account table. For a WhatsApp-first user, Google sign-in links to the same user only after phone ownership is proven.
+  - **Passkeys (WebAuthn)** registered on the first portal visit, so the portal (and web-chat fallback) stays reachable if WhatsApp is unavailable (ADR-0002 §5). Every active user must hold at least one non-WhatsApp sign-in method: passkey or Google; a recovery email is optional and verified by link.
+  - Cookie sessions (httpOnly, Secure, SameSite=Lax), rotation, server-side revocation.
+- **Authorisation:** `proxy.ts` does optimistic session-cookie checks and redirects only. All authorisation lives in `packages/db` DAL functions marked `import "server-only"`, which set `app.user_id` for RLS. Every Server Action re-validates the session and input (zod) because Server Actions are public endpoints. React Taint APIs on token-bearing objects.
+- **UI:** Tailwind CSS v4 + shadcn/ui in `packages/ui`; accessible by default (WCAG 2.2 AA); designed mobile-first at 360 px width (users arrive from WhatsApp on phones).
+- **Web chat:** the same agent via the `web` channel adapter; streamed with the AI SDK UI hooks; messages persisted like any channel.
+- **Webhooks and callbacks** (`/api/hooks/gmail`, `/api/hooks/calendar`, `/api/oauth/google/callback`) are Route Handlers that verify, persist and enqueue via the DBOS client — no business logic inline.
+- **Self-hosting:** Docker on ECS Fargate (ADR-0012) with `output: "standalone"`, shared cache handler when >1 instance, fixed Server Actions key, `deploymentId` from the image tag.
+- **Agent guidance:** keep Next.js's managed `AGENTS.md` block; coding agents read `node_modules/next/dist/docs/` before writing Next.js code.
+
+## Consequences
+
+- Positive: follows current official guidance; small client bundles; clear security boundary (DAL + RLS).
+- Negative: Cache Components is new; team must learn its rules. Mitigated by the default-dynamic posture.
+
+## References
+
+- [platform-constraints.md §1](../research/platform-constraints.md)
+- [Next.js 16.4](https://nextjs.org/blog/next-16-4) · [Authentication guide](https://nextjs.org/docs/app/guides/authentication) · [Data security](https://nextjs.org/docs/app/guides/data-security) · [Self-hosting](https://nextjs.org/docs/app/guides/self-hosting) · [AI agents guide](https://nextjs.org/docs/app/guides/ai-agents)
+- [Better Auth](https://github.com/better-auth/better-auth) (MIT)

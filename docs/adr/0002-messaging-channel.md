@@ -1,0 +1,78 @@
+# ADR-0002: Run WhatsApp on a Rift-owned number via Baileys, behind a channel adapter, with web chat as fallback
+
+- **Status:** Accepted (technical) — founders' risk sign-off pending ([Q6](../open-questions.md))
+- **Date:** 2026-10-11
+- **Deciders:** Harshith (tech lead), 2026-10-11. Under the SOP, risk calls go to both founders; their sign-off on the ToS risk is still open.
+- **Notion record:** to be logged; amends DEC-11 (one Rift number), relates to DEC-16 (personal WhatsApp linking)
+- **Related:** RIFT-2 (reply-first), RIFT-5 (Baileys hygiene), RIFT-14 (number warming), RIFT-30 (personal linking spike), RIFT-38 (groups), RIFT-47 (ban-risk check)
+
+## Context
+
+WhatsApp is the main daily surface (Product direction, DEC-11). Research on 2026-10-11 found:
+
+- **Official route is closed for our use case.** Meta Terms for WhatsApp Business Platform §4.7 (current text dated 2026-09-23) prohibit "general-purpose artificial intelligence assistants" when they are "the primary (rather than incidental or ancillary) functionality". Exceptions exist only where Meta is legally required to allow them (EU/EEA, Brazil, Italy at times). Singapore (+65) and India (+91) are not exempt. OpenAI, Perplexity and Microsoft left; Poke moved to Telegram outside the EU; Zapia moved to its own app.
+- **Official route also cannot do what families need.** Proactive messages after 24 h need paid templates; the Groups API caps groups at 8 participants, needs an Official Business Account, and has no interactive messages; Town's own docs say it cannot brief proactively or work in groups.
+- **Unofficial route breaches the consumer terms.** WhatsApp's ToS bars "auto-messaging", "non-personal use… unless otherwise authorized" and automated access; the Help Center says unofficial clients can be temporarily or permanently banned. A ban of the shared Rift number takes every user offline.
+- The previous Rift build used Baileys; Notion records ban-hygiene fixes still owed (RIFT-5).
+
+## Decision drivers
+
+1. Get live with real users on WhatsApp now (founder decision 2026-10-11).
+2. Contain the blast radius of a ban or policy change.
+3. Keep the product's core (memory, routines, approvals) independent of any one channel.
+4. Reliability of proactive messages (briefs, reminders).
+
+## Options considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Baileys on Rift-owned number(s) + fallback channel** | Matches product (WhatsApp-first, proactive, groups later); no per-message fees; proven by prior build | Breaches WhatsApp ToS; ban takes the number down; protocol can break without notice |
+| B. Own app/PWA or Telegram as home, user's own WhatsApp only as a linked connector (Zapia model) | Lower blast radius; Telegram Bot API is official | WhatsApp stops being the daily surface; higher onboarding friction for a 45-year-old |
+| C. Official Cloud API via a BSP | Official, stable | Prohibited by §4.7 for SG/IN; templates outside 24 h; no useful groups; per-message cost |
+
+## Decision
+
+**Option A**, with the safeguards below, for the invite-only closed beta. Harshith accepted it technically on 2026-10-11; the founders' explicit sign-off on the WhatsApp ToS risk is tracked as Q6.
+
+1. **Channel adapter boundary.** All channels implement one `ChannelAdapter` interface (inbound normalisation, `render(Message)`, delivery status). Nothing outside `packages/channels` imports Baileys.
+2. **Gateway service.** Baileys runs in a dedicated `gateway` service. Exactly one socket owner per number (Postgres advisory-lock lease; stop-before-start deploys). Auth state is stored encrypted in Postgres, not on disk.
+3. **Ban hygiene (non-negotiable):**
+   - Reply-first: never initiate a chat with an identity that has not messaged Rift (RIFT-2).
+   - `markOnlineOnConnect: false`; no presence heartbeats; no unsolicited welcome messages (RIFT-5).
+   - Per-number outbound rate limits with jitter; proactive volume capped per user per day (notification gate).
+   - Warm-up schedule for every new number before it carries users (RIFT-14, RIFT-47).
+4. **One shared number for v1 (Harshith, 2026-10-11).** The team has bought one number; it is linked to Baileys and every user's agent talks through it. No standby and no sharding yet. The data model still records `channel_identity.shard` so a second number can be added later without migration. Add a warmed standby and shards when the user count or ban risk justifies a second SIM.
+5. **Fallback from day one — reachable without WhatsApp.** Web chat in the portal is a first-class channel with the same agent and memory. Telegram (official Bot API) is the next adapter (P1). A fallback is useless if the user can only log in through WhatsApp, so:
+   - **Recovery path collected during onboarding:** on the first portal visit the user registers a passkey (WebAuthn) or links Google sign-in, and may add a recovery email (ADR-0011, ADR-0015). Onboarding is not "complete" until one recovery method exists.
+   - **Ban response:** affected users are told through the portal (banner on next visit) and, where given, the recovery email.
+   - **If the one number is banned (v1, no standby):** everyone continues in web chat (portal) via their non-WhatsApp sign-in; the team gets a new number, warms it, and users move with a user-initiated message ("message the new Rift number with code X"). A new number never messages users first — that would break reply-first and get it banned too.
+6. **Interactive UI degrades gracefully.** Choices render as numbered options accepting free text; buttons are an enhancement only.
+7. **Groups via the Rift number (no personal linking needed).** The Rift number is itself a WhatsApp account and can be added to an existing family group as a member (RIFT-38; groups ON in v1 per the 6 Oct decisions). Reply-first in groups means:
+   - Rift joins only after the person who added it confirms privately in their 1:1 chat with Rift; otherwise it leaves.
+   - It never posts first into a group and never posts proactively into a group in v1; it replies only when mentioned or replied to.
+   - Anything it would post is an outward action (ADR-0010): the requesting member approves it in private first.
+   - Group memory holds only what the group said; members' private memory is never used in a group reply.
+   - Third parties (e.g. a driver) can be reached through a group they are already in with the parents and Rift (one option for RIFT-31).
+   - **Context and trust:** each participant's messages are kept as a separate transcript; a group turn runs at the **lowest trust level present** in the group (open-instinct pattern), so one member's private context or permissions never leak to others.
+   - **Who answers:** the mentioning member's own box if they are a connected Rift user, otherwise the Rift-keyed model; in both cases with group-only context and no private memory (ADR-0016 §4.7).
+8. **Personal WhatsApp linking (DEC-16)** — reading the user's *own* selected chats and groups and sending approved replies from their own number — uses the same gateway code but is **phase 2 (M5)**, behind a flag, after the RIFT-30 spike and explicit informed consent that names the ban risk to the user's own account.
+
+We will **not** use the WhatsApp Cloud API for the general assistant while §4.7 applies to +65/+91, and we will **not** send bulk or marketing messages from the Rift number.
+
+## Consequences
+
+- Positive: fastest path to live users; proactive messages and (later) groups are possible; channel can be swapped without touching the agent.
+- Negative / accepted risks: a ban can take a shard offline; WhatsApp protocol changes can break Baileys (v7 is still a release candidate); Rift is knowingly outside WhatsApp's terms.
+- Follow-ups: ban-risk and load check before wave 1 (RIFT-47, Harshith); legal read on §4.7 and ToS exposure (founders); monitor WhatsApp "3P Agents" beta (terms dated 2026-08-25) as a possible official route; whatsmeow (MPL-2.0, Go) sidecar as the fallback library if Baileys proves unstable.
+
+## Validation
+
+- Weekly: session disconnects, send failures, block/report signals per number.
+- Revisit if: a number is banned twice in 30 days; Meta opens 3P Agents or §4.7 carve-outs to SG/IN; beta exceeds ~300 users.
+
+## References
+
+- [platform-constraints.md §2–3](../research/platform-constraints.md)
+- [oss-landscape.md §0, §2.1](../research/oss-landscape.md)
+- [competitors.md](../research/competitors.md) (Town, Poke, Zapia, Pally)
+- [Baileys](https://github.com/WhiskeySockets/Baileys) (MIT) · OpenClaw `extensions/whatsapp` (MIT) for reconnect/pairing patterns

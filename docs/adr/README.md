@@ -1,0 +1,52 @@
+# Architecture Decision Records
+
+ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions Log** stays canonical for *what* was decided and *who* decided ([ADR-0001](0001-record-architecture-decisions.md)). New ADR: copy [0000-template.md](0000-template.md), take the next number, open a PR.
+
+| ADR | Decision | Status | Notion |
+|---|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record technical decisions as ADRs linked to the Decisions Log | Accepted 2026-10-11 | to log |
+| [0002](0002-messaging-channel.md) | WhatsApp on a Rift-owned number via Baileys, behind a channel adapter, web chat fallback; groups via the Rift number | Accepted (technical) 2026-10-11 — founders' risk sign-off pending | amends DEC-11 |
+| [0003](0003-monorepo-and-stack.md) | TypeScript monorepo (pnpm + Turborepo), Node 26 LTS | Proposed | DEC-8 (this repo) |
+| [0004](0004-agent-runtime.md) | Own thin agent harness in a stateless worker; no OpenClaw; no per-tenant containers in the control plane | Proposed — amended by 0016 | RIFT-24 |
+| [0005](0005-model-access-and-routing.md) | Users' own connected Claude Code / Codex accounts run their agent; Rift keys for onboarding and internal tasks | Proposed — runtime design and founders' terms sign-off pending | DEC-2, 5, 12 |
+| [0006](0006-durable-execution.md) | DBOS Transact for workflows, queues, per-user schedules | Proposed | — |
+| [0007](0007-data-platform.md) | RDS Postgres + pgvector + Drizzle + RLS; KMS envelope encryption; S3 | Proposed | — |
+| [0008](0008-memory-architecture.md) | Layered, sourced, bi-temporal memory on Postgres | Proposed | DEC-18 |
+| [0009](0009-google-integration.md) | Direct Google integration, multi-account, push + reconciliation; start verification | Proposed | DEC-9, 13, 16 |
+| [0010](0010-action-policy-and-approvals.md) | Permissions: default matrix, scoped standing grants, routine pre-authorisation; taint, auto-review and code-decided consent never relax | Proposed — revised 2026-10-11; Shaurya to log new DEC (Q22) | DEC-17 |
+| [0011](0011-portal-web-app.md) | Next.js 16.4 portal: Cache Components, DAL, Better Auth | Proposed | DEC-3 |
+| [0012](0012-hosting-and-environments.md) | AWS ECS Fargate, ap-southeast-1, CDK | Proposed — depends on DEC-6 | DEC-6 |
+| [0013](0013-observability-and-evals.md) | OpenTelemetry from day one; every bug becomes an eval | Proposed | — |
+| [0014](0014-voice-and-media-pipeline.md) | Media sub-workflow behind provider interfaces; STT by bake-off | Proposed | — |
+| [0015](0015-identity-and-onboarding-linkage.md) | Identity by user-initiated messages; single-use codes and links | Proposed | DEC-1 |
+| [0016](0016-agent-box-runtime.md) | Per-user box: unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace; tools only via Rift's MCP toolhost | Proposed — self-hosted Firecracker chosen; spike + founders' terms sign-off pending | DEC-2 |
+| [0017](0017-vault.md) | Vault: Rift can use a secret but never read it; separate vault service and KMS key; gateway redacts pasted secrets; no stored cards in v1 | Proposed — v1 scope chosen; Shaurya's 4 product calls pending | RIFT-4 (partly reversed) |
+| [0019](0019-app-connectors.md) | Composio for third-party apps, called only from the toolhost; Google stays direct; Pro + Zero Data Retention | Proposed | DEC-9 |
+| [0018](0018-agent-browser.md) | Agent browser in a separate per-task micro-VM via the toolhost; code fills secrets; redaction everywhere | Proposed — amends 0004 | — |
+
+## How the ADRs fit together
+
+```mermaid
+flowchart LR
+    A2["0002 Channel"] --> A4["0004 Agent runtime"]
+    A15["0015 Identity"] --> A2
+    A4 --> A5["0005 Models"]
+    A4 --> A6["0006 Durable execution"]
+    A4 --> A10["0010 Action policy"]
+    A6 --> A7["0007 Data platform"]
+    A8["0008 Memory"] --> A7
+    A9["0009 Google"] --> A7
+    A9 --> A10
+    A14["0014 Media"] --> A5
+    A11["0011 Portal"] --> A7
+    A12["0012 Hosting"] --> A7
+    A13["0013 Observability & evals"] -.-> A4
+    A16["0016 Agent box runtime"] --> A4
+    A5 --> A16
+    A16 --> A10
+    A17["0017 Vault"] --> A18["0018 Agent browser"]
+    A18 --> A16
+    A17 --> A7
+    A18 --> A10
+    A3["0003 Monorepo & stack"] -.-> A11
+```

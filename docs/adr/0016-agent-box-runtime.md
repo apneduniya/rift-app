@@ -1,0 +1,261 @@
+# ADR-0016: Run each user's agent in a per-user "box" — unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace
+
+- **Status:** Proposed — **v1 runs boxes on Maritime** (managed Firecracker) to fit the ~$60/month budget; the self-hosted fleet in §7 is the later target (Harshith, 2026-10-11); provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
+- **Date:** 2026-10-11
+- **Deciders:** Harshith
+- **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged
+- **Related:** ADR-0004 (amended by this ADR), ADR-0005, ADR-0006, ADR-0010; reference designs [Maritime](https://maritime.sh/docs/how-it-works) and [Cantelop](https://cantelop.com/guides/claude-code)
+
+## Context
+
+Harshith decided (2026-10-11) that each user connects their own Claude Code or Codex account through a login link Rift generates, and Rift runs that user's agent on it (ADR-0005). That requires running the **provider's own CLI** per user, signed in as that user, which ADR-0004's "no per-tenant containers" rule did not anticipate.
+
+What the market does (verified 2026-10-11):
+
+| | Maritime | Cantelop |
+|---|---|---|
+| Unit | One long-lived Firecracker micro-VM per agent/user with a persistent `/data` disk | Ephemeral Firecracker sandbox per **Session**, durable per-user **Workspace** on NFS |
+| Idle | Snapshot and sleep; wake in ~1.1–1.4 s | Sandbox released after work; warm pool, ~250 ms start; `keepAliveSeconds` |
+| Claude Code | Agent SDK template with `ANTHROPIC_API_KEY` | **Unmodified binary**, user runs `claude auth login`, credentials in `/workspace/.claude` via `CLAUDE_CONFIG_DIR`; app never reads or exports them |
+| Codex | `codex login --device-auth`; sign-in stored under `/data/.codex` | Supported |
+| Contract | `GET /health`, `POST /chat` (30 s reply budget), `GET /schedules` (platform wakes VM for timers) | Sessions with queue / steer / cancel; MCP servers for tools; `auth.required` event |
+| Isolation | VM per agent, encrypted env vars | Firecracker jailer, non-root VMM, per-VM chroot and cgroups, host firewall egress policy, no public ingress, sandbox state destroyed after use |
+| Crash rule | — | A turn interrupted by sandbox loss is marked `interrupted` and **not replayed**, because tools may have run |
+
+Anthropic's terms allow a platform to host the **unmodified** Claude Code binary that an end user signs into **through Anthropic's own flow**, provided the platform accepts the Commercial Terms, does not modify the binary or disable its auth methods, and does not "pay for, resell, or intermediate" usage, and never collects, stores or forwards the user's Claude tokens itself. Whether Rift's own orchestration driving that session is covered is not stated (founders' sign-off, Q1).
+
+The lecture's warning applies: do not put the only copy of the agent's state on a VM you cannot rebuild. Durable state must live outside the sandbox.
+
+Firecracker needs KVM. Since Feb 2026, EC2 supports nested virtualization on virtual instances (C8i, M8i, R8i and others, all commercial regions), so self-hosting no longer requires `.metal` instances.
+
+## Decision drivers
+
+1. Run the provider CLI exactly as shipped, signed in by the user through the provider's own flow; Rift never touches those credentials.
+2. Strong isolation: a box runs a powerful agent next to one user's data only.
+3. Rift's guarantees survive the move: approvals, visible memory, reply-first channels, credentials (Google) server-side.
+4. Fast enough to feel like chat (p50 first reply < 6 s including wake).
+5. Cost near zero for idle users.
+6. Own the data region (Singapore) and the box layer; keep a managed fallback behind the same interface.
+
+## Decision
+
+### 1. Shape: control plane + boxes
+
+```mermaid
+flowchart LR
+    subgraph CP["Rift control plane (AWS ap-southeast-1)"]
+        WK["worker (DBOS)<br/>triggers · turns · approvals · schedules"]
+        BM["box manager<br/>provision · wake · route · reap"]
+        TH["toolhost<br/>Rift MCP server"]
+        PG[("Postgres<br/>memory · messages · approvals")]
+    end
+    subgraph SUB["Box substrate (Firecracker micro-VMs)"]
+        subgraph BOX["Box (ephemeral sandbox, one per active user)"]
+            BA["box agent<br/>(tiny HTTP server)"]
+            CLI["unmodified Claude Code<br/>or Codex CLI"]
+        end
+        WS[("Durable workspace (per user)<br/>provider sign-in · CLI sessions<br/>· mirrored profile files")]
+    end
+    PROV["Anthropic / OpenAI<br/>(user's own plan)"]
+
+    WK --> BM --> BA
+    BA --> CLI
+    CLI --> PROV
+    CLI -- "MCP over HTTPS<br/>scoped turn token" --> TH
+    TH --> PG
+    BOX --- WS
+```
+
+- **Box** = an ephemeral Firecracker micro-VM running the **box agent** and the provider CLI. Disposable: rebuilt from the image at any time.
+- **Workspace** = the user's durable storage, mounted into whichever box is active: provider sign-in state (`CLAUDE_CONFIG_DIR=/workspace/.claude`, `CODEX_HOME=/workspace/.codex`), CLI session transcripts, and read-only mirrored files Rift writes (core profile, skills). It is never shared between users and never read by Rift code outside the box.
+- **Rift's system of record stays in Postgres** (memory facts, messages, approvals, routines). The workspace holds only what the CLI needs; losing it costs the user a re-login and CLI session history, nothing else.
+- **Box manager** (in the worker service) provisions one workspace per user, wakes a box on demand, routes turns, keeps a box warm for a short idle window, and reaps it.
+- **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act: `send_to_user`, `memory_search/write/forget`, `calendar_*`, `mail_*`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`. Google tokens and all policy live here.
+
+### 2. Box contract (Rift's, modelled on Maritime/Cantelop)
+
+| Endpoint (box agent) | Purpose |
+|---|---|
+| `GET /health` | liveness; no side effects |
+| `POST /auth/start {provider}` | run the CLI's own sign-in (`claude auth login` per Cantelop's guide; `codex login --device-auth` per Maritime's docs — verify in spike); return the provider's URL (and one-time code for Codex) |
+| `POST /auth/code {code}` | Claude only: pass the code the user copied from Anthropic's page to the CLI's stdin |
+| `GET /auth/status` | run `claude auth status` / `codex login status`; returns signed-in yes/no and plan type, **never tokens** |
+| `POST /turn {turnId, prompt, mode: queue/steer}` | run one headless CLI turn (Claude Code print mode with streamed JSON output and session resume; `codex exec` with JSON events and resume) with Rift's system prompt, MCP config and tool allowlist; stream events. Exact flags verified in the spike |
+| `POST /cancel {turnId}` | stop the running turn |
+
+The box agent never reads, logs or returns provider credential files.
+
+### 3. Connecting the user's plan
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User (WhatsApp)
+    participant WK as worker
+    participant BM as box manager
+    participant BX as box (CLI)
+    participant WEB as Rift link page
+    participant P as Anthropic / OpenAI
+
+    U->>WK: picks "Connect Claude" (or Codex)
+    WK->>BM: ensure workspace + box for user
+    BM->>BX: POST /auth/start {claude}
+    BX-->>BM: provider sign-in URL (+ code for Codex)
+    WK->>U: one signed Rift link
+    U->>WEB: open link
+    WEB->>U: "Sign in on Claude's page" button (+ Codex code to type)
+    U->>P: signs in on the provider's own page
+    alt Claude
+        P-->>U: shows a one-time code
+        U->>WEB: pastes code
+        WEB->>BM: code (not stored)
+        BM->>BX: POST /auth/code
+    end
+    BX->>BX: CLI stores sign-in in /workspace (Rift never reads it)
+    BM->>BX: GET /auth/status
+    BX-->>WK: signed in, plan type
+    WK->>U: "Connected. I'll use your Claude plan from now on."
+```
+
+Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). If a session later reports signed-out (`auth.required`), Rift pauses that user's box turns, answers on the onboarding model, and sends one reconnect link.
+
+### 4. A turn through the box
+
+1. A trigger (message, routine, event) starts a DBOS turn workflow in the control plane, as before (batching, priority, notification gate unchanged).
+2. The workflow assembles the **turn prompt** (turn context, retrieved memories, fenced untrusted content) and ensures the box is up (warm, or wake/start ≤ ~1.5 s).
+3. Stable context lives in the workspace and stays cache-friendly: Rift writes `CLAUDE.md` / `AGENTS.md` (system rules, core profile, skills index) into the workspace only when they change.
+4. The box runs one CLI turn with a **short-lived turn token** (user id, turn id, allowed tool tiers, 10-minute TTL) in its MCP config. Every tool call goes to the toolhost, which enforces RLS, the action policy (ADR-0010) and idempotency; outward actions only create approval cards.
+5. The CLI's final answer is delivered only through `send_to_user`; free text outside the tool is ignored.
+6. **No replay of box turns.** DBOS re-runs an incomplete step on recovery, so the turn workflow uses two steps: step A records `dispatched` (turn id, box id) and completes; step B calls the box. On recovery, a turn that is `dispatched` but not `completed` is marked `interrupted`, the box is never called again for it, and the user gets a short note; queued work continues. Toolhost calls are idempotent by (turn id, tool call id), so a duplicate call from a retried CLI step does nothing twice.
+7. **Groups.** A mention in a family group (ADR-0002 §7) runs in the **mentioning member's** box if they are an active Rift user with a connected plan, with **group-scoped context only** (group memory and the group's messages; never that member's private memory). If the member is not a Rift user or has no connected plan, Rift answers on the Rift-keyed model with the same group-only context and no outward tools, or stays silent if the request needs tools.
+
+### 5. CLI configuration (inside the box)
+
+- Claude Code: built-in tools limited to workspace file tools (`Read`, `Glob`, `Grep`, plus `Write`/`Edit` only under `/workspace/notes`); **no `Bash`, no `WebFetch`/`WebSearch`** (web goes through the toolhost's `web_search`); `allowedTools` explicit, no blanket bypass; Claude Code's skill tool allowed so Rift's `skills/<name>/SKILL.md` playbooks (format as in open-instinct) load natively; MCP server `rift` only; `maxTurns` bounded.
+- Codex: equivalent: workspace-only sandbox profile, network off except the MCP endpoint, tools via MCP.
+- Model: the user's plan default, overridable per role by Rift config where the plan allows.
+
+### 6. Isolation (the five boundaries)
+
+| Boundary | Rule |
+|---|---|
+| Compute | One Firecracker micro-VM per active user; never shared across users |
+| Host | Firecracker jailer: non-root VMM, per-VM chroot, cgroups |
+| Network | Default-deny egress; allow only the provider API endpoints, the provider auth endpoints, and Rift's toolhost; no inbound except from the box manager |
+| Resources | Per-box vCPU/RAM caps; per-user turn rate and wall-clock limits |
+| Lifecycle | Box state destroyed after use; only the workspace persists; warm pool boxes are fresh, never recycled |
+
+### 6a. v1 substrate: Maritime (decided 2026-10-11, budget)
+
+A self-hosted fleet needs nested-virtualisation instances (cheapest in Singapore: m7i.xlarge, $184/month), which does not fit v1's budget. v1 runs the same box image on **Maritime** behind the same box-manager interface ([cost-model.md](../engineering/cost-model.md)):
+
+- Each Rift user = one Maritime machine (`provision({ externalId: rift_user_id })`), its persistent `/data` volume = the user's workspace (provider sign-in, CLI sessions, Rift-written context files). Machines sleep when idle (free) and wake in ~1 s.
+- The box image is our own container (custom framework): box agent + pinned, unmodified Claude Code and Codex CLIs, implementing Maritime's `/health` + `/chat` contract in front of our box contract (§2). Maritime's LLM proxy is **not** used; the CLIs talk to Anthropic/OpenAI with the user's own sign-in.
+- Browser VMs (ADR-0018) are separate Maritime machines created per task and deleted afterwards.
+- Schedules stay in Rift's control plane; Maritime only wakes machines on our calls.
+- The toolhost is reachable from Maritime over the public internet behind Cloudflare, with turn-token auth on every call (ADR-0012).
+- **Concurrency cap (worst-case protection):** the box manager never runs more boxes awake than the plan allows (Starter 5, Growth 25). Extra turns wait in the per-user DBOS queue (priority to user messages) or get a short reply from the fast model ("one moment…"); plans are upgraded by a person, never automatically.
+- **Open:** Maritime's hosting region (likely outside Singapore) and DPA — disclose as a sub-processor (Q25).
+- **Move to §7** when concurrency or data-region needs justify ~$150+/month more, or Maritime pricing changes.
+
+### 7. Substrate (later): self-hosted Firecracker on AWS in Singapore
+
+Harshith chose to build Rift's own micro-VM layer now rather than rent one. The **box manager interface** (`provision`, `wake`, `turn`, `cancel`, `auth*`, `release`, `destroy`, `usage`) stays a Rift-owned abstraction, so a managed provider (Cantelop, E2B, Maritime) remains a fallback if the build slips.
+
+```mermaid
+flowchart TB
+    subgraph VPC["rift-prod VPC · ap-southeast-1"]
+        subgraph CPL["Control plane (ECS)"]
+            BM["box manager<br/>(in worker)"]
+            TH["toolhost<br/>(internal ALB)"]
+        end
+        PG[("Postgres<br/>hosts · leases · workspace index")]
+        S3W[("S3 workspaces<br/>SSE-KMS, per-user key context")]
+        subgraph ASG["Box host fleet: EC2 C8i/M8i with nested virtualization (private subnets)"]
+            subgraph H1["Box host"]
+                BD["boxd (host daemon)<br/>jailer + Firecracker API"]
+                EP["egress proxy<br/>SNI allowlist"]
+                NV[("local NVMe<br/>workspace cache")]
+                subgraph VM1["micro-VM (user A)"]
+                    BA1["box agent (vsock)"]
+                    CLI1["Claude Code / Codex"]
+                end
+                subgraph POOL["warm pool<br/>fresh VMs, placeholder drive"]
+                    VP["…"]
+                end
+            end
+        end
+    end
+    PROV["Anthropic / OpenAI APIs"]
+
+    BM -- "mTLS: start · assign · turn · release" --> BD
+    BD -- "vsock" --> BA1
+    BD --- NV
+    NV <--> S3W
+    BM <--> PG
+    CLI1 -- "HTTPS via proxy" --> EP
+    EP --> PROV
+    EP --> TH
+```
+
+**Hosts**
+- EC2 Auto Scaling group of nested-virtualization instances (C8i/M8i/R8i; supported in all commercial regions since 2026-02) in private subnets of `rift-prod`. AWS recommends bare metal for latency-sensitive nested workloads, so the spike measures both nested (`m8i.4xlarge`) and `.metal`; pick by cost per active box at the latency target.
+- Immutable host image (EC2 Image Builder): pinned Firecracker + jailer, guest kernel, box rootfs (box agent + pinned, unmodified Claude Code and Codex CLIs), `boxd`, egress proxy. No SSH; access via SSM only; IMDSv2 with hop limit 1.
+- Hosts are cattle: a host is drained and replaced for every image update; boxes are ephemeral, so nothing is lost.
+
+**boxd (host daemon, TypeScript)**
+- Talks to the box manager over mTLS; launches each VM through the **jailer** (unique non-root UID/GID, chroot, cgroup v2 CPU/memory/pids limits, seccomp defaults, cgroups v2 required for fast restore).
+- Talks to the box agent over **vsock** only — the guest exposes no network ports.
+- Reports capacity and health; the box manager places users by free capacity and **workspace affinity** (prefer the host that already caches the user's workspace).
+
+**Workspaces**
+- One sparse ext4 image per user (cap 2 GB), cached on host NVMe; the durable copy is in S3 (SSE-KMS, encryption context = user id), written after each completed turn batch (debounced) and on release; host loss costs at most the last few minutes of CLI transcripts, never Rift state.
+- Single writer: a Postgres lease (`box_lease`: user, host, vm, state, expires) guarantees one active box per user.
+- Rift application code never opens a workspace image; only `boxd` moves it as an opaque blob.
+
+**Warm start**
+- Each host keeps a pool of **freshly booted** VMs (box agent idle, CLIs loaded) with a placeholder workspace drive. Assigning a user: fetch/decrypt the workspace image to NVMe if not cached → `PATCH /drives` to the user's image (Firecracker's supported placeholder pattern, before the guest mounts it) → box agent mounts `/workspace` → ready. Target ≤ 1.5 s from assign to ready when cached.
+- Pool VMs are never reused after a user; released VMs are destroyed.
+- Cloning one memory snapshot into many VMs is **not** used until snapshot uniqueness (RNG/VMGenID) is handled per Firecracker's guidance; a per-user snapshot (pause → snapshot → resume later) is a later optimisation for faster wake.
+
+**Network**
+- Each VM gets a tap device; host nftables default-deny; the only reachable address is the host's egress proxy (and nothing in the VPC, no IMDS).
+- The egress proxy allows HTTPS by SNI to an explicit list: the Anthropic and OpenAI API and sign-in hosts the CLIs need (exact list from the spike) and the toolhost's internal hostname. Everything else is refused and logged.
+- Because boxes run inside the VPC, the **toolhost stays internal** (internal ALB), not public.
+
+**Capacity (beta sizing, to confirm in the spike)**
+- Box default 1 vCPU / 1.5 GB RAM (measure CLI memory). One 16 vCPU / 64 GB host ≈ 30 concurrently active boxes with headroom; boxes released after 10 idle minutes. Beta (≤100 users) ≈ 2 hosts + 1 spare across two AZs.
+
+**Schedules stay in the control plane** (DBOS), never inside a box; routines that need the box pre-assign one ~10 s before.
+
+**Build plan for the self-hosted fleet (later; owner: Harshith)**
+1. Spike (1 week): one host, jailer + Firecracker + vsock + egress proxy; Claude Code and Codex sign-in inside a VM; measure boot, assign, first-token latency and memory.
+2. `boxd` + box agent + workspace sync + leases; isolation and chaos tests.
+3. Fleet (ASG, image pipeline, draining), observability, runbook.
+4. Fallback trigger: if steps 1–2 miss the exit criteria by the end of M1, run the same box image on a managed provider behind the same interface.
+
+## Consequences
+
+- Positive: users' plans pay for the main agent; Claude or Codex per user; the CLI is untouched; Rift's safety model is enforced in the toolhost, where the model cannot bypass it; boxes are disposable, so OS patches and image upgrades never lose data.
+- Negative / accepted risks:
+  - Provider-terms risk for Rift orchestrating the hosted CLI (Q1).
+  - Plan limits ("ordinary, individual usage"): heavy proactive use may hit limits; Rift must show the plan's own limit messages honestly and decide on fallback (Q1, Q2).
+  - Latency: wake + CLI start + model. Mitigated by warm idle window (default 10 min after a message), pre-wake on WhatsApp "typing…" and before routines, and lightweight answers (`fast` role) for trivial acks.
+  - Cost of boxes is now per active user; idle users cost ~0.
+  - **Google data (Q17, risk accepted by Harshith 2026-10-11):** Gmail- and Calendar-derived content may enter boxes. Consumer Claude and ChatGPT/Codex plans train on content by default, and Google's User Data Policy forbids transferring Google user data (including derived data) to train AI models beyond that user's own. Mitigations: the connect flow asks the user to turn off training on their plan and shows how; consent text discloses it; the toolhost returns only what a task needs (no bulk mailbox dumps). Residual risk: Google's verification/CASA review may object, or Gmail access may be revoked. Founders' sign-off is part of Q1/Q6-style risk acceptance.
+  - Personal data in turn prompts stays in Rift's Singapore region on the box side, but reaches the user's own model provider; disclose in consent.
+  - Operating cost: Rift now runs a VM fleet (images, patching, capacity, on-call) — the price of owning the region and the layer.
+- **Amends ADR-0004:** the stateless worker and durable workflows remain the control plane; Rift's in-process harness now runs only Rift-key roles (onboarding, fast tasks, fallback). The user's main agent loop runs in the box. "No per-tenant containers" becomes "no per-tenant containers **in the control plane**; per-user micro-VMs only in the box substrate".
+
+## Validation
+
+- Spike exit criteria (self-hosted): box-path p50 first reply < 6 s when the box must start, < 4 s when warm (the in-process path keeps the PRD's < 4 s); two users cannot read each other's workspace; egress outside the allowlist fails; credential files never appear in Rift logs, DB or object storage; a killed box loses no Rift state and replays no tool.
+- Revisit: if Anthropic or OpenAI object; if a provider ships an official "use my plan in your app" API for Claude; at ~1k active users (self-host economics).
+
+## References
+
+- [Maritime: how it works](https://maritime.sh/docs/how-it-works) · [Claude Code on Maritime](https://maritime.sh/docs/frameworks/claude-code) · [Codex on Maritime](https://maritime.sh/docs/frameworks/codex) · [Bring your own framework](https://maritime.sh/docs/frameworks/custom) · [End users](https://maritime.sh/docs/sdk/end-users)
+- [Cantelop: Host Claude Code for your users](https://cantelop.com/guides/claude-code) · [BYO subscription](https://cantelop.com/blog/hosting-claude-code-bring-your-own-subscription) · [Five boundaries](https://cantelop.com/blog/running-agents-as-untrusted-code)
+- [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
+- [EC2 nested virtualization](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) · [Firecracker](https://github.com/firecracker-microvm/firecracker) · [E2B](https://github.com/e2b-dev/E2B)
+- Lecture: sleep/wake server and VM; keep the agent's state off the VM, Stanford CS146S, 2026-10-09

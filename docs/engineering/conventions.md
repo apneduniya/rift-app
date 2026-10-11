@@ -1,0 +1,83 @@
+# Engineering conventions
+
+> Status: **Draft** · 2026-10-11 · Owner: Harshith · Applies to humans and coding agents alike. Team process (roles, board, cadence) lives in the Notion SOP; this file covers how code is written and merged.
+
+## 1. Workflow
+
+- Every change is a branch and a PR; no direct pushes to `main`; no force-pushes to `main`.
+- PR title starts with the Build Board id: `RIFT-27: onboarding v0 one-tap flow`.
+- PR description: what, why, how tested, screenshots for UI, and the ADR/DEC it relies on.
+- The author never merges their own PR. Security, runtime, infra, data model → Harshith reviews. Product/UX → Shaurya or Adarsh.
+- CI must be green; never skip or delete tests to merge.
+- Aim for < 500 changed lines per PR; split larger work behind a feature flag.
+- Anything not in the current milestone ships behind a flag that is off in production.
+- AI coding agents are welcome; the human author owns every line and must be able to explain it.
+- Conventional Commits for messages (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`).
+
+## 2. TypeScript
+
+- `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`; no `any` (use `unknown` + narrowing); no non-null `!` except in tests.
+- ESM only. Named exports. One concept per file; files ≤ ~300 lines.
+- Validate every boundary with zod: HTTP input, webhook payloads, channel events, tool inputs/outputs, env vars, model structured outputs.
+- Errors: typed error classes in `packages/core`; never throw strings; never swallow errors. Tool errors are written for the model: what failed and what to try next.
+- Time: store UTC `timestamptz`; convert with the user's IANA zone at the edge; never use the server's local time.
+- IDs: UUIDv7 for rows; deterministic ids for workflows that must dedupe.
+- No `console.log` in committed code; use the shared logger.
+- Custom lint rules (oxlint/ESLint plugin in `packages/config`) enforce layer boundaries: `apps/*` never import each other; only `packages/models` imports provider SDKs; only `packages/channels` imports Baileys; only the vault service imports the vault KMS client (pattern from OpenInstinct `tools/oxlint/architecture`).
+- Phone numbers: parse with libphonenumber and a region default (SG/IN); never assume a 10-digit number is US.
+
+## 3. Next.js (apps/web)
+
+Follow the version-matched docs in `node_modules/next/dist/docs/` before writing Next.js code (the managed `AGENTS.md` block says the same).
+
+- App Router only; Server Components by default; `"use client"` only for interactive leaves.
+- `proxy.ts` does optimistic cookie checks and redirects only — never database calls.
+- All data access goes through the DAL in `packages/db` (`import "server-only"`), which checks the session and sets `app.user_id` for RLS.
+- Server Actions: validate input with zod, re-check auth, return typed results; treat them as public endpoints.
+- Cache Components on; per-user data is dynamic; `"use cache"` only for non-user data or with the user id in the key; tag and invalidate with `updateTag` / `revalidateTag`.
+- Route Handlers for webhooks and OAuth callbacks: verify → persist → enqueue → 2xx fast.
+- Mobile-first (360 px), WCAG 2.2 AA, plain language; never show "OAuth", "cron", "CLI" to users.
+
+## 4. Agent code (packages/agent, worker)
+
+- Prompt sections have fixed order and a content hash; never reorder; new sections go in a defined slot.
+- Tools: zod schemas, a risk tier, a one-line description that says when to use it, idempotency key for writes, and a model-readable error contract.
+- No tool may accept raw credentials, URLs to fetch arbitrary content, or shell commands (v1).
+- Untrusted text is always wrapped by `fenceUntrusted()` before entering a prompt.
+- Every model call goes through `packages/models` (role-based); never import a provider SDK elsewhere.
+- Every behaviour change to prompts, tools or models runs the eval suite; every production agent bug adds an eval first.
+- Skills live in `skills/*.md`, reviewed like code.
+
+## 5. Data
+
+- Schema changes via Drizzle migrations with reviewed SQL; RLS policy in the same migration as the table.
+- Every user-owned table has `user_id`, `created_at`, `updated_at`; soft-delete only where product requires history (memory facts); hard-delete on account deletion.
+- No PII in logs, metrics labels or error messages; hash user ids in telemetry.
+- Never commit real phone numbers, emails, tokens, or screenshots with personal data; test fixtures use fictional data.
+
+## 6. Testing
+
+| Layer | Tool | What |
+|---|---|---|
+| Unit | Vitest | pure logic, renderers, policy tiers, time zones |
+| Integration | Vitest + Testcontainers Postgres | DAL + RLS, workflows (DBOS), connectors with recorded fixtures |
+| Contract | Vitest | channel adapters vs normalised event schema |
+| End-to-end | Playwright | portal flows at 360 px and desktop |
+| Agent evals | `packages/evals` | conversations, memory extraction, injection, notification gate |
+| Chaos | scripted | kill worker mid-turn / mid-approval; gateway reconnect |
+
+Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) must have tests before merge.
+
+## 7. Security hygiene
+
+- Secrets only in AWS Secrets Manager / local `.env` (gitignored); `.env.example` documents names only.
+- gitleaks + `pnpm audit` + licence check in CI; Renovate for updates (grouped, reviewed).
+- Licence allowlist: MIT, Apache-2.0, BSD-2/3, ISC, PostgreSQL, MPL-2.0 (unmodified). Anything else needs an ADR. Never copy AGPL/GPL/SSPL/BSL/Elastic/source-available code.
+- A leaked secret is reported immediately, rotated within 24 h, and logged (SOP).
+
+## 8. Documentation
+
+- Docs change in the same PR as the behaviour they describe.
+- Architectural or vendor change → ADR. Product behaviour change → PRD section + Notion screen/decision.
+- Diagrams in Mermaid; CI renders every Mermaid block to catch syntax errors.
+- Status line at the top of every doc: status, date, owner.
