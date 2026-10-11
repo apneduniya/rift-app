@@ -153,6 +153,8 @@ sequenceDiagram
     WK->>U: "Connected. I'll use your Claude plan from now on."
 ```
 
+**Open — Claude code hand-off (Q1).** Anthropic's Claude Code legal page forbids third parties to "collect, store, or intermediate Claude.ai credentials or session tokens"; the permitted case is the user signing in to the unmodified binary hosted on the platform. The design above relays the one-time code through Rift's link page into the box, which may count as intermediating. Preferred alternative to confirm in the spike and with Anthropic: the page the user pastes into is **served by the box itself** (its own short-lived HTTPS URL), so the code goes from the user's browser straight to the CLI and never touches the control plane. Do not build the paste step until Q1 is answered. Codex: device-code sign-in needs the user to enable it in ChatGPT security settings first; OpenAI's "Sign in with ChatGPT" is the sanctioned route for apps.
+
 Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). If a session later reports signed-out (`auth.required`), Rift pauses that user's box turns, answers on the onboarding model, and sends one reconnect link.
 
 ### 4. A turn through the box
