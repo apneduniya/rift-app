@@ -5,13 +5,13 @@
 
 ## 1. Architecture at a glance
 
-Rift is a **thin-client, thick-server** agent system. Channels (WhatsApp, web chat, later Telegram) are thin adapters that turn platform events into normalised messages and render one kind of output. Everything else — triggers, memory, tools, routines, approvals — runs in Rift's **control plane** as **durable workflows on Postgres**. Each user's main agent runs inside their own **box**: an ephemeral Firecracker micro-VM running the unmodified Claude Code or Codex CLI signed in to the user's own plan, over a durable per-user workspace ([ADR-0016](../adr/0016-agent-box-runtime.md)). The box can act only through Rift's **toolhost** (an MCP server), where credentials and the action policy live. Control-plane compute is stateless; all Rift state lives in Postgres and S3, so any worker can resume any conversation and any box can be rebuilt.
+Rift is a **thin-client, thick-server** agent system. Channels (WhatsApp in v1; web chat or Telegram later) are thin adapters that turn platform events into normalised messages and render one kind of output. Everything else — triggers, memory, tools, routines, approvals — runs in Rift's **control plane** as **durable workflows on Postgres**. Each user's main agent runs inside their own **box**: an ephemeral Firecracker micro-VM running the unmodified Claude Code or Codex CLI signed in to the user's own plan, over a durable per-user workspace ([ADR-0016](../adr/0016-agent-box-runtime.md)). The box can act only through Rift's **toolhost** (an MCP server), where credentials and the action policy live. Control-plane compute is stateless; all Rift state lives in Postgres and S3, so any worker can resume any conversation and any box can be rebuilt.
 
 Deployable units:
 
 | Unit | What it does | Tech | ADR |
 |---|---|---|---|
-| **web** | Portal UI, web chat, sign-in, OAuth callbacks, webhook intake (Gmail/Calendar push) | Next.js 16.4 (App Router), Better Auth | [0011](../adr/0011-portal-web-app.md) |
+| **web** | Portal UI, sign-in, OAuth callbacks, webhook intake (Gmail/Calendar push) | Next.js 16.4 (App Router), Better Auth | [0011](../adr/0011-portal-web-app.md) |
 | **gateway** | Owns WhatsApp sessions (Baileys). Receives messages, stores them, enqueues turns; delivers outbound messages from the outbox with ban-safe rate limits | Node 26, Baileys v7 | [0002](../adr/0002-messaging-channel.md) |
 | **worker** | Runs durable workflows: turns, routines, connector sync, approvals, memory extraction; includes the **box manager** (provision, wake, route, reap boxes) and the Rift-key harness for onboarding and fast tasks | Node 26, DBOS Transact, Vercel AI SDK | [0004](../adr/0004-agent-runtime.md), [0006](../adr/0006-durable-execution.md), [0016](../adr/0016-agent-box-runtime.md) |
 | **toolhost** | Rift's MCP server: the only way a box acts. Enforces turn tokens, RLS, action policy and idempotency; holds Google credentials server-side | Node 26, MCP (Streamable HTTP) | [0010](../adr/0010-action-policy-and-approvals.md), [0016](../adr/0016-agent-box-runtime.md) |
@@ -66,7 +66,7 @@ flowchart TB
     HM -- "chat" --> WA
     TP -. "only after messaging Rift first" .-> WA
     WA <--> SYS
-    U -- "portal + web chat (HTTPS)" --> SYS
+    U -- "portal (HTTPS)" --> SYS
     SYS <--> G
     SYS <--> BXS
     BXS --> LLM
@@ -160,8 +160,8 @@ flowchart LR
 flowchart LR
     subgraph Adapters["Channel adapters (thin)"]
         WAA["WhatsApp (Baileys)"]
-        WEBA["Web chat"]
-        TGA["Telegram (P1)"]
+        WEBA["Web chat (later)"]
+        TGA["Telegram (later)"]
     end
     N["Normalise → InboundEvent<br/>{channel, identity, text, media[], replyTo, groupId?}"]
     R["Trigger router<br/>(dedupe · identify user · priority)"]
@@ -184,7 +184,7 @@ Rules the channel layer enforces ([ADR-0002](../adr/0002-messaging-channel.md), 
 - **Reply-first.** The Rift number only messages identities that have messaged it first (RIFT-2). Proactive messages go only to users who completed onboarding and opted in to that routine.
 - **Ban hygiene.** No always-online presence, no presence heartbeats (RIFT-5), per-number send-rate limits with jitter, warm-up schedule for new numbers, no bulk sends.
 - **Groups.** The Rift number joins a family group only after the adder confirms in private, never posts first or proactively into a group, replies only when mentioned or replied to, and every group post is a privately approved outward action.
-- **Recovery.** Every active user has a non-WhatsApp sign-in (passkey or Google) so web chat works during a WhatsApp outage; moving to a new number is always user-initiated (v1 has one shared number and no standby).
+- **Recovery.** Every user has Google sign-in (required) and so a verified email; during a WhatsApp outage Rift emails users and shows a portal banner. There is no web chat in v1, so a ban is an outage until a new number is warmed; moving to it is always user-initiated (one shared number, no standby).
 - **Interactive fallback.** WhatsApp buttons via Baileys are unreliable (RIFT-48 note), so every choice renders as numbered options that also accept free-text replies.
 - **Delivery evidence.** An outbound message is `sent` only on a server ack, and `delivered` only on a delivery receipt. Approvals report "sent" only on evidence (story 05).
 
@@ -642,7 +642,7 @@ flowchart TB
 
 | Failure | Effect | Handling |
 |---|---|---|
-| Rift number banned or logged out | WhatsApp down for everyone (v1 has one shared number) | Health check alerts; users continue in web chat via their Google/passkey sign-in and see a banner (plus recovery email); logged-out sessions are re-paired by runbook; if banned, the team gets and warms a new number and users move by messaging it with a code (user-initiated, never number-first) (ADR-0002 §5) |
+| Rift number banned or logged out | WhatsApp down for everyone (v1 has one shared number) | Health check alerts; **accepted v1 outage** (no web chat): users are emailed at their Google address and see a portal banner; schedules keep running and queue results; logged-out sessions are re-paired by runbook; if banned, the team gets and warms a new number and users move by messaging it with a code (user-initiated, never number-first) (ADR-0002 §5) |
 | Worker crash mid-turn | Turn interrupted | DBOS resumes from last completed step on another worker; tool steps are idempotent |
 | Gateway restart | Socket reconnect, possible missed messages | Baileys history sync on reconnect; inbound dedupe on `wa_message_id`; outbox resumes |
 | Google token revoked (password change) | Sync fails | `needs_reauth` status; one reconnect prompt in chat; portal shows status (story 12) |
@@ -659,7 +659,7 @@ flowchart TB
 | Reply latency when a box must start | p50 < 6 s |
 | Reply latency (calendar/mail tools) | p50 < 8 s, p95 < 20 s |
 | Reminder punctuality | ≥ 99% within 60 s |
-| Availability (web chat + worker) | 99.5% monthly |
+| Availability (worker + gateway, excluding WhatsApp-side bans) | 99.5% monthly |
 | Data loss on crash | Zero acknowledged messages lost (RPO 0 for acknowledged writes; RDS PITR) |
 | Unauthorised outward actions | 0 |
 

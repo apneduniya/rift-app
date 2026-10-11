@@ -1,6 +1,6 @@
-# ADR-0004: Own a thin agent harness in a stateless worker; no OpenClaw, no per-tenant containers
+# ADR-0004: Own a thin agent harness in a stateless worker for Rift-keyed roles; no OpenClaw
 
-- **Status:** Proposed — **amended by [ADR-0016](0016-agent-box-runtime.md)**: the in-process harness runs Rift-key roles (onboarding, fast tasks, fallback); connected users' main agent runs in a per-user box; "no per-tenant containers" now applies to the control plane only
+- **Status:** Proposed — **narrowed by [ADR-0016](0016-agent-box-runtime.md)** (2026-10-11). This ADR now governs only the in-process harness for **Rift-keyed roles**: onboarding chat before a plan is connected, the `fast` role (routing, memory extraction, auto-review, notification gate), fallback when a user's plan is unavailable, and group replies for non-users. A connected user's **main agent runs in their box** (ADR-0016). Everything either path can do goes through the **same toolhost tools** (ADR-0016 §1): native Rift tools, Google, Composio app connectors (ADR-0019), the browser (ADR-0018) and vault fills (ADR-0017).
 - **Date:** 2026-10-11
 - **Deciders:** Harshith
 - **Notion record:** to be logged; resolves the open "Persistent Worker vs OpenClaw" analysis (Aug 2026) and RIFT-24 (session persistence)
@@ -38,15 +38,15 @@
    - One output tool `send_to_user`; channels render it.
    - Max steps per turn (default 12) and per-turn token budget; descriptive tool errors written for the model.
    - Sub-agents as child workflows with their own small context, returning structured results only.
-3. **No shell, filesystem or generic HTTP tools in v1** (browser: amended by [ADR-0018](0018-agent-browser.md) — a separate per-task browser VM driven through the toolhost). All tools are typed API calls executed in-process with credentials resolved server-side by account ID. This removes the need for per-tenant sandboxes. If untrusted code execution or computer use is ever added, it runs in a managed microVM sandbox (E2B, Apache-2.0) per task, never in the worker.
-4. **Tool search deferred.** With fewer than 20 tools, all definitions stay in the cached prefix. Introduce tool search when the set grows past ~30 or definitions exceed ~8k tokens.
+3. **One tool surface for both paths.** The in-process harness calls the same toolhost tool registry the boxes reach over MCP (ADR-0016 §1), so a tool, its policy class (ADR-0010) and its credentials are defined once. No shell or generic HTTP tools; the browser is a separate per-task VM (ADR-0018); app connectors run through Composio inside the toolhost (ADR-0019); credentials are resolved server-side by account id and never enter model context.
+4. **Tool search when the set grows.** Native tools stay in the cached prefix. Composio app tools are exposed only for apps the user has connected, and through tool search (Composio's own search or ours) once the set passes ~30 tools or ~8k tokens of definitions.
 5. **Skills as files.** Behaviour playbooks live in `skills/*.md`, versioned and reviewed like code, loaded on demand.
 
-We will **not** run OpenClaw, Claude Code, or any per-tenant container in the request path.
+We will **not** run OpenClaw. Claude Code / Codex run only inside per-user boxes (ADR-0016), never inside the control plane's worker.
 
 ## Consequences
 
-- Positive: no cold start; latency dominated by the model; crash-safe turns; credentials never in model context; harness small enough to rewrite when models change.
+- Positive: no cold start for Rift-keyed roles; crash-safe turns; credentials never in model context; harness small enough to rewrite when models change; one tool registry shared with boxes.
 - Negative: we maintain compaction, prompt assembly and tool plumbing ourselves (bounded work, estimated in the Aug analysis as "standard app plumbing").
 - Follow-ups: harness spike measuring p50/p95 latency on 50 scripted turns against the targets before M1 exit.
 

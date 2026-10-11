@@ -43,4 +43,4 @@
 - Vault bulk import from password-manager exports as P1, browser-side encrypted (ADR-0017).
 - Automations never block on permission: capability manifest + mode (Do it / Draft for me / Just tell me); out-of-scope steps drafted or skipped and reported (ADR-0010 §3). Session grant added. Spend policy deferred (no payments in this build).
 - Automations (routines, recipes, first-run read) run on the user's own plan, with Rift's small model as fallback (ADR-0005).
-- WhatsApp channel: Rift-owned number on Baileys, fallback web chat, groups via the Rift number (ADR-0002) — accepted technically by Harshith; founders' risk sign-off is Q6.
+- WhatsApp channel: Rift-owned number on Baileys, WhatsApp-only in v1 (no web chat, no passkeys; reverse OTP + required Google sign-in), groups via the Rift number (ADR-0002) — accepted technically by Harshith; founders' risk sign-off is Q6.

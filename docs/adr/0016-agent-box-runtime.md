@@ -46,7 +46,8 @@ flowchart LR
     subgraph CP["Rift control plane (AWS ap-southeast-1)"]
         WK["worker (DBOS)<br/>triggers · turns · approvals · schedules"]
         BM["box manager<br/>provision · wake · route · reap"]
-        TH["toolhost<br/>Rift MCP server"]
+        TH["toolhost<br/>Rift MCP server · policy"]
+        VA["vault<br/>(own KMS key)"]
         PG[("Postgres<br/>memory · messages · approvals")]
     end
     subgraph SUB["Box substrate (Firecracker micro-VMs)"]
@@ -55,7 +56,9 @@ flowchart LR
             CLI["unmodified Claude Code<br/>or Codex CLI"]
         end
         WS[("Durable workspace (per user)<br/>provider sign-in · CLI sessions<br/>· mirrored profile files")]
+        BRV["Browser VM<br/>(per task, ADR-0018)"]
     end
+    EXT["Google APIs · Composio<br/>(app connectors)"]
     PROV["Anthropic / OpenAI<br/>(user's own plan)"]
 
     WK --> BM --> BA
@@ -63,14 +66,25 @@ flowchart LR
     CLI --> PROV
     CLI -- "MCP over HTTPS<br/>scoped turn token" --> TH
     TH --> PG
+    TH --> EXT
+    TH --> BRV
+    VA -- "fills logins" --> BRV
+    TH -. "fill request" .-> VA
     BOX --- WS
 ```
 
-- **Box** = an ephemeral Firecracker micro-VM running the **box agent** and the provider CLI. Disposable: rebuilt from the image at any time.
+- **Box** = an ephemeral Firecracker micro-VM running the **box agent** (which drives the CLI through Rift's agent-driver package, §2) and the provider CLI. Disposable: rebuilt from the image at any time.
 - **Workspace** = the user's durable storage, mounted into whichever box is active: provider sign-in state (`CLAUDE_CONFIG_DIR=/workspace/.claude`, `CODEX_HOME=/workspace/.codex`), CLI session transcripts, and read-only mirrored files Rift writes (core profile, skills). It is never shared between users and never read by Rift code outside the box.
 - **Rift's system of record stays in Postgres** (memory facts, messages, approvals, routines). The workspace holds only what the CLI needs; losing it costs the user a re-login and CLI session history, nothing else.
 - **Box manager** (in the worker service) provisions one workspace per user, wakes a box on demand, routes turns, keeps a box warm for a short idle window, and reaps it.
-- **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act: `send_to_user`, `memory_search/write/forget`, `calendar_*`, `mail_*`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`. Google tokens and all policy live here.
+- **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act, and the same registry serves the in-process harness (ADR-0004). Tool families:
+  - **Native:** `send_to_user`, `memory_search/write/forget`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`.
+  - **Google (direct, ADR-0009):** `calendar_*`, `mail_*`.
+  - **App connectors (Composio, ADR-0019):** `apps_search`, `apps_execute` for apps the user has connected; Composio's key and the user's connected-account ids stay in the toolhost.
+  - **Browser (ADR-0018):** `browser_task_start/act/observe/end`, which drive a separate per-task browser VM; page content returns fenced as untrusted.
+  - **Vault (ADR-0017):** `vault_list` (names and sites only) and `vault_fill`, which asks the vault to fill a login into the browser VM; secrets never pass through the toolhost or the model.
+
+  Google tokens, the Composio key and all policy live here. Every tool declares a policy descriptor (ADR-0010), so new tools and new MCP servers plug into the same permission rules.
 
 ### 2. Box contract (Rift's, modelled on Maritime/Cantelop)
 

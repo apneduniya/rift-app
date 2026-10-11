@@ -72,7 +72,7 @@ Every arrow crossing into the Rift boundary is validated (schema, signature or s
 | T5 | **Household over-sharing** | Partner sees private work meetings | `visibility` per fact, free/busy default, health/work never auto-shared (DEC-17) | Designed |
 | T6 | **Forged webhooks** | Fake Gmail push triggers sync storms | Pub/Sub OIDC token verification; Calendar channel token check; dedupe; rate limits (fixes RIFT-3 class) | Designed |
 | T7 | **Token theft from database dump** | Backup leaked | Envelope encryption with KMS; KMS access only from task roles | Designed |
-| T8 | **WhatsApp number ban / takeover** | Ban takes all users offline; session hijack | Ban hygiene, one number in v1 with web-chat fallback and user-initiated move to a new number (sharding and standby later), encrypted session state, alerting (ADR-0002) | Designed, accepted risk |
+| T8 | **WhatsApp number ban / takeover** | Ban takes all users offline; session hijack | Ban hygiene, one number in v1 (accepted outage on ban, users emailed via Google sign-in) and user-initiated move to a new number (sharding and standby later), encrypted session state, alerting (ADR-0002) | Designed, accepted risk |
 | T9 | **Secret leakage by people** | Secrets posted in chat (happened 17 Sep, RIFT-6) | Secrets Manager only; gitleaks in CI; rotate within 24 h; SOP rule | Process |
 | T10 | **Cost abuse / runaway loops** | Malicious or buggy loop burns tokens | Max steps per turn, per-user budgets, alarms, allowlist (DEC-1) | Designed |
 | T11 | **Supply-chain compromise** | Malicious npm update to a WhatsApp library | Lockfile, pinned versions, Renovate with review, `pnpm audit`, provenance checks; licence allowlist | Process |

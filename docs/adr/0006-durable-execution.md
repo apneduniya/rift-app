@@ -1,6 +1,6 @@
 # ADR-0006: Use DBOS Transact on Postgres for workflows, queues and per-user schedules
 
-- **Status:** Proposed
+- **Status:** Accepted (Harshith, 2026-10-11)
 - **Date:** 2026-10-11
 - **Deciders:** Harshith
 - **Notion record:** to be logged
