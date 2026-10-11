@@ -23,7 +23,7 @@ pnpm --filter @rift/channels sim-bot      # terminal 2: the demo bot logs in as 
 | ------------------- | ------------------------- | ---------------------------------- |
 | `WA_SIM_PORT`       | `4800`                    |                                    |
 | `WA_SIM_HOST`       | `127.0.0.1`               | local only by default              |
-| `WA_SIM_BOT_TOKEN`  | `rift-sim-dev-token`      | a dev token, not a secret          |
+| `WA_SIM_BOT_TOKEN`  | `dev-bot-token`           | a dev token, not a secret          |
 | `WA_SIM_RIFT_PHONE` | `+99900000000`            | must be +999                       |
 | `WA_SIM_DATA_DIR`   | `apps/wa-sim/.data`       |                                    |
 | `WA_SIM_URL`        | `ws://localhost:4800/bot` | for `sim-bot` / `SimulatorAdapter` |

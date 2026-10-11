@@ -12,7 +12,7 @@ import { UiHub } from "./ui-hub.js";
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
-export const DEFAULT_BOT_TOKEN = "rift-sim-dev-token";
+export const DEFAULT_BOT_TOKEN = "dev-bot-token";
 export const DEFAULT_RIFT_PHONE = "+99900000000";
 
 export interface SimServerOptions {

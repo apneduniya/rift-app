@@ -22,7 +22,7 @@ async function main(): Promise<void> {
   });
   const adapter = new SimulatorAdapter({
     url: env["WA_SIM_URL"] ?? "ws://localhost:4800/bot",
-    token: env["WA_SIM_BOT_TOKEN"] ?? "rift-sim-dev-token",
+    token: env["WA_SIM_BOT_TOKEN"] ?? "dev-bot-token",
     shard: 0,
     canMessage: bot.canMessage,
     pacer: new OutboundPacer({ perMinute: 20, burst: 3, jitterMs: [400, 1200] }),
