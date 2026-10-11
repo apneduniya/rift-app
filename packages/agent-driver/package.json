@@ -1,0 +1,35 @@
+{
+  "name": "@rift/agent-driver",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Drives the unmodified Claude Code and Codex CLIs inside a Rift box. Trimmed fork of rocky-proxy (Apache-2.0).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./claude-cli": {
+      "types": "./dist/claude-cli/index.d.ts",
+      "import": "./dist/claude-cli/index.js"
+    },
+    "./codex": {
+      "types": "./dist/codex/index.d.ts",
+      "import": "./dist/codex/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*"
+  }
+}

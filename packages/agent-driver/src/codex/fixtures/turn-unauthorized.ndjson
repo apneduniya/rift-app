@@ -1,0 +1,5 @@
+// Synthetic replay fixture: the ChatGPT sign-in was revoked mid-turn.
+// TODO(spike): re-record from the pinned binary with a revoked sign-in.
+{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"{{threadId}}","turn":{"id":"{{turnId}}","status":"inProgress","error":null,"durationMs":null}}}
+{"jsonrpc":"2.0","method":"error","params":{"threadId":"{{threadId}}","turnId":"{{turnId}}","willRetry":false,"error":{"message":"Your access token could not be refreshed. Please sign in again.","codexErrorInfo":"unauthorized","additionalDetails":null}}}
+{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"{{threadId}}","turn":{"id":"{{turnId}}","status":"failed","error":{"message":"Your access token could not be refreshed. Please sign in again.","codexErrorInfo":"unauthorized","additionalDetails":null},"durationMs":400}}}
