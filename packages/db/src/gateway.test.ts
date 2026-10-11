@@ -1,0 +1,134 @@
+import { uuidv7 } from "@rift/core";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "./client.js";
+import { withSystem, withUser } from "./dal.js";
+import { claimOutbox, finishOutbox, hasMessagedRift, recordInbound } from "./gateway.js";
+import { messages, outboxMessages } from "./schema/index.js";
+import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+
+const adminUrl = inject("adminUrl");
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+
+// +999 is an unassigned country code: never a real person (AGENTS.md).
+const PRIYA = "+99911110001";
+const STRANGER = "+99911110002";
+let priya = "";
+
+beforeAll(async () => {
+  priya = await seedUser(adminUrl, "Priya");
+  await seed(adminUrl, [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), priya, PRIYA],
+    ],
+  ]);
+});
+
+const inbound = (sender: string, id: string, text = "hi") => ({
+  channel: "whatsapp" as const,
+  shard: 7,
+  sender,
+  channelMessageId: id,
+  text,
+  media: [],
+  forwarded: false,
+  addressedToRift: true,
+  sentAt: new Date(),
+});
+
+describe("gateway entry points (ADR-0002)", () => {
+  it("stores messages from verified users and ignores redeliveries", async () => {
+    const a = await withSystem(db, (tx) => recordInbound(tx, inbound(PRIYA, "m1")));
+    expect(a).toMatchObject({ userId: priya, isNew: true });
+    const b = await withSystem(db, (tx) => recordInbound(tx, inbound(PRIYA, "m1")));
+    expect(b).toMatchObject({ messageId: a?.messageId, isNew: false });
+    const rows = await withUser(db, priya, (tx) => tx.select().from(messages));
+    expect(rows.filter((m) => m.channelMessageId === "m1")).toHaveLength(1);
+  });
+
+  it("stores nothing from unknown senders", async () => {
+    expect(await withSystem(db, (tx) => recordInbound(tx, inbound(STRANGER, "s1")))).toBeNull();
+    expect(await withSystem(db, (tx) => hasMessagedRift(tx, "whatsapp", STRANGER, false))).toBe(
+      false,
+    );
+  });
+
+  it("knows who has messaged Rift", async () => {
+    expect(await withSystem(db, (tx) => hasMessagedRift(tx, "whatsapp", PRIYA, false))).toBe(true);
+  });
+
+  it("delivers the outbox once, in order, and records the sent message", async () => {
+    const rec = await withSystem(db, (tx) => recordInbound(tx, inbound(PRIYA, "m2")));
+    const conversationId = rec?.conversationId ?? "";
+    for (const [key, text] of [
+      ["k1", "first"],
+      ["k2", "second"],
+    ] as const) {
+      await withUser(db, priya, (tx) =>
+        tx.insert(outboxMessages).values({
+          id: uuidv7(),
+          userId: priya,
+          conversationId,
+          idempotencyKey: `${conversationId}:${key}`,
+          payload: { text },
+        }),
+      );
+    }
+    const [one, two] = await Promise.all([
+      withSystem(db, (tx) => claimOutbox(tx, 7, 1)),
+      withSystem(db, (tx) => claimOutbox(tx, 7, 1)),
+    ]);
+    const claimed = [...(one ?? []), ...(two ?? [])];
+    expect(claimed.map((c) => (c.payload as { text: string }).text).toSorted()).toEqual([
+      "first",
+      "second",
+    ]);
+    expect(claimed[0]?.to).toBe(PRIYA);
+    expect(await withSystem(db, (tx) => claimOutbox(tx, 7, 10))).toEqual([]);
+    for (const c of claimed)
+      await withSystem(db, (tx) =>
+        finishOutbox(tx, c.id, { status: "sent", channelMessageId: `out-${c.idempotencyKey}` }),
+      );
+    const out = await withUser(db, priya, (tx) => tx.select().from(messages));
+    expect(
+      out
+        .filter((m) => m.direction === "outbound")
+        .map((m) => m.text)
+        .toSorted(),
+    ).toEqual(["first", "second"]);
+  });
+
+  it("enqueues a reply only once per idempotency key", async () => {
+    const rec = await withSystem(db, (tx) => recordInbound(tx, inbound(PRIYA, "m3")));
+    const row = () => ({
+      id: uuidv7(),
+      userId: priya,
+      conversationId: rec?.conversationId ?? "",
+      idempotencyKey: "turn-1:reply",
+      payload: { text: "x" },
+    });
+    await withUser(db, priya, (tx) => tx.insert(outboxMessages).values(row()));
+    expect(
+      await pgErrorOf(withUser(db, priya, (tx) => tx.insert(outboxMessages).values(row()))),
+    ).toMatch(/duplicate key|outbox_idempotency_uq/);
+  });
+
+  it("does not let a user queue messages into someone else's chat", async () => {
+    const rec = await withSystem(db, (tx) => recordInbound(tx, inbound(PRIYA, "m4")));
+    const arjun = await seedUser(adminUrl, "Arjun");
+    expect(
+      await pgErrorOf(
+        withUser(db, arjun, (tx) =>
+          tx.insert(outboxMessages).values({
+            id: uuidv7(),
+            userId: arjun,
+            conversationId: rec?.conversationId ?? "",
+            idempotencyKey: uuidv7(),
+            payload: { text: "x" },
+          }),
+        ),
+      ),
+    ).toMatch(/row-level security/);
+  });
+});

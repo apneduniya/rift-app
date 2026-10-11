@@ -6,3 +6,4 @@ export * from "./memory.js";
 export * from "./permissions.js";
 export * from "./accounts.js";
 export * from "./memory-extra.js";
+export * from "./messaging.js";

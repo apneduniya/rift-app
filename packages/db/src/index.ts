@@ -11,3 +11,13 @@ export {
   resolveIdentity,
 } from "./identity.js";
 export * as schema from "./schema/index.js";
+export {
+  type ClaimedOutbox,
+  claimOutbox,
+  finishOutbox,
+  hasMessagedRift,
+  type InboundRecord,
+  type OutboxResult,
+  type RecordedInbound,
+  recordInbound,
+} from "./gateway.js";

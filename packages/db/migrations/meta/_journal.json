@@ -85,6 +85,20 @@
       "when": 1791750829332,
       "tag": "0011_memory_extra_security",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1791755744296,
+      "tag": "0012_messaging",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1791755744790,
+      "tag": "0013_messaging_security",
+      "breakpoints": true
     }
   ]
 }
