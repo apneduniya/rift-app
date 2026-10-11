@@ -276,7 +276,13 @@ select {
   word-wrap: break-word;
   font-size: 14.2px;
   line-height: 19px;
-  padding-right: 60px;
+}
+/* Room for the time and ticks on the last line, like WhatsApp's invisible spacer. */
+.text::after,
+.deleted::after {
+  content: "";
+  display: inline-block;
+  width: 78px;
 }
 .mention {
   color: #027eb5;
@@ -285,7 +291,6 @@ select {
   color: var(--muted);
   font-style: italic;
   font-size: 14px;
-  padding-right: 60px;
 }
 .meta {
   float: right;
@@ -371,8 +376,11 @@ select {
   border-radius: 14px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
-.bubble:hover .menu {
-  display: flex;
+/* Touch screens reply by swiping right instead. */
+@media (hover: hover) {
+  .bubble:hover .menu {
+    display: flex;
+  }
 }
 .menu button {
   padding: 2px 7px;

@@ -1,6 +1,8 @@
 # WhatsApp live test (dev only)
 
-Checks the Baileys adapter on real phones. Needs:
+Checks the Baileys adapter on real phones. For everything above the Baileys socket (bot logic, reply-first, choices, groups, media handling), use the local simulator instead, which needs no phones: [`apps/wa-sim`](../../apps/wa-sim/README.md) with `pnpm --filter @rift/channels sim-bot`. This checklist is for what only a real phone can show: pairing, LIDs, real delivery and presence.
+
+Needs:
 
 - **Phone A — the test "Rift" number:** a WhatsApp account on a spare SIM or eSIM. Use a test number, not the production Rift number, so a mistake can't get the real number banned (ADR-0002 §3, ADR-0012 local dev).
 - **Phone B — the "user":** any other WhatsApp account, for example your own.

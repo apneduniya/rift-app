@@ -23,12 +23,28 @@ Only this package imports Baileys. The version is pinned exactly because v7 is s
 
 - `BaileysAdapter implements ChannelAdapter`.
   - **Ban hygiene (ADR-0002 §3):** `markOnlineOnConnect: false` (Baileys then sends `unavailable` presence), `syncFullHistory: false`, `shouldSyncHistoryMessage: () => false`, `generateHighQualityLinkPreview: false`, no presence updates, and read receipts only if `sendReadReceipts` is set.
-  - **`send()`:** checks the gateway's `canMessage` gate (throws `ReplyFirstViolation`), waits `pacer.reserve()` ms, renders with `renderWhatsApp`, then sends. An in-memory, bounded idempotency map (key → in-flight or finished send) dedupes concurrent and repeated sends. Durable idempotency belongs to the outbox.
+  - **`send()`:** goes through `OutboundGate` (`src/outbound.ts`, shared with the simulator adapter). It checks the gateway's `canMessage` gate (throws `ReplyFirstViolation`), waits `pacer.reserve()` ms, renders with `renderWhatsApp`, then sends. An in-memory, bounded idempotency map (key → in-flight or finished send) dedupes concurrent and repeated sends. Durable idempotency belongs to the outbox.
   - **Inbound:** only `messages.upsert` events of type `notify` are processed, one at a time, in order.
   - **Disconnects:** reconnects with exponential backoff and jitter. A restart (515) after pairing reconnects at once. `loggedOut` (401), `connectionReplaced` (440, another owner holds the number) and `forbidden` (403, possible ban) emit a terminal state and stop; re-pairing or investigation is a runbook step. `stop()` calls `end`, never `logout`, which would unlink the device.
   - **Pairing:** `requestPairingCode("+65…")` uses the pairing-code flow for headless servers. It waits until the socket asks to pair (the first `qr` in `connection.update`), then sends digits only.
   - **Media:** `downloadMedia(handle)` downloads a cached inbound message's media for the gateway's media step (ADR-0014 §1).
   - **Testing and version:** `makeSocket` is a test seam. The gateway should pass `version` from `fetchLatestBaileysVersion()`.
+
+## Simulator adapter (`src/simulator/`, dev and test only)
+
+`SimulatorAdapter implements ChannelAdapter` against the local WhatsApp simulator (`apps/wa-sim`, protocol in [`apps/wa-sim/PROTOCOL.md`](../../apps/wa-sim/PROTOCOL.md)). Its job is to let everything above the Baileys socket run without phones.
+
+- **Same contract as `BaileysAdapter`:** `channel: "whatsapp"`, E.164 `from` (the simulator's `+999…` numbers, which pass through unchanged because libphonenumber rejects that unassigned code), `groupId`, `addressedToRift` (1:1, or an @-mention or quote of Rift in groups), `forwarded`, `replyToMessageId`, and media handles (`sim-media:<id>`) with `downloadMedia(handle)`. See `normalizeSimMessage`.
+- **Same send rules:** the shared `OutboundGate`, so the injected `canMessage`, `OutboundPacer`, idempotency and `renderWhatsApp` behave exactly as on real WhatsApp.
+- **Connection states:** `connecting` → `open`, `reconnecting` with backoff, `stopped`, and terminal `unauthorized`, `replaced` and `version_mismatch`. `ready()` resolves on login.
+- **Extras:** `setPresence` (Rift is never shown online unless called), `sendTyping`, `markRead`, `leaveGroup`, and the `onMembership` and `onReceipt` callbacks.
+
+## Demo bot (`src/demo-bot.ts`)
+
+`DemoBot` is the dev bot that exercises the channel layer: `menu` → numbered choices → "Saved: …", `probe` → reply-first must block a stranger, media download acknowledgement, and in groups a reply only when addressed. It is used by:
+
+- `pnpm --filter @rift/channels live`: real WhatsApp, see [LIVE-TEST.md](./LIVE-TEST.md).
+- `pnpm --filter @rift/channels sim-bot`: the simulator (`WA_SIM_URL`, default `ws://localhost:4800/bot`), see [`apps/wa-sim/README.md`](../../apps/wa-sim/README.md).
 
 ### Baileys v7 facts relied on
 
