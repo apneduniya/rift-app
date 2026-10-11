@@ -12,8 +12,10 @@
   "overrides": [
     {
       "files": ["**/*.test.ts"],
-      "rules": { "typescript/no-non-null-assertion": "off" }
+      "rules": {
+        "typescript/no-non-null-assertion": "off"
+      }
     }
   ],
-  "ignorePatterns": ["dist", ".next", "coverage", "docs"]
+  "ignorePatterns": [".claude", ".next", "coverage", "dist", "docs"]
 }
