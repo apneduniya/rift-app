@@ -1,0 +1,21 @@
+{
+  "name": "@rift/box",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@rift/agent-driver": "workspace:*",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*",
+    "tsx": "^4.23.15"
+  }
+}

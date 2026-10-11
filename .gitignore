@@ -34,3 +34,4 @@ test-results/
 !.vscode/extensions.json
 .claude/
 .wa-dev/
+.box-dev/
