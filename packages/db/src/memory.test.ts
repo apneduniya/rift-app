@@ -80,9 +80,10 @@ async function visibleTo(userId: string, scope: Scope = { kind: "private" }): Pr
 }
 
 beforeAll(async () => {
-  [priya, arjun, ravi, meera] = await Promise.all(
-    ["Priya", "Arjun", "Ravi", "Meera"].map((n) => seedUser(adminUrl, n)),
-  );
+  priya = await seedUser(adminUrl, "Priya");
+  arjun = await seedUser(adminUrl, "Arjun");
+  ravi = await seedUser(adminUrl, "Ravi");
+  meera = await seedUser(adminUrl, "Meera");
   home = uuidv7();
   family = uuidv7();
   await seed(adminUrl, [
