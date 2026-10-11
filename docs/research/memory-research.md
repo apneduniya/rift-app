@@ -13,7 +13,7 @@
 - Rift's design is already close to what the strongest systems converge on: a small always-in-context profile, atomic facts with time validity, background extraction with an ADD/UPDATE/INVALIDATE/NOOP step, and hybrid search. Its provenance, confirmed/inferred status and household visibility are stronger than any product we checked.
 - The biggest gap is not in ADR-0008 itself but in the **box runtime**: Claude Code's own auto memory is on by default and would build a second, unsourced memory store inside the user's workspace that `memory_forget` cannot reach. This breaks DEC-18 and must be switched off in v1.
 - The other v1 gaps are **group scope** (the schema has no way to keep group memory separate), **memory poisoning from email and forwards**, and **friction**: making every chat-stated fact wait for confirmation would feel slower than ChatGPT, Luzia and Poke.
-- Later work, in order of value: background (sleep-time) consolidation on DBOS, episodic summaries, entity links for family members, procedural memory (learned routines and preferences about how to do things), and confidence decay.
+- The market has moved to **background synthesis** (ChatGPT Dreaming, Town nightly, Instinct daily, Letta sleep-time). Later work, in order of value: background consolidation on DBOS, episodic summaries, entity links for family members, procedural memory (learned routines and preferences about how to do things), and confidence decay.
 - No new infrastructure is justified. Every pattern below fits Postgres + pgvector + full-text search + DBOS.
 
 ---
@@ -122,7 +122,9 @@ Cells are short; details and sources follow in §3.
 - **Hybrid search** (vector + keyword, as Graphiti; RRF already chosen in ADR-0007).
 - **Workstreams** with sourced observations and revision checks (Clone B).
 - **Background extraction** off the reply path (Mem0, Codex memories, Letta sleep-time).
-- **Visible, editable memory** (Muse, Lindy, Folk, Claude, ChatGPT).
+- **Visible, editable memory** (Muse, Lindy, Folk, Claude, ChatGPT, Town).
+- **Sensitive categories handled specially** (Claude excludes health, politics and religion unless opted in; Rift's no-guess list).
+- **Per-project/space scoping** as the main privacy control (Claude and ChatGPT projects, Lindy scopes); Rift's equivalent is private / household.
 
 ## 5. What Rift does differently
 
@@ -131,7 +133,8 @@ Cells are short; details and sources follow in §3.
 - **Confirmed vs inferred status**, and the agent says "I think…" for inferred facts. No product checked does this.
 - **No-guess list** (health, money, religion, family problems never inferred). Clone B has a narrower version (no third-party claims, no passwords).
 - **Household visibility per fact**, with sensitive kinds never auto-shared. Products scope per account only; Clone A's tier-based Preferences share is the closest.
-- **Forget means forget** (embedding removed, excluded from export). ChatGPT keeps memories after a chat is deleted.
+- **Forget means forget** (embedding removed, excluded from export). In ChatGPT, Claude and Muse, deleting the source does not delete what was learned from it.
+- **Household scoping.** No product checked documents per-person memory inside a household.
 - **Imports reviewed fact by fact**, never activating permissions.
 
 **Worse or missing**
@@ -139,7 +142,8 @@ Cells are short; details and sources follow in §3.
 - **No group scope.** `visibility` is `private | household`. FM-6 and ADR-0016 §4.7 require group memory to hold only what the group said, but nothing in the schema or toolhost enforces it (Tomo shows the leak; Pally shows the fix).
 - **Memory poisoning.** The extractor reads email bodies and forwards. Clone B refuses third-party claims and has an eval for it; ADR-0008 has no equivalent rule beyond fencing.
 - **Friction.** If every fact needs confirmation, Rift is slower than ChatGPT, Poke and Luzia. ADR-0008 already limits `proposed` to first-run reads and imports, but this is easy to misread; the layer table also omits `proposed` from the status list, while the rules and the data model use it.
-- **No consolidation step.** Facts are extracted, but nothing periodically merges duplicates, rewrites the profile, or summarises episodes (Letta sleep-time, ChatGPT memory management).
+- **No consolidation step.** Facts are extracted, but nothing periodically merges duplicates, retires stale facts, rewrites the profile, or summarises episodes (ChatGPT Dreaming, Town nightly pass, Instinct daily job, Letta sleep-time).
+- **No per-answer sources.** Rift stores provenance per fact but has no "why did you say that?" path from an answer (ChatGPT's Sources panel, Gemini's saved-info label).
 - **No entity model.** "Leo", "my son" and "Leo's swim coach" are free-text `subject` values; Graphiti and Mem0-graph link facts to entities, which makes "what do you know about Leo?" reliable.
 - **No procedural memory.** Skills are static repo files; nothing learns "how this family likes things done" (Poke "recipes", LangMem procedural memory).
 - **Eval set is extraction-only.** No recall, temporal, update, abstention or forget-leak tests in LongMemEval style; Clone B already has model-in-the-loop memory evals.
@@ -200,14 +204,14 @@ Cost basis: Rift-keyed `fast` role on Haiku 5.5 at $0.10 / $0.50 per MTok ([cost
 
 **8. Background consolidation ("sleep-time") as a DBOS workflow.**
 - Change: a per-user DBOS schedule (nightly in the user's time zone, plus when a conversation goes idle) that: merges duplicate facts, resolves conflicts left by the in-turn extractor, rebuilds the core profile (item 6), writes episodic summaries (item 10), recomputes confidence (item 12) and pre-computes what tomorrow's brief needs. In-turn extraction stays cheap and narrow.
-- Why: Letta's sleep-time agents and Codex's idle-time memory updates show the pattern; the sleep-time paper reports ~5× less test-time compute and 2.5× lower cost per query when work is shared across queries. Rift's morning brief is the predictable query that benefits most.
+- Why: background synthesis is now the market norm: ChatGPT Dreaming, Town's nightly pass, Instinct's daily job [S], Muse's hourly/nightly jobs [S], Letta's dreaming subagents and Codex's idle-time updates. The sleep-time paper reports ~5× less test-time compute and 2.5× lower cost per query when work is shared across queries. Rift's morning brief is the predictable query that benefits most.
 - Source: [arXiv 2504.13171](https://arxiv.org/abs/2504.13171); [Codex memories](https://developers.openai.com/codex/memories); ADR-0006.
 - Cost: about 20k input + 2k output tokens per active user per night ≈ $0.003/day ≈ $0.10/user/month at the cost-model price [I]. Batching in-turn extraction per conversation window (≈5 batches × 6k tokens/day) costs about the same again.
 
 **9. Hybrid retrieval with entity links and simple reranking.**
 - Change: keep pgvector + FTS + RRF (ADR-0007). Add an `entity` table (people, pets, places, schools, organisations) and a `fact_entity` join; the extractor links facts to entities. At query time: detect entities in the message, boost facts linked to them (Graphiti's node-distance idea as a SQL join), add a recency term, and expand date words into a time filter (LongMemEval's time-aware query expansion). Cross-encoder reranking only if the eval shows it helps.
 - Why: "what do you know about Leo?" and "who's picking up on Friday?" are entity and time questions; pure vector search is weak at both.
-- Source: [Graphiti](https://github.com/getzep/graphiti); [LongMemEval](https://arxiv.org/abs/2410.10813).
+- Source: [Graphiti](https://github.com/getzep/graphiti); [LongMemEval](https://arxiv.org/abs/2410.10813); [Hindsight](https://github.com/vectorize-io/hindsight) (same fusion on Postgres + pgvector); Mem0 v3 (entity + BM25 + semantic fusion).
 - Cost: two tables and an extraction field; no graph database.
 
 **10. Episodic summaries indexed by the facts they contain.**
@@ -224,15 +228,16 @@ Cost basis: Rift-keyed `fast` role on Haiku 5.5 at $0.10 / $0.50 per MTok ([cost
 
 **12. Family relationship view and confidence decay.**
 - Change: the relationship map (MM-5) becomes a portal view over `entity` + relation facts ("Leo — child of — user"; "Coach Sam — teaches — Leo"). `confidence` gets a defined meaning: confirmed = 1.0; inferred starts at the extractor's score, rises when re-observed, and decays for time-bound kinds (schedules, routines) when not re-observed for N weeks. Low-confidence facts stop being retrieved and are offered for review instead of silently deleted.
-- Why: family schedules change each term; stale routines are the main source of wrong answers. Nothing is deleted without the user, which keeps DEC-18.
+- Guardrail: entities for people who are not Rift users (children, other parents, teachers) hold only facts the user stated or that come from the user's own sources, never a synthesised "profile" of that person; no relationship-strengthening or open-thread analysis of third parties. A partner sees another adult's entity pages only through household-scope facts.
+- Why: family schedules change each term; stale routines are the main source of wrong answers. Nothing is deleted without the user, which keeps DEC-18. Muse's per-person pages about non-users drew press criticism ([WIRED](https://www.wired.com/story/muse-creates-detailed-profiles-of-all-your-friends-and-family/)) [S]; Rift's ICP is families, where most people in memory are children.
 - Source: Graphiti invalidation; [Claude memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) (expire unused memory); PRD metric "share of surfaced facts the user corrects".
 - Cost: a scoring function in item 8; one portal view.
 
-**13. Versioned memory history in the portal.**
-- Change: since facts are never overwritten (`superseded_by`), expose the chain as a "history" view with restore, like Lindy's versioned memory files.
-- Why: DEC-18 asks for "how it changed"; the data already exists.
-- Source: [competitors.md](competitors.md#lindy-lindyai) (Lindy).
-- Cost: UI only (MM-3, P1).
+**13. Versioned history and "why did you say that?"**
+- Change: since facts are never overwritten (`superseded_by`), expose the chain as a "history" view with restore, like Lindy's versioned memory files. Log the fact ids retrieved into each turn so the user can ask "why did you say that?" in chat and get the facts and sources used, with a one-tap fix (ChatGPT's per-answer "Sources" panel).
+- Why: DEC-18 asks for "how it changed"; the data already exists. Per-answer sources turn correction into a one-step action where the mistake shows up.
+- Source: [competitors.md](competitors.md#lindy-lindyai) (Lindy); [ChatGPT memory FAQ](https://help.openai.com/en/articles/8590148-memory-faq).
+- Cost: UI (MM-3, P1) plus one array column on the turn record.
 
 ### Not recommended
 
@@ -252,6 +257,6 @@ Cost basis: Rift-keyed `fast` role on Haiku 5.5 at $0.10 / $0.50 per MTok ([cost
 
 Rift: [ADR-0006](../adr/0006-durable-execution.md), [ADR-0007](../adr/0007-data-platform.md), [ADR-0008](../adr/0008-memory-architecture.md), [ADR-0013](../adr/0013-observability-and-evals.md), [ADR-0016](../adr/0016-agent-box-runtime.md), [architecture §7–8](../architecture/overview.md), [PRD §6.5](../product/prd.md), [competitors](competitors.md), [open-instinct review](open-instinct-review.md), [OSS landscape](oss-landscape.md), [cost model](../engineering/cost-model.md); Notion: Memory migration · what actually transfers (4 Oct 2026), DEC-5, DEC-18.
 
-External: [ChatGPT memory FAQ](https://help.openai.com/en/articles/8590148-memory-faq) · [ChatGPT reference saved memories](https://help.openai.com/en/articles/11146739-how-does-reference-saved-memories-work) · [OpenAI memory controls](https://openai.com/blog/memory-and-new-controls-for-ChatGPT) · [Claude import/export memory](https://support.claude.com/en/articles/12123587-import-and-export-your-memory-from-claude) · [Claude Code memory](https://code.claude.com/docs/en/memory) · [Claude memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) · [Codex memories](https://developers.openai.com/codex/memories) · [Poke review](https://blog.saner.ai/poke-reviews/) · [Poke prompt write-up](https://www.mintlify.com/x1xhlol/system-prompts-and-models-of-ai-tools/commercial/poke) · [Poke storage case study](https://code.storage/changelog/poke-case-study) · [Mem0 paper](https://arxiv.org/abs/2504.19413) · [Zep paper](https://arxiv.org/abs/2501.13956) · [Graphiti](https://github.com/getzep/graphiti) · [Sleep-time compute](https://arxiv.org/abs/2504.13171) · [Letta LoCoMo blog](https://www.letta.com/blog/benchmarking-ai-agent-memory) · [LongMemEval](https://arxiv.org/abs/2410.10813) · [LangMem](https://github.com/langchain-ai/langmem).
+External: [ChatGPT memory FAQ](https://help.openai.com/en/articles/8590148-memory-faq) · [ChatGPT reference saved memories](https://help.openai.com/en/articles/11146739-how-does-reference-saved-memories-work) · [OpenAI memory controls](https://openai.com/blog/memory-and-new-controls-for-ChatGPT) · [Claude import/export memory](https://support.claude.com/en/articles/12123587-import-and-export-your-memory-from-claude) · [Claude Code memory](https://code.claude.com/docs/en/memory) · [Claude memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) · [Codex memories](https://developers.openai.com/codex/memories) · [Poke review](https://blog.saner.ai/poke-reviews/) · [Poke prompt write-up](https://www.mintlify.com/x1xhlol/system-prompts-and-models-of-ai-tools/commercial/poke) · [Poke storage case study](https://code.storage/changelog/poke-case-study) · [Mem0 paper](https://arxiv.org/abs/2504.19413) · [Zep paper](https://arxiv.org/abs/2501.13956) · [Graphiti](https://github.com/getzep/graphiti) · [Sleep-time compute](https://arxiv.org/abs/2504.13171) · [Letta LoCoMo blog](https://www.letta.com/blog/benchmarking-ai-agent-memory) · [LongMemEval](https://arxiv.org/abs/2410.10813) · [LangMem](https://github.com/langchain-ai/langmem) · [OpenAI dreaming](https://openai.com/index/chatgpt-memory-dreaming) · [Claude chat search and memory](https://support.claude.com/en/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context) · [Anthropic memory announcement](https://www.anthropic.com/news/memory) · [Instinct reverse-engineering (S)](https://supermemory.ai/blog/reverse-engineering-instinct-memory/) · [Meta Muse help](https://www.meta.com/help/artificial-intelligence/2225571704857152/) · [WIRED on Muse (S)](https://www.wired.com/story/muse-creates-detailed-profiles-of-all-your-friends-and-family/) · [Town wiki](https://cf-www.town.com/wiki) · [Lindy memory](https://docs.lindy.ai/teammate/memory) · [Gemini saved info](https://support.google.com/gemini/answer/16413516) · [Mem0 repo](https://github.com/mem0ai/mem0) · [Zep CE deprecation](https://help.getzep.com/ce-deprecation-notice) · [Zep on LoCoMo](https://www.getzep.com/blog/lies-damn-lies-statistics-is-mem0-really-sota-in-agent-memory/) · [LoCoMo audit](https://dev.to/penfieldlabs/we-audited-locomo-64-of-the-answer-key-is-wrong-and-the-judge-accepts-up-to-63-of-intentionally-33lg) · [Hindsight](https://github.com/vectorize-io/hindsight) · [Letta sleep-time docs](https://docs.letta.com/guides/agents/architectures/sleeptime).
 
 Code (read-only, MIT): open-instinct clone A `packages/core/src/memory.ts`, `core-tools.ts`, `runtime.ts`; clone B `agent/memory/*.ts`, `db/schema/workstreams.ts`, `db/services/workstreams.ts`, `evals/agent/*.eval.ts`.

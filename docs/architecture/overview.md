@@ -303,7 +303,7 @@ sequenceDiagram
     participant X as Target (Gmail / WhatsApp / Calendar)
 
     AG->>POL: propose action(send_email, account, to, body)
-    POL->>POL: classify risk tier
+    POL->>POL: read policy descriptor (ADR-0010 §0)
     alt tier = auto (agreed family calendar/reminder)
         POL->>X: execute (durable step, idempotency key)
     else tier = approve

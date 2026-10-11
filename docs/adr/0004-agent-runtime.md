@@ -34,7 +34,7 @@
 1. **Stateless worker, durable state.** The agent loop runs inside a DBOS workflow in the `worker` service. Each model call and each tool call is a DBOS step. No per-user process, container or VM stays warm. State (messages, summaries, memory, pending approvals) is loaded from Postgres per turn.
 2. **Thin harness we own (`packages/agent`):**
    - Context assembly in a fixed, cache-stable order ([overview §7](../architecture/overview.md#7-agent-harness-and-context)).
-   - Tool registry with zod-typed inputs/outputs; every tool declares a risk tier (read / internal-write / outward) consumed by the action policy (ADR-0010).
+   - Tool registry with zod-typed inputs/outputs; every tool declares a policy descriptor (capability, effect, scope, taint, undo; ADR-0010 §0) consumed by the action policy.
    - One output tool `send_to_user`; channels render it.
    - Max steps per turn (default 12) and per-turn token budget; descriptive tool errors written for the model.
    - Sub-agents as child workflows with their own small context, returning structured results only.
