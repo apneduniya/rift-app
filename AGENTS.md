@@ -15,6 +15,7 @@ pnpm test             # Vitest via Turborepo
 pnpm lint             # oxlint
 pnpm format           # Prettier (docs/ is excluded)
 pnpm db:up            # local Postgres 18 + pgvector on 127.0.0.1:5432
+pnpm --filter @rift/db db:generate   # migrations from src/schema (see packages/db/README.md)
 ```
 
 ## Read before changing anything
