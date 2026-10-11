@@ -4,7 +4,7 @@ Instructions for coding agents and humans. Keep this file short; details live in
 
 ## Project state
 
-Bootstrap (2026-10-11). ADR-0003 (stack), ADR-0006 (DBOS) and ADR-0012 (hosting) are Accepted; tooling is scaffolded. Feature code for an area waits until its ADR is Accepted (0010 permissions, 0011 portal, 0016 box runtime are still under review).
+Building v1 (from 2026-10-12). ADRs 0002–0016 are Accepted (0016 "for now"); 0017–0020 are Proposed. **Until launch all work lands on the `launch` branch, with one PR into `main`** (Adarsh, 2026-10-12); commit there in small Conventional Commits and keep `pnpm check` green on every commit.
 
 ## Commands
 

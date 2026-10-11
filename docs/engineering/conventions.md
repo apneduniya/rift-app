@@ -4,7 +4,8 @@
 
 ## 1. Workflow
 
-- Every change is a branch and a PR; no direct pushes to `main`; no force-pushes to `main`.
+- **Until launch:** all work is committed to the `launch` branch, which has one PR into `main` (Adarsh, 2026-10-12). After launch: every change is a branch and a PR.
+- No direct pushes to `main`; no force-pushes to `main` or `launch`.
 - PR title starts with the Build Board id: `RIFT-27: onboarding v0 one-tap flow`.
 - PR description: what, why, how tested, screenshots for UI, and the ADR/DEC it relies on.
 - The author never merges their own PR. Security, runtime, infra, data model → Harshith reviews. Product/UX → Shaurya or Adarsh.
