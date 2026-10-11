@@ -18,6 +18,8 @@ export function unattended(input: RuleInput, base: Verdict): Verdict {
   const { descriptor, spec, scope, ctx } = input;
   const run = ctx.run;
   if (run.kind !== "automation") return base;
+  // A malformed step is skipped and listed, so the run outcome shows it (never dropped silently).
+  if (base.outcome === "deny" && base.reason === "scope_invalid") return { ...base, needsOk: true };
   if (base.outcome === "deny") return base;
   // The user approved this exact prepared action (e.g. from a run's needs-OK list).
   if (base.reason === "approved_once") return base;

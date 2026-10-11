@@ -87,7 +87,11 @@ export function decide<A>(
   const parsedCtx = DecisionContextSchema.safeParse(context);
   if (!parsedCtx.success) return FAIL_CLOSED;
   const extracted = extractScope(descriptor.scope, args);
-  if (!extracted.ok) return FAIL_CLOSED;
+  if (!extracted.ok) {
+    // In an automation the skipped step is listed in the run outcome (§3), not dropped silently.
+    const isUnattended = parsedCtx.data.run.kind === "automation";
+    return { ...FAIL_CLOSED, unattended: isUnattended, needsOk: isUnattended };
+  }
 
   const input: RuleInput = {
     descriptor,

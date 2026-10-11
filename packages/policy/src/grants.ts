@@ -84,9 +84,19 @@ export type GrantMismatch =
   | "target"
   | "content_bounds";
 
+/** Only these kinds may have no fixed expiry (§2); any other kind with `null` is treated as expired. */
+const MAY_NOT_EXPIRE: ReadonlySet<GrantKind> = new Set<GrantKind>([
+  "household",
+  "routine",
+  "calendar",
+]);
+
 export function isGrantLive(grant: Grant, now: number): GrantMismatch | undefined {
   if (grant.revoked) return "revoked";
+  if (grant.expiresAt === null && !MAY_NOT_EXPIRE.has(grant.kind)) return "expired";
   if (grant.expiresAt !== null && now >= grant.expiresAt) return "expired";
+  // Once = single use, whatever maxUses says.
+  if (grant.kind === "once" && grant.uses >= 1) return "uses_exhausted";
   if (now >= (grant.lastUsedAt ?? grant.createdAt) + UNUSED_GRANT_TTL) return "unused_too_long";
   if (grant.maxUses !== undefined && grant.uses >= grant.maxUses) return "uses_exhausted";
   return undefined;

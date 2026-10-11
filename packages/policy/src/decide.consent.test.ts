@@ -205,6 +205,45 @@ describe("taint (§4)", () => {
 });
 
 describe("fail closed", () => {
+  it("a used once approval does not send again", () => {
+    const once = grant({ capability: "email.send", kind: "once", actionHash: "h1", uses: 1 });
+    const d = decide(email, args("email.send"), ctx({ actionHash: "h1", grants: [once] }));
+    expect(d.reason).toBe("ask_each");
+  });
+
+  it("a time-window grant stored without an end does not apply", () => {
+    const g = grant({
+      capability: "email.send",
+      kind: "time_window",
+      expiresAt: null,
+      target: { recipients: [MS_TAN] },
+    });
+    expect(decide(email, args("email.send"), ctx({ grants: [g] })).reason).toBe("ask_each");
+  });
+
+  it("an invalid scope in an automation is skipped and listed as needs-OK", () => {
+    const d = decide(
+      email,
+      args("email.send", { recipients: [] }),
+      ctx({
+        run: {
+          kind: "automation",
+          mode: "do_it",
+          routineId: "r",
+          routineVersion: 1,
+          manifest: [],
+          preview: false,
+        },
+      }),
+    );
+    expect(d).toMatchObject({
+      outcome: "deny",
+      reason: "scope_invalid",
+      needsOk: true,
+      unattended: true,
+    });
+  });
+
   it("denies when the scope extractor throws", () => {
     const bad = {
       ...email,

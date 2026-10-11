@@ -56,7 +56,8 @@ The §3 unattended transform then applies to automation runs, so they never retu
 - **Unverified identities:** any unverified actor, including an email or forward claiming to be the user, is treated as Unknown.
 - **Grant expiry:**
   - Household grants default to 90 days unless the user explicitly chooses non-expiring.
-  - Calendar and routine grants have no fixed expiry.
+  - Calendar and routine grants have no fixed expiry. Any other kind stored without an expiry is treated as expired.
+  - Once grants are single use (`uses >= 1` is exhausted), whatever `maxUses` says.
   - The 90-day unused expiry applies to every grant kind.
 - **Grant scope:**
   - A grant without an account never covers an action that names one.

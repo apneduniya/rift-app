@@ -111,9 +111,37 @@ describe("grant matching", () => {
     expect(grantMismatch(g, q({ routineId: "r", routineVersion: 3 }))).toBe("binding");
   });
 
+  it("once grants are single use even without maxUses", () => {
+    const once = grant({ capability: "email.send", kind: "once", actionHash: "h" });
+    expect(grantMismatch(once, q({ actionHash: "h" }))).toBeUndefined();
+    expect(grantMismatch({ ...once, uses: 1 }, q({ actionHash: "h" }))).toBe("uses_exhausted");
+  });
+
+  it.each(["once", "chat", "task", "recipient", "domain", "time_window"] as const)(
+    "a %s grant with no expiry is treated as expired",
+    (kind) => {
+      const g = { ...base, kind, expiresAt: null, chatId: "c", taskId: "t", actionHash: "h" };
+      expect(grantMismatch(g, q({ chatId: "c", taskId: "t", actionHash: "h" }))).toBe("expired");
+    },
+  );
+
+  const invite = { capability: "calendar.invite" as const };
+
+  it("household, routine and calendar grants may have no fixed expiry", () => {
+    const g = { ...base, ...invite, kind: "household" as const, expiresAt: null };
+    expect(grantMismatch(g, q(invite))).toBeUndefined();
+  });
+
   it("unused grants lapse after 90 days", () => {
-    const g = { ...base, expiresAt: null, createdAt: NOW - 100 * DAY, lastUsedAt: NOW - 10 * DAY };
-    expect(grantMismatch(g, q())).toBeUndefined();
-    expect(grantMismatch({ ...g, lastUsedAt: NOW - 90 * DAY }, q())).toBe("unused_too_long");
+    const g = {
+      ...base,
+      ...invite,
+      kind: "household" as const,
+      expiresAt: null,
+      createdAt: NOW - 100 * DAY,
+      lastUsedAt: NOW - 10 * DAY,
+    };
+    expect(grantMismatch(g, q(invite))).toBeUndefined();
+    expect(grantMismatch({ ...g, lastUsedAt: NOW - 90 * DAY }, q(invite))).toBe("unused_too_long");
   });
 });
