@@ -42,16 +42,14 @@ async function writeFact(
     db,
     userId,
     async (tx) => {
-      await tx
-        .insert(sourceRefs)
-        .values({
-          id: sourceId,
-          ...place,
-          sourceType: "message",
-          sourceId: uuidv7(),
-          trust: "user_direct",
-          observedAt,
-        });
+      await tx.insert(sourceRefs).values({
+        id: sourceId,
+        ...place,
+        sourceType: "message",
+        sourceId: uuidv7(),
+        trust: "user_direct",
+        observedAt,
+      });
       await tx.insert(memoryFacts).values({
         id: factId,
         ...place,
