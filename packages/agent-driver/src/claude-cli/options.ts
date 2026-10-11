@@ -30,15 +30,38 @@ export interface ClaudeArgOptions {
    * SPIKE: research suggested `""` (none); confirm it does not also stop CLAUDE.md loading.
    */
   settingSources?: string | undefined;
+  /**
+   * Absolute directories the file tools must never touch: the CLI config dir (the user's sign-in)
+   * and, from the box agent, other members' and group folders (ADR-0016 §1a). The per-turn
+   * arg-file dir (the turn token) is always added. Deny rules win over `allowedTools`.
+   */
+  denyPaths?: readonly string[] | undefined;
+}
+
+/** File tools covered by path deny rules. */
+const FILE_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit", "NotebookEdit"];
+
+/**
+ * `Read(//abs/dir/**)`: a leading `//` is Claude Code's absolute-path form in permission rules
+ * (a single `/` is relative to the settings file). SPIKE: confirm on the pinned CLI.
+ */
+export function denyRulesForPaths(paths: readonly string[]): string[] {
+  const rules: string[] = [];
+  for (const raw of paths) {
+    const dir = raw.replace(/\/+$/, "");
+    if (!dir.startsWith("/")) continue;
+    for (const tool of FILE_TOOLS) rules.push(`${tool}(/${dir}/**)`);
+  }
+  return rules;
 }
 
 /** Settings layered on top via `--settings` (these still apply when setting sources are narrowed). */
-export function buildClaudeSettings(): Record<string, unknown> {
+export function buildClaudeSettings(denyPaths: readonly string[] = []): Record<string, unknown> {
   return {
     // ADR-0016 §5: the CLI's own memory is off (also CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in env).
     autoMemoryEnabled: false,
     enableAllProjectMcpServers: false,
-    permissions: { deny: [...DENIED_TOOLS] },
+    permissions: { deny: [...DENIED_TOOLS, ...denyRulesForPaths(denyPaths)] },
   };
 }
 
@@ -62,6 +85,9 @@ export function buildClaudeTurnArgs(
   options: ClaudeArgOptions = {},
 ): string[] {
   const allowed = request.allowedTools.filter((t) => !isDeniedTool(t));
+  // MCP config first, so the arg-file directory exists and can itself be denied in the settings.
+  const mcpConfigFile = files.write("mcp-config.json", JSON.stringify(buildMcpConfig(request.mcp)));
+  const denyPaths = [...(options.denyPaths ?? []), ...(files.directory ? [files.directory] : [])];
   const args = [
     ...BASE_ARGS,
     "--max-turns",
@@ -69,9 +95,9 @@ export function buildClaudeTurnArgs(
     "--setting-sources",
     options.settingSources ?? "project",
     "--settings",
-    files.write("settings.json", JSON.stringify(buildClaudeSettings())),
+    files.write("settings.json", JSON.stringify(buildClaudeSettings(denyPaths))),
     "--mcp-config",
-    files.write("mcp-config.json", JSON.stringify(buildMcpConfig(request.mcp))),
+    mcpConfigFile,
     "--strict-mcp-config",
     "--disallowedTools",
     DENIED_TOOLS.join(","),

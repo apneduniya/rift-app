@@ -7,7 +7,13 @@ export {
   parseClaudeLoginUrl,
   sanitizeAuthCode,
 } from "./auth.js";
-export { BASE_ARGS, buildClaudeSettings, buildClaudeTurnArgs, buildMcpConfig } from "./options.js";
+export {
+  BASE_ARGS,
+  buildClaudeSettings,
+  buildClaudeTurnArgs,
+  buildMcpConfig,
+  denyRulesForPaths,
+} from "./options.js";
 export { ClaudeStreamDecoder, isClaudeAuthFailureText, mapRateLimitInfo } from "./normalize.js";
 export { mapClaudeUsage, readClaudeRateLimits, type GetUsageResponse } from "./usage.js";
 export { ClaudeCliTransport } from "./transport.js";

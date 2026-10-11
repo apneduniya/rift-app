@@ -44,6 +44,11 @@ export interface ClaudeCliDriverOptions {
   onPermission?: PermissionHandler | undefined;
   /** `--setting-sources` (see options.ts). */
   settingSources?: string | undefined;
+  /**
+   * More absolute directories the file tools must not touch (other members' and group folders).
+   * The config dir and the per-turn arg-file dir are always denied.
+   */
+  extraDenyPaths?: readonly string[] | undefined;
   /** Where per-turn arg files go. Defaults to the OS temp dir. */
   tempDir?: string | undefined;
   /** How long an interrupt gets before the process group is killed. */
@@ -150,6 +155,7 @@ export class ClaudeCliDriver implements AgentDriver {
     try {
       const args = buildClaudeTurnArgs(request, files, {
         settingSources: this.options.settingSources,
+        denyPaths: [this.options.configDir, ...(this.options.extraDenyPaths ?? [])],
       });
       transport = new ClaudeCliTransport(args, {
         runtime: this.runtime,

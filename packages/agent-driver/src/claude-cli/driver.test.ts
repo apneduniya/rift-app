@@ -159,11 +159,39 @@ describe("ClaudeCliDriver.turn", () => {
         },
       },
     });
-    expect(settings).toMatchObject({
-      autoMemoryEnabled: false,
-      permissions: { deny: ["Bash", "WebFetch", "WebSearch"] },
-    });
+    expect(settings).toMatchObject({ autoMemoryEnabled: false });
+    const deny = (settings as { permissions: { deny: string[] } }).permissions.deny;
+    expect(deny.slice(0, 3)).toEqual(["Bash", "WebFetch", "WebSearch"]);
     expect(mode).toBe(0o600);
+    await waitFor(() => !existsSync(argValue(runtime.last().args, "--mcp-config") ?? ""));
+  });
+
+  it("denies file tools on the sign-in dir, the token file dir and extra folders (ADR §1a)", async () => {
+    let deny: string[] = [];
+    let argDir = "";
+    const { driver, runtime } = setup(
+      (call) => {
+        const settingsFile = argValue(call.args, "--settings") ?? "";
+        argDir = settingsFile.slice(0, settingsFile.lastIndexOf("/"));
+        const parsed = JSON.parse(readFileSync(settingsFile, "utf8")) as {
+          permissions: { deny: string[] };
+        };
+        deny = parsed.permissions.deny;
+        scriptClaude(call.child, { fixture: success, vars });
+      },
+      { extraDenyPaths: ["/workspace/members/u-other"] },
+    );
+    await collect(driver.turn(request("t1")));
+    expect(deny).toEqual(
+      expect.arrayContaining([
+        "Read(//workspace/.claude/**)",
+        "Grep(//workspace/.claude/**)",
+        "Edit(//workspace/.claude/**)",
+        `Read(/${argDir}/**)`,
+        `Glob(/${argDir}/**)`,
+        "Read(//workspace/members/u-other/**)",
+      ]),
+    );
     // Cleanup runs once the process is gone, just after the terminal event.
     await waitFor(() => !existsSync(argValue(runtime.last().args, "--mcp-config") ?? ""));
   });

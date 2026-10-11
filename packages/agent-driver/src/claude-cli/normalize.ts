@@ -64,7 +64,8 @@ function contextEvents(usage: RawUsage | undefined, model?: string): AgentEvent[
  * text, assistant text and stderr. Phrasing from Claude Code 2.1.x; re-check on version bumps.
  */
 const AUTH_FAILURE_PATTERNS: readonly RegExp[] = [
-  /\b401\b/,
+  // Anthropic API 401s only: a toolhost 401 (expired turn token) must not look like a lost plan.
+  /API Error: 401\b/i,
   /authentication[_ ]failed/i,
   /invalid (?:api key|bearer token|x-api-key)/i,
   /oauth token (?:has )?(?:expired|been revoked)/i,

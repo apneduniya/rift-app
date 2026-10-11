@@ -32,7 +32,7 @@ for await (const event of driver.turn({
   cwd: "/workspace/members/<user_id>", // ADR-0016 §1a
   resumeId, // CLI session / thread id from Postgres
   mcp: { url: toolhostUrl, turnToken }, // the only MCP server
-  allowedTools: ["Read", "Glob", "Grep", "mcp__rift__send_to_user"],
+  allowedTools: ["Read(./**)", "Glob(./**)", "Grep(./**)", "mcp__rift__send_to_user"],
   maxTurns: 12,
   wallClockMs: 120_000,
 })) {
@@ -74,6 +74,8 @@ An `auth_required` event is always followed by an `error` event with code `auth_
 | 7   | stderr kept in a bounded ring buffer. `rate_limit_event` and `account/rateLimits/updated` are reported as `rate_limits` events                                                                                                                                                         | `core/ring-buffer.ts`, both normalisers                      |
 | 8   | Pinned CLI versions (`core/versions.ts`) and NDJSON replay fixtures (`*/fixtures/*.ndjson`)                                                                                                                                                                                            |                                                              |
 
+The Claude settings file also has deny rules that stop the file tools from reaching the CLI config directory (the user's sign-in), the per-turn arg-file directory (the turn token) and any `extraDenyPaths`, such as other members' and group folders (ADR-0016 §1a). Deny rules override `allowedTools`.
+
 Tests use fake processes (`src/testing/`). No test starts a real `claude` or `codex`.
 
 ## Open spike items (M0)
@@ -81,6 +83,7 @@ Tests use fake processes (`src/testing/`). No test starts a real `claude` or `co
 - **Claude sign-in over pipes.** Check that `claude auth login --claudeai` prints the URL and reads the code without a TTY, and check the exact output format that `parseClaudeLoginUrl` assumes. If a TTY is needed, switch to node-pty.
 - **Claude status.** Find the `authMethod` value for a claude.ai sign-in. `parseClaudeAuthStatus` treats anything API-key-like as signed out.
 - **`--setting-sources`.** The default is `project`. The research suggested `""`; confirm whether `""` also stops `CLAUDE.md` from loading. Also confirm that `--print` together with stream-json input behaves like rocky-proxy's verified mode, which ran without `--print`. Evaluate `--permission-prompts none` and `--restricted` as alternatives.
+- **Deny-rule path syntax.** Confirm that `Read(//abs/path/**)` is the absolute-path form on the pinned CLI and that these rules block reads of `CLAUDE_CONFIG_DIR` and the arg-file directory. See `denyRulesForPaths`.
 - **`rate_limit_event` utilization.** Confirm the unit (fraction or percent). The mapping lives in `mapRateLimitInfo`.
 - **Codex per-thread `config`.** Check that dotted keys work in `thread/start` and `thread/resume`, and which of the per-thread map and the `-c` flags to keep (`configTransport`). Verify these keys on the pinned version: `features.memories`, `features.shell_tool`, `web_search`, `mcp_servers.rift.bearer_token_env_var` and `enabled_tools`. Note that `-c` cannot remove MCP servers already defined in `CODEX_HOME/config.toml`, so Rift must keep that file free of them.
 - **Codex `account/updated`.** Confirm that `authMode: null` really means signed out.
@@ -94,4 +97,7 @@ Tests use fake processes (`src/testing/`). No test starts a real `claude` or `co
 - `steer` interrupts the running turn and runs the new one next, for both CLIs. Native Codex `turn/steer` is a possible follow-up.
 - The Codex wire types are a curated subset checked against `generate-ts` output from 0.162.1. The 585 generated files were not vendored. `cross-spawn` was dropped because boxes run Linux.
 - Rocky's attachments, fork/rollback/compact, model listing, runtime MCP changes and profile handling were all dropped.
+- Codex sign-in and status go through app-server (`account/login/start` with `chatgptDeviceCode`, and `account/read`) rather than the `codex login --device-auth` and `codex login status` commands named in ADR-0016 §2. Codex turns also run on app-server, not on `codex exec`, following the decision in §2a to keep rocky-proxy's app-server driver.
+- Requests are validated by hand (`core/policy.ts`). Zod is not yet a dependency; the box agent's HTTP layer should validate with zod (conventions §2).
+- Claude runs with `--print`, which rocky-proxy did not pass, and with `--setting-sources project`. ADR-0016 needs follow-up edits for these flags and for `cwd` in `TurnRequest`.
 - The Codex driver has no `--max-turns` equivalent. `maxTurns` applies only to Claude; `wallClockMs` bounds both CLIs.

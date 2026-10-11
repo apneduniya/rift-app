@@ -165,6 +165,8 @@ describe("isClaudeAuthFailureText", () => {
   ])("detects %s", (text) => expect(isClaudeAuthFailureText(text)).toBe(true));
   it("ignores ordinary errors", () => {
     expect(isClaudeAuthFailureText("Overloaded, try again")).toBe(false);
+    // A toolhost 401 (expired turn token) is not the user's plan signing out.
+    expect(isClaudeAuthFailureText("rift tool failed: HTTP 401 Unauthorized")).toBe(false);
     expect(isClaudeAuthFailureText(undefined)).toBe(false);
   });
 });
