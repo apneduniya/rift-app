@@ -12,15 +12,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   BaileysAdapter,
-  type Choice,
   createAuthState,
-  type InboundEvent,
+  DemoBot,
   type KeyValueStore,
-  mayMessage,
   OutboundPacer,
-  parseChoiceReply,
-  ReplyFirstViolation,
-  type SendTarget,
   toE164,
 } from "../src/index.js";
 
@@ -28,7 +23,6 @@ const DIR = join(process.cwd(), ".wa-dev");
 const say = (line: string): void => {
   process.stdout.write(`${line}\n`);
 };
-const mask = (id: string) => (id.length > 4 ? `…${id.slice(-4)}` : id);
 
 /** One JSON file, 0600. Fine for a dev harness; the gateway stores this encrypted in Postgres. */
 class FileKeyValueStore implements KeyValueStore {
@@ -64,12 +58,6 @@ class FileKeyValueStore implements KeyValueStore {
   }
 }
 
-const MENU: Choice[] = [
-  { id: "swim", label: "Ava swim Fri 4pm" },
-  { id: "chess", label: "Leo chess Tue 5pm" },
-  { id: "bins", label: "Bin day Thu" },
-];
-
 async function main(): Promise<void> {
   if (process.argv.includes("--reset")) {
     await rm(DIR, { recursive: true, force: true });
@@ -79,103 +67,16 @@ async function main(): Promise<void> {
   await mkdir(DIR, { recursive: true, mode: 0o700 });
   const authState = await createAuthState(await FileKeyValueStore.open(join(DIR, "auth.json")));
 
-  // Reply-first for the harness: only identities that wrote to us this run, or earlier runs.
-  const messagedUs = new Set<string>();
-  const pendingMenu = new Set<string>();
-  const canMessage = async (t: SendTarget) =>
-    mayMessage({ hasMessagedRift: messagedUs.has(t.groupId ?? t.to), optedOut: false });
-
+  // Reply-first for the harness: only identities that wrote to us during this run.
+  const bot = new DemoBot({ shard: 0, probeTo: "+99900000001", log: say });
   const adapter = new BaileysAdapter({
     shard: 0,
     authState,
-    canMessage,
+    canMessage: bot.canMessage,
     pacer: new OutboundPacer({ perMinute: 20, burst: 3, jitterMs: [400, 1200] }),
     onConnectionState: (s) => say(`[state] ${JSON.stringify(s)}`),
   });
-
-  const reply = async (
-    to: string,
-    text: string,
-    ev: InboundEvent,
-    choices?: Choice[],
-    multi = false,
-  ) => {
-    const target: SendTarget = ev.groupId
-      ? { channel: "whatsapp", shard: 0, to, groupId: ev.groupId }
-      : { channel: "whatsapp", shard: 0, to };
-    const message = choices ? { text, choices, multiSelect: multi } : { text };
-    const { messageId } = await adapter.send(target, message, `${ev.messageId}:reply`);
-    say(`[sent] ${mask(messageId)} → ${mask(to)}`);
-  };
-
-  await adapter.start(async (ev) => {
-    const who = ev.groupId ?? ev.from;
-    messagedUs.add(who);
-    say(
-      `[inbound] from=${mask(ev.from)} kind=${ev.fromKind ?? "phone"} group=${ev.groupId ? mask(ev.groupId) : "-"} ` +
-        `addressed=${ev.addressedToRift} forwarded=${ev.forwarded} media=${ev.media.map((m) => (m.voice ? "voice" : m.kind)).join(",") || "-"} ` +
-        `reply=${ev.replyToMessageId ? "yes" : "no"} text=${JSON.stringify(ev.text.slice(0, 80))}`,
-    );
-    if (ev.groupId && !ev.addressedToRift)
-      return say("  (group message not addressed to Rift: no reply)");
-
-    const text = ev.text.trim().toLowerCase();
-    if (pendingMenu.has(who)) {
-      const picked = parseChoiceReply(ev.text, MENU, true);
-      if (picked) {
-        pendingMenu.delete(who);
-        const labels = MENU.filter((c) => picked.includes(c.id)).map((c) => c.label);
-        return reply(
-          ev.from,
-          picked.length ? `Saved: ${labels.join("; ")}.` : "Okay, nothing saved.",
-          ev,
-        );
-      }
-    }
-    if (text === "menu") {
-      pendingMenu.add(who);
-      return reply(ev.from, "From your calendar I found 3 things. Keep which?", ev, MENU, true);
-    }
-    if (text === "probe") {
-      try {
-        await adapter.send(
-          { channel: "whatsapp", shard: 0, to: "+99900000001" },
-          { text: "should never send" },
-          `${ev.messageId}:probe`,
-        );
-        return reply(ev.from, "PROBLEM: a message to a stranger was allowed.", ev);
-      } catch (error) {
-        const ok = error instanceof ReplyFirstViolation;
-        return reply(
-          ev.from,
-          ok
-            ? "Reply-first works: messaging someone who never wrote to Rift was blocked."
-            : `Unexpected error: ${String(error)}`,
-          ev,
-        );
-      }
-    }
-    if (ev.media.length > 0) {
-      const sizes = await Promise.all(
-        ev.media.map((m) =>
-          adapter.downloadMedia(m.handle).then(
-            (b) => `${m.voice ? "voice note" : m.kind} ${b.length} bytes`,
-            () => `${m.kind} (download failed)`,
-          ),
-        ),
-      );
-      return reply(
-        ev.from,
-        `Got it: ${sizes.join(", ")}${ev.text ? ` — caption "${ev.text}"` : ""}.`,
-        ev,
-      );
-    }
-    return reply(
-      ev.from,
-      `I read: "${ev.text}"${ev.forwarded ? " (forwarded)" : ""}${ev.replyToMessageId ? " (a reply)" : ""}. Try: menu · probe · send a voice note or photo.`,
-      ev,
-    );
-  });
+  await adapter.start(bot.handlerFor(adapter));
 
   const number = process.env["RIFT_TEST_NUMBER"];
   if (!authState.state.creds.registered) {

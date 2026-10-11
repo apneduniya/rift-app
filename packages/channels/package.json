@@ -7,13 +7,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./simulator-protocol": {
+      "types": "./dist/simulator/protocol.d.ts",
+      "import": "./dist/simulator/protocol.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "live": "tsx scripts/live-whatsapp.ts"
+    "live": "tsx scripts/live-whatsapp.ts",
+    "sim-bot": "tsx scripts/sim-bot.ts"
   },
   "dependencies": {
     "baileys": "7.0.0-rc14",
@@ -21,6 +26,8 @@
   },
   "devDependencies": {
     "@rift/config": "workspace:*",
-    "tsx": "^4.23.15"
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.23.15",
+    "ws": "^8.22.0"
   }
 }

@@ -1,12 +1,12 @@
 import { downloadMediaMessage, type WAMessage, type WAVersion } from "baileys";
 import { e164ToJid, jidToE164 } from "../phone.js";
+import { BoundedMap } from "../bounded-map.js";
+import { WhatsAppNotConnected } from "../errors.js";
+import { OutboundGate } from "../outbound.js";
 import type { OutboundPacer } from "../rate-limit.js";
-import { renderWhatsApp } from "../render.js";
 import type { SendDecision } from "../reply-first.js";
 import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "../types.js";
 import type { StoredAuthState } from "./auth-store.js";
-import { BoundedMap } from "./bounded-map.js";
-import { ReplyFirstViolation, WhatsAppNotConnected } from "./errors.js";
 import { type LidResolver, normalizeWAMessage, type SelfIdentity } from "./normalize.js";
 import {
   type BackoffOptions,
@@ -49,10 +49,7 @@ export interface BaileysAdapterOptions {
   random?: () => number;
 }
 
-const IDEMPOTENCY_ENTRIES = 1_000;
 const MEDIA_ENTRIES = 500;
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** WhatsApp channel over Baileys. One instance owns one number's socket (single-owner lease). */
 export class BaileysAdapter implements ChannelAdapter {
@@ -66,15 +63,14 @@ export class BaileysAdapter implements ChannelAdapter {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private onInbound: ((event: InboundEvent) => Promise<void>) | undefined;
   private inbound: Promise<void> = Promise.resolve();
-  private readonly sent = new BoundedMap<string, Promise<{ messageId: string }>>(
-    IDEMPOTENCY_ENTRIES,
-  );
+  private readonly gate: OutboundGate;
   private readonly media = new BoundedMap<string, WAMessage>(MEDIA_ENTRIES);
   private pairingReady: { promise: Promise<void>; resolve: () => void } = Promise.withResolvers();
 
   constructor(private readonly opts: BaileysAdapterOptions) {
     this.logger = opts.logger ?? silentLogger;
     this.makeSocket = opts.makeSocket ?? makeBaileysSocket;
+    this.gate = new OutboundGate({ canMessage: opts.canMessage, pacer: opts.pacer });
   }
 
   start(onInbound: (event: InboundEvent) => Promise<void>): Promise<void> {
@@ -106,13 +102,7 @@ export class BaileysAdapter implements ChannelAdapter {
     if (target.channel !== "whatsapp" || target.shard !== this.opts.shard) {
       return Promise.reject(new TypeError("BaileysAdapter: target is for another channel/shard"));
     }
-    // In-memory only: durable idempotency is the outbox's job.
-    const existing = this.sent.get(idempotencyKey);
-    if (existing) return existing;
-    const pending = this.deliver(target, message);
-    this.sent.set(idempotencyKey, pending);
-    pending.catch(() => this.sent.delete(idempotencyKey));
-    return pending;
+    return this.gate.send(target, message, idempotencyKey, (t, text) => this.wireSend(t, text));
   }
 
   /**
@@ -137,18 +127,11 @@ export class BaileysAdapter implements ChannelAdapter {
     return downloadMediaMessage(msg, "buffer", {});
   }
 
-  private async deliver(
-    target: SendTarget,
-    message: OutboundMessage,
-  ): Promise<{ messageId: string }> {
-    const decision = await this.opts.canMessage(target);
-    if (!decision.allowed) throw new ReplyFirstViolation(decision.reason);
-    const wait = this.opts.pacer.reserve();
-    if (wait > 0) await sleep(wait);
+  private async wireSend(target: SendTarget, text: string): Promise<{ messageId: string }> {
     const sock = this.sock;
     if (!sock || !this.open) throw new WhatsAppNotConnected();
     const jid = target.groupId ?? (target.to.includes("@") ? target.to : e164ToJid(target.to));
-    const result = await sock.sendMessage(jid, { text: renderWhatsApp(message) });
+    const result = await sock.sendMessage(jid, { text });
     const messageId = result?.key.id;
     if (!messageId) throw new WhatsAppNotConnected("WhatsApp returned no message id");
     return { messageId };

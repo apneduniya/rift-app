@@ -1,3 +1,7 @@
+export { type BackoffOptions, backoffDelay, DEFAULT_BACKOFF } from "./backoff.js";
+export { DEMO_MENU, DemoBot, type DemoBotChannel, type DemoBotOptions } from "./demo-bot.js";
+export { ReplyFirstViolation, WhatsAppNotConnected } from "./errors.js";
+export { OutboundGate, type OutboundGateOptions, type WireSend } from "./outbound.js";
 export { e164ToJid, jidToE164, toE164 } from "./phone.js";
 export { OutboundPacer, type PacerOptions, withinProactiveCap } from "./rate-limit.js";
 export { parseChoiceReply, renderWhatsApp } from "./render.js";
@@ -8,6 +12,17 @@ export {
   type ReplyFirstFacts,
   type SendDecision,
 } from "./reply-first.js";
+export {
+  SimulatorAdapter,
+  type SimulatorAdapterOptions,
+  type SimulatorConnectionState,
+} from "./simulator/adapter.js";
+export {
+  normalizeSimMessage,
+  type SimNormalizeContext,
+  simMediaHandle,
+} from "./simulator/normalize.js";
+export * from "./simulator/protocol.js";
 export type {
   ChannelAdapter,
   ChannelKind,
@@ -29,7 +44,6 @@ export {
   type KeyValueStore,
   type StoredAuthState,
 } from "./whatsapp/auth-store.js";
-export { ReplyFirstViolation, WhatsAppNotConnected } from "./whatsapp/errors.js";
 export {
   type LidResolver,
   mediaHandle,
@@ -38,7 +52,6 @@ export {
   type SelfIdentity,
 } from "./whatsapp/normalize.js";
 export {
-  type BackoffOptions,
   type ILogger as WhatsAppLogger,
   makeBaileysSocket,
   type SocketFactory,
