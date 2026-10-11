@@ -1,6 +1,7 @@
 export { createDatabase, type Database } from "./client.js";
-export { withSystem, withUser, type Tx } from "./dal.js";
+export { type Scope, withSystem, withUser, type Tx } from "./dal.js";
 export { hashCode } from "./hash.js";
+export { forgetFact } from "./memory.js";
 export {
   checkInvite,
   claimInvite,

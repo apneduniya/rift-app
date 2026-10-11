@@ -1,0 +1,2072 @@
+{
+  "id": "afd38a71-3d4d-4b8f-a6f1-d1da3ea10915",
+  "prevId": "562fd6f5-cc2c-4b6f-b961-1f63d64b6361",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "app.audit_events": {
+      "name": "audit_events",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "data": {
+          "name": "data",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_events_user_created_idx": {
+          "name": "audit_events_user_created_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "audit_events_user_id_users_id_fk": {
+          "name": "audit_events_user_id_users_id_fk",
+          "tableFrom": "audit_events",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "audit_events_owner_read": {
+          "name": "audit_events_owner_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"audit_events\".\"user_id\" = app_private.current_user_id()"
+        },
+        "audit_events_owner_insert": {
+          "name": "audit_events_owner_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"app\".\"audit_events\".\"user_id\" = app_private.current_user_id()"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.chat_group_members": {
+      "name": "chat_group_members",
+      "schema": "app",
+      "columns": {
+        "group_id": {
+          "name": "group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "identity_id": {
+          "name": "identity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tier": {
+          "name": "tier",
+          "type": "people_tier",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
+        "joined_at": {
+          "name": "joined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "left_at": {
+          "name": "left_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "chat_group_members_user_idx": {
+          "name": "chat_group_members_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "chat_group_members_group_id_chat_groups_id_fk": {
+          "name": "chat_group_members_group_id_chat_groups_id_fk",
+          "tableFrom": "chat_group_members",
+          "tableTo": "chat_groups",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "chat_group_members_identity_id_channel_identities_id_fk": {
+          "name": "chat_group_members_identity_id_channel_identities_id_fk",
+          "tableFrom": "chat_group_members",
+          "tableTo": "channel_identities",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "identity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "chat_group_members_user_id_users_id_fk": {
+          "name": "chat_group_members_user_id_users_id_fk",
+          "tableFrom": "chat_group_members",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "chat_group_members_group_id_external_id_pk": {
+          "name": "chat_group_members_group_id_external_id_pk",
+          "columns": [
+            "group_id",
+            "external_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "chat_group_members_member_read": {
+          "name": "chat_group_members_member_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"chat_group_members\".\"group_id\" in (select app_private.my_group_ids())"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.chat_groups": {
+      "name": "chat_groups",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_by": {
+          "name": "added_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "left_at": {
+          "name": "left_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "chat_groups_added_by_users_id_fk": {
+          "name": "chat_groups_added_by_users_id_fk",
+          "tableFrom": "chat_groups",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "added_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "chat_groups_external_id_unique": {
+          "name": "chat_groups_external_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "external_id"
+          ]
+        }
+      },
+      "policies": {
+        "chat_groups_member_read": {
+          "name": "chat_groups_member_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"chat_groups\".\"id\" in (select app_private.my_group_ids())"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.channel_identities": {
+      "name": "channel_identities",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel": {
+          "name": "channel",
+          "type": "channel",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shard": {
+          "name": "shard",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "verified_at": {
+          "name": "verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "channel_identities_external_uq": {
+          "name": "channel_identities_external_uq",
+          "columns": [
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "channel_identities_user_idx": {
+          "name": "channel_identities_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "channel_identities_user_id_users_id_fk": {
+          "name": "channel_identities_user_id_users_id_fk",
+          "tableFrom": "channel_identities",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "channel_identities_owner": {
+          "name": "channel_identities_owner",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"channel_identities\".\"user_id\" = app_private.current_user_id()"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.household_members": {
+      "name": "household_members",
+      "schema": "app",
+      "columns": {
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "household_role",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'adult'"
+        },
+        "joined_at": {
+          "name": "joined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "household_members_user_idx": {
+          "name": "household_members_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "household_members_household_id_households_id_fk": {
+          "name": "household_members_household_id_households_id_fk",
+          "tableFrom": "household_members",
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "household_members_user_id_users_id_fk": {
+          "name": "household_members_user_id_users_id_fk",
+          "tableFrom": "household_members",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "household_members_household_id_user_id_pk": {
+          "name": "household_members_household_id_user_id_pk",
+          "columns": [
+            "household_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "household_members_member_read": {
+          "name": "household_members_member_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"household_members\".\"household_id\" in (select app_private.my_household_ids())"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.households": {
+      "name": "households",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "households_member_read": {
+          "name": "households_member_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"households\".\"id\" in (select app_private.my_household_ids())"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.invites": {
+      "name": "invites",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "used_by": {
+          "name": "used_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "invites_code_hash_uq": {
+          "name": "invites_code_hash_uq",
+          "columns": [
+            {
+              "expression": "code_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "invites_used_by_users_id_fk": {
+          "name": "invites_used_by_users_id_fk",
+          "tableFrom": "invites",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "used_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.link_codes": {
+      "name": "link_codes",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "link_code_purpose",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "consumed_at": {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "link_codes_code_hash_uq": {
+          "name": "link_codes_code_hash_uq",
+          "columns": [
+            {
+              "expression": "code_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "link_codes_user_id_users_id_fk": {
+          "name": "link_codes_user_id_users_id_fk",
+          "tableFrom": "link_codes",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "link_codes_expiry_after_creation": {
+          "name": "link_codes_expiry_after_creation",
+          "value": "\"app\".\"link_codes\".\"expires_at\" > \"app\".\"link_codes\".\"created_at\""
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "app.users": {
+      "name": "users",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Asia/Singapore'"
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'en'"
+        },
+        "status": {
+          "name": "status",
+          "type": "user_status",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'onboarding'"
+        },
+        "onboarding_step": {
+          "name": "onboarding_step",
+          "type": "onboarding_step",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'plan'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "users_self_read": {
+          "name": "users_self_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "id = app_private.current_user_id()"
+        },
+        "users_self_insert": {
+          "name": "users_self_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "id = app_private.current_user_id()"
+        },
+        "users_self_update": {
+          "name": "users_self_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "id = app_private.current_user_id()",
+          "withCheck": "id = app_private.current_user_id()"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.entities": {
+      "name": "entities",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "group_id": {
+          "name": "group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "visibility",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "entity_kind",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rift_user_id": {
+          "name": "rift_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_minor": {
+          "name": "is_minor",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "entities_owner_user_id_users_id_fk": {
+          "name": "entities_owner_user_id_users_id_fk",
+          "tableFrom": "entities",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "entities_household_id_households_id_fk": {
+          "name": "entities_household_id_households_id_fk",
+          "tableFrom": "entities",
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "entities_group_id_chat_groups_id_fk": {
+          "name": "entities_group_id_chat_groups_id_fk",
+          "tableFrom": "entities",
+          "tableTo": "chat_groups",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "entities_rift_user_id_users_id_fk": {
+          "name": "entities_rift_user_id_users_id_fk",
+          "tableFrom": "entities",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "rift_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "entities_read": {
+          "name": "entities_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "(\n    (app_private.current_scope() = 'private' and (\n      (\"app\".\"entities\".\"visibility\" = 'private' and \"app\".\"entities\".\"owner_user_id\" = app_private.current_user_id())\n      or (\"app\".\"entities\".\"visibility\" = 'household' and \"app\".\"entities\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"entities\".\"visibility\" = 'group' and \"app\".\"entities\".\"group_id\" = app_private.current_group_id()\n      and \"app\".\"entities\".\"group_id\" in (select app_private.my_group_ids()))\n  )"
+        },
+        "entities_insert": {
+          "name": "entities_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "(\n    (app_private.current_scope() = 'private' and \"app\".\"entities\".\"owner_user_id\" = app_private.current_user_id() and (\n      (\"app\".\"entities\".\"visibility\" = 'private' and \"app\".\"entities\".\"household_id\" is null and \"app\".\"entities\".\"group_id\" is null)\n      or (\"app\".\"entities\".\"visibility\" = 'household' and \"app\".\"entities\".\"group_id\" is null\n        and \"app\".\"entities\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"entities\".\"visibility\" = 'group' and \"app\".\"entities\".\"owner_user_id\" is null\n      and \"app\".\"entities\".\"group_id\" = app_private.current_group_id() and \"app\".\"entities\".\"group_id\" in (select app_private.my_group_ids()))\n  )"
+        },
+        "entities_update": {
+          "name": "entities_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "app_private.current_scope() = 'private' and \"app\".\"entities\".\"owner_user_id\" = app_private.current_user_id() and (\n    (app_private.current_scope() = 'private' and (\n      (\"app\".\"entities\".\"visibility\" = 'private' and \"app\".\"entities\".\"owner_user_id\" = app_private.current_user_id())\n      or (\"app\".\"entities\".\"visibility\" = 'household' and \"app\".\"entities\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"entities\".\"visibility\" = 'group' and \"app\".\"entities\".\"group_id\" = app_private.current_group_id()\n      and \"app\".\"entities\".\"group_id\" in (select app_private.my_group_ids()))\n  )",
+          "withCheck": "(\n    (app_private.current_scope() = 'private' and \"app\".\"entities\".\"owner_user_id\" = app_private.current_user_id() and (\n      (\"app\".\"entities\".\"visibility\" = 'private' and \"app\".\"entities\".\"household_id\" is null and \"app\".\"entities\".\"group_id\" is null)\n      or (\"app\".\"entities\".\"visibility\" = 'household' and \"app\".\"entities\".\"group_id\" is null\n        and \"app\".\"entities\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"entities\".\"visibility\" = 'group' and \"app\".\"entities\".\"owner_user_id\" is null\n      and \"app\".\"entities\".\"group_id\" = app_private.current_group_id() and \"app\".\"entities\".\"group_id\" in (select app_private.my_group_ids()))\n  )"
+        }
+      },
+      "checkConstraints": {
+        "entities_group_iff_group_id": {
+          "name": "entities_group_iff_group_id",
+          "value": "(\"app\".\"entities\".\"visibility\" = 'group') = (\"app\".\"entities\".\"group_id\" is not null)"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "app.entity_aliases": {
+      "name": "entity_aliases",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alias": {
+          "name": "alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alias_type": {
+          "name": "alias_type",
+          "type": "alias_type",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "speaker_user_id": {
+          "name": "speaker_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "entity_aliases_trgm_idx": {
+          "name": "entity_aliases_trgm_idx",
+          "columns": [
+            {
+              "expression": "alias",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "entity_aliases_entity_id_entities_id_fk": {
+          "name": "entity_aliases_entity_id_entities_id_fk",
+          "tableFrom": "entity_aliases",
+          "tableTo": "entities",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "entity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "entity_aliases_speaker_user_id_users_id_fk": {
+          "name": "entity_aliases_speaker_user_id_users_id_fk",
+          "tableFrom": "entity_aliases",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "speaker_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "entity_aliases_via_entity": {
+          "name": "entity_aliases_via_entity",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "exists (select 1 from app.entities e where e.id = \"app\".\"entity_aliases\".\"entity_id\")",
+          "withCheck": "exists (select 1 from app.entities e where e.id = \"app\".\"entity_aliases\".\"entity_id\")"
+        }
+      },
+      "checkConstraints": {
+        "entity_aliases_role_has_speaker": {
+          "name": "entity_aliases_role_has_speaker",
+          "value": "\"app\".\"entity_aliases\".\"alias_type\" <> 'role' or \"app\".\"entity_aliases\".\"speaker_user_id\" is not null"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "app.fact_entities": {
+      "name": "fact_entities",
+      "schema": "app",
+      "columns": {
+        "fact_id": {
+          "name": "fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "fact_entity_role",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "fact_entities_entity_idx": {
+          "name": "fact_entities_entity_idx",
+          "columns": [
+            {
+              "expression": "entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "fact_entities_fact_id_memory_facts_id_fk": {
+          "name": "fact_entities_fact_id_memory_facts_id_fk",
+          "tableFrom": "fact_entities",
+          "tableTo": "memory_facts",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "fact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "fact_entities_entity_id_entities_id_fk": {
+          "name": "fact_entities_entity_id_entities_id_fk",
+          "tableFrom": "fact_entities",
+          "tableTo": "entities",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "entity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "fact_entities_fact_id_entity_id_role_pk": {
+          "name": "fact_entities_fact_id_entity_id_role_pk",
+          "columns": [
+            "fact_id",
+            "entity_id",
+            "role"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "fact_entities_via_fact": {
+          "name": "fact_entities_via_fact",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "exists (select 1 from app.memory_facts f where f.id = \"app\".\"fact_entities\".\"fact_id\")",
+          "withCheck": "exists (select 1 from app.memory_facts f where f.id = \"app\".\"fact_entities\".\"fact_id\")\n        and exists (select 1 from app.entities e where e.id = \"app\".\"fact_entities\".\"entity_id\")"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.memory_fact_sources": {
+      "name": "memory_fact_sources",
+      "schema": "app",
+      "columns": {
+        "fact_id": {
+          "name": "fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_quote": {
+          "name": "evidence_quote",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "memory_fact_sources_fact_id_memory_facts_id_fk": {
+          "name": "memory_fact_sources_fact_id_memory_facts_id_fk",
+          "tableFrom": "memory_fact_sources",
+          "tableTo": "memory_facts",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "fact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "memory_fact_sources_source_id_source_refs_id_fk": {
+          "name": "memory_fact_sources_source_id_source_refs_id_fk",
+          "tableFrom": "memory_fact_sources",
+          "tableTo": "source_refs",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "source_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "memory_fact_sources_fact_id_source_id_pk": {
+          "name": "memory_fact_sources_fact_id_source_id_pk",
+          "columns": [
+            "fact_id",
+            "source_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "memory_fact_sources_via_fact": {
+          "name": "memory_fact_sources_via_fact",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "exists (select 1 from app.memory_facts f where f.id = \"app\".\"memory_fact_sources\".\"fact_id\")",
+          "withCheck": "exists (select 1 from app.memory_facts f where f.id = \"app\".\"memory_fact_sources\".\"fact_id\")"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.memory_facts": {
+      "name": "memory_facts",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "group_id": {
+          "name": "group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "visibility",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statement": {
+          "name": "statement",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statement_hash": {
+          "name": "statement_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "fact_kind",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sensitive_class": {
+          "name": "sensitive_class",
+          "type": "sensitive_class",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "fact_status",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vouched_by_user": {
+          "name": "vouched_by_user",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "freshness": {
+          "name": "freshness",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "num_seen": {
+          "name": "num_seen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_confirmed_at": {
+          "name": "last_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_to": {
+          "name": "valid_to",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "forget_after": {
+          "name": "forget_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "superseded_by": {
+          "name": "superseded_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "primary_source_id": {
+          "name": "primary_source_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "embedding": {
+          "name": "embedding",
+          "type": "vector(1024)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "memory_facts_live_statement_uq": {
+          "name": "memory_facts_live_statement_uq",
+          "columns": [
+            {
+              "expression": "coalesce(\"owner_user_id\", \"group_id\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "statement_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"app\".\"memory_facts\".\"status\" in ('proposed', 'inferred', 'confirmed')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "memory_facts_embedding_idx": {
+          "name": "memory_facts_embedding_idx",
+          "columns": [
+            {
+              "expression": "embedding",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "vector_cosine_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "hnsw",
+          "with": {}
+        },
+        "memory_facts_search_idx": {
+          "name": "memory_facts_search_idx",
+          "columns": [
+            {
+              "expression": "to_tsvector('simple', \"statement\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "memory_facts_owner_status_idx": {
+          "name": "memory_facts_owner_status_idx",
+          "columns": [
+            {
+              "expression": "owner_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "memory_facts_owner_user_id_users_id_fk": {
+          "name": "memory_facts_owner_user_id_users_id_fk",
+          "tableFrom": "memory_facts",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "memory_facts_household_id_households_id_fk": {
+          "name": "memory_facts_household_id_households_id_fk",
+          "tableFrom": "memory_facts",
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "memory_facts_group_id_chat_groups_id_fk": {
+          "name": "memory_facts_group_id_chat_groups_id_fk",
+          "tableFrom": "memory_facts",
+          "tableTo": "chat_groups",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "memory_facts_superseded_by_memory_facts_id_fk": {
+          "name": "memory_facts_superseded_by_memory_facts_id_fk",
+          "tableFrom": "memory_facts",
+          "tableTo": "memory_facts",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "superseded_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "memory_facts_primary_source_id_source_refs_id_fk": {
+          "name": "memory_facts_primary_source_id_source_refs_id_fk",
+          "tableFrom": "memory_facts",
+          "tableTo": "source_refs",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "primary_source_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "memory_facts_read": {
+          "name": "memory_facts_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"memory_facts\".\"status\" not in ('forgotten', 'quarantined', 'merged') and (\n    (app_private.current_scope() = 'private' and (\n      (\"app\".\"memory_facts\".\"visibility\" = 'private' and \"app\".\"memory_facts\".\"owner_user_id\" = app_private.current_user_id())\n      or (\"app\".\"memory_facts\".\"visibility\" = 'household' and \"app\".\"memory_facts\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"memory_facts\".\"visibility\" = 'group' and \"app\".\"memory_facts\".\"group_id\" = app_private.current_group_id()\n      and \"app\".\"memory_facts\".\"group_id\" in (select app_private.my_group_ids()) and \"app\".\"memory_facts\".\"observed_at\" >= app_private.group_visible_from(\"app\".\"memory_facts\".\"group_id\"))\n  )"
+        },
+        "memory_facts_insert": {
+          "name": "memory_facts_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "(\n    (app_private.current_scope() = 'private' and \"app\".\"memory_facts\".\"owner_user_id\" = app_private.current_user_id() and (\n      (\"app\".\"memory_facts\".\"visibility\" = 'private' and \"app\".\"memory_facts\".\"household_id\" is null and \"app\".\"memory_facts\".\"group_id\" is null)\n      or (\"app\".\"memory_facts\".\"visibility\" = 'household' and \"app\".\"memory_facts\".\"group_id\" is null\n        and \"app\".\"memory_facts\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"memory_facts\".\"visibility\" = 'group' and \"app\".\"memory_facts\".\"owner_user_id\" is null\n      and \"app\".\"memory_facts\".\"group_id\" = app_private.current_group_id() and \"app\".\"memory_facts\".\"group_id\" in (select app_private.my_group_ids()))\n  )"
+        },
+        "memory_facts_update": {
+          "name": "memory_facts_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "app_private.current_scope() = 'private' and \"app\".\"memory_facts\".\"owner_user_id\" = app_private.current_user_id() and (\n    (app_private.current_scope() = 'private' and (\n      (\"app\".\"memory_facts\".\"visibility\" = 'private' and \"app\".\"memory_facts\".\"owner_user_id\" = app_private.current_user_id())\n      or (\"app\".\"memory_facts\".\"visibility\" = 'household' and \"app\".\"memory_facts\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"memory_facts\".\"visibility\" = 'group' and \"app\".\"memory_facts\".\"group_id\" = app_private.current_group_id()\n      and \"app\".\"memory_facts\".\"group_id\" in (select app_private.my_group_ids()) and \"app\".\"memory_facts\".\"observed_at\" >= app_private.group_visible_from(\"app\".\"memory_facts\".\"group_id\"))\n  )",
+          "withCheck": "\"app\".\"memory_facts\".\"status\" not in ('forgotten', 'quarantined', 'merged') and (\n    (app_private.current_scope() = 'private' and \"app\".\"memory_facts\".\"owner_user_id\" = app_private.current_user_id() and (\n      (\"app\".\"memory_facts\".\"visibility\" = 'private' and \"app\".\"memory_facts\".\"household_id\" is null and \"app\".\"memory_facts\".\"group_id\" is null)\n      or (\"app\".\"memory_facts\".\"visibility\" = 'household' and \"app\".\"memory_facts\".\"group_id\" is null\n        and \"app\".\"memory_facts\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"memory_facts\".\"visibility\" = 'group' and \"app\".\"memory_facts\".\"owner_user_id\" is null\n      and \"app\".\"memory_facts\".\"group_id\" = app_private.current_group_id() and \"app\".\"memory_facts\".\"group_id\" in (select app_private.my_group_ids()))\n  )"
+        }
+      },
+      "checkConstraints": {
+        "memory_facts_group_iff_group_id": {
+          "name": "memory_facts_group_iff_group_id",
+          "value": "(\"app\".\"memory_facts\".\"visibility\" = 'group') = (\"app\".\"memory_facts\".\"group_id\" is not null)"
+        },
+        "memory_facts_owner_unless_group": {
+          "name": "memory_facts_owner_unless_group",
+          "value": "\"app\".\"memory_facts\".\"visibility\" = 'group' or \"app\".\"memory_facts\".\"owner_user_id\" is not null"
+        },
+        "memory_facts_household_iff_household_id": {
+          "name": "memory_facts_household_iff_household_id",
+          "value": "(\"app\".\"memory_facts\".\"visibility\" = 'household') = (\"app\".\"memory_facts\".\"household_id\" is not null)"
+        },
+        "memory_facts_sensitive_stays_private": {
+          "name": "memory_facts_sensitive_stays_private",
+          "value": "\"app\".\"memory_facts\".\"sensitive_class\" is null or \"app\".\"memory_facts\".\"visibility\" = 'private'"
+        },
+        "memory_facts_confidence_range": {
+          "name": "memory_facts_confidence_range",
+          "value": "\"app\".\"memory_facts\".\"confidence\" between 0 and 1"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "app.source_refs": {
+      "name": "source_refs",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "group_id": {
+          "name": "group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "visibility",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_type": {
+          "name": "source_type",
+          "type": "source_type",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trust": {
+          "name": "trust",
+          "type": "source_trust",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tainted_turn": {
+          "name": "tainted_turn",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "source_refs_owner_idx": {
+          "name": "source_refs_owner_idx",
+          "columns": [
+            {
+              "expression": "owner_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "source_refs_owner_user_id_users_id_fk": {
+          "name": "source_refs_owner_user_id_users_id_fk",
+          "tableFrom": "source_refs",
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "source_refs_household_id_households_id_fk": {
+          "name": "source_refs_household_id_households_id_fk",
+          "tableFrom": "source_refs",
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "source_refs_group_id_chat_groups_id_fk": {
+          "name": "source_refs_group_id_chat_groups_id_fk",
+          "tableFrom": "source_refs",
+          "tableTo": "chat_groups",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "source_refs_read": {
+          "name": "source_refs_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "(\n    (app_private.current_scope() = 'private' and (\n      (\"app\".\"source_refs\".\"visibility\" = 'private' and \"app\".\"source_refs\".\"owner_user_id\" = app_private.current_user_id())\n      or (\"app\".\"source_refs\".\"visibility\" = 'household' and \"app\".\"source_refs\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"source_refs\".\"visibility\" = 'group' and \"app\".\"source_refs\".\"group_id\" = app_private.current_group_id()\n      and \"app\".\"source_refs\".\"group_id\" in (select app_private.my_group_ids()) and \"app\".\"source_refs\".\"observed_at\" >= app_private.group_visible_from(\"app\".\"source_refs\".\"group_id\"))\n  )"
+        },
+        "source_refs_insert": {
+          "name": "source_refs_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "(\n    (app_private.current_scope() = 'private' and \"app\".\"source_refs\".\"owner_user_id\" = app_private.current_user_id() and (\n      (\"app\".\"source_refs\".\"visibility\" = 'private' and \"app\".\"source_refs\".\"household_id\" is null and \"app\".\"source_refs\".\"group_id\" is null)\n      or (\"app\".\"source_refs\".\"visibility\" = 'household' and \"app\".\"source_refs\".\"group_id\" is null\n        and \"app\".\"source_refs\".\"household_id\" in (select app_private.my_household_ids()))\n    ))\n    or (app_private.current_scope() = 'group' and \"app\".\"source_refs\".\"visibility\" = 'group' and \"app\".\"source_refs\".\"owner_user_id\" is null\n      and \"app\".\"source_refs\".\"group_id\" = app_private.current_group_id() and \"app\".\"source_refs\".\"group_id\" in (select app_private.my_group_ids()))\n  )"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    }
+  },
+  "enums": {
+    "app.people_tier": {
+      "name": "people_tier",
+      "schema": "app",
+      "values": [
+        "household_adult",
+        "family",
+        "helper",
+        "friend",
+        "contact",
+        "unknown"
+      ]
+    },
+    "app.channel": {
+      "name": "channel",
+      "schema": "app",
+      "values": [
+        "whatsapp",
+        "web",
+        "telegram"
+      ]
+    },
+    "app.household_role": {
+      "name": "household_role",
+      "schema": "app",
+      "values": [
+        "adult"
+      ]
+    },
+    "app.link_code_purpose": {
+      "name": "link_code_purpose",
+      "schema": "app",
+      "values": [
+        "whatsapp_link"
+      ]
+    },
+    "app.onboarding_step": {
+      "name": "onboarding_step",
+      "schema": "app",
+      "values": [
+        "plan",
+        "google_data",
+        "whatsapp"
+      ]
+    },
+    "app.user_status": {
+      "name": "user_status",
+      "schema": "app",
+      "values": [
+        "onboarding",
+        "active",
+        "paused",
+        "deleted"
+      ]
+    },
+    "app.alias_type": {
+      "name": "alias_type",
+      "schema": "app",
+      "values": [
+        "name",
+        "nickname",
+        "role"
+      ]
+    },
+    "app.entity_kind": {
+      "name": "entity_kind",
+      "schema": "app",
+      "values": [
+        "person",
+        "pet",
+        "place",
+        "org",
+        "school",
+        "activity"
+      ]
+    },
+    "app.fact_entity_role": {
+      "name": "fact_entity_role",
+      "schema": "app",
+      "values": [
+        "subject",
+        "object",
+        "mention"
+      ]
+    },
+    "app.fact_kind": {
+      "name": "fact_kind",
+      "schema": "app",
+      "values": [
+        "identity",
+        "relationship",
+        "preference",
+        "routine",
+        "goal",
+        "commitment",
+        "contact",
+        "health",
+        "standing_instruction",
+        "other"
+      ]
+    },
+    "app.fact_status": {
+      "name": "fact_status",
+      "schema": "app",
+      "values": [
+        "proposed",
+        "inferred",
+        "confirmed",
+        "corrected",
+        "forgotten",
+        "quarantined",
+        "merged",
+        "expired"
+      ]
+    },
+    "app.sensitive_class": {
+      "name": "sensitive_class",
+      "schema": "app",
+      "values": [
+        "health",
+        "money",
+        "religion",
+        "family_problem",
+        "work"
+      ]
+    },
+    "app.source_trust": {
+      "name": "source_trust",
+      "schema": "app",
+      "values": [
+        "user_direct",
+        "household_adult",
+        "group_message",
+        "own_data",
+        "email",
+        "forward",
+        "web",
+        "import",
+        "agent_inference"
+      ]
+    },
+    "app.source_type": {
+      "name": "source_type",
+      "schema": "app",
+      "values": [
+        "message",
+        "group_message",
+        "email",
+        "event",
+        "import",
+        "user_edit",
+        "web",
+        "routine_run"
+      ]
+    },
+    "app.visibility": {
+      "name": "visibility",
+      "schema": "app",
+      "values": [
+        "private",
+        "household",
+        "group"
+      ]
+    }
+  },
+  "schemas": {
+    "app": "app"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

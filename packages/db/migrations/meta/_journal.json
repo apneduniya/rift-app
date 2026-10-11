@@ -22,6 +22,27 @@
       "when": 1791749427641,
       "tag": "0002_security",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791750025963,
+      "tag": "0003_memory_bootstrap",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791750085458,
+      "tag": "0004_memory",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791750111768,
+      "tag": "0005_memory_security",
+      "breakpoints": true
     }
   ]
 }
