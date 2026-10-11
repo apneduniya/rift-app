@@ -29,6 +29,7 @@
 Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Adarsh's design input on how users connect.
 
 0. **Connecting the user's own plan is mandatory (Adarsh, 2026-10-12).** Nobody uses Rift without an account and a connected Claude (Pro/Max) or ChatGPT/Codex plan. Rift's own keys guide onboarding, run background roles (`fast`) and cover a capped fallback when a connected plan is temporarily out; they never run an ongoing assistant for someone with no plan.
+   - **Plan scope: per person or per household (Adarsh, 2026-10-12).** A connected plan belongs to one adult (the plan owner) and can serve only them, or be shared with their household. A household member without their own plan uses the household plan; anyone may later connect their own, which then takes precedence for their turns. The plan owner sees that others use it (not what they asked) and can stop sharing at any time. Usage limits are shared, so the box manager queues per plan, and the plan owner's own messages go first. Note for the compliance revisit: provider consumer terms are per individual account.
 1. **Primary path: user-connected provider account.**
    - The backend generates the provider's own login link (Claude Code or Codex sign-in) and sends it in chat as a signed Rift link.
    - The user completes sign-in on the provider's page. Credentials are held only inside that user's provider session and never enter Rift's database, logs or model context.

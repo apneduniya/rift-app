@@ -86,6 +86,14 @@ flowchart LR
 
   Google tokens, the Composio key and all policy live here. Every tool declares a policy descriptor (ADR-0010), so new tools and new MCP servers plug into the same permission rules.
 
+### 1a. Shared household plan (Adarsh, 2026-10-12)
+
+A plan can be personal or shared with the household (ADR-0005). The CLI's sign-in lives in **one workspace per plan**, so a shared plan means one box serving several members. Isolation inside it:
+- Each member has their own folder (`/workspace/members/<id>`), their own CLI session and their own `CLAUDE.md`/`AGENTS.md`; a turn runs with its working directory set to that member's folder, and file tools are restricted to it. The same rule gives group turns their own folder (memory-design §1).
+- The turn token names the member, so the toolhost applies that member's memory, grants and tier; one member can never read another's private memory through tools.
+- Sign-in state is shared (it is the plan owner's) and is never readable by members' turns.
+- The spike checks that the CLIs don't load instruction files from parent folders; if they do, member folders move to separate mount points.
+
 ### 2. Box contract (Rift's, modelled on Maritime/Cantelop)
 
 | Endpoint (box agent) | Purpose |
@@ -155,7 +163,7 @@ sequenceDiagram
     WK->>U: "Connected. I'll use your Claude plan from now on."
 ```
 
-**Open — Claude code hand-off (Q1).** Anthropic's Claude Code legal page forbids third parties to "collect, store, or intermediate Claude.ai credentials or session tokens"; the permitted case is the user signing in to the unmodified binary hosted on the platform. The design above relays the one-time code through Rift's link page into the box, which may count as intermediating. Alternative to confirm with Anthropic and in the spike: the page the user pastes into is **served by the box itself**, so the code goes from the user's browser straight to the CLI and never touches the control plane. That needs a narrow exception to §6 ("no inbound except from the box manager"): one signed, single-use URL, valid ~10 minutes, that accepts only `POST /auth/code`. Anthropic's answer decides between this and the relay. Do not build the paste step until Q1 is answered. Codex: device-code sign-in needs the user to enable it in ChatGPT security settings first; OpenAI's "Sign in with ChatGPT" is the sanctioned route for apps.
+**Open — Claude code hand-off (Q1).** Anthropic's Claude Code legal page forbids third parties to "collect, store, or intermediate Claude.ai credentials or session tokens"; the permitted case is the user signing in to the unmodified binary hosted on the platform. The design above relays the one-time code through Rift's link page into the box, which may count as intermediating. Alternative to confirm with Anthropic and in the spike: the page the user pastes into is **served by the box itself**, so the code goes from the user's browser straight to the CLI and never touches the control plane. That needs a narrow exception to §6 ("no inbound except from the box manager"): one signed, single-use URL, valid ~10 minutes, that accepts only `POST /auth/code`. Anthropic's answer, when we revisit, decides between this and the relay. **Build as designed now** with our own driver's sign-in link flow (Adarsh, 2026-10-12); the compliance question is revisited later and does not block development. Codex: device-code sign-in needs the user to enable it in ChatGPT security settings first; OpenAI's "Sign in with ChatGPT" is the sanctioned route for apps.
 
 Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). If a session later reports signed-out (`auth.required`), Rift pauses that user's box turns, answers on the onboarding model, and sends one reconnect link.
 
