@@ -102,6 +102,8 @@ export function signalGroup(
 }
 
 export interface TerminateOptions {
+  /** How long the process gets to exit on its own after stdin closes (EOF), before SIGTERM. */
+  eofGraceMs?: number | undefined;
   /** How long SIGTERM gets before SIGKILL. */
   termGraceMs?: number | undefined;
   /** How long to wait for the exit after SIGKILL. */
@@ -109,7 +111,7 @@ export interface TerminateOptions {
 }
 
 /**
- * Stop a CLI and make sure it is gone: end stdin, SIGTERM the group, SIGKILL the group if it has
+ * Stop a CLI and make sure it is gone: end stdin and give it a moment, SIGTERM the group, SIGKILL the group if it has
  * not exited within the grace window. Awaited, so callers can rely on the process being gone.
  */
 export async function terminate(
@@ -126,6 +128,8 @@ export async function terminate(
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
   });
+  const eofGraceMs = options.eofGraceMs ?? 500;
+  if (eofGraceMs > 0 && (await settledWithin(exited, eofGraceMs))) return;
   signalGroup(child, runtime, "SIGTERM");
   if (await settledWithin(exited, options.termGraceMs ?? 2_000)) return;
   signalGroup(child, runtime, "SIGKILL");

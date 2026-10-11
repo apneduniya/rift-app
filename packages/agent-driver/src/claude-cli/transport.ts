@@ -173,7 +173,7 @@ export class ClaudeCliTransport {
 
   /** Kill the process group without waiting for an interrupt (fallback path). */
   async kill(): Promise<void> {
-    await terminate(this.proc, this.options.runtime, { termGraceMs: 0, ...this.options.terminate });
+    await terminate(this.proc, this.options.runtime, { ...this.options.terminate, eofGraceMs: 0 });
   }
 
   private write(message: unknown): void {

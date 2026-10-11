@@ -174,7 +174,7 @@ describe("process helpers", () => {
     const child = runtime.spawn("claude", [], {});
     const fake = runtime.last().child;
     fake.ignoreSignals.add("SIGTERM");
-    await terminate(child, runtime, { termGraceMs: 5, killGraceMs: 50 });
+    await terminate(child, runtime, { eofGraceMs: 5, termGraceMs: 5, killGraceMs: 50 });
     expect(runtime.kills).toEqual([
       { pid: -fake.pid, signal: "SIGTERM" },
       { pid: -fake.pid, signal: "SIGKILL" },
@@ -186,7 +186,7 @@ describe("process helpers", () => {
   it("terminate stops at SIGTERM when the process obeys", async () => {
     const runtime = new FakeRuntime();
     const child = runtime.spawn("codex", [], {});
-    await terminate(child, runtime, { termGraceMs: 50 });
+    await terminate(child, runtime, { eofGraceMs: 5, termGraceMs: 50 });
     expect(runtime.kills.map((k) => k.signal)).toEqual(["SIGTERM"]);
   });
 
