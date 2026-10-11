@@ -1,0 +1,195 @@
+import { EventEmitter } from "node:events";
+import type { BaileysEventMap, Contact, WAMessage } from "baileys";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OutboundPacer } from "../rate-limit.js";
+import type { SendDecision } from "../reply-first.js";
+import type { InboundEvent, SendTarget } from "../types.js";
+import { BaileysAdapter, type WhatsAppConnectionState } from "./adapter.js";
+import { createAuthState, InMemoryKeyValueStore } from "./auth-store.js";
+import { ReplyFirstViolation } from "./errors.js";
+import type { SocketInit, WhatsAppSocket } from "./socket.js";
+
+// Fictional numbers only (AGENTS.md).
+const TARGET: SendTarget = { channel: "whatsapp", shard: 0, to: "+6581234567" };
+
+class FakeSocket implements WhatsAppSocket {
+  readonly emitter = new EventEmitter();
+  readonly ev = {
+    on: <T extends keyof BaileysEventMap>(
+      event: T,
+      listener: (arg: BaileysEventMap[T]) => void,
+    ) => {
+      this.emitter.on(event, listener);
+    },
+  };
+  user: Contact | undefined = { id: "99912345678:3@s.whatsapp.net", lid: "900000000000001@lid" };
+  private n = 0;
+  readonly sendMessage = vi.fn((jid: string, _content: { text: string }) =>
+    Promise.resolve({ key: { remoteJid: jid, id: `OUT${++this.n}`, fromMe: true } } as WAMessage),
+  );
+  readonly readMessages = vi.fn(() => Promise.resolve());
+  readonly requestPairingCode = vi.fn(() => Promise.resolve("ABCD1234"));
+  readonly end = vi.fn();
+
+  emit<T extends keyof BaileysEventMap>(event: T, arg: BaileysEventMap[T]): void {
+    this.emitter.emit(event, arg);
+  }
+  close(statusCode: number): void {
+    const error = Object.assign(new Error("closed"), { output: { statusCode } });
+    this.emit("connection.update", {
+      connection: "close",
+      lastDisconnect: { error, date: new Date() },
+    });
+  }
+}
+
+const allow = (): Promise<SendDecision> => Promise.resolve({ allowed: true });
+
+async function setup(
+  overrides: { canMessage?: (t: SendTarget) => Promise<SendDecision>; burst?: number } = {},
+) {
+  const sockets: FakeSocket[] = [];
+  const makeSocket = vi.fn((_init: SocketInit) => {
+    const s = new FakeSocket();
+    sockets.push(s);
+    return s;
+  });
+  const states: WhatsAppConnectionState[] = [];
+  const inbound: InboundEvent[] = [];
+  const adapter = new BaileysAdapter({
+    shard: 0,
+    authState: await createAuthState(new InMemoryKeyValueStore()),
+    canMessage: overrides.canMessage ?? allow,
+    pacer: new OutboundPacer({
+      perMinute: 6,
+      burst: overrides.burst ?? 5,
+      jitterMs: [0, 0],
+      now: () => Date.now(),
+      random: () => 0,
+    }),
+    onConnectionState: (s) => states.push(s),
+    makeSocket,
+    random: () => 1,
+  });
+  await adapter.start(async (e) => {
+    inbound.push(e);
+  });
+  const sock = sockets[0]!;
+  sock.emit("connection.update", { connection: "open" });
+  return { adapter, sockets, sock, makeSocket, states, inbound };
+}
+
+describe("BaileysAdapter.send", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("refuses identities the reply-first gate rejects and sends nothing", async () => {
+    const { adapter, sock } = await setup({
+      canMessage: () => Promise.resolve({ allowed: false, reason: "never_messaged" }),
+    });
+    const sending = adapter.send(TARGET, { text: "hello" }, "k1");
+    await expect(sending).rejects.toBeInstanceOf(ReplyFirstViolation);
+    await expect(sending).rejects.toMatchObject({ reason: "never_messaged" });
+    expect(sock.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("renders choices and sends to the phone JID", async () => {
+    const { adapter, sock } = await setup();
+    const res = await adapter.send(
+      TARGET,
+      { text: "Keep?", choices: [{ id: "y", label: "Yes" }] },
+      "k1",
+    );
+    expect(res).toEqual({ messageId: "OUT1" });
+    expect(sock.sendMessage).toHaveBeenCalledWith("6581234567@s.whatsapp.net", {
+      text: "Keep?\n\n1. Yes\n\nReply with a number.",
+    });
+  });
+
+  it("waits for the pacer before sending", async () => {
+    const { adapter, sock } = await setup({ burst: 1 });
+    await adapter.send(TARGET, { text: "one" }, "k1");
+    const second = adapter.send(TARGET, { text: "two" }, "k2");
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sock.sendMessage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(second).resolves.toEqual({ messageId: "OUT2" });
+    expect(sock.sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends once per idempotency key, even when called concurrently", async () => {
+    const { adapter, sock } = await setup();
+    const [a, b] = await Promise.all([
+      adapter.send(TARGET, { text: "hi" }, "same"),
+      adapter.send(TARGET, { text: "hi" }, "same"),
+    ]);
+    const c = await adapter.send(TARGET, { text: "hi" }, "same");
+    expect(a).toEqual(b);
+    expect(c).toEqual(a);
+    expect(sock.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows a retry with the same key after a failure", async () => {
+    const { adapter, sock } = await setup();
+    sock.sendMessage.mockRejectedValueOnce(new Error("socket hiccup"));
+    await expect(adapter.send(TARGET, { text: "hi" }, "k")).rejects.toThrow("socket hiccup");
+    await expect(adapter.send(TARGET, { text: "hi" }, "k")).resolves.toEqual({ messageId: "OUT1" });
+  });
+});
+
+describe("BaileysAdapter connection lifecycle", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("reconnects with backoff after an ordinary disconnect", async () => {
+    const { sock, makeSocket, states } = await setup();
+    sock.close(428);
+    expect(states.at(-1)).toEqual({ status: "reconnecting", delayMs: 1_000, code: 428 });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(makeSocket).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(makeSocket).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops for good when logged out (re-pairing is a runbook step)", async () => {
+    const { sock, makeSocket, states } = await setup();
+    sock.close(401);
+    expect(states.at(-1)).toEqual({ status: "logged_out", code: 401 });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(makeSocket).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reconnect after stop()", async () => {
+    const { adapter, sock, makeSocket } = await setup();
+    await adapter.stop();
+    expect(sock.end).toHaveBeenCalledWith(undefined);
+    sock.close(428);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(makeSocket).toHaveBeenCalledTimes(1);
+  });
+
+  it("requests a pairing code with digits only once the socket asks to pair", async () => {
+    const { adapter, sock, states } = await setup();
+    const code = adapter.requestPairingCode("+99912345678");
+    sock.emit("connection.update", { qr: "qr-data" });
+    await expect(code).resolves.toBe("ABCD1234");
+    expect(sock.requestPairingCode).toHaveBeenCalledWith("99912345678");
+    expect(states).toContainEqual({ status: "pairing_required" });
+  });
+});
+
+describe("BaileysAdapter inbound", () => {
+  it("normalises notify messages, ignores history appends, and sends no read receipts", async () => {
+    const { sock, inbound } = await setup();
+    const msg: WAMessage = {
+      key: { remoteJid: "6581234567@s.whatsapp.net", id: "IN1", fromMe: false },
+      messageTimestamp: 1_790_000_000,
+      message: { conversation: "hi" },
+    };
+    sock.emit("messages.upsert", { messages: [msg], type: "append" });
+    sock.emit("messages.upsert", { messages: [msg], type: "notify" });
+    await vi.waitFor(() => expect(inbound).toHaveLength(1));
+    expect(inbound[0]).toMatchObject({ from: "+6581234567", text: "hi", messageId: "IN1" });
+    expect(sock.readMessages).not.toHaveBeenCalled();
+  });
+});
