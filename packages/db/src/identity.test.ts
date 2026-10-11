@@ -17,8 +17,9 @@ const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
 
 let n = 0;
+// +999 is an unassigned country code: never a real person (AGENTS.md).
 const fakeNumber = () =>
-  `+6500000${String(++n).padStart(3, "0")}${Math.floor(Math.random() * 1000)}`;
+  `+999${String(++n).padStart(4, "0")}${Math.floor(Math.random() * 100_000)}`;
 const code = () => hashCode(uuidv7().slice(-8).toUpperCase(), HASH_KEY);
 
 async function seedInvite(codeHash: string, expiresIn = "1 day"): Promise<void> {

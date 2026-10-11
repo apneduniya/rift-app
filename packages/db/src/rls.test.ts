@@ -87,7 +87,7 @@ describe("row-level security (ADR-0007)", () => {
     await seed(adminUrl, [
       [
         "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
-        [uuidv7(), arjun, `+6590000${Math.floor(Math.random() * 1000)}`],
+        [uuidv7(), arjun, `+999${Math.floor(Math.random() * 1e9)}`],
       ],
     ]);
     const rows = await withUser(db, priya, (tx) =>
