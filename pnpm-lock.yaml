@@ -43,6 +43,40 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
+  apps/gateway:
+    dependencies:
+      '@dbos-inc/dbos-sdk':
+        specifier: ^5.2.11
+        version: 5.2.11
+      '@rift/channels':
+        specifier: workspace:*
+        version: link:../../packages/channels
+      '@rift/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@rift/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@testcontainers/postgresql':
+        specifier: ^12.2.0
+        version: 12.2.0
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   apps/toolhost:
     dependencies:
       '@modelcontextprotocol/sdk':

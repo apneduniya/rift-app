@@ -1,0 +1,28 @@
+{
+  "name": "@rift/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "seed-dev": "tsx src/seed-dev.ts"
+  },
+  "dependencies": {
+    "@dbos-inc/dbos-sdk": "^5.2.11",
+    "@rift/channels": "workspace:*",
+    "@rift/core": "workspace:*",
+    "@rift/db": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.0",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  }
+}

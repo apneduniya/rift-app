@@ -1,0 +1,131 @@
+import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "@rift/channels";
+import { uuidv7 } from "@rift/core";
+import { createDatabase, hashCode, issueLinkCode, schema, withUser } from "@rift/db";
+import { seed, seedUser } from "@rift/db/testing";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
+
+const KEY = "test-only-code-hash-key-0123456789ab";
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+
+/** Records sends and applies the gateway's reply-first gate, like the real adapters do. */
+class FakeAdapter implements ChannelAdapter {
+  readonly kind = "whatsapp";
+  sent: Array<{ target: SendTarget; message: OutboundMessage }> = [];
+  private n = 0;
+  constructor(private readonly gate: (t: SendTarget) => Promise<{ allowed: boolean }>) {}
+  start = async () => undefined;
+  stop = async () => undefined;
+  async send(target: SendTarget, message: OutboundMessage): Promise<{ messageId: string }> {
+    if (!(await this.gate(target)).allowed)
+      throw Object.assign(new Error("blocked"), { name: "ReplyFirstViolation" });
+    this.sent.push({ target, message });
+    return { messageId: `out-${++this.n}` };
+  }
+}
+
+// +999 is an unassigned country code: never a real person (AGENTS.md).
+const PRIYA = "+99955550001";
+const STRANGER = "+99955550002";
+const NEWCOMER = "+99955550003";
+const enqueued: Array<[string, string]> = [];
+const recentSenders = new RecentSenders();
+const adapter = new FakeAdapter(replyFirstGate(db, recentSenders));
+const gateway = new Gateway({
+  db,
+  adapter,
+  shard: 3,
+  codeHashKey: KEY,
+  waitlistUrl: "https://rift.example.com/waitlist",
+  recentSenders,
+  enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+});
+let priya = "";
+
+const event = (from: string, messageId: string, text: string): InboundEvent => ({
+  channel: "whatsapp",
+  shard: 3,
+  messageId,
+  from,
+  addressedToRift: true,
+  text,
+  media: [],
+  forwarded: false,
+  receivedAt: new Date(),
+});
+
+beforeAll(async () => {
+  const adminUrl = inject("adminUrl");
+  priya = await seedUser(adminUrl, "Priya");
+  await seed(adminUrl, [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), priya, PRIYA],
+    ],
+  ]);
+});
+
+describe("gateway (ADR-0002 §2)", () => {
+  it("answers a stranger once with the waitlist and stores nothing", async () => {
+    await gateway.onInbound(event(STRANGER, "s1", "hello?"));
+    await gateway.onInbound(event(STRANGER, "s2", "anyone?"));
+    expect(adapter.sent.filter((s) => s.target.to === STRANGER)).toHaveLength(1);
+    expect(enqueued).toEqual([]);
+  });
+
+  it("links a new number by reverse OTP and welcomes it", async () => {
+    const meera = await seedUser(inject("adminUrl"), "Meera");
+    await withUser(db, meera, (tx) =>
+      issueLinkCode(tx, { id: uuidv7(), codeHash: hashCode("K7QM4F2X", KEY), ttlSeconds: 900 }),
+    );
+    await gateway.onInbound(event(NEWCOMER, "n1", "Hi Rift! My code is K7QM-4F2X"));
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: NEWCOMER },
+      message: { text: expect.stringContaining("connected") },
+    });
+    await gateway.onInbound(event(NEWCOMER, "n2", "what can you do?"));
+    expect(enqueued.at(-1)?.[1]).toBe(meera);
+  });
+
+  it("turns a verified user's message into exactly one turn", async () => {
+    const before = enqueued.length;
+    await gateway.onInbound(event(PRIYA, "p1", "remind me to call mum"));
+    await gateway.onInbound(event(PRIYA, "p1", "remind me to call mum"));
+    expect(enqueued.slice(before)).toHaveLength(1);
+    expect(enqueued.at(-1)?.[1]).toBe(priya);
+  });
+
+  it("never lets Rift message someone who hasn't written to it", async () => {
+    const gate = replyFirstGate(db, new RecentSenders());
+    expect(await gate({ channel: "whatsapp", shard: 3, to: "+99955550099" })).toMatchObject({
+      allowed: false,
+    });
+    expect(await gate({ channel: "whatsapp", shard: 3, to: PRIYA })).toMatchObject({
+      allowed: true,
+    });
+  });
+
+  it("delivers the outbox and records what was sent", async () => {
+    const conversationId = enqueued.at(-1)?.[0] ?? "";
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values({
+        id: uuidv7(),
+        userId: priya,
+        conversationId,
+        idempotencyKey: uuidv7(),
+        payload: { text: "Done: I'll remind you." },
+      }),
+    );
+    expect(await gateway.drainOutbox()).toBe(1);
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: "Done: I'll remind you." },
+    });
+    const out = await withUser(db, priya, (tx) => tx.select().from(schema.messages));
+    expect(out.some((m) => m.direction === "outbound" && m.text === "Done: I'll remind you.")).toBe(
+      true,
+    );
+    expect(await gateway.drainOutbox()).toBe(0);
+  });
+});
