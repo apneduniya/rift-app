@@ -99,6 +99,28 @@ flowchart LR
 
 The box agent never reads, logs or returns provider credential files.
 
+### 2a. Agent driver: a trimmed fork of rocky-proxy (decided 2026-10-11)
+
+The box agent drives the CLIs through `packages/agent-driver`, a **fork of the team's rocky-proxy** (Apache-2.0; reuse approved by Harshith on 2026-10-11, an explicit exception to "no code from earlier projects" in ADR-0003). It keeps the Apache-2.0 headers and adds a NOTICE entry. Research and alternatives: [cli-driver-research.md](../research/cli-driver-research.md).
+
+- **Kept:** `core` (unified event model, process spawning), `claude-cli` (drives the unmodified `claude` binary over stream-json and the control protocol), `codex` (drives `codex app-server` over JSON-RPC: steer, interrupt, resume, device-code sign-in, rate limits).
+- **Dropped:** rocky-proxy's `claude` package and `sdk` facade. Both use the Claude Agent SDK, which requires API-key auth for products and cannot run on a user's subscription ([platform-constraints §5](../research/platform-constraints.md)).
+- **Alternatives rejected:** T3 Code, `claude-agent-acp`, sandbox-agent and happy all run Claude through the Agent SDK. agentapi is archived and scrapes the terminal. `@openai/codex-sdk` is Codex-only and has no steer, sign-in or rate limits. Patterns are borrowed from T3 Code (app-server crash error, usage limits, NDJSON replay logs) and from codex-acp (crash-recovery supervisor, steering queue).
+- **Run model:** one CLI process per turn, resuming the session id stored in Postgres; working directory always `/workspace`; a fresh turn token in the MCP config every turn.
+- **Required fixes before use:**
+  - Headless Claude sign-in (capture the URL, write the pasted code to stdin).
+  - Env built from an allowlist that always strips `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `CODEX_API_KEY`, so a stray key can't override the user's plan.
+  - The Codex stream closes with an error if app-server dies; kill escalation.
+  - `turnId` on every event; every turn ends in `result` or `error`.
+  - Locked-down flags (max turns, setting sources, Bash/WebFetch/WebSearch denied).
+  - An `auth_required` event.
+  - Bounded stderr.
+  - CLI versions pinned in the box image, with replay tests.
+- **Spike (M0):**
+  - Claude headless sign-in over pipes vs a pseudo-terminal.
+  - Codex per-thread MCP and sandbox config.
+  - First-token latency with one process per turn.
+
 ### 3. Connecting the user's plan
 
 ```mermaid
@@ -144,6 +166,8 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 7. **Groups.** A mention in a family group (ADR-0002 §7) runs in the **mentioning member's** box if they are an active Rift user with a connected plan, with **group-scoped context only** (group memory and the group's messages; never that member's private memory). If the member is not a Rift user or has no connected plan, Rift answers on the Rift-keyed model with the same group-only context and no outward tools, or stays silent if the request needs tools.
 
 ### 5. CLI configuration (inside the box)
+
+- **The CLIs' own memory is off.** Set Claude Code `autoMemoryEnabled: false` (and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), and keep Codex memories disabled. Lasting memory is written only through the toolhost's `memory_write`, so `memory_forget` reaches everything (DEC-18, [memory-research.md](../research/memory-research.md)). Exact Codex key verified in the spike.
 
 - Claude Code: built-in tools limited to workspace file tools (`Read`, `Glob`, `Grep`, plus `Write`/`Edit` only under `/workspace/notes`); **no `Bash`, no `WebFetch`/`WebSearch`** (web goes through the toolhost's `web_search`); `allowedTools` explicit, no blanket bypass; Claude Code's skill tool allowed so Rift's `skills/<name>/SKILL.md` playbooks (format as in open-instinct) load natively; MCP server `rift` only; `maxTurns` bounded.
 - Codex: equivalent: workspace-only sandbox profile, network off except the MCP endpoint, tools via MCP.

@@ -4,18 +4,40 @@
 
 **Question.** The box agent (ADR-0016 §2) must drive an **unmodified** Claude Code or Codex CLI. The user signs in with their **own** subscription. Each turn must be headless and streamed, with resume, cancel, steer, injected MCP config, a tool allowlist and no Bash. Should Rift reuse BugleRock's `rocky-proxy`, fork it, or adopt an open-source alternative such as T3 Code?
 
-**Short answer: (b), fork and trim rocky-proxy.** Take `core`, `claude-cli` and `codex` into a Rift package, `packages/agent-driver`. Drop the `claude` package (Agent SDK) and the `sdk` facade. Fix the eight gaps in §2.4, borrowing named patterns from T3 Code, ACP and sandbox-agent. No alternative fits better (§3).
+**Short answer: (b), fork and trim rocky-proxy.** Take `core`, `claude-cli` and `codex` into a Rift package, `packages/agent-driver`. Drop the `claude` package (Agent SDK) and the `sdk` facade. Fix the eight gaps in §2.4 with patterns borrowed from T3 Code, codex-acp and `@openai/codex-sdk`. Every multi-provider alternative runs Claude through the Agent SDK, which rules it out (§3).
 
 ---
 
 ## 1. Comparison table
 
-| Option | Claude path | Codex path | Licence | Fit for the box |
+Verified 2026-10-11 via `gh api` and shallow clones under `/tmp/cli-driver-research/`. "Agent SDK" means the project uses `@anthropic-ai/claude-agent-sdk`, which platform-constraints §5 rules out for subscription auth.
+
+| Option | Licence (file checked) | Language | Last commit / release | Claude path | Codex path | Fit for Rift's box |
+|---|---|---|---|---|---|---|
+| **rocky-proxy** `core` + `claude-cli` + `codex` | Apache-2.0 (root `LICENSE.md`; `package.json` fields; no per-package file) | TypeScript | 2026-09-22 (internal) | **Binary direct**: stream-json + control protocol | `codex app-server` JSON-RPC | **Best base.** Needs the eight fixes in §2.4 |
+| rocky-proxy `claude`, `sdk` | Apache-2.0 | TypeScript | 2026-09-22 | Agent SDK | — | **Excluded** (Agent SDK) |
+| T3 Code (`pingdotgg/t3code`) | MIT (T3 Tools Inc.) | TypeScript (Effect) | 2026-10-11 / v0.0.45, 2026-10-02 | Agent SDK `query()` with `pathToClaudeCodeExecutable` | Own Effect client for app-server (`packages/effect-codex-app-server`) | Excluded as a dependency: Agent SDK, and the code is woven into a desktop app. Borrow patterns |
+| `claude-agent-acp` (was zed `claude-code-acp`) | Apache-2.0 | TypeScript | 2026-10-10 / v0.89.1 | Agent SDK 0.3.293 | — | **Excluded** (Agent SDK) |
+| `codex-acp` (`agentclientprotocol/codex-acp`, TS rewrite) | Apache-2.0 (JetBrains copyright; GitHub shows NOASSERTION) | TypeScript | 2026-10-10 / v2.2.2 | — | app-server JSON-RPC; bundles `@openai/codex` | Codex-only and speaks ACP, an editor protocol. Borrow its recovery code |
+| `zed-industries/codex-acp` (Rust) | Apache-2.0 | Rust | 2026-07-22, **archived** | — | Embedded Rust codex crates | Excluded (archived; not the unmodified binary) |
+| rivet-dev sandbox-agent (`rivet-dev/agents`) | Apache-2.0 | Rust daemon + TS SDK | 2026-10-08 / v0.5.2 | Via `claude-agent-acp`, so Agent SDK | Via `codex-acp` | Excluded (Agent SDK, Rust daemon). Good reference for a box HTTP API |
+| `coder/agentapi` | MIT | Go | 2026-09-13, **archived/deprecated** | Drives the TUI through a terminal emulator | Same | Excluded (deprecated; screen-scraping) |
+| happy (`slopus/happy`; `happy-cli` repo archived 2026-02) | MIT | TypeScript | 2026-10-11 / cli-1.2.5 | Agent SDK 0.3.295 | `codex mcp-server` bridge; app-server migration planned (`docs/plans/codex-app-server-migration.md`) | Excluded (Agent SDK) |
+| `@openai/codex-sdk` (`openai/codex` `sdk/typescript`) | Apache-2.0 | TypeScript | 2026-10-11 / rust-v0.162.1 | — | Spawns the binary: `codex exec --experimental-json` with `--config` overrides and `resume <id>` | Usable, but too thin for Rift: no steer, no approvals, no login, no rate limits |
+
+Capability matrix for the candidates that remain:
+
+| Capability | rocky `claude-cli` | rocky `codex` | `@openai/codex-sdk` | codex-acp |
 |---|---|---|---|---|
-| rocky-proxy `claude-cli` + `codex` + `core` | Drives the `claude` binary directly (stream-json and the control protocol) | `codex app-server` JSON-RPC over stdio | Apache-2.0 (`package.json` fields) | Good base. Needs the eight fixes in §2.4 |
-| rocky-proxy `claude` | Wraps `@anthropic-ai/claude-agent-sdk` | — | Apache-2.0 | **Excluded**: conflicts with subscription auth (platform-constraints §5) |
-| rocky-proxy `sdk` facade | Registers `ClaudeProvider` (Agent SDK) by default | — | Apache-2.0 | **Excluded**: imports the Agent SDK |
-| T3 Code, ACP adapters, sandbox-agent, coder/agentapi, vibe-kanban, happy-cli, `@openai/codex-sdk` | **Pending.** Verification still running (§3) | Pending | Pending | Pending |
+| Subscription sign-in through the provider's own flow | Partial: browser + localhost only; **needs headless URL/code** | Yes: ChatGPT device code | No (uses existing `CODEX_HOME` sign-in) | Yes (`login.ts`) |
+| Session resume | Yes (`--resume`) | Yes (`thread/resume`) | Yes (`exec resume`) | Yes |
+| Streaming events | Yes (partial messages) | Yes | Yes (JSONL events) | Yes (ACP updates) |
+| Cancel / interrupt | Yes (`interrupt` control) | Yes (`turn/interrupt`) | Kill via `AbortSignal` | Yes |
+| Steer / queue | Interrupt + resend | Real `turn/steer` | No | Yes (`SteeringQueue.ts`) |
+| MCP config injection | Yes (`--mcp-config` + `--strict-mcp-config`) | **No** (relies on config.toml; the per-thread `config` map is unverified) | Yes (`--config mcp_servers.*`) | Yes |
+| Tool allowlist | Yes (`--allowedTools` / `--disallowedTools`) | No | Via `--config` only | Partial |
+| Permission callbacks | Yes (`can_use_tool`) | Yes (exhaustive) | No | Yes |
+| Usage / rate limits | Yes (`get_usage`) | Yes (`account/rateLimits/*`) | Token usage only | Yes (`RateLimitsMap.ts`) |
 
 ---
 
@@ -92,55 +114,97 @@ Also note: `status()` returns the account email. The box should return only sign
 
 ## 3. Alternatives
 
-**Pending.** A separate verification pass is still collecting licence, activity and capability data for each project, with sources: T3 Code, the Zed ACP adapters, rivet-dev sandbox-agent, coder/agentapi, vibe-kanban, happy-cli, `@openai/codex-sdk` and the Codex app-server. Nothing here is filled in from memory.
+**Finding: every multi-provider driver available today runs Claude through the Agent SDK.** That covers T3 Code, the ACP adapter, sandbox-agent (via ACP) and happy. rocky-proxy's `claude-cli` is the only TypeScript driver found that speaks to the `claude` binary directly. That makes it the right base for a subscription-signed, unmodified-binary box. On Codex, everyone serious has converged on `codex app-server` JSON-RPC.
 
-The criteria that decide each candidate:
-- Does its Claude path use the Agent SDK? If so, it is disqualified.
-- Does its Codex path drive the unmodified binary? Embedding codex-core fails the "unmodified" requirement.
-- Is the licence file permissive?
-- Does it run as a Node library inside the box?
-- Does sign-in work without the host collecting tokens?
+- **T3 Code**: MIT, very active.
+  - Claude: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` imports `query` from the Agent SDK and points `pathToClaudeCodeExecutable` at the local binary.
+  - Claude sign-in: there is no in-app flow. `apps/server/src/provider/ClaudeProvider.ts` tells the user to "Run `claude auth login`".
+  - Codex: `packages/effect-codex-app-server` (typed client with schemas and replay fixtures) and `CodexAdapterV2.ts`.
+  - Patterns worth borrowing:
+    - A typed `CodexAppServerProcessExitedError` that ends the turn as `terminated` instead of hanging (`CodexAdapterV2.ts`).
+    - stderr drained in the background rather than buffered (`effect-codex-app-server/src/client.ts`).
+    - `rate_limit_event` read from the Claude stream mid-turn and merged into the same windows as `get_usage` (`provider/claudeUsageLimits.ts`).
+    - An NDJSON event logger for replay tests (`provider/EventNdjsonLogger.ts`).
+  - Too entangled with Effect and the desktop app to extract as a library.
+- **ACP adapters.**
+  - `claude-agent-acp` (Apache-2.0) wraps the Agent SDK, so it is excluded. Its auth code is still useful evidence (`src/acp-agent.ts` around line 2646): in remote environments (`NO_BROWSER`, `SSH_*`, `CLAUDE_CODE_REMOTE`), `claude auth login` "would fall back to a device-code-like manual flow". That suggests Rift's `/auth/start` + `/auth/code` design can work. The spike must still confirm it works over pipes and does not need a TTY.
+  - `codex-acp` was rewritten in TypeScript under `agentclientprotocol` (Apache-2.0); the Rust original is archived. It drives app-server and has a production-grade recovery layer worth copying: `src/app-server-recovery/` (`CodexAppServerSupervisor.ts`, `CrashLoopGuard.ts`, `ConnectionLoss.ts`), plus `SteeringQueue.ts` and `RateLimitsMap.ts`.
+  - ACP itself is an editor-to-agent protocol. It adds a layer Rift does not need between the box agent and the CLI.
+- **rivet-dev sandbox-agent**: Apache-2.0. A Rust daemon inside the sandbox exposes a universal HTTP API and launches agents through ACP adapters (`sandbox-agent/server/packages/agent-management/src/agents.rs`), so its Claude path is the Agent SDK. It is the closest product analogue to Rift's box agent; use it as an API design reference, not as a dependency.
+- **coder/agentapi**: MIT, deprecated and archived. It emulates a terminal around the TUI. Not suitable.
+- **happy**: MIT. The `happy-cli` package depends on the Agent SDK; Codex runs through a `codex mcp-server` bridge with an app-server migration planned. Not suitable.
+- **`@openai/codex-sdk`**: Apache-2.0, official.
+  - It spawns the unmodified `codex` binary (`sdk/typescript/src/exec.ts`: `exec --experimental-json`, repeated `--config key=value`, `resume <threadId>`).
+  - It uses whatever sign-in sits in `CODEX_HOME` (ChatGPT or API key) and only sets `CODEX_API_KEY` if one is passed.
+  - It copies the full `process.env` unless `env` is overridden.
+  - It has no steer, no approvals and no login, so the rocky `codex` app-server driver is richer.
+  - Its `--config` flattening is the pattern to copy for per-turn MCP injection (`--config mcp_servers.rift.url=…`) if per-thread `config` on app-server proves unreliable.
 
 ---
 
-## 4. Recommendation (provisional until §3 is complete)
+## 4. Recommendation
 
-**(b) Fork and trim rocky-proxy** into `packages/agent-driver`, Apache-2.0 headers kept:
+**(b) Fork and trim rocky-proxy** into `packages/agent-driver`. Keep the Apache-2.0 headers and add a NOTICE entry. Do not take `claude` (Agent SDK) or `sdk` (it imports `claude`). No alternative fits better: each one either runs Claude through the Agent SDK, is archived, or is Codex-only.
 
 ```
 packages/agent-driver/
-  core/        events (+turnId, auth_required), Driver/Turn types, env allowlist, spawn
-  claude-cli/  stream-json + control protocol; headless auth (URL capture + code to stdin)
-  codex/       app-server JSON-RPC; device-code auth; per-thread config overrides
+  core/        DriverEvent (+turnId, auth_required, rate_limits), AgentDriver/TurnRequest types,
+               env allowlist, spawn + process-group kill, bounded stderr ring buffer
+  claude-cli/  stream-json + control protocol; headless auth (capture URL, write code to stdin)
+  codex/       app-server JSON-RPC; device-code auth; per-thread config overrides; supervisor
+  testing/     NDJSON replay fixtures recorded from the pinned CLI versions
 ```
 
-Per-turn model:
-- Spawn the CLI per turn with `--resume` / `thread/resume`. This keeps the no-replay rule simple and lets each turn rotate its 10-minute turn token in the MCP config.
-- Always use the same cwd, `/workspace`, because Claude transcripts are stored per cwd.
-- Store the CLI session or thread id in Postgres.
+Concrete changes, each fixing a gap in §2.4:
+
+| # | Change | Borrowed from |
+|---|---|---|
+| 1 | Headless Claude sign-in: spawn `claude auth login --claudeai` with piped stdio (node-pty if the spike shows a TTY is needed); parse the URL; `/auth/code` writes the code to stdin; never use `setup-token` | `claude-agent-acp` remote-login detection |
+| 2 | Build the env from an explicit allowlist; set `CLAUDE_CONFIG_DIR=/workspace/.claude` and `CODEX_HOME=/workspace/.codex`; always strip `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `CODEX_API_KEY`; delete `withClaudeProfile` | `@openai/codex-sdk` `env` override |
+| 3 | Codex process supervision: `onExit` closes the event stream with a fatal `error`; process-group SIGTERM, then SIGKILL; crash-loop guard | T3 Code `CodexAppServerProcessExitedError`; codex-acp `app-server-recovery/` |
+| 4 | Turn identity: every event carries `turnId`; `turn()` always ends in `result` or `error`; queue a cancel until the Codex turn id is known | codex-acp `SteeringQueue.ts` |
+| 5 | Lock down the Claude flags: `--max-turns`, `--setting-sources ""` (verify), `--disallowedTools Bash,WebFetch,WebSearch`, explicit `--allowedTools`. Codex: per-thread `config` for `mcp_servers.rift` with a read-only sandbox, falling back to `--config` at spawn | `@openai/codex-sdk` `--config` flattening |
+| 6 | Map sign-in failures to `auth_required` (Claude 401 / `authentication_failed` results; Codex `account/updated` with no account) | — |
+| 7 | Bounded stderr buffer; stream `rate_limit_event` into rate-limit updates | T3 Code `claudeUsageLimits.ts` |
+| 8 | Pin the CLI versions in the box image; regenerate Codex types on each bump; add live-binary replay tests | T3 Code `EventNdjsonLogger.ts` |
+
+Run model:
+- **One CLI process per turn**, resuming the stored session (`--resume <id>` / `thread/resume`). This keeps the no-replay rule simple and lets each turn carry a fresh 10-minute turn token in the MCP config.
+- The cwd is always `/workspace`, because Claude transcripts are stored per cwd.
+- The CLI session or thread id lives in Postgres.
+
+Interface mapped to the box contract (ADR-0016 §2):
 
 ```ts
 type ProviderId = 'claude' | 'codex';
 interface TurnRequest {
   turnId: string; prompt: string; mode: 'queue' | 'steer';
   resumeId?: string;                       // CLI session / thread id from Postgres
-  mcp: { url: string; turnToken: string }; // toolhost only
-  allowedTools: string[]; maxTurns: number;
+  mcp: { url: string; turnToken: string }; // toolhost only, strict
+  allowedTools: string[]; maxTurns: number; wallClockMs: number;
 }
-type DriverEvent = RockyEvent & { turnId: string }
-  | { type: 'auth_required'; turnId: string; provider: ProviderId };
+type DriverEvent =
+  | (RockyEvent & { turnId: string })
+  | { type: 'auth_required'; turnId: string; provider: ProviderId }
+  | { type: 'rate_limits'; turnId: string; limits: RateLimits };
 interface AgentDriver {
-  health(): Promise<{ ok: true; cliVersion: string }>;
-  authStart(): Promise<{ url: string; userCode?: string }>;  // never tokens
-  authCode(code: string): Promise<void>;                     // Claude only
-  authStatus(): Promise<{ signedIn: boolean; planType?: string }>;
+  readonly provider: ProviderId;
+  health(): Promise<{ ok: true; cliVersion: string }>;           // GET  /health
+  authStart(): Promise<{ url: string; userCode?: string }>;      // POST /auth/start (never tokens)
+  authCode(code: string): Promise<void>;                         // POST /auth/code (Claude only)
+  authStatus(): Promise<{ signedIn: boolean; planType?: string }>; // GET /auth/status (no email)
   rateLimits(): Promise<RateLimits | undefined>;
-  turn(req: TurnRequest): AsyncIterable<DriverEvent>;        // always ends in result|error
-  cancel(turnId: string): Promise<void>;
+  turn(req: TurnRequest): AsyncIterable<DriverEvent>;            // POST /turn; ends in result|error
+  cancel(turnId: string): Promise<void>;                         // POST /cancel
 }
 ```
 
 Caveats:
 - Hosted Codex on a ChatGPT plan still depends on OpenAI's Sign in with ChatGPT waitlist (platform-constraints §5).
-- Claude hosting relies on the unmodified-binary carve-out (Q1).
+- Claude hosting relies on the unmodified-binary carve-out, which needs founders' sign-off (Q1).
 - Adopting this driver needs an ADR-0016 amendment.
+- Spike items:
+  - Does Claude headless login work over pipes?
+  - Does `--setting-sources` behave as expected?
+  - Are Codex per-thread `config` overrides for MCP and sandbox reliable?
+  - Measure first-token latency with a process per turn.
