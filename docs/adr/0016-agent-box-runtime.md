@@ -1,6 +1,6 @@
 # ADR-0016: Run each user's agent in a per-user "box" — unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace
 
-- **Status:** Proposed — **v1 runs boxes on Maritime** (managed Firecracker) to fit the ~$60/month budget; the self-hosted fleet in §7 is the later target (Harshith, 2026-10-11); provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
+- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Maritime** (§6a) pending the substrate comparison ([box-substrate-alternatives.md](../research/box-substrate-alternatives.md)); the self-hosted fleet in §7 is the later target. Still conditional on the founders' provider-terms sign-off and the Claude code hand-off answer ([Q1](../open-questions.md)) and the M0 driver spike
 - **Date:** 2026-10-11
 - **Deciders:** Harshith
 - **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged

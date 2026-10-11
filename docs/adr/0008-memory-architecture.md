@@ -38,7 +38,7 @@ Rules:
 - **No-guess list:** the extractor never infers health, money, religion or family-problem facts; such facts exist only if the user states them.
 - **Sensitive kinds** (`health`, work/client facts) default to `private` and are never promoted to `household`.
 - **Forget** sets `status = forgotten`, removes the embedding, and excludes the fact from retrieval and exports; source documents can be deleted separately.
-- **Imports** create `proposed` facts with `source_type = import` that require user confirmation in the portal.
+- **Imports** create `proposed` facts with `source_type = import` that require user confirmation — as one-time "Is this right?" cards in chat (and on the first-run result screen), never through a portal memory list (none in v1, Adarsh 2026-10-12).
 - **Retrieval:** hybrid (vector + full-text) over facts and episodic logs, filtered by RLS and visibility, top-k with recency boost; results are injected in the per-turn section, never the cached prefix.
 - **Relationship map** (story 10) is a view over facts grouped by subject, not a graph database.
 

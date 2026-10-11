@@ -63,7 +63,7 @@ flowchart LR
     A -- "brief · nudge · approval card · answer" --> R
     A <--> G["Connected Google accounts<br/>(Gmail, Calendar)"]
     A <--> M[("Rift memory<br/>(visible, sourced)")]
-    P["Web portal"] -- "connections · memory · routines · usage" --> A
+    P["Web portal"] -- "connections · permissions · routines · usage" --> A
     H(["Partner in same household"]) -- "own WhatsApp chat" --> R
     FG(["Family WhatsApp group"]) -. "Rift added as member, replies on mention (P1)" .-> R
 ```
@@ -155,8 +155,8 @@ Rift handles the everyday asks people send any personal agent, using memory and 
 | # | Requirement | Pri |
 |---|---|---|
 | MM-1 | Rift remembers people, places, routines, preferences, goals and commitments, each with source (message, email, event, import), date, and confirmed/inferred status. | P0 |
-| MM-2 | In chat: "what do you know about Leo?", "forget that", "that's wrong — it's Thursdays" work, and corrections apply to all future answers. | P0 |
-| MM-3 | Portal: searchable list of memories with source and history; edit, confirm, delete. | P1 |
+| MM-2 | In chat: "what do you know about Leo?", "what do you know about me?", "forget that", "that's wrong — it's Thursdays" work, and corrections apply to all future answers. **Chat is the only place to review and correct memory in v1.** | P0 |
+| MM-3 | Portal memory list. **Not in v1** — memory is not browsable in the portal (Adarsh, 2026-10-12: not a good UX for now). Data export (PT) still includes memory. | Later |
 | MM-4 | Household visibility per fact: private (default) or shared with household. Health and work details are never auto-shared. | P0 |
 | MM-5 | Relationship map view (exploration, not a requirement for a graph engine). | P2 |
 
@@ -192,7 +192,7 @@ Dashboard screens exist only with a written job (DEC-3).
 | PT-1 | Sign in via a magic link sent in the user's existing WhatsApp chat with Rift, or Google sign-in (RIFT-25). | P0 |
 | PT-2 | Connections: every account with status, last sync, reconnect, remove (story 12, RIFT-43). | P0 |
 | PT-3 | Web chat with Rift (same agent and memory). **Not in v1** (Harshith, 2026-10-11); revisit after a ban or before ~100 users (ADR-0002 §5). | Later |
-| PT-4 | Memory review (MM-3), routines (RT-2), approvals history. | P1 |
+| PT-4 | Routines (RT-2) and approvals history. (Memory review is in chat only, MM-2.) | P1 |
 | PT-4a | "What Rift is told" (the prompt layers and where each comes from) and "what did you do today" (actions, tools, approvals) views; also answerable in chat. | P1 |
 | PT-5 | Usage shown only where measurable (DEC-20). Billing when decided. | P2 |
 | PT-6 | Data controls: export my data; delete my account and data. | P1 |

@@ -1,6 +1,6 @@
 # ADR-0004: Own a thin agent harness in a stateless worker for Rift-keyed roles; no OpenClaw
 
-- **Status:** Proposed — **narrowed by [ADR-0016](0016-agent-box-runtime.md)** (2026-10-11). This ADR now governs only the in-process harness for **Rift-keyed roles**: onboarding chat before a plan is connected, the `fast` role (routing, memory extraction, auto-review, notification gate), fallback when a user's plan is unavailable, and group replies for non-users. A connected user's **main agent runs in their box** (ADR-0016). Everything either path can do goes through the **same toolhost tools** (ADR-0016 §1): native Rift tools, Google, Composio app connectors (ADR-0019), the browser (ADR-0018) and vault fills (ADR-0017).
+- **Status:** Accepted for now (2026-10-12) — **narrowed by [ADR-0016](0016-agent-box-runtime.md)** (2026-10-11). This ADR now governs only the in-process harness for **Rift-keyed roles**: onboarding chat before a plan is connected, the `fast` role (routing, memory extraction, auto-review, notification gate), fallback when a user's plan is unavailable, and group replies for non-users. A connected user's **main agent runs in their box** (ADR-0016). Everything either path can do goes through the **same toolhost tools** (ADR-0016 §1): native Rift tools, Google, Composio app connectors (ADR-0019), the browser (ADR-0018) and vault fills (ADR-0017).
 - **Date:** 2026-10-11
 - **Deciders:** Harshith
 - **Notion record:** to be logged; resolves the open "Persistent Worker vs OpenClaw" analysis (Aug 2026) and RIFT-24 (session persistence)
