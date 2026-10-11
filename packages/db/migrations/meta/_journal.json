@@ -57,6 +57,20 @@
       "when": 1791750657193,
       "tag": "0007_permissions_security",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1791750743945,
+      "tag": "0008_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1791750744496,
+      "tag": "0009_accounts_security",
+      "breakpoints": true
     }
   ]
 }

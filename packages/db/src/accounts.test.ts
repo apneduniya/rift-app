@@ -1,0 +1,133 @@
+import { uuidv7 } from "@rift/core";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "./client.js";
+import { withUser } from "./dal.js";
+import { aiPlans, connectedAccounts } from "./schema/index.js";
+import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+
+const adminUrl = inject("adminUrl");
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+
+let priya = "";
+let arjun = "";
+let ravi = "";
+let home = "";
+
+beforeAll(async () => {
+  priya = await seedUser(adminUrl, "Priya");
+  arjun = await seedUser(adminUrl, "Arjun");
+  ravi = await seedUser(adminUrl, "Ravi");
+  home = uuidv7();
+  await seed(adminUrl, [
+    ["insert into app.households (id) values ($1)", [home]],
+    [
+      "insert into app.household_members (household_id, user_id) values ($1, $2), ($1, $3)",
+      [home, priya, arjun],
+    ],
+  ]);
+});
+
+function account(userId: string, envelope: string | null) {
+  return {
+    id: uuidv7(),
+    userId,
+    provider: "google" as const,
+    providerAccountId: uuidv7(),
+    email: "priya@example.com",
+    scopes: ["openid", "email"],
+    refreshTokenEnvelope: envelope,
+  };
+}
+
+describe("connected accounts (ADR-0009)", () => {
+  it("are visible only to their owner", async () => {
+    const row = account(priya, null);
+    await withUser(db, priya, (tx) => tx.insert(connectedAccounts).values(row));
+    expect(
+      await withUser(db, arjun, (tx) =>
+        tx.select().from(connectedAccounts).where(eq(connectedAccounts.id, row.id)),
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuse a token that isn't an encrypted envelope", async () => {
+    expect(
+      await pgErrorOf(
+        withUser(db, priya, (tx) =>
+          tx.insert(connectedAccounts).values(account(priya, "1//plain-refresh-token")),
+        ),
+      ),
+    ).toMatch(/connected_accounts_envelope_shape/);
+    await withUser(db, priya, (tx) =>
+      tx.insert(connectedAccounts).values(account(priya, '{"v":1,"k":"dev-local"}')),
+    );
+  });
+});
+
+async function plan(owner: string, shared: boolean, provider: "claude" | "codex"): Promise<string> {
+  const id = uuidv7();
+  await withUser(db, owner, (tx) =>
+    tx.insert(aiPlans).values({
+      id,
+      ownerUserId: owner,
+      householdId: shared ? home : null,
+      provider,
+      sharedWithHousehold: shared,
+    }),
+  );
+  return id;
+}
+const seen = (userId: string, id: string) =>
+  withUser(db, userId, (tx) =>
+    tx.select({ id: aiPlans.id }).from(aiPlans).where(eq(aiPlans.id, id)),
+  );
+
+describe("AI plans (ADR-0005)", () => {
+  it("shows a shared plan to the household, not to others", async () => {
+    const id = await plan(priya, true, "claude");
+    expect(await seen(arjun, id)).toHaveLength(1);
+    expect(await seen(ravi, id)).toEqual([]);
+  });
+
+  it("keeps a personal plan to its owner", async () => {
+    const id = await plan(arjun, false, "codex");
+    expect(await seen(priya, id)).toEqual([]);
+  });
+
+  it("lets only the owner change a shared plan", async () => {
+    const [shared] = await withUser(db, priya, (tx) =>
+      tx.select().from(aiPlans).where(eq(aiPlans.ownerUserId, priya)),
+    );
+    expect(shared).toBeDefined();
+    await withUser(db, arjun, (tx) =>
+      tx
+        .update(aiPlans)
+        .set({ sharedWithHousehold: false, householdId: null })
+        .where(eq(aiPlans.id, shared?.id ?? "")),
+    );
+    expect(await seen(arjun, shared?.id ?? "")).toHaveLength(1);
+  });
+
+  it("allows one live plan per provider per person", async () => {
+    expect(await pgErrorOf(plan(priya, false, "claude"))).toMatch(
+      /ai_plans_one_live_per_provider_uq|duplicate key/,
+    );
+  });
+
+  it("can't be shared without a household", async () => {
+    expect(
+      await pgErrorOf(
+        withUser(db, ravi, (tx) =>
+          tx.insert(aiPlans).values({
+            id: uuidv7(),
+            ownerUserId: ravi,
+            provider: "claude",
+            sharedWithHousehold: true,
+          }),
+        ),
+      ),
+    ).toMatch(/ai_plans_shared_needs_household/);
+  });
+});
