@@ -41,7 +41,7 @@ The §3 unattended transform then applies to automation runs, so they never retu
 ## Ambiguities resolved (stricter reading)
 
 - **Source:** §0 is read from `origin/docs/adr-review-1`, because the ADR on `main` has no §0.
-- **Never classes:** "the last five are never" is taken literally: `apps.send`, `payment`, `external.delete`, `account.change` and `policy.change`. `apps.send` is never, even though ADR-0019 says writes to others "ask first". `policy.change` is never _as a tool_: the verified chat/portal card flow lives outside the tool path. Never-class descriptors still load, so mappings can classify them, but `decide` always denies them.
+- **Never classes:** `payment`, `external.delete`, `account.change` and `policy.change` (ADR-0010 §0, corrected 2026-10-12). `policy.change` is never _as a tool_: the verified chat/portal card flow lives outside the tool path. `apps.send` (app actions that reach other people, ADR-0019) is ask first with recipient-scoped grants. Never-class descriptors still load, so mappings can classify them, but `decide` always denies them.
 - **Typed slots (§3):** they rescue only an automation's manifest or routine grant. They never rescue interactive runs or other standing grants.
 - **New email recipients:** a new recipient asks (or is drafted in an automation) even inside a manifest or under a domain grant. Only a once approval of the exact action hash sends.
 - **Dictated send:** it applies to `email.send` only. It also needs the verified owner, an interactive run, no group turn, and no `askEach`. It returns `auto_notify`, because the undo window is the notice.

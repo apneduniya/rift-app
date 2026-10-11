@@ -25,7 +25,7 @@ exports[`generated §1 matrix > matches the committed snapshot (docs and code ca
 | \`booking.create\` | outward | ask first | chat, task, site | Booking with no payment (table, appointment) |
 | \`browser.submit\` | outward | ask each | no | Browser form submit that sends, posts or changes settings |
 | \`apps.write\` | outward | ask each | no | Third-party app write (default for unmapped tools) |
-| \`apps.send\` | outward | **never** | no | Third-party app send as the user |
+| \`apps.send\` | outward | ask first | chat, task, recipient, routine, time_window | Third-party app action that reaches other people as the user (Composio send/post; ADR-0019) |
 | \`payment\` | irreversible | **never** | no | Purchases, payments (payment links instead) |
 | \`external.delete\` | irreversible | **never** | no | Deletes of external data |
 | \`account.change\` | irreversible | **never** | no | Account settings, auth grants, password changes; OTP/CAPTCHA (handed to the user) |

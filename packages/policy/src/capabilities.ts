@@ -194,7 +194,13 @@ const SPECS: readonly CapabilitySpec[] = [
     { target: "site" },
   ),
   spec("apps.write", "outward", "ask_each", "Third-party app write (default for unmapped tools)"),
-  spec("apps.send", "outward", "never", "Third-party app send as the user"),
+  spec(
+    "apps.send",
+    "outward",
+    "ask_first",
+    "Third-party app action that reaches other people as the user (Composio send/post; ADR-0019)",
+    { grants: RECIPIENT_GRANTS, target: "recipients", draftable: true },
+  ),
   spec("payment", "irreversible", "never", "Purchases, payments (payment links instead)"),
   spec("external.delete", "irreversible", "never", "Deletes of external data"),
   spec(
@@ -226,7 +232,7 @@ export function capabilitySpec(capability: Capability): CapabilitySpec {
   return found;
 }
 
-/** The capabilities that do not exist in v1 (§0: "the last five are never"). */
+/** The capabilities that do not exist in v1 (§0: the last four are never; policy changes go through the verified card flow). */
 export function isNever(capability: Capability): boolean {
   return capabilitySpec(capability).matrixDefault === "never";
 }

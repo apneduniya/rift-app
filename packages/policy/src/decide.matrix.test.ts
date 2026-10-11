@@ -31,7 +31,7 @@ const MATRIX: readonly (readonly [Capability, Outcome, ReasonCode, readonly stri
   ["booking.create", "ask", "ask_first", ["chat", "task", "site"]],
   ["browser.submit", "ask", "ask_each", []],
   ["apps.write", "ask", "ask_each", []],
-  ["apps.send", "deny", "never_in_v1", []],
+  ["apps.send", "ask", "ask_first", ["chat", "task", "recipient", "time_window"]],
   ["payment", "deny", "never_in_v1", []],
   ["external.delete", "deny", "never_in_v1", []],
   ["account.change", "deny", "never_in_v1", []],

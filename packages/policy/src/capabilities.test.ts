@@ -17,9 +17,8 @@ describe("capability vocabulary (ADR-0010 §0)", () => {
     expect(CAPABILITIES).toHaveLength(26);
   });
 
-  it("marks exactly the last five as never in v1", () => {
+  it("marks exactly the last four as never in v1", () => {
     expect(CAPABILITIES.filter(isNever)).toEqual([
-      "apps.send",
       "payment",
       "external.delete",
       "account.change",
