@@ -1,0 +1,31 @@
+{
+  "name": "@rift/tools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rift/core": "workspace:*",
+    "@rift/db": "workspace:*",
+    "@rift/policy": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "jose": "^6.2.12",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.0",
+    "pg": "^8.23.1",
+    "@types/pg": "^8.23.1"
+  }
+}

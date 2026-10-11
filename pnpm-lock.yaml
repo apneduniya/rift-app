@@ -27,6 +27,12 @@ importers:
         specifier: ^5.0.3
         version: 5.0.3(@types/node@24.19.2)(vite@8.3.4(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/agent-driver:
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
+
   packages/channels:
     dependencies:
       baileys:
@@ -42,12 +48,6 @@ importers:
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
-
-  packages/agent-driver:
-    devDependencies:
-      '@rift/config':
-        specifier: workspace:*
-        version: link:../config
 
   packages/config: {}
 
@@ -104,6 +104,40 @@ importers:
       '@rift/config':
         specifier: workspace:*
         version: link:../config
+
+  packages/tools:
+    dependencies:
+      '@rift/core':
+        specifier: workspace:*
+        version: link:../core
+      '@rift/db':
+        specifier: workspace:*
+        version: link:../db
+      '@rift/policy':
+        specifier: workspace:*
+        version: link:../policy
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      jose:
+        specifier: ^6.2.12
+        version: 6.2.12
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
+      '@testcontainers/postgresql':
+        specifier: ^12.2.0
+        version: 12.2.0
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
 
 packages:
 
@@ -1653,6 +1687,9 @@ packages:
 
   jackspeak@3.4.3:
     resolution: {integrity: sha512-OGlZQpz2yfahA/Rd1Y8Cd9SIEsqvXkLVoSw/cgwhnhFMDbsQFeZYoJJ7bIZBS9BcamUW96asq/npPWugM+RQBw==}
+
+  jose@6.2.12:
+    resolution: {integrity: sha512-9NiFmJEex0sy2Dk58j2UGBSHgUs2ypF9eZSu4L6vjOX3Dp96Sw1F3uL+H+D1sx02jZZdzUT0HgvCy59CuvXcWw==}
 
   keyv@5.6.0:
     resolution: {integrity: sha512-CYDD3SOtsHtyXeEORYRx2qBtpDJFjRTGXUtmNEMGyzYOKj1TE3tycdlho7kA1Ufx9OYWZzg52QFBGALTirzDSw==}
@@ -3576,6 +3613,8 @@ snapshots:
       '@isaacs/cliui': 8.0.2
     optionalDependencies:
       '@pkgjs/parseargs': 0.11.0
+
+  jose@6.2.12: {}
 
   keyv@5.6.0:
     dependencies:

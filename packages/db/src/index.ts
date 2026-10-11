@@ -21,3 +21,4 @@ export {
   type RecordedInbound,
   recordInbound,
 } from "./gateway.js";
+export { migrationsFolder, runMigrations } from "./migrate.js";
