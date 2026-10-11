@@ -1,6 +1,6 @@
 # ADR-0003: Build a TypeScript monorepo (pnpm + Turborepo) on Node 26 LTS
 
-- **Status:** Proposed
+- **Status:** Accepted (Harshith, 2026-10-11). Bootstrap runs on Node 24 LTS (installed locally); move to Node 26 after it becomes Active LTS on 2026-10-28, per the fallback clause below
 - **Date:** 2026-10-11
 - **Deciders:** Harshith
 - **Notion record:** to be logged; supersedes the codebase question in DEC-8 / RIFT-7 for this repo (clean rewrite, no code from rift-app or the Warocky fork)
@@ -27,7 +27,7 @@ Rift is a clean rewrite (founder decision 2026-10-11). It needs a web portal, a 
 
 ## Decision
 
-- **Language:** TypeScript 5.x, `strict: true`, `noUncheckedIndexedAccess: true`, ESM only.
+- **Language:** TypeScript 6.0 (the last JavaScript-based compiler; move to the native TypeScript 7 once Next.js and our tooling support it), `strict: true`, `noUncheckedIndexedAccess: true`, ESM only. *(Was 5.x when proposed; updated at bootstrap, 2026-10-11.)*
 - **Runtime:** Node.js 26 for all services. Node 26 becomes Active LTS on 2026-10-28 and is supported to 2029-04-30; Node 24 enters maintenance on 2026-10-20 ([Node release schedule](https://github.com/nodejs/Release)). Next.js 16 requires Node ≥ 20.9. Confirm Next.js 16.4, Baileys and DBOS run on Node 26 during repo bootstrap; fall back to Node 24 (maintenance until 2028-04-30) if not.
 - **Package manager:** pnpm with workspaces; **task runner:** Turborepo.
 - **Layout:**
