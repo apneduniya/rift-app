@@ -256,7 +256,7 @@ Every wake (`resume`) and every browser-VM `create` counts as a machine start. B
 
 ### 5b. Monthly box cost, base usage (16 awake h/user/month)
 
-Rows other than boat are copied unchanged from [box-substrate-alternatives §4](box-substrate-alternatives.md#4-monthly-box-cost-by-provider-base-usage-16-awake-huser-month).
+Rows other than boat are copied unchanged from [box-substrate-alternatives §4](box-substrate-alternatives.md).
 
 | Provider (region modelled) | Fixed | Per user (calc) | **10 users** | **30 users** | **100 users** | **300 users** |
 |---|---|---|---|---|---|---|
