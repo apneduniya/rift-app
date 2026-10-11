@@ -41,7 +41,13 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 ## 4. Agent code (packages/agent, worker)
 
 - Prompt sections have fixed order and a content hash; never reorder; new sections go in a defined slot.
-- Tools: zod schemas, a risk tier, a one-line description that says when to use it, idempotency key for writes, and a model-readable error contract.
+- Tools: zod schemas, a **policy descriptor** (ADR-0010 §0), a one-line description that says when to use it, idempotency key for writes, and a model-readable error contract.
+- **Adding a tool, a Composio toolkit or an MCP server** (checklist in the PR):
+  1. Every tool has a descriptor with a `capability` from the existing vocabulary; third-party tools get one in `packages/agent/policy/mappings/<toolkit>.ts`. Unmapped tools load as `apps.write`, ask each.
+  2. Scope extractor and taint (`untrusted_output`) set and unit-tested.
+  3. Policy table tests: `decide()` cases for owner, another tier, tainted run, each automation mode.
+  4. A new capability needs an ADR-0010 amendment, a row in `docs/product/permissions.md`, and eval cases in the same PR.
+  5. Credentials resolved in the toolhost by account id; nothing secret in arguments, results or logs.
 - No tool may accept raw credentials, URLs to fetch arbitrary content, or shell commands (v1).
 - Untrusted text is always wrapped by `fenceUntrusted()` before entering a prompt.
 - Every model call goes through `packages/models` (role-based); never import a provider SDK elsewhere.

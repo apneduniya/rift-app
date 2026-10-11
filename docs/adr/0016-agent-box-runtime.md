@@ -1,6 +1,6 @@
 # ADR-0016: Run each user's agent in a per-user "box" — unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace
 
-- **Status:** Proposed — **v1 runs boxes on Maritime** (managed Firecracker) to fit the ~$60/month budget; the self-hosted fleet in §7 is the later target (Harshith, 2026-10-11); provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
+- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Maritime** (§6a) pending the substrate comparison ([box-substrate-alternatives.md](../research/box-substrate-alternatives.md)); the self-hosted fleet in §7 is the later target. Still conditional on the founders' provider-terms sign-off and the Claude code hand-off answer ([Q1](../open-questions.md)) and the M0 driver spike
 - **Date:** 2026-10-11
 - **Deciders:** Harshith
 - **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged
@@ -46,7 +46,8 @@ flowchart LR
     subgraph CP["Rift control plane (AWS ap-southeast-1)"]
         WK["worker (DBOS)<br/>triggers · turns · approvals · schedules"]
         BM["box manager<br/>provision · wake · route · reap"]
-        TH["toolhost<br/>Rift MCP server"]
+        TH["toolhost<br/>Rift MCP server · policy"]
+        VA["vault<br/>(own KMS key)"]
         PG[("Postgres<br/>memory · messages · approvals")]
     end
     subgraph SUB["Box substrate (Firecracker micro-VMs)"]
@@ -55,7 +56,9 @@ flowchart LR
             CLI["unmodified Claude Code<br/>or Codex CLI"]
         end
         WS[("Durable workspace (per user)<br/>provider sign-in · CLI sessions<br/>· mirrored profile files")]
+        BRV["Browser VM<br/>(per task, ADR-0018)"]
     end
+    EXT["Google APIs · Composio<br/>(app connectors)"]
     PROV["Anthropic / OpenAI<br/>(user's own plan)"]
 
     WK --> BM --> BA
@@ -63,14 +66,25 @@ flowchart LR
     CLI --> PROV
     CLI -- "MCP over HTTPS<br/>scoped turn token" --> TH
     TH --> PG
+    TH --> EXT
+    TH --> BRV
+    VA -- "fills logins" --> BRV
+    TH -. "fill request" .-> VA
     BOX --- WS
 ```
 
-- **Box** = an ephemeral Firecracker micro-VM running the **box agent** and the provider CLI. Disposable: rebuilt from the image at any time.
+- **Box** = an ephemeral Firecracker micro-VM running the **box agent** (which drives the CLI through Rift's agent-driver package, §2) and the provider CLI. Disposable: rebuilt from the image at any time.
 - **Workspace** = the user's durable storage, mounted into whichever box is active: provider sign-in state (`CLAUDE_CONFIG_DIR=/workspace/.claude`, `CODEX_HOME=/workspace/.codex`), CLI session transcripts, and read-only mirrored files Rift writes (core profile, skills). It is never shared between users and never read by Rift code outside the box.
 - **Rift's system of record stays in Postgres** (memory facts, messages, approvals, routines). The workspace holds only what the CLI needs; losing it costs the user a re-login and CLI session history, nothing else.
 - **Box manager** (in the worker service) provisions one workspace per user, wakes a box on demand, routes turns, keeps a box warm for a short idle window, and reaps it.
-- **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act: `send_to_user`, `memory_search/write/forget`, `calendar_*`, `mail_*`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`. Google tokens and all policy live here.
+- **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act, and the same registry serves the in-process harness (ADR-0004). Tool families:
+  - **Native:** `send_to_user`, `memory_search/write/forget`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`.
+  - **Google (direct, ADR-0009):** `calendar_*`, `mail_*`.
+  - **App connectors (Composio, ADR-0019):** `apps_search`, `apps_execute` for apps the user has connected; Composio's key and the user's connected-account ids stay in the toolhost.
+  - **Browser (ADR-0018):** `browser_task_start/act/observe/end`, which drive a separate per-task browser VM; page content returns fenced as untrusted.
+  - **Vault (ADR-0017):** `vault_list` (names and sites only) and `vault_fill`, which asks the vault to fill a login into the browser VM; secrets never pass through the toolhost or the model.
+
+  Google tokens, the Composio key and all policy live here. Every tool declares a policy descriptor (ADR-0010), so new tools and new MCP servers plug into the same permission rules.
 
 ### 2. Box contract (Rift's, modelled on Maritime/Cantelop)
 
@@ -84,6 +98,30 @@ flowchart LR
 | `POST /cancel {turnId}` | stop the running turn |
 
 The box agent never reads, logs or returns provider credential files.
+
+### 2a. Agent driver: a trimmed fork of rocky-proxy (decided 2026-10-11)
+
+The box agent drives the CLIs through `packages/agent-driver`, a **fork of the team's rocky-proxy** (Apache-2.0; reuse approved by Harshith on 2026-10-11, an explicit exception to "no code from earlier projects" in ADR-0003). It keeps the Apache-2.0 headers and adds a NOTICE entry. Research and alternatives: [cli-driver-research.md](../research/cli-driver-research.md).
+
+- **Kept:** `core` (unified event model, process spawning), `claude-cli` (drives the unmodified `claude` binary over stream-json and the control protocol), `codex` (drives `codex app-server` over JSON-RPC: steer, interrupt, resume, device-code sign-in, rate limits).
+- **Dropped:** rocky-proxy's `claude` package and `sdk` facade. Both use the Claude Agent SDK, which requires API-key auth for products and cannot run on a user's subscription ([platform-constraints §5](../research/platform-constraints.md)).
+- **Alternatives rejected:** T3 Code, `claude-agent-acp`, sandbox-agent and happy all run Claude through the Agent SDK. agentapi is archived and scrapes the terminal. `@openai/codex-sdk` is Codex-only and has no steer, sign-in or rate limits. Patterns are borrowed from T3 Code (app-server crash error, usage limits, NDJSON replay logs) and from codex-acp (crash-recovery supervisor, steering queue).
+- **Run model:** one CLI process per turn, resuming the session id stored in Postgres; working directory always `/workspace`; a fresh turn token in the MCP config every turn.
+- **Required fixes before use:**
+  - Headless Claude sign-in (capture the URL, write the pasted code to stdin).
+  - Env built from an allowlist that always strips `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `CODEX_API_KEY`, so a stray key can't override the user's plan.
+  - The Codex stream closes with an error if app-server dies; kill escalation.
+  - `turnId` on every event; every turn ends in `result` or `error`.
+  - Locked-down flags (max turns, setting sources, Bash/WebFetch/WebSearch denied).
+  - An `auth_required` event.
+  - Bounded stderr.
+  - Cancel through the CLI's interrupt control request; killing the process is only the fallback.
+  - Copy no credential handling from T3 Code or sandbox-agent: both manage users' provider sign-in files themselves. Rift uses only the CLIs' own sign-in.
+  - CLI versions pinned in the box image, with replay tests.
+- **Spike (M0):**
+  - Claude headless sign-in over pipes vs a pseudo-terminal.
+  - Codex per-thread MCP and sandbox config.
+  - First-token latency with one process per turn.
 
 ### 3. Connecting the user's plan
 
@@ -117,6 +155,8 @@ sequenceDiagram
     WK->>U: "Connected. I'll use your Claude plan from now on."
 ```
 
+**Open — Claude code hand-off (Q1).** Anthropic's Claude Code legal page forbids third parties to "collect, store, or intermediate Claude.ai credentials or session tokens"; the permitted case is the user signing in to the unmodified binary hosted on the platform. The design above relays the one-time code through Rift's link page into the box, which may count as intermediating. Alternative to confirm with Anthropic and in the spike: the page the user pastes into is **served by the box itself**, so the code goes from the user's browser straight to the CLI and never touches the control plane. That needs a narrow exception to §6 ("no inbound except from the box manager"): one signed, single-use URL, valid ~10 minutes, that accepts only `POST /auth/code`. Anthropic's answer decides between this and the relay. Do not build the paste step until Q1 is answered. Codex: device-code sign-in needs the user to enable it in ChatGPT security settings first; OpenAI's "Sign in with ChatGPT" is the sanctioned route for apps.
+
 Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). If a session later reports signed-out (`auth.required`), Rift pauses that user's box turns, answers on the onboarding model, and sends one reconnect link.
 
 ### 4. A turn through the box
@@ -130,6 +170,8 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 7. **Groups.** A mention in a family group (ADR-0002 §7) runs in the **mentioning member's** box if they are an active Rift user with a connected plan, with **group-scoped context only** (group memory and the group's messages; never that member's private memory). If the member is not a Rift user or has no connected plan, Rift answers on the Rift-keyed model with the same group-only context and no outward tools, or stays silent if the request needs tools.
 
 ### 5. CLI configuration (inside the box)
+
+- **The CLIs' own memory is off.** Set Claude Code `autoMemoryEnabled: false` (and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), and keep Codex memories disabled. Lasting memory is written only through the toolhost's `memory_write`, so `memory_forget` reaches everything (DEC-18, [memory-research.md](../research/memory-research.md)). Exact Codex key verified in the spike.
 
 - Claude Code: built-in tools limited to workspace file tools (`Read`, `Glob`, `Grep`, plus `Write`/`Edit` only under `/workspace/notes`); **no `Bash`, no `WebFetch`/`WebSearch`** (web goes through the toolhost's `web_search`); `allowedTools` explicit, no blanket bypass; Claude Code's skill tool allowed so Rift's `skills/<name>/SKILL.md` playbooks (format as in open-instinct) load natively; MCP server `rift` only; `maxTurns` bounded.
 - Codex: equivalent: workspace-only sandbox profile, network off except the MCP endpoint, tools via MCP.

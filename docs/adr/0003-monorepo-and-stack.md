@@ -34,7 +34,7 @@ Rift is a clean rewrite (founder decision 2026-10-11). It needs a web portal, a 
 
 ```text
 apps/
-  web/        Next.js 16.4 portal + web chat + OAuth callbacks + webhook intake
+  web/        Next.js 16.4 portal + OAuth callbacks + webhook intake (web chat later)
   worker/     DBOS app: agent turns, routines, sync, approvals
   gateway/    WhatsApp (Baileys) session owner + outbox consumer
   toolhost/   Rift MCP server for boxes (ADR-0016)

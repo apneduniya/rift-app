@@ -5,7 +5,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | ADR | Decision | Status | Notion |
 |---|---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record technical decisions as ADRs linked to the Decisions Log | Accepted 2026-10-11 | to log |
-| [0002](0002-messaging-channel.md) | WhatsApp on a Rift-owned number via Baileys, behind a channel adapter, web chat fallback; groups via the Rift number | Accepted (technical) 2026-10-11 — founders' risk sign-off pending | amends DEC-11 |
+| [0002](0002-messaging-channel.md) | WhatsApp on a Rift-owned number via Baileys, behind a channel adapter, WhatsApp-only in v1; groups via the Rift number | Accepted (technical) 2026-10-11 — founders' risk sign-off pending | amends DEC-11 |
 | [0003](0003-monorepo-and-stack.md) | TypeScript monorepo (pnpm + Turborepo), Node 26 LTS | Proposed | DEC-8 (this repo) |
 | [0004](0004-agent-runtime.md) | Own thin agent harness in a stateless worker; no OpenClaw; no per-tenant containers in the control plane | Proposed — amended by 0016 | RIFT-24 |
 | [0005](0005-model-access-and-routing.md) | Users' own connected Claude Code / Codex accounts run their agent; Rift keys for onboarding and internal tasks | Proposed — runtime design and founders' terms sign-off pending | DEC-2, 5, 12 |

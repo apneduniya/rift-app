@@ -1,6 +1,6 @@
-# ADR-0012: Host on AWS ECS Fargate in ap-southeast-1 with infrastructure as code (CDK)
+# ADR-0012: Host on AWS in ap-southeast-1 — one EC2 server for v1, ECS Fargate later — with infrastructure as code (CDK)
 
-- **Status:** Proposed — depends on DEC-6 (rift-prod AWS account) being decided
+- **Status:** Accepted (Harshith, 2026-10-11) — the v1 single-server profile is what we build now; the ECS layout is the target. Still needs DEC-6 (which AWS account)
 - **Date:** 2026-10-11
 - **Deciders:** Harshith
 - **Notion record:** DEC-6 (Needs decision), RIFT-9 (stand up rift-prod), RIFT-29 (deploy runbook), RIFT-24 (session persistence)
@@ -34,14 +34,31 @@ The ECS layout above is the target. v1 runs a single-server profile ([cost-model
 | Piece | v1 |
 |---|---|
 | Control plane | One EC2 **t4g.medium** (2 ARM vCPU, 4 GB) in ap-southeast-1 running web, worker, gateway, toolhost and vault as separate containers (Docker Compose), each with its own IAM-scoped credentials; vault container alone can decrypt with the vault KMS key |
-| Database | Postgres + pgvector on the same server; encrypted EBS gp3; continuous WAL backup to S3 (point-in-time restore) + daily snapshots; RLS unchanged |
+| Database | Postgres + pgvector on the same server, on its own encrypted EBS gp3 volume; continuous WAL backup to S3 (point-in-time restore) + daily snapshots; RLS unchanged |
+| Observability | CloudWatch agent (CPU, memory, disk), external uptime check, Sentry for errors; metadata-only logs (ADR-0013) |
 | Edge | Cloudflare (free): DNS, TLS, firewall rules, DDoS, Tunnel — no open inbound ports; replaces ALB, AWS WAF and NAT gateway |
 | Access | SSM Session Manager only; no SSH |
 | Secrets | KMS (app + vault keys) and SSM Parameter Store SecureStrings |
 | Boxes and browser VMs | Maritime (ADR-0016 §6a) |
 | Staging | Same profile on a t4g.small, stopped outside working hours |
 
-**Worst-case protections:** AWS Budgets alarms at $40 and $60 (email + chat); box concurrency cap and queueing (ADR-0016 §6a); per-user Rift-model fallback budget (ADR-0005); per-user voice-minute cap (ADR-0014); Maritime per-user spend cap. Recovery from server loss: restore from snapshot + WAL in a new instance (target < 60 min).
+**Worst-case protections (v1).** One server means one failure domain, so every failure below has a written, tested answer. Recovery targets: **RPO ≤ 5 minutes, RTO ≤ 60 minutes**.
+
+| Worst case | Protection | Detection |
+|---|---|---|
+| **Cost runaway** | AWS Budgets alarms at $40 and $60; box concurrency cap + queueing (ADR-0016 §6a); Rift-model fallback cap $1/user/month + global cap (ADR-0005); voice cap 20 min/user/day (ADR-0014); Maritime per-user spend cap; Composio Hobby limit (ADR-0019); plan upgrades only by a person | Budget email + team chat alert |
+| **Server dies or is terminated** | EC2 auto-recovery on system status-check failure; whole server rebuildable from CDK + Compose in `infra/` (no hand-made state); runbook "rebuild from scratch" | CloudWatch status-check alarm; external uptime check on `/health` every minute |
+| **Database corrupted or deleted** | Continuous WAL archiving to S3 (pgBackRest or WAL-G) + nightly base backup; S3 versioning + Object Lock (14 days) so a compromised server cannot delete backups; backup bucket readable only by the restore role | Backup-age alarm (> 15 min since last WAL) |
+| **Restore never tested** | **Monthly restore drill** to a scratch instance; RLS and row counts checked; result logged | Drill overdue alert |
+| **Disk full** | Separate EBS volumes for Postgres data and Docker; log rotation (Docker `max-size`); alarms at 70% / 85%; daily EBS snapshots (Data Lifecycle Manager, 7 kept) | CloudWatch agent disk alarm |
+| **Out of memory (4 GB)** | Per-container memory limits; Postgres `shared_buffers`/connection limits sized for 4 GB; 2 GB swap; worker concurrency cap | Container OOM-restart alert |
+| **WhatsApp session lost** | Baileys auth state lives encrypted in Postgres (ADR-0002), so it survives a rebuild via the DB restore; single socket owner by Postgres lease | Gateway disconnect alert after 2 min |
+| **WhatsApp number banned** | ADR-0002 §5 ban response; users reachable by Google sign-in and email | Send-failure / logout signal |
+| **Cloudflare Tunnel down** | `cloudflared` runs as two replicas; outbound-only so no open ports to fall back to | Cloudflare tunnel-health notification |
+| **Maritime outage** | Turns fall back to the Rift-keyed fast model with a short "I'll get back to you on this" and queue for the box; schedules stay in our DBOS | Box error-rate alert |
+| **Provider (Anthropic/OpenAI) outage or user plan out** | Same fallback path, within the per-user cap (ADR-0005) | Error-rate alert |
+| **Server compromise** | SSM-only access, no SSH, no open ports; automatic OS security updates; per-container IAM; vault key usable only by the vault container; images pinned by digest and scanned in CI | GuardDuty (free tier) findings |
+| **Bad deploy** | Images tagged by commit; one-command rollback to the previous tag; migrations backward-compatible (expand → contract) | Error-rate alert after deploy |
 
 Move to the ECS layout when uptime needs, load or team size justify it.
 

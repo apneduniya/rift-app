@@ -12,20 +12,20 @@ The 30 Sep audit found that signup endpoints let a caller claim any phone number
 
 ## Decision
 
-1. **Identity = a verified channel identity.** A WhatsApp number is verified only by an inbound message from that number. Rift never sends a code *to* a number to verify it.
-2a. **Google-first sign-up (web, default from the website):** "Continue with Google" creates the Rift account and connects that Google account in one consent (ADR-0009 §2); the first-run read starts immediately. The next screen links WhatsApp with the same prefilled-code mechanism (item 2): "Say hi to Rift on WhatsApp" opens `wa.me` with a code; the inbound message proves the number and binds it. Google sign-in also satisfies the recovery identity (item 6). If the person never links WhatsApp, Rift works through web chat until they do.
+1. **Identity = a verified channel identity.** A WhatsApp number is verified only by an inbound message from that number — a **reverse OTP**: the user sends Rift a prefilled one-time code. Rift never sends a code *to* a number to verify it (confirmed by Harshith, 2026-10-11, in place of a classic WhatsApp OTP).
+2a. **Google-first sign-up (web, default from the website):** "Continue with Google" creates the Rift account and connects that Google account in one consent (ADR-0009 §2); the first-run read starts immediately. The next screen links WhatsApp with the same prefilled-code mechanism (item 2): "Say hi to Rift on WhatsApp" opens `wa.me` with a code; the inbound message proves the number and binds it. Google sign-in also satisfies the recovery identity (item 6). If the person never sends the WhatsApp code, Rift does not message them on WhatsApp (reply-first); it sends at most one reminder email with a signed resume link, and the account stays incomplete.
 2. **Website entry:** "Say hello" creates a `web_session` with a short random code (≥ 40 bits, 15-minute TTL, single use) and opens `wa.me/<number>?text=Hi Rift <code>`. The inbound message binds the session to the number.
 3. **Allowlist** checked server-side on the first inbound message (DEC-1). For Google-first sign-up, the allowlist also accepts the invited email address or a single-use invite code, checked before any Google data is read; a non-invited Google sign-up stores nothing, revokes the token and shows the waitlist. Non-allowlisted numbers get one reply and a waitlist link; nothing about other users is revealed in any response.
 4. **Signed action links** (connect Google, open portal, review memory): opaque random tokens stored hashed, bound to user + purpose + scopes, 10–15 minute TTL, single use, invalid after use or logout. No user data in the URL.
 5. **Household linking:** an adult invites a partner by sharing an invite link through Rift; the partner must message Rift from their own number and confirm; both see what will be shared before it is shared.
-6. **Recovery identity.** Before onboarding is marked complete, the user adds one non-WhatsApp sign-in method on the portal (passkey or Google sign-in) and optionally a verified recovery email. This is how Rift reaches users and how they sign in if a Rift number is banned; number migration is always user-initiated (ADR-0002 §5).
+6. **Both identities are required.** An account is complete only with **a verified WhatsApp number and a linked Google account** (no passkeys in v1). Google-first users link WhatsApp next (§2a); WhatsApp-first users link Google next. Google is how users sign in to the portal and how Rift reaches them by email if the Rift number is banned; number migration is always user-initiated (ADR-0002 §5).
 7. **Secrets never enter through chat:** the gateway redacts detected secrets from every inbound message before storage or any model (ADR-0017 §Pasted secrets); vault items are added only through the secure form link (same single-use link rules as item 4).
 8. **Account deletion and export** available from chat ("delete my data") with a confirmation step and from the portal.
 
 ## Consequences
 
 - Positive: no number spoofing; no enumeration; no QR trap on phones; users stay reachable and can sign in after a WhatsApp outage.
-- Negative: one extra onboarding step (portal visit for a passkey or Google sign-in). Users without WhatsApp cannot onboard (accepted for beta).
+- Negative: two identity steps (WhatsApp code + Google). Users without WhatsApp or a Google account cannot onboard (accepted for beta).
 
 ## References
 
