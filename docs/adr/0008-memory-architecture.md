@@ -1,14 +1,14 @@
 # ADR-0008: Build layered, sourced, bi-temporal memory on Postgres instead of adopting a memory framework
 
-- **Status:** Proposed
-- **Date:** 2026-10-11
-- **Deciders:** Harshith (technical), Shaurya (product behaviour, DEC-18)
+- **Status:** Accepted (Adarsh, 2026-10-12) — revised with the memory design ([memory-design.md](../research/memory-design.md), [memory-research.md](../research/memory-research.md))
+- **Date:** 2026-10-11 · revised 2026-10-12
+- **Deciders:** Adarsh (technical), Shaurya (product behaviour, DEC-18)
 - **Notion record:** implements DEC-18 (memory built in, visible, correctable)
 - **Related:** ADR-0007; stories 10–11; Memory migration research (Notion, 4 Oct)
 
 ## Context
 
-DEC-18 requires users to see what Rift knows, where it came from and how it changed, and to correct or remove it. Imported context (ChatGPT/Claude summaries) must be reviewed fact by fact and never activate permissions. Household facts may be shared; health and work facts must not be auto-shared. Frameworks (mem0, Graphiti, Letta, Zep) each solve part of this; none gives exact provenance plus a correctable UI out of the box, and Zep CE and the Letta V1 server are deprecated ([oss-landscape §2.4](../research/oss-landscape.md)). The lecture describes the layers that work in production: core facts always in context, dated logs, short-lived scratchpad notes, and everything else searchable.
+DEC-18 requires users to see what Rift knows (in v1: **in chat only** — the portal offers memory import but no view, correction or export, Adarsh 2026-10-12), where it came from and how it changed, and to correct or remove it. Imported context (ChatGPT/Claude summaries) must be reviewed fact by fact and never activate permissions. Household facts may be shared; health and work facts must not be auto-shared. Frameworks (mem0, Graphiti, Letta, Zep) each solve part of this; none gives exact provenance plus a correctable UI out of the box, and Zep CE and the Letta V1 server are deprecated ([oss-landscape §2.4](../research/oss-landscape.md)). The lecture describes the layers that work in production: core facts always in context, dated logs, short-lived scratchpad notes, and everything else searchable.
 
 ## Decision drivers
 
@@ -24,29 +24,60 @@ Five layers, all in Postgres:
 | Layer | What | In context | Written by |
 |---|---|---|---|
 | **Core profile** | ≤1.5k tokens: name, household, time zone, key preferences, standing instructions | Always (cached prefix) | Memory extractor, user edits |
-| **Facts** | Atomic statements with `subject`, `kind`, `status` (inferred / confirmed / corrected / forgotten), `visibility`, `confidence`, `valid_from` / `valid_to`, `superseded_by`, `source_ref` | Retrieved per turn | Extractor sub-agent, user |
-| **Episodic log** | Dated summaries of conversations and routine runs | Retrieved by date or query | Compaction workflow |
+| **Facts** | Atomic statements with `subject`, `kind`, `status` (proposed / inferred / confirmed / corrected / forgotten / quarantined / merged / expired), `visibility` (private / household / group), source `trust`, `confidence`, freshness, `valid_from` / `valid_to`, `superseded_by`, `source_ref` | Retrieved per turn | Extractor sub-agent, user |
+| **Entities** | People, places, organisations with speaker-relative aliases; facts link to them | Resolved per turn | Extractor, user |
+| **Procedures** | Stated "how we do things" | Relevant ones per turn | User (offered later) |
+| **Episodic log** | Dated summaries of conversations and routine runs | Retrieved by date or query | Nightly consolidation |
 | **Workstreams** | Ongoing jobs that span days ("find a tutor for Leo"): title, objective, status (active / waiting / completed / cancelled), next step, notes, up to 8 sourced observations; saves are revision-checked to avoid lost updates | Active ones listed per turn (titles + next step) | Agent, user (pattern from OpenInstinct `shared/workstreams/schema.ts`) |
 | **Scratchpad** | Ephemeral working notes for an in-flight task, TTL ≤ 24 h | Current turn only | Agent |
 | **Source documents** | Messages, email bodies, event details, forwarded files (untrusted) | Retrieved by search, fenced as data | Connectors, gateway |
 
-Rules:
+Rules (adopted 2026-10-12; mechanics, schema sketch and 44 eval cases in [memory-design.md](../research/memory-design.md)):
 
-- **Extraction** runs asynchronously after turns and syncs, using the `fast` model with an ADD / UPDATE / INVALIDATE / NOOP decision per candidate (adapted from mem0's approach, Apache-2.0). Contradictions invalidate the old fact (`valid_to`, `superseded_by`) rather than overwrite it (Graphiti's bi-temporal model).
-- **Inferred facts** are never stated as certain; the agent says "I think…" or asks.
-- **Proposed facts** (from the first-run Google read and imports) are stored with `status = proposed` and are **not used in answers** until the user confirms them; low-confidence ones start switched off (First-run brief).
-- **No-guess list:** the extractor never infers health, money, religion or family-problem facts; such facts exist only if the user states them.
-- **Sensitive kinds** (`health`, work/client facts) default to `private` and are never promoted to `household`.
-- **Forget** sets `status = forgotten`, removes the embedding, and excludes the fact from retrieval and exports; source documents can be deleted separately.
-- **Imports** create `proposed` facts with `source_type = import` that require user confirmation in the portal.
-- **Retrieval:** hybrid (vector + full-text) over facts and episodic logs, filtered by RLS and visibility, top-k with recency boost; results are injected in the per-turn section, never the cached prefix.
-- **Relationship map** (story 10) is a view over facts grouped by subject, not a graph database.
+**One store.** Lasting memory is written only through the toolhost's `memory_write`. The CLIs' own memory is off in boxes (ADR-0016 §5).
+
+**Writing and friction.**
+- Facts the user states in a 1:1 chat save immediately as `confirmed`, with a one-line **receipt** built by code ("Saved: Ava's swim is Fridays 4pm."), at most one receipt line per reply; "undo" in the next message removes them; users can switch receipts to quiet mode (sensitive facts and standing instructions still get one).
+- Corrections supersede the old fact ("Updated: … (was …)"). Forget and correction **rebuild the core profile immediately and start a fresh CLI session**, and cascade to anything derived from the fact (`memory_derivation`), so nothing forgotten lingers in summaries or CLI transcripts.
+- Extraction runs asynchronously after turns and syncs on the `fast` model with an ADD / UPDATE / INVALIDATE / NOOP decision (mem0 pattern, Apache-2.0); it skips facts already written in the turn. Contradictions invalidate rather than overwrite (Graphiti's bi-temporal model).
+- **Proposed** facts (first-run Google read, imports) are not used in answers until confirmed in chat, in numbered batches of at most 5 ("Keep which? 1 … 5 — reply '1 3', 'all' or 'none'"), one batch a day after the first run; low-confidence ones start off; unreviewed ones expire after 30 days.
+- One-off statements ("just this time") are scratchpad only.
+
+**Trust and poisoning.**
+- Every fact records its source **trust**: `user_direct`, `household_adult`, `group_message`, `own_data`, `email`, `forward`, `web`, `import`, `agent_inference`. Only `user_direct` produces `confirmed` without a question.
+- A turn that has read untrusted content (ADR-0010 §4) can write at most `inferred`, and never standing instructions, procedures, contact routes or identity/relationship facts; those become a `proposed` question.
+- **Grounding check in code:** `memory_write` carries `evidence {source_ref_id, quote}`; the toolhost verifies the quote is in the cited source, and `user_direct` facts must quote the user's own message.
+- Instruction-like content from untrusted sources is `quarantined` (never retrieved, deleted after 30 days, audited); the user hears about it only if a sender keeps trying.
+- Untrusted facts that would change what Rift does (a routine time, a pickup assignment) become one numbered question; informational ones are used with a hedge and their source ("I think (school email, 3 Oct) …").
+- The extractor has no tools, outputs validated JSON only, reads untrusted text in fences, and carries a per-run canary that discards hijacked batches.
+- Scheduled turns may write `inferred` facts, never `confirmed`, profile, procedure or instruction rows.
+- A user may vouch for forwarded content in 1:1 ("save the school office number from this"): saved `confirmed`, `vouched_by_user`; allowed for organisations and household helpers.
+
+**Scope.**
+- `visibility`: `private` (default) · `household` · `group` (with `group_id`). Group facts belong to the group, not to a member.
+- Scope comes from the turn token, never the model: in a group turn the toolhost forces `group` on every write, and RLS hides private and household rows.
+- Group facts are readable in the group only if observed after every current member joined (new members don't inherit history). They reach a 1:1 chat only when a member asks, and only facts observed while that member was present. Private facts reach a group only through an approved post (ADR-0010 `group.post`). No receipts are posted in groups.
+- Any household adult in the group may correct or forget a group fact from their 1:1 chat.
+- Household facts: confirmed by the adult who stated them. Sensitive kinds (`health`, work/client) are always `private` and never promoted.
+
+**People (entities).** One entity row per person, place or organisation, with aliases resolved relative to the speaker ("my son" from Priya → Leo). Facts link to entities. **No dossiers**: no profile or summary text about people who don't use Rift, and no inferred facts about children; only what a parent states.
+
+**Procedures.** "How we do things" stated by the user ("put school items first in my brief") is stored as a `procedure` and applied by the agent. Procedures never act as permissions (ADR-0010). Offering to save a learned procedure comes later.
+
+**Confidence and freshness** are separate: confidence reflects the source and confirmations; freshness decays at a rate per kind (events expire after they pass; preferences slowly). Stale facts are asked about in chat later, never silently dropped.
+
+**Nightly consolidation.** One DBOS workflow per user at 03:00 local, on the `fast` model in the control plane (not the user's box), within a per-user memory budget. It merges duplicates, expires past events, writes episode summaries and rebuilds the core profile (at most daily, so the cached `CLAUDE.md` stays stable). It never promotes status, widens visibility or deletes; its progress marker advances only when every step succeeds. v1 runs the code-only steps; LLM merging and summaries come next.
+
+**Reviewing memory (chat).** "What do you know about me / about Leo?", "How do you know that?", "How did that change?" and "Why did you say that?" (each reply logs the facts it used in `turn_memory_use`).
+
+**Retrieval:** hybrid (vector + full-text, entity boost, time filter, reciprocal rank fusion) over facts and episodes, filtered by RLS, scope and visibility; injected in the per-turn section, never the cached prefix. Retrieved memories are framed as data, never instructions.
 
 ## Consequences
 
 - Positive: exact provenance; simple correction semantics; no extra infrastructure.
 - Negative: we own extraction quality; needs an eval set for extraction precision/recall and for "forget" leaks.
-- Follow-ups: memory eval dataset (50 conversations, labelled facts) before M1 exit.
+- Cost: about $0.24 per user per month in v1, capped at $0.75 (Rift-keyed `fast` model; embeddings to be added to the cost model).
+- Follow-ups: eval cases from memory-design §11 (extraction, temporal, update, abstention, forget leaks, household and group leaks, no-guess list, injection) before M1 exit; spike checks whether the CLIs load instruction files from parent folders (ADR-0016 §1a).
 
 ## References
 

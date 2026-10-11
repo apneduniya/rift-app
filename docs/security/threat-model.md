@@ -1,6 +1,6 @@
 # Threat model
 
-> Status: **Draft** · 2026-10-11 · Owner: Harshith · Review before each milestone gate and whenever a new data source, channel or action type is added.
+> Status: **Draft** · 2026-10-11 · Owner: Adarsh · Review before each milestone gate and whenever a new data source, channel or action type is added.
 
 ## Scope and assets
 
@@ -72,7 +72,7 @@ Every arrow crossing into the Rift boundary is validated (schema, signature or s
 | T5 | **Household over-sharing** | Partner sees private work meetings | `visibility` per fact, free/busy default, health/work never auto-shared (DEC-17) | Designed |
 | T6 | **Forged webhooks** | Fake Gmail push triggers sync storms | Pub/Sub OIDC token verification; Calendar channel token check; dedupe; rate limits (fixes RIFT-3 class) | Designed |
 | T7 | **Token theft from database dump** | Backup leaked | Envelope encryption with KMS; KMS access only from task roles | Designed |
-| T8 | **WhatsApp number ban / takeover** | Ban takes all users offline; session hijack | Ban hygiene, one number in v1 with web-chat fallback and user-initiated move to a new number (sharding and standby later), encrypted session state, alerting (ADR-0002) | Designed, accepted risk |
+| T8 | **WhatsApp number ban / takeover** | Ban takes all users offline; session hijack | Ban hygiene, one number in v1 (accepted outage on ban, users emailed via Google sign-in) and user-initiated move to a new number (sharding and standby later), encrypted session state, alerting (ADR-0002) | Designed, accepted risk |
 | T9 | **Secret leakage by people** | Secrets posted in chat (happened 17 Sep, RIFT-6) | Secrets Manager only; gitleaks in CI; rotate within 24 h; SOP rule | Process |
 | T10 | **Cost abuse / runaway loops** | Malicious or buggy loop burns tokens | Max steps per turn, per-user budgets, alarms, allowlist (DEC-1) | Designed |
 | T11 | **Supply-chain compromise** | Malicious npm update to a WhatsApp library | Lockfile, pinned versions, Renovate with review, `pnpm audit`, provenance checks; licence allowlist | Process |
@@ -93,7 +93,7 @@ Every arrow crossing into the Rift boundary is validated (schema, signature or s
 | T27 | **SSRF via URL-taking tools** | Agent asked to fetch an internal or metadata URL | URL tools resolve and block private, link-local and metadata ranges (pattern: open-instinct `net-guard.ts`); browser VMs have no VPC route | Designed |
 | T28 | **Password export sent over WhatsApp** | User sends their whole password CSV to the Rift number | Gateway routes it straight to the vault (never messages, S3, memory, agent or model); in-memory parse; rows pending until reviewed and confirmed; Rift deletes its copy and asks the user to delete theirs; Rift-number phones run with backups and auto-download off. Residual: copies on the user's phone/backups and the Rift number's primary phone until deleted (ADR-0017 §Import 8) | Accepted risk |
 | T29 | **Connector vendor key or tokens exposed** | Composio key leaks from a VM, or a user's app token is used for another user | Key only in the toolhost role (never in boxes/browser VMs); calls scoped to the Rift user id; Zero Data Retention; DPA; Enterprise customer-managed keys if needed (ADR-0019) | Designed |
-| T30 | **v1 single server and managed boxes** | One host runs control plane, vault and database; boxes and browser VMs run at Maritime (likely outside Singapore); toolhost reachable from the internet | Separate containers with separate IAM scopes; vault key only in the vault container; Cloudflare Tunnel (no open ports); SSM-only access; turn tokens on the toolhost; Maritime DPA + sub-processor disclosure; no Rift secrets in boxes | Accepted for v1 |
+| T30 | **v1 single server and managed boxes** | One host runs control plane, vault and database; boxes and browser VMs run at Boat in the EU, with egress enforced only inside the guest (ADR-0016 §6a accepted risks); toolhost reachable from the internet | Separate containers with separate IAM scopes; vault key only in the vault container; Cloudflare Tunnel (no open ports); SSM-only access; turn tokens on the toolhost; Maritime DPA + sub-processor disclosure; no Rift secrets in boxes | Accepted for v1 |
 | T15 | **Children's data** | Under-18 data processed beyond need | 18+ users; children only as schedule data; counsel review under DPDP s.9 (open question) | Open |
 
 ## Carried over from the 30 Sep 2026 audit of the previous codebase

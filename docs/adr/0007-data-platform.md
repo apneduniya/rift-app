@@ -1,8 +1,8 @@
-# ADR-0007: Use RDS Postgres with pgvector, Drizzle and row-level security; KMS envelope encryption for secrets; S3 for media
+# ADR-0007: Use Postgres (self-run in v1, RDS later) with pgvector, Drizzle and row-level security; KMS envelope encryption for secrets; S3 for media
 
-- **Status:** Proposed
+- **Status:** Accepted (Adarsh, 2026-10-12, go-ahead to build)
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** to be logged
 - **Related:** ADR-0006, ADR-0008; RIFT-1 (tenant credential isolation), RIFT-34 (household privacy)
 
@@ -19,11 +19,11 @@ Rift stores highly personal data: chats, email-derived facts, calendars, health 
 
 ## Decision
 
-- **Database:** Amazon RDS for PostgreSQL (latest supported major), Multi-AZ in prod, PITR on, `pgvector` extension; separate schemas `app` and `dbos`.
+- **Database:** PostgreSQL (latest major) with `pgvector`; separate schemas `app` and `dbos`. **v1:** runs in a container on the single server with encrypted EBS, continuous WAL archiving to S3 and point-in-time restore (ADR-0012 "v1 deployment"). **Later:** Amazon RDS Multi-AZ with PITR. The application cannot tell the difference.
 - **ORM and migrations:** Drizzle ORM + drizzle-kit migrations, reviewed SQL committed to the repo. RLS policies defined in migrations.
-- **Tenancy:** every user-owned row has `user_id`. RLS policies use `current_setting('app.user_id')` set per transaction by the DAL. Household-shared rows are visible to members when `visibility = 'household'`. Application roles cannot bypass RLS; only the migration role can.
+- **Tenancy:** every user-owned row has `user_id`. Group-scoped memory rows (facts, entities, episodes from a WhatsApp group) have no owner and are scoped by `group_id` plus membership (ADR-0008). RLS policies use `current_setting('app.user_id')` set per transaction by the DAL. Household-shared rows are visible to members when `visibility = 'household'`. Application roles cannot bypass RLS; only the migration role can.
 - **Encryption:**
-  - At rest: RDS and S3 encryption with KMS keys.
+  - At rest: EBS (v1) / RDS (later) and S3 encryption with KMS keys.
   - Application-level envelope encryption for OAuth refresh tokens and Baileys auth state: per-record data key (AES-256-GCM) wrapped by a KMS key; ciphertext + wrapped key stored; plaintext only in memory.
 - **Media:** S3 bucket with SSE-KMS, private, presigned URLs (≤5 min) for portal display; lifecycle expiry for raw voice notes after transcription (default 30 days, configurable).
 - **Source documents:** email bodies and forwards stored as untrusted documents with retention limits; deleted with the account.

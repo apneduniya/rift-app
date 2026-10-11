@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (tech lead)
+- **Deciders:** Adarsh
 - **Notion record:** to be logged (DEC-23 suggested)
 - **Related:** DEC-4 (Harshith owns technical calls), DEC-7 (Notion is the single tracker)
 

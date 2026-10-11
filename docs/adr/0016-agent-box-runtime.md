@@ -1,14 +1,14 @@
 # ADR-0016: Run each user's agent in a per-user "box" — unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace
 
-- **Status:** Proposed — **v1 runs boxes on Maritime** (managed Firecracker) to fit the ~$60/month budget; the self-hosted fleet in §7 is the later target (Harshith, 2026-10-11); provider-terms risk needs founders' sign-off ([Q1](../open-questions.md))
+- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Boat** (boat.dev, §6a; Adarsh, 2026-10-12, using the team's credits) with the accepted risks listed there; the self-hosted fleet in §7 is the later target. Provider-terms review (Q1) deferred, not blocking
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged
 - **Related:** ADR-0004 (amended by this ADR), ADR-0005, ADR-0006, ADR-0010; reference designs [Maritime](https://maritime.sh/docs/how-it-works) and [Cantelop](https://cantelop.com/guides/claude-code)
 
 ## Context
 
-Harshith decided (2026-10-11) that each user connects their own Claude Code or Codex account through a login link Rift generates, and Rift runs that user's agent on it (ADR-0005). That requires running the **provider's own CLI** per user, signed in as that user, which ADR-0004's "no per-tenant containers" rule did not anticipate.
+Adarsh decided (2026-10-11) that each user connects their own Claude Code or Codex account through a login link Rift generates, and Rift runs that user's agent on it (ADR-0005). That requires running the **provider's own CLI** per user, signed in as that user, which ADR-0004's "no per-tenant containers" rule did not anticipate.
 
 What the market does (verified 2026-10-11):
 
@@ -46,7 +46,8 @@ flowchart LR
     subgraph CP["Rift control plane (AWS ap-southeast-1)"]
         WK["worker (DBOS)<br/>triggers · turns · approvals · schedules"]
         BM["box manager<br/>provision · wake · route · reap"]
-        TH["toolhost<br/>Rift MCP server"]
+        TH["toolhost<br/>Rift MCP server · policy"]
+        VA["vault<br/>(own KMS key)"]
         PG[("Postgres<br/>memory · messages · approvals")]
     end
     subgraph SUB["Box substrate (Firecracker micro-VMs)"]
@@ -55,7 +56,9 @@ flowchart LR
             CLI["unmodified Claude Code<br/>or Codex CLI"]
         end
         WS[("Durable workspace (per user)<br/>provider sign-in · CLI sessions<br/>· mirrored profile files")]
+        BRV["Browser VM<br/>(per task, ADR-0018)"]
     end
+    EXT["Google APIs · Composio<br/>(app connectors)"]
     PROV["Anthropic / OpenAI<br/>(user's own plan)"]
 
     WK --> BM --> BA
@@ -63,14 +66,33 @@ flowchart LR
     CLI --> PROV
     CLI -- "MCP over HTTPS<br/>scoped turn token" --> TH
     TH --> PG
+    TH --> EXT
+    TH --> BRV
+    VA -- "fills logins" --> BRV
+    TH -. "fill request" .-> VA
     BOX --- WS
 ```
 
-- **Box** = an ephemeral Firecracker micro-VM running the **box agent** and the provider CLI. Disposable: rebuilt from the image at any time.
+- **Box** = an ephemeral Firecracker micro-VM running the **box agent** (which drives the CLI through Rift's agent-driver package, §2) and the provider CLI. Disposable: rebuilt from the image at any time.
 - **Workspace** = the user's durable storage, mounted into whichever box is active: provider sign-in state (`CLAUDE_CONFIG_DIR=/workspace/.claude`, `CODEX_HOME=/workspace/.codex`), CLI session transcripts, and read-only mirrored files Rift writes (core profile, skills). It is never shared between users and never read by Rift code outside the box.
 - **Rift's system of record stays in Postgres** (memory facts, messages, approvals, routines). The workspace holds only what the CLI needs; losing it costs the user a re-login and CLI session history, nothing else.
 - **Box manager** (in the worker service) provisions one workspace per user, wakes a box on demand, routes turns, keeps a box warm for a short idle window, and reaps it.
-- **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act: `send_to_user`, `memory_search/write/forget`, `calendar_*`, `mail_*`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`. Google tokens and all policy live here.
+- **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act, and the same registry serves the in-process harness (ADR-0004). Tool families:
+  - **Native:** `send_to_user`, `memory_search/write/forget`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`.
+  - **Google (direct, ADR-0009):** `calendar_*`, `mail_*`.
+  - **App connectors (Composio, ADR-0019):** `apps_search`, `apps_execute` for apps the user has connected; Composio's key and the user's connected-account ids stay in the toolhost.
+  - **Browser (ADR-0018):** `browser_task_start/act/observe/end`, which drive a separate per-task browser VM; page content returns fenced as untrusted.
+  - **Vault (ADR-0017):** `vault_list` (names and sites only) and `vault_fill`, which asks the vault to fill a login into the browser VM; secrets never pass through the toolhost or the model.
+
+  Google tokens, the Composio key and all policy live here. Every tool declares a policy descriptor (ADR-0010), so new tools and new MCP servers plug into the same permission rules.
+
+### 1a. Workspace layout and shared household plans (Adarsh, 2026-10-12)
+
+A plan can be personal or shared with the household (ADR-0005). The CLI's sign-in lives in **one workspace per plan**, so a shared plan means one box serving several members. Isolation inside it:
+- **Workspace layout (personal or shared):** `/workspace/members/<user_id>/` per member and `/workspace/groups/<group_id>/` per group, each with its own CLI session and its own `CLAUDE.md`/`AGENTS.md`. The workspace root holds no instruction files. A turn runs with its working directory in its own folder and per-turn permission rules deny file tools outside it (including other members' folders, group folders, CLI transcripts and the CLI config directories). Group turns never resume a private session, and vice versa (ADR-0008 Scope).
+- The turn token names the member, so the toolhost applies that member's memory, grants and tier; one member can never read another's private memory through tools.
+- Sign-in state is shared (it is the plan owner's) and is never readable by members' turns.
+- The spike checks that the CLIs don't load instruction files from parent folders; if they do, member folders move to separate mount points.
 
 ### 2. Box contract (Rift's, modelled on Maritime/Cantelop)
 
@@ -80,10 +102,35 @@ flowchart LR
 | `POST /auth/start {provider}` | run the CLI's own sign-in (`claude auth login` per Cantelop's guide; `codex login --device-auth` per Maritime's docs — verify in spike); return the provider's URL (and one-time code for Codex) |
 | `POST /auth/code {code}` | Claude only: pass the code the user copied from Anthropic's page to the CLI's stdin |
 | `GET /auth/status` | run `claude auth status` / `codex login status`; returns signed-in yes/no and plan type, **never tokens** |
-| `POST /turn {turnId, prompt, mode: queue/steer}` | run one headless CLI turn (Claude Code print mode with streamed JSON output and session resume; `codex exec` with JSON events and resume) with Rift's system prompt, MCP config and tool allowlist; stream events. Exact flags verified in the spike |
+| `POST /turn {turnId, prompt, mode: queue/steer}` | run one headless CLI turn (Claude Code print mode with streamed JSON output and session resume; `codex app-server` turns with resume) with Rift's system prompt, MCP config and tool allowlist; stream events. Exact flags verified in the spike |
 | `POST /cancel {turnId}` | stop the running turn |
 
 The box agent never reads, logs or returns provider credential files.
+
+### 2a. Agent driver: a trimmed fork of rocky-proxy (decided 2026-10-11)
+
+The box agent drives the CLIs through `packages/agent-driver`, a **fork of the team's rocky-proxy** (Apache-2.0; reuse approved by Adarsh on 2026-10-11, an explicit exception to "no code from earlier projects" in ADR-0003). It keeps the Apache-2.0 headers and adds a NOTICE entry. Research and alternatives: [cli-driver-research.md](../research/cli-driver-research.md).
+
+- **Kept:** `core` (unified event model, process spawning), `claude-cli` (drives the unmodified `claude` binary over stream-json and the control protocol), `codex` (drives `codex app-server` over JSON-RPC: steer, interrupt, resume, device-code sign-in, rate limits).
+- **Dropped:** rocky-proxy's `claude` package and `sdk` facade. Both use the Claude Agent SDK, which requires API-key auth for products and cannot run on a user's subscription ([platform-constraints §5](../research/platform-constraints.md)).
+- **Alternatives rejected:** T3 Code, `claude-agent-acp`, sandbox-agent and happy all run Claude through the Agent SDK. agentapi is archived and scrapes the terminal. `@openai/codex-sdk` is Codex-only and has no steer, sign-in or rate limits. Patterns are borrowed from T3 Code (app-server crash error, usage limits, NDJSON replay logs) and from codex-acp (crash-recovery supervisor, steering queue).
+- **Run model:** one CLI process per turn, resuming the session id stored in Postgres; working directory always `/workspace`; a fresh turn token in the MCP config every turn.
+- **Required fixes before use:**
+  - Headless Claude sign-in (capture the URL, write the pasted code to stdin).
+  - Env built from an allowlist that always strips `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `CODEX_API_KEY`, so a stray key can't override the user's plan.
+  - The Codex stream closes with an error if app-server dies; kill escalation.
+  - `turnId` on every event; every turn ends in `result` or `error`.
+  - Locked-down flags (max turns, setting sources, Bash/WebFetch/WebSearch denied).
+  - An `auth_required` event.
+  - Bounded stderr.
+  - Cancel through the CLI's interrupt control request; killing the process is only the fallback.
+  - Copy no credential handling from T3 Code or sandbox-agent: both manage users' provider sign-in files themselves. Rift uses only the CLIs' own sign-in.
+  - CLI versions pinned in the box image, with replay tests.
+- **As built (PR #11, 2026-10-12):** turns carry a `cwd` (each member's or group's folder, §1a). Claude runs with `--print`, `--setting-sources project`, a strict `rift`-only MCP config whose turn token sits in a 0600 file (never on argv), and file-tool deny rules for the sign-in folder, token files and other members' folders. Codex sign-in, status and turns all run through `codex app-server` (device-code login via `account/login/start`), not `codex exec`. Steer interrupts the running turn and starts the new one. CLI versions pinned: claude 2.1.296, codex 0.162.1.
+- **Spike (M0):**
+  - Claude headless sign-in over pipes vs a pseudo-terminal.
+  - Codex per-thread MCP and sandbox config.
+  - First-token latency with one process per turn.
 
 ### 3. Connecting the user's plan
 
@@ -117,6 +164,8 @@ sequenceDiagram
     WK->>U: "Connected. I'll use your Claude plan from now on."
 ```
 
+**Open — Claude code hand-off (Q1).** Anthropic's Claude Code legal page forbids third parties to "collect, store, or intermediate Claude.ai credentials or session tokens"; the permitted case is the user signing in to the unmodified binary hosted on the platform. The design above relays the one-time code through Rift's link page into the box, which may count as intermediating. Alternative to confirm with Anthropic and in the spike: the page the user pastes into is **served by the box itself**, so the code goes from the user's browser straight to the CLI and never touches the control plane. That needs a narrow exception to §6 ("no inbound except from the box manager"): one signed, single-use URL, valid ~10 minutes, that accepts only `POST /auth/code`. Anthropic's answer, when we revisit, decides between this and the relay. **Build as designed now** with our own driver's sign-in link flow (Adarsh, 2026-10-12); the compliance question is revisited later and does not block development. Codex: device-code sign-in needs the user to enable it in ChatGPT security settings first; OpenAI's "Sign in with ChatGPT" is the sanctioned route for apps.
+
 Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). If a session later reports signed-out (`auth.required`), Rift pauses that user's box turns, answers on the onboarding model, and sends one reconnect link.
 
 ### 4. A turn through the box
@@ -127,9 +176,11 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 4. The box runs one CLI turn with a **short-lived turn token** (user id, turn id, allowed tool tiers, 10-minute TTL) in its MCP config. Every tool call goes to the toolhost, which enforces RLS, the action policy (ADR-0010) and idempotency; outward actions only create approval cards.
 5. The CLI's final answer is delivered only through `send_to_user`; free text outside the tool is ignored.
 6. **No replay of box turns.** DBOS re-runs an incomplete step on recovery, so the turn workflow uses two steps: step A records `dispatched` (turn id, box id) and completes; step B calls the box. On recovery, a turn that is `dispatched` but not `completed` is marked `interrupted`, the box is never called again for it, and the user gets a short note; queued work continues. Toolhost calls are idempotent by (turn id, tool call id), so a duplicate call from a retried CLI step does nothing twice.
-7. **Groups.** A mention in a family group (ADR-0002 §7) runs in the **mentioning member's** box if they are an active Rift user with a connected plan, with **group-scoped context only** (group memory and the group's messages; never that member's private memory). If the member is not a Rift user or has no connected plan, Rift answers on the Rift-keyed model with the same group-only context and no outward tools, or stays silent if the request needs tools.
+7. **Groups.** A mention in a family group (ADR-0002 §7) runs in the **mentioning member's** box if they are an active Rift user with a connected plan, with **group-scoped context only** (group memory and the group's messages; never that member's private memory), in the group's own folder and CLI session with file tools confined to it (§1a). If the member is not a Rift user or has no connected plan, Rift answers on the Rift-keyed model with the same group-only context and no outward tools, or stays silent if the request needs tools.
 
 ### 5. CLI configuration (inside the box)
+
+- **The CLIs' own memory is off.** Set Claude Code `autoMemoryEnabled: false` (and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), and keep Codex memories disabled. Lasting memory is written only through the toolhost's `memory_write`, so `memory_forget` reaches everything (DEC-18, [memory-research.md](../research/memory-research.md)). Exact Codex key verified in the spike.
 
 - Claude Code: built-in tools limited to workspace file tools (`Read`, `Glob`, `Grep`, plus `Write`/`Edit` only under `/workspace/notes`); **no `Bash`, no `WebFetch`/`WebSearch`** (web goes through the toolhost's `web_search`); `allowedTools` explicit, no blanket bypass; Claude Code's skill tool allowed so Rift's `skills/<name>/SKILL.md` playbooks (format as in open-instinct) load natively; MCP server `rift` only; `maxTurns` bounded.
 - Codex: equivalent: workspace-only sandbox profile, network off except the MCP endpoint, tools via MCP.
@@ -145,22 +196,36 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 | Resources | Per-box vCPU/RAM caps; per-user turn rate and wall-clock limits |
 | Lifecycle | Box state destroyed after use; only the workspace persists; warm pool boxes are fresh, never recycled |
 
-### 6a. v1 substrate: Maritime (decided 2026-10-11, budget)
+### 6a. v1 substrate: Boat (decided 2026-10-12, replaces Maritime)
 
-A self-hosted fleet needs nested-virtualisation instances (cheapest in Singapore: m7i.xlarge, $184/month), which does not fit v1's budget. v1 runs the same box image on **Maritime** behind the same box-manager interface ([cost-model.md](../engineering/cost-model.md)):
+Adarsh chose **Boat** ([boat.dev](https://boat.dev), Dedale AI, YC F26) for v1, using the team's credits; research and pricing in [boat-dev.md](../research/boat-dev.md), comparison in [box-substrate-alternatives.md](../research/box-substrate-alternatives.md). Maritime (decided 2026-10-11) is dropped: US hosting, an awake-machine cap that forces plan upgrades from ~30 users, a 30 s request limit shorter than our turns, and month-long billing for deleted machines.
 
-- Each Rift user = one Maritime machine (`provision({ externalId: rift_user_id })`), its persistent `/data` volume = the user's workspace (provider sign-in, CLI sessions, Rift-written context files). Machines sleep when idle (free) and wake in ~1 s.
-- The box image is our own container (custom framework): box agent + pinned, unmodified Claude Code and Codex CLIs, implementing Maritime's `/health` + `/chat` contract in front of our box contract (§2). Maritime's LLM proxy is **not** used; the CLIs talk to Anthropic/OpenAI with the user's own sign-in.
-- Browser VMs (ADR-0018) are separate Maritime machines created per task and deleted afterwards.
-- Schedules stay in Rift's control plane; Maritime only wakes machines on our calls.
-- The toolhost is reachable from Maritime over the public internet behind Cloudflare, with turn-token auth on every call (ADR-0012).
-- **Concurrency cap (worst-case protection):** the box manager never runs more boxes awake than the plan allows (Starter 5, Growth 25). Extra turns wait in the per-user DBOS queue (priority to user messages) or get a short reply from the fast model ("one moment…"); plans are upgraded by a person, never automatically.
-- **Open:** Maritime's hosting region (likely outside Singapore) and DPA — disclose as a sub-processor (Q25).
-- **Move to §7** when concurrency or data-region needs justify ~$150+/month more, or Maritime pricing changes.
+How Rift uses Boat, behind the same box-manager interface:
+- **One Boat machine per plan workspace** (personal or household, §1a), forked from Rift's box template (box agent + pinned, unmodified Claude Code and Codex). The workspace lives under `/home/user/workspace`, which Boat keeps across stops; `/workspace` paths in this ADR map there.
+- **Browser VMs** (ADR-0018) are separate machines forked from a browser template per task and deleted afterwards.
+- Driven through Boat's TypeScript SDK (`@boatdev/sdk`, MIT) from the box manager; schedules stay in Rift's DBOS. Machines are stopped when idle; the box manager **extends the auto-stop deadline on every turn** (exec doesn't).
+- **Fresh box:** Boat keeps the disk across stops, so the box manager re-forks from the template on a schedule (and on every image update), carrying over only the workspace folder.
+- **Never use Boat's "connect subscription" feature** — it stores users' Claude/ChatGPT tokens on Boat's servers. Sign-in happens only inside the box through the CLIs' own flows (§3).
+- **Turn off Boat's command monitoring** (it keeps commands and output for 90 days otherwise).
+- **Start limits (worst-case protection):** every wake and browser VM counts as a start (Starter plan: 12/min, 60/h, 200/day). The box manager staggers routine pre-wakes over the preceding minutes, rate-limits its own resumes and keeps a concurrency cap; extra turns queue (user messages first) or get a short fast-model reply. Plans are upgraded by a person, never automatically.
+- The toolhost is reached over the public internet behind Cloudflare with turn-token auth on every call (ADR-0012).
+
+**Accepted risks (Adarsh, 2026-10-12):**
+
+| Risk | What we do about it |
+|---|---|
+| **EU hosting** (Germany, Finland, France); no Singapore region | Disclose Boat as a sub-processor with an EU transfer in the privacy notice; measure Singapore–EU latency in the spike; ask Boat for an APAC region |
+| **No egress allowlist outside the machine** (public IP, open internet) | Firewall inside the guest (nftables allowlist: provider APIs and auth, toolhost) applied at boot by root; the CLIs and box agent run as an unprivileged user without sudo; inbound closed except the box-manager path; alert if the rules are missing |
+| **KVM VM, hypervisor and jailer not documented**; falls back to slower Hetzner VMs under load | Still one VM per workspace, never shared across households; nothing else of Rift's runs there |
+| **Young vendor:** SOC 2 in progress, DPA by email, no SLA, liability capped | Get the DPA signed before real users; keep the box-manager interface substrate-neutral so Fly.io (Singapore) or §7 can replace Boat without app changes |
+| **Wake is a reboot** ("a few seconds", unpublished) | Measure in the spike; warm the box on "typing…" and before routines (staggered) |
+| **Snapshot retention** unclear (docs: life of the sandbox; Terms: ~30 days) | Get it in writing. Postgres is the system of record, so a lost workspace costs the user only a re-login and CLI history; alert on any missing workspace |
+
+**Move off Boat** if the spike fails (sign-in, wake time, firewall), if the DPA can't be signed, or when Singapore hosting is required: Fly.io Machines in Singapore is the fallback, the self-hosted fleet (§7) the target.
 
 ### 7. Substrate (later): self-hosted Firecracker on AWS in Singapore
 
-Harshith chose to build Rift's own micro-VM layer now rather than rent one. The **box manager interface** (`provision`, `wake`, `turn`, `cancel`, `auth*`, `release`, `destroy`, `usage`) stays a Rift-owned abstraction, so a managed provider (Cantelop, E2B, Maritime) remains a fallback if the build slips.
+Adarsh chose to build Rift's own micro-VM layer now rather than rent one. The **box manager interface** (`provision`, `wake`, `turn`, `cancel`, `auth*`, `release`, `destroy`, `usage`) stays a Rift-owned abstraction, so a managed provider (Cantelop, E2B, Maritime) remains a fallback if the build slips.
 
 ```mermaid
 flowchart TB
@@ -228,7 +293,7 @@ flowchart TB
 
 **Schedules stay in the control plane** (DBOS), never inside a box; routines that need the box pre-assign one ~10 s before.
 
-**Build plan for the self-hosted fleet (later; owner: Harshith)**
+**Build plan for the self-hosted fleet (later; owner: Adarsh)**
 1. Spike (1 week): one host, jailer + Firecracker + vsock + egress proxy; Claude Code and Codex sign-in inside a VM; measure boot, assign, first-token latency and memory.
 2. `boxd` + box agent + workspace sync + leases; isolation and chaos tests.
 3. Fleet (ASG, image pipeline, draining), observability, runbook.
@@ -242,7 +307,7 @@ flowchart TB
   - Plan limits ("ordinary, individual usage"): heavy proactive use may hit limits; Rift must show the plan's own limit messages honestly and decide on fallback (Q1, Q2).
   - Latency: wake + CLI start + model. Mitigated by warm idle window (default 10 min after a message), pre-wake on WhatsApp "typing…" and before routines, and lightweight answers (`fast` role) for trivial acks.
   - Cost of boxes is now per active user; idle users cost ~0.
-  - **Google data (Q17, risk accepted by Harshith 2026-10-11):** Gmail- and Calendar-derived content may enter boxes. Consumer Claude and ChatGPT/Codex plans train on content by default, and Google's User Data Policy forbids transferring Google user data (including derived data) to train AI models beyond that user's own. Mitigations: the connect flow asks the user to turn off training on their plan and shows how; consent text discloses it; the toolhost returns only what a task needs (no bulk mailbox dumps). Residual risk: Google's verification/CASA review may object, or Gmail access may be revoked. Founders' sign-off is part of Q1/Q6-style risk acceptance.
+  - **Google data (Q17, risk accepted by Adarsh 2026-10-11):** Gmail- and Calendar-derived content may enter boxes. Consumer Claude and ChatGPT/Codex plans train on content by default, and Google's User Data Policy forbids transferring Google user data (including derived data) to train AI models beyond that user's own. Mitigations: the connect flow asks the user to turn off training on their plan and shows how; consent text discloses it; the toolhost returns only what a task needs (no bulk mailbox dumps). Residual risk: Google's verification/CASA review may object, or Gmail access may be revoked. Founders' sign-off is part of Q1/Q6-style risk acceptance.
   - Personal data in turn prompts stays in Rift's Singapore region on the box side, but reaches the user's own model provider; disclose in consent.
   - Operating cost: Rift now runs a VM fleet (images, patching, capacity, on-call) — the price of owning the region and the layer.
 - **Amends ADR-0004:** the stateless worker and durable workflows remain the control plane; Rift's in-process harness now runs only Rift-key roles (onboarding, fast tasks, fallback). The user's main agent loop runs in the box. "No per-tenant containers" becomes "no per-tenant containers **in the control plane**; per-user micro-VMs only in the box substrate".

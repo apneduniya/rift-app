@@ -1,8 +1,8 @@
 # ADR-0010: Permissions — act freely where users expect it, ask once for the rest, and keep a few hard lines
 
-- **Status:** Proposed — revised 2026-10-11 to be more lenient at Harshith's request; relaxes DEC-17, so **Shaurya must log a new DEC** ([Q22](../open-questions.md))
+- **Status:** Accepted (Adarsh, 2026-10-12, go-ahead to build) — more lenient than DEC-17, so **Shaurya should still log the new DEC** ([Q22](../open-questions.md)); product defaults may be tuned without changing the enforcement design
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (enforcement), Shaurya (product defaults, DEC-17)
+- **Deciders:** Adarsh (enforcement), Shaurya (product defaults, DEC-17)
 - **Notion record:** revises DEC-17 (was: ask before messages, bookings, personal/work changes; agreed family events auto)
 - **Plain-language guide:** [permissions.md](../product/permissions.md)
 - **Related:** ADR-0002 (WhatsApp rules), ADR-0006, ADR-0016 (toolhost enforces), ADR-0017 (vault), ADR-0018 (browser); research: [approvals-research.md](../research/approvals-research.md)
@@ -26,6 +26,34 @@ The open-source clones show the failure mode at the other extreme: open-instinct
 
 **Core idea:** an approval can be a **scoped capability**, not only a single-use token, as long as **code** stores the scope and re-checks it when the action runs (Muse's "strict capabilities, not conversational suggestions").
 
+### 0. One policy descriptor for every tool (the standard)
+
+Added 2026-10-11 at Adarsh's request, so that new features, new Composio apps and new MCP servers plug into the same rules without changing the policy code.
+
+Every tool the agent can call — native, Google, Composio action, any MCP server's tool, browser action, vault fill — is registered in the toolhost with a **policy descriptor**. The policy engine only ever reads descriptors; it never branches on tool names.
+
+| Field | Meaning | Example (`gmail_send`) |
+|---|---|---|
+| `capability` | One value from a fixed, versioned vocabulary `<domain>.<verb>`; each maps to exactly one row of the §1 matrix | `email.send` |
+| `effect` | `read` · `internal` · `to_self` · `outward` · `irreversible` | `outward` |
+| `scope` | Code that extracts the scope keys from the validated arguments: recipients, domain, site, calendar, group, account | `{recipients: [to, cc, bcc], account: from}` |
+| `untrusted_output` | Output is fenced as untrusted and taints the run (§4) | `false` (true for `mail.read`, `web.read`, `browser.observe`, most app reads) |
+| `data_classes` | Personal data it reads or reveals, used by the people tiers (§5a) | `[]` (`calendar.titles`, `location.exact`, …) |
+| `idempotency` | How the execution key is formed | approval or grant-use id |
+| `undo` | `none` · `delay` (undo-send window) · `compensate` (named tool) | `delay` |
+| `modes` | Which automation modes may run it unattended (§3) | Do it (with grant) · Draft for me (as draft) |
+
+**Capability vocabulary (v1):** `mail.read`, `calendar.read`, `memory.read`, `web.read`, `apps.read`, `memory.write`, `note.write`, `list.write`, `reminder.self`, `draft.write`, `message.self`, `calendar.write_own`, `calendar.write_family`, `calendar.invite`, `email.send`, `whatsapp.send`, `group.post`, `vault.use`, `booking.create`, `browser.submit`, `apps.write`, `apps.send`, `payment`, `external.delete`, `account.change`, `policy.change`. The last four are `never` in v1 (`policy.change` is never a tool: permissions change only through the verified card flow in §1). `apps.send` — an app action that reaches other people (Composio send/post) — is ask first with recipient-scoped grants, as ADR-0019 says (corrected 2026-10-12).
+
+**Rules:**
+
+1. **No descriptor, no tool.** The registry refuses to load a tool without one; a CI test checks every registered tool, and the §1 matrix is generated from the vocabulary so the two cannot drift.
+2. **Grants, manifests, modes, tiers, taint and audit key on `capability` + scope**, never on tool names. A new tool with an existing capability (say, Outlook send via Composio next to Gmail send) gets the same defaults, and a user's "Always OK to email Priya from you@example.com" covers it for that account with no new code.
+3. **Third-party tools are untrusted until mapped.** Composio actions and external MCP tools get a descriptor from a reviewed mapping file (`packages/agent/policy/mappings/<toolkit>.ts`). An unmapped tool defaults to `apps.write` · `outward` · ask each · no standing grant · `untrusted_output: true`. Vendor hints (MCP `readOnlyHint`/`destructiveHint`, Composio action metadata) can only make a tool stricter, never looser — the MCP spec says annotations are untrusted.
+4. **A new capability is a policy change:** an amendment to this ADR, a matrix row, a row in [permissions.md](../product/permissions.md) and eval cases, in the same PR.
+5. **One decision function.** `decide(descriptor, args, context) → auto | auto_notify | ask | draft | deny`, where context = actor and tier, taint, mode and manifest, matching grants. It is pure and table-tested, and the in-process harness (ADR-0004) and boxes (ADR-0016) call the same toolhost, so both paths always agree.
+6. **The CLIs' own permission systems are not the policy.** In a box, Claude Code and Codex may call only `rift` MCP tools (ADR-0016 §5); consent is decided in the toolhost. A tool's CLI-side prompt is never the approval.
+
 ### 1. Default matrix
 
 Legend — **auto**: runs, logged · **auto+notify**: runs, then tells the user with undo · **ask first**: asks the first time per scope and offers a standing grant · **ask each**: asks every time · **never**: the tool does not exist in v1.
@@ -48,6 +76,7 @@ Legend — **auto**: runs, logged · **auto+notify**: runs, then tells the user 
 | Booking with no payment (table, appointment) | ask first per site/merchant | per site |
 | Browser form submit that sends, posts or changes settings | ask each | no |
 | Purchases, payments | never in v1 (payment links) | no |
+| App action that reaches other people (Composio send/post, `apps.send`) | ask first per recipient | per recipient, per routine |
 | Deletes of external data | never in v1 | no |
 | Account settings, auth grants, password changes; OTP/CAPTCHA | never — handed to the user | no |
 | Changing Rift's own permissions or grants | only from the user's verified chat or portal, confirmed by card | — |
@@ -56,7 +85,7 @@ Legend — **auto**: runs, logged · **auto+notify**: runs, then tells the user 
 
 ### 2. Standing grants
 
-A grant is a row checked by the toolhost at execution: `user`, `tool_class` (e.g. `email.send`, `calendar.invite`, `wa.send`, `vault.login`, `browser.book`), `account`, `scope` (recipient set · site · routine · calendar), optional `content_bounds` (template/topic, max recipients, no attachments), `expires_at`, optional `max_uses`, `created_via` (card · chat · portal · routine), `source_approval_id`.
+A grant is a row checked by the toolhost at execution: `user`, `capability` (from §0, e.g. `email.send`, `calendar.invite`, `whatsapp.send`, `vault.use`, `booking.create`), `account`, `scope` (recipient set · site · routine · calendar), optional `content_bounds` (template/topic, max recipients, no attachments), `expires_at`, optional `max_uses`, `created_via` (card · chat · portal · routine), `source_approval_id`.
 
 | Grant type | Default expiry |
 |---|---|
@@ -72,7 +101,7 @@ Users grant "always" from the approval card — *Approve once · Always OK to em
 
 ### 3. Automations never block on a permission
 
-Unattended work must finish on its own (Claude's scheduled tasks and headless allowlists, OpenInstinct's mode-scoped tools, Town's routine modes). Adopted by Harshith, 2026-10-11.
+Unattended work must finish on its own (Claude's scheduled tasks and headless allowlists, OpenInstinct's mode-scoped tools, Town's routine modes). Adopted by Adarsh, 2026-10-11.
 
 - **Capability manifest.** Creating or confirming an automation (routine, recipe, first-run read) approves a manifest: the tools it may use, fixed recipients, sites, calendars and a message template or topic. One YES grants exactly that, as a **routine grant**. The first run is a **preview** for any step that reaches other people.
 - **Mode per automation** (shown on the routine card, changeable any time):
@@ -106,7 +135,7 @@ Unattended work must finish on its own (Claude's scheduled tasks and headless al
 
 ### 5a. People and agents other than the user
 
-Who may ask Rift for what, and what Rift may reveal about the user to them. Enforced by the toolhost, like grants; the model never decides tier. Adopted by Harshith 2026-10-11 (pattern: open-instinct's tiers); defaults pending Shaurya (Q21).
+Who may ask Rift for what, and what Rift may reveal about the user to them. Enforced by the toolhost, like grants; the model never decides tier. Adopted by Adarsh 2026-10-11 (pattern: open-instinct's tiers); defaults pending Shaurya (Q21).
 
 | Capability | Me | Household adult | Family | Helper (driver, nanny) | Friend | Contact (school, coach, service) | Unknown |
 |---|---|---|---|---|---|---|---|

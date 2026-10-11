@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** follows from the Vault brief (v1 scope chosen 2026-10-11); amends ADR-0004 ("no browser in v1") and the PRD out-of-scope list
 - **Related:** ADR-0016 (box fleet), ADR-0017 (vault), ADR-0010 (action policy)
 

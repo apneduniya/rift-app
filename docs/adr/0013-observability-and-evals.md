@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 
 ## Context
 

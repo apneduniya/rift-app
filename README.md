@@ -16,7 +16,7 @@ A proactive personal agent that lives in WhatsApp. It remembers the context of y
 
 ## Planned stack (pending ADR acceptance)
 
-TypeScript monorepo (pnpm + Turborepo, Node 26 LTS) · Next.js 16.4 portal · WhatsApp via Baileys in a dedicated gateway · DBOS durable workflows on Postgres · RDS Postgres + pgvector + Drizzle with row-level security · each user's own Claude Code or Codex account runs their agent in a per-user Firecracker micro-VM (Maritime for v1, own fleet later) · v1 on one AWS server in ap-southeast-1 behind Cloudflare (≈ $60/month infrastructure).
+TypeScript monorepo (pnpm + Turborepo, Node 24, 26 after LTS) · Next.js 16.4 portal · WhatsApp via Baileys in a dedicated gateway · DBOS durable workflows on Postgres · Postgres + pgvector + Drizzle with row-level security · each user's own Claude Code or Codex account runs their agent in a per-user micro-VM (Boat for v1, own Firecracker fleet later) · v1 on one AWS server in ap-southeast-1 behind Cloudflare (≈ $61/month infrastructure).
 
 ## Working on Rift
 

@@ -1,17 +1,17 @@
 # Rift — System Architecture
 
-> Status: **Proposed** · 2026-10-11 · Owner: Harshith (tech lead)
+> Status: **Proposed** · 2026-10-11 · Owner: Adarsh
 > Every structural choice here links to an ADR in [`docs/adr`](../adr/README.md). If this document and an ADR disagree, the ADR wins and this document has a bug.
 
 ## 1. Architecture at a glance
 
-Rift is a **thin-client, thick-server** agent system. Channels (WhatsApp, web chat, later Telegram) are thin adapters that turn platform events into normalised messages and render one kind of output. Everything else — triggers, memory, tools, routines, approvals — runs in Rift's **control plane** as **durable workflows on Postgres**. Each user's main agent runs inside their own **box**: an ephemeral Firecracker micro-VM running the unmodified Claude Code or Codex CLI signed in to the user's own plan, over a durable per-user workspace ([ADR-0016](../adr/0016-agent-box-runtime.md)). The box can act only through Rift's **toolhost** (an MCP server), where credentials and the action policy live. Control-plane compute is stateless; all Rift state lives in Postgres and S3, so any worker can resume any conversation and any box can be rebuilt.
+Rift is a **thin-client, thick-server** agent system. Channels (WhatsApp in v1; web chat or Telegram later) are thin adapters that turn platform events into normalised messages and render one kind of output. Everything else — triggers, memory, tools, routines, approvals — runs in Rift's **control plane** as **durable workflows on Postgres**. Each user's main agent runs inside their own **box**: an ephemeral Firecracker micro-VM running the unmodified Claude Code or Codex CLI signed in to the user's own plan, over a durable per-user workspace ([ADR-0016](../adr/0016-agent-box-runtime.md)). The box can act only through Rift's **toolhost** (an MCP server), where credentials and the action policy live. Control-plane compute is stateless; all Rift state lives in Postgres and S3, so any worker can resume any conversation and any box can be rebuilt.
 
 Deployable units:
 
 | Unit | What it does | Tech | ADR |
 |---|---|---|---|
-| **web** | Portal UI, web chat, sign-in, OAuth callbacks, webhook intake (Gmail/Calendar push) | Next.js 16.4 (App Router), Better Auth | [0011](../adr/0011-portal-web-app.md) |
+| **web** | Portal UI, sign-in, OAuth callbacks, webhook intake (Gmail/Calendar push) | Next.js 16.4 (App Router), Better Auth | [0011](../adr/0011-portal-web-app.md) |
 | **gateway** | Owns WhatsApp sessions (Baileys). Receives messages, stores them, enqueues turns; delivers outbound messages from the outbox with ban-safe rate limits | Node 26, Baileys v7 | [0002](../adr/0002-messaging-channel.md) |
 | **worker** | Runs durable workflows: turns, routines, connector sync, approvals, memory extraction; includes the **box manager** (provision, wake, route, reap boxes) and the Rift-key harness for onboarding and fast tasks | Node 26, DBOS Transact, Vercel AI SDK | [0004](../adr/0004-agent-runtime.md), [0006](../adr/0006-durable-execution.md), [0016](../adr/0016-agent-box-runtime.md) |
 | **toolhost** | Rift's MCP server: the only way a box acts. Enforces turn tokens, RLS, action policy and idempotency; holds Google credentials server-side | Node 26, MCP (Streamable HTTP) | [0010](../adr/0010-action-policy-and-approvals.md), [0016](../adr/0016-agent-box-runtime.md) |
@@ -66,7 +66,7 @@ flowchart TB
     HM -- "chat" --> WA
     TP -. "only after messaging Rift first" .-> WA
     WA <--> SYS
-    U -- "portal + web chat (HTTPS)" --> SYS
+    U -- "portal (HTTPS)" --> SYS
     SYS <--> G
     SYS <--> BXS
     BXS --> LLM
@@ -160,8 +160,8 @@ flowchart LR
 flowchart LR
     subgraph Adapters["Channel adapters (thin)"]
         WAA["WhatsApp (Baileys)"]
-        WEBA["Web chat"]
-        TGA["Telegram (P1)"]
+        WEBA["Web chat (later)"]
+        TGA["Telegram (later)"]
     end
     N["Normalise → InboundEvent<br/>{channel, identity, text, media[], replyTo, groupId?}"]
     R["Trigger router<br/>(dedupe · identify user · priority)"]
@@ -184,7 +184,7 @@ Rules the channel layer enforces ([ADR-0002](../adr/0002-messaging-channel.md), 
 - **Reply-first.** The Rift number only messages identities that have messaged it first (RIFT-2). Proactive messages go only to users who completed onboarding and opted in to that routine.
 - **Ban hygiene.** No always-online presence, no presence heartbeats (RIFT-5), per-number send-rate limits with jitter, warm-up schedule for new numbers, no bulk sends.
 - **Groups.** The Rift number joins a family group only after the adder confirms in private, never posts first or proactively into a group, replies only when mentioned or replied to, and every group post is a privately approved outward action.
-- **Recovery.** Every active user has a non-WhatsApp sign-in (passkey or Google) so web chat works during a WhatsApp outage; moving to a new number is always user-initiated (v1 has one shared number and no standby).
+- **Recovery.** Every user has Google sign-in (required) and so a verified email; during a WhatsApp outage Rift emails users and shows a portal banner. There is no web chat in v1, so a ban is an outage until a new number is warmed; moving to it is always user-initiated (one shared number, no standby).
 - **Interactive fallback.** WhatsApp buttons via Baileys are unreliable (RIFT-48 note), so every choice renders as numbered options that also accept free-text replies.
 - **Delivery evidence.** An outbound message is `sent` only on a server ack, and `delivered` only on a delivery receipt. Approvals report "sent" only on evidence (story 05).
 
@@ -303,7 +303,7 @@ sequenceDiagram
     participant X as Target (Gmail / WhatsApp / Calendar)
 
     AG->>POL: propose action(send_email, account, to, body)
-    POL->>POL: classify risk tier
+    POL->>POL: read policy descriptor (ADR-0010 §0)
     alt tier = auto (agreed family calendar/reminder)
         POL->>X: execute (durable step, idempotency key)
     else tier = approve
@@ -393,7 +393,7 @@ sequenceDiagram
     end
 ```
 
-### 6.6a Sign up with Google (default web entry)
+### 6.6a Web sign-up, order D (default entry)
 
 ```mermaid
 sequenceDiagram
@@ -402,20 +402,26 @@ sequenceDiagram
     participant WEB as web
     participant GO as Google OAuth
     participant WK as worker
+    participant BX as user's box
     participant WA as WhatsApp
 
-    U->>WEB: "Continue with Google"
-    WEB->>U: one-line explanation of each permission
-    WEB->>GO: authorize: openid email profile + calendar.events (+ gmail.readonly if flag on), offline, PKCE
-    GO-->>U: consent screen (user may untick Calendar or Gmail)
-    GO-->>WEB: code
-    WEB->>GO: exchange → tokens + granted scopes
-    WEB->>WEB: create user (allowlist check), store refresh token envelope-encrypted, enable features for granted scopes only
-    WEB->>WK: start first-run read automation + push watches
+    U->>WEB: invite link + "which plan do you have?"
+    WEB->>GO: Sign in with Google: openid email profile, PKCE
+    GO-->>WEB: code → tokens
+    WEB->>WEB: create user (invite check), state plan_pending
+    U->>WEB: "Connect Claude" (or ChatGPT, or a shared household plan)
+    WEB->>WK: create workspace + box
+    WK->>BX: auth start → provider sign-in link
+    U->>BX: signs in on the provider's page (code / device code)
+    BX-->>WK: signed in, plan type (never tokens)
+    WEB->>U: one-line explanation of Calendar and Gmail
+    WEB->>GO: incremental: calendar.events (+ gmail.readonly if flag on), offline
+    GO-->>WEB: tokens + granted scopes (user may untick)
+    WEB->>WK: start first-run read in the user's box + push watches
     WEB->>U: "Say hi on WhatsApp" (wa.me link with one-time code)
     U->>WA: sends prefilled text
-    WA->>WK: inbound proves the number → bind to user
-    WK->>WA: first-run results + proposed routines (morning brief from tomorrow)
+    WA->>WK: inbound proves the number → bind to user (account complete)
+    WK->>WA: first-run results to confirm + proposed routines
 ```
 
 ### 6.7 Pre-meeting nudge that follows calendar changes
@@ -599,7 +605,7 @@ flowchart LR
         S3[("S3: backups, media, workspaces")]
         KMS["KMS"]
     end
-    subgraph MAR["Maritime (managed Firecracker)"]
+    subgraph MAR["Boat (managed VMs, EU)"]
         BOX["user boxes<br/>(unmodified Claude Code / Codex)"]
         BRV["browser VMs per task"]
     end
@@ -642,7 +648,7 @@ flowchart TB
 
 | Failure | Effect | Handling |
 |---|---|---|
-| Rift number banned or logged out | WhatsApp down for everyone (v1 has one shared number) | Health check alerts; users continue in web chat via their Google/passkey sign-in and see a banner (plus recovery email); logged-out sessions are re-paired by runbook; if banned, the team gets and warms a new number and users move by messaging it with a code (user-initiated, never number-first) (ADR-0002 §5) |
+| Rift number banned or logged out | WhatsApp down for everyone (v1 has one shared number) | Health check alerts; **accepted v1 outage** (no web chat): users are emailed at their Google address and see a portal banner; schedules keep running and queue results; logged-out sessions are re-paired by runbook; if banned, the team gets and warms a new number and users move by messaging it with a code (user-initiated, never number-first) (ADR-0002 §5) |
 | Worker crash mid-turn | Turn interrupted | DBOS resumes from last completed step on another worker; tool steps are idempotent |
 | Gateway restart | Socket reconnect, possible missed messages | Baileys history sync on reconnect; inbound dedupe on `wa_message_id`; outbox resumes |
 | Google token revoked (password change) | Sync fails | `needs_reauth` status; one reconnect prompt in chat; portal shows status (story 12) |
@@ -659,7 +665,7 @@ flowchart TB
 | Reply latency when a box must start | p50 < 6 s |
 | Reply latency (calendar/mail tools) | p50 < 8 s, p95 < 20 s |
 | Reminder punctuality | ≥ 99% within 60 s |
-| Availability (web chat + worker) | 99.5% monthly |
+| Availability (worker + gateway, excluding WhatsApp-side bans) | 99.5% monthly |
 | Data loss on crash | Zero acknowledged messages lost (RPO 0 for acknowledged writes; RDS PITR) |
 | Unauthorised outward actions | 0 |
 

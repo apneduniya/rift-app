@@ -1,6 +1,6 @@
 # Competitive landscape
 
-> Status: Current · Researched 2026-10-11 · Owner: Harshith (tech), Shaurya (product)
+> Status: Current · Researched 2026-10-11 · Owner: Adarsh (tech), Shaurya (product)
 > Recheck every claim before external use. Tags: **[V]** verified on the vendor's own page; **[S]** secondary source (press, aggregator); **[N]** from the team's Notion Agent Flow Maps (hands-on test, 9–10 Oct 2026); **[snippet]** seen only in a search result, unverified. "Unknown" means not found on any page opened.
 
 ## Summary

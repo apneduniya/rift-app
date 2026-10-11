@@ -1,8 +1,8 @@
 # ADR-0006: Use DBOS Transact on Postgres for workflows, queues and per-user schedules
 
-- **Status:** Proposed
+- **Status:** Accepted (Adarsh, 2026-10-11)
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Notion record:** to be logged
 - **Related:** ADR-0004, ADR-0007; RIFT-28 (morning brief), RIFT-39 (routines), RIFT-48 (pre-meeting nudge)
 
@@ -52,7 +52,7 @@ Use **DBOS Transact (TypeScript)** as the single durable-execution layer, with i
 
 - Positive: one store for state and execution; crash-safe; simple local dev (Postgres only).
 - Negative: lock-in to DBOS's programming model; partitioned-queue behaviour and cancellation semantics must be verified in a spike.
-- Follow-ups: spike (Harshith) to confirm per-key concurrency, workflow cancellation and `recv` timeouts under load; fall back to Temporal Cloud if DBOS fails the spike or above ~1k active users.
+- Follow-ups: spike (Adarsh) to confirm per-key concurrency, workflow cancellation and `recv` timeouts under load; fall back to Temporal Cloud if DBOS fails the spike or above ~1k active users.
 
 ## Validation
 

@@ -1,21 +1,21 @@
 # v1 cost model (closed beta)
 
-> Status: **Estimate** · 2026-10-11 · Owner: Harshith · Prices: AWS Singapore (ap-southeast-1), on-demand, USD. **Verified** from the AWS price list / ec2.shop on 2026-10-11: Fargate, RDS, EC2 m7i/c7i/r7i, t4g. **≈ approximate** (from memory, check in the AWS calculator): NAT gateway, ALB, WAF, KMS, Secrets Manager, CloudWatch, EBS, Route 53. Usage numbers are assumptions, stated inline.
+> Status: **Estimate** · 2026-10-11 · Owner: Adarsh · Prices: AWS Singapore (ap-southeast-1), on-demand, USD. **Verified** from the AWS price list / ec2.shop on 2026-10-11: Fargate, RDS, EC2 m7i/c7i/r7i, t4g. **≈ approximate** (from memory, check in the AWS calculator): NAT gateway, ALB, WAF, KMS, Secrets Manager, CloudWatch, EBS, Route 53. Usage numbers are assumptions, stated inline.
 
-## v1 build (chosen 2026-10-11): ≈ $60/month infrastructure
+## v1 build (updated 2026-10-12): ≈ $61/month infrastructure
 
-One EC2 t4g.medium in Singapore (control plane + Postgres, $31 verified) + Cloudflare free + Maritime for boxes ($20 Starter) + KMS/S3/IP/backups (≈ $10). Details: [ADR-0012](../adr/0012-hosting-and-environments.md) "v1 deployment", [ADR-0016 §6a](../adr/0016-agent-box-runtime.md).
+One EC2 t4g.medium in Singapore (control plane + Postgres, $31 verified) + Cloudflare free + **Boat** for boxes and browser VMs ($20 plan, paid from the team's credits while they last) + KMS/S3/IP/backups (≈ $10). Details: [ADR-0012](../adr/0012-hosting-and-environments.md) "v1 deployment", [ADR-0016 §6a](../adr/0016-agent-box-runtime.md). Boat pricing and the start-limit analysis: [boat-dev.md](../research/boat-dev.md) §4–5; other providers: [box-substrate-alternatives.md](../research/box-substrate-alternatives.md).
 
-**Scenarios.** Best = ≤20% of users active at peak, few voice notes, users' plans never run out. Worst = ~40% active at peak, heavy voice and browser use, some users on Rift's fallback model (capped).
+| Users | Boxes (Boat) | Total infrastructure | Notes |
+|---|---|---|---|
+| 10 | $20 | ≈ $61 | |
+| 30 | $20 | ≈ $61 | Starts per day well within the $20 plan |
+| 100 | ≈ $29–100 | ≈ $70–141 | ~2.2 starts/user/day is just over the $20 plan's 200/day; $100 plan if it binds |
+| 300 | $100–500 | — | Plan set by start and concurrency limits, not compute |
 
-| Users | Infrastructure best | Infrastructure worst (with concurrency cap) | Usage best | Usage worst (with caps) |
-|---|---|---|---|---|
-| 10 | $60 | $140 (Maritime Growth) | ≈ $28 | ≈ $65 |
-| 30 | $75 | $140 | ≈ $34 | ≈ $145 |
-| 100 | $140 | $171 (larger server; queue instead of Scale plan) | ≈ $96 | ≈ $470 |
-| 300 | $640 (Maritime Scale) | ≈ $640 + queueing | ≈ $160 | ≈ $1,375 |
+Base usage: 16 awake hours per user per month at 2 vCPU / 4 GB (Boat's smallest size), ≈ $0.29 per user per month of compute. SIM: v1 uses the one number the team has already bought, shared by every user's agent (ADR-0002); keeping its plan active costs ≈ S$10–20/month.
 
-Maritime plans (pricing page): Starter $20 (20 machines, 5 awake), Growth $100 (100, 25 awake), Scale $500 (500, 60 awake); extra machines $1.50 / $1.25 / $1.00. Server sizes above 4 GB are scaled from the verified t4g.medium price. SIM: v1 uses the one number the team has already bought, shared by every user's agent (ADR-0002); its WhatsApp account lives on a phone with an active SIM/eSIM plan, so the only ongoing cost is keeping that plan active (≈ S$10–20/month). A standby number is a later addition.
+**Model usage** (Rift-keyed models: onboarding, `fast` role, memory ≈ $0.24/user/month, capped fallback; users' own plans run their agents) is unchanged from the scenarios previously listed: ≈ $28–65 at 10 users, ≈ $34–145 at 30, ≈ $96–470 at 100.
 
 **Worst-case protections (applied):**
 
@@ -24,7 +24,7 @@ Maritime plans (pricing page): Starter $20 (20 machines, 5 awake), Growth $100 (
 | Box concurrency cap at the plan's awake limit; extra turns queue (user messages first) or get a short fast-model reply; plan upgrades only by a person | ADR-0016 §6a, ADR-0006 |
 | Rift fallback model capped at $1 per user per month + a global cap with alert | ADR-0005 |
 | Voice transcription capped at 20 minutes per user per day | ADR-0014 |
-| AWS Budgets alarms at $40 and $60; Maritime per-user spend cap | ADR-0012 |
+| AWS Budgets alarms at $40 and $60; Boat start-rate stagger and concurrency cap | ADR-0012, ADR-0016 §6a |
 | Composio stays on Hobby until 100k calls/month; then Pro + ZDR | ADR-0019 |
 
 ---

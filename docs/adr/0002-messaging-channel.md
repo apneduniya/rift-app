@@ -1,8 +1,8 @@
-# ADR-0002: Run WhatsApp on a Rift-owned number via Baileys, behind a channel adapter, with web chat as fallback
+# ADR-0002: Run WhatsApp on a Rift-owned number via Baileys, behind a channel adapter; WhatsApp is the only chat channel in v1
 
 - **Status:** Accepted (technical) — founders' risk sign-off pending ([Q6](../open-questions.md))
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (tech lead), 2026-10-11. Under the SOP, risk calls go to both founders; their sign-off on the ToS risk is still open.
+- **Deciders:** Adarsh, 2026-10-11. Under the SOP, risk calls go to both founders; their sign-off on the ToS risk is still open.
 - **Notion record:** to be logged; amends DEC-11 (one Rift number), relates to DEC-16 (personal WhatsApp linking)
 - **Related:** RIFT-2 (reply-first), RIFT-5 (Baileys hygiene), RIFT-14 (number warming), RIFT-30 (personal linking spike), RIFT-38 (groups), RIFT-47 (ban-risk check)
 
@@ -32,7 +32,7 @@ WhatsApp is the main daily surface (Product direction, DEC-11). Research on 2026
 
 ## Decision
 
-**Option A**, with the safeguards below, for the invite-only closed beta. Harshith accepted it technically on 2026-10-11; the founders' explicit sign-off on the WhatsApp ToS risk is tracked as Q6.
+**Option A**, with the safeguards below, for the invite-only closed beta. Adarsh accepted it technically on 2026-10-11; the founders' explicit sign-off on the WhatsApp ToS risk is tracked as Q6.
 
 1. **Channel adapter boundary.** All channels implement one `ChannelAdapter` interface (inbound normalisation, `render(Message)`, delivery status). Nothing outside `packages/channels` imports Baileys.
 2. **Gateway service.** Baileys runs in a dedicated `gateway` service. Exactly one socket owner per number (Postgres advisory-lock lease; stop-before-start deploys). Auth state is stored encrypted in Postgres, not on disk.
@@ -41,11 +41,12 @@ WhatsApp is the main daily surface (Product direction, DEC-11). Research on 2026
    - `markOnlineOnConnect: false`; no presence heartbeats; no unsolicited welcome messages (RIFT-5).
    - Per-number outbound rate limits with jitter; proactive volume capped per user per day (notification gate).
    - Warm-up schedule for every new number before it carries users (RIFT-14, RIFT-47).
-4. **One shared number for v1 (Harshith, 2026-10-11).** The team has bought one number; it is linked to Baileys and every user's agent talks through it. No standby and no sharding yet. The data model still records `channel_identity.shard` so a second number can be added later without migration. Add a warmed standby and shards when the user count or ban risk justifies a second SIM.
-5. **Fallback from day one — reachable without WhatsApp.** Web chat in the portal is a first-class channel with the same agent and memory. Telegram (official Bot API) is the next adapter (P1). A fallback is useless if the user can only log in through WhatsApp, so:
-   - **Recovery path collected during onboarding:** on the first portal visit the user registers a passkey (WebAuthn) or links Google sign-in, and may add a recovery email (ADR-0011, ADR-0015). Onboarding is not "complete" until one recovery method exists.
-   - **Ban response:** affected users are told through the portal (banner on next visit) and, where given, the recovery email.
-   - **If the one number is banned (v1, no standby):** everyone continues in web chat (portal) via their non-WhatsApp sign-in; the team gets a new number, warms it, and users move with a user-initiated message ("message the new Rift number with code X"). A new number never messages users first — that would break reply-first and get it banned too.
+4. **One shared number for v1 (Adarsh, 2026-10-11).** The team has bought one number; it is linked to Baileys and every user's agent talks through it. No standby and no sharding yet. The data model still records `channel_identity.shard` so a second number can be added later without migration. Add a warmed standby and shards when the user count or ban risk justifies a second SIM.
+5. **WhatsApp is the only chat channel in v1; no web chat (Adarsh, 2026-10-11).** The adapter boundary keeps a second channel cheap to add later (web chat or Telegram's official Bot API). What stays from day one is a way to **reach users without WhatsApp**:
+   - **Google sign-in is required** for every user (ADR-0015 §6). It is the portal sign-in, and the Google account's email is how Rift contacts users if WhatsApp is lost.
+   - **Ban response:** users get an email (to their Google address) and a portal banner explaining the outage and what happens next.
+   - **If the one number is banned (v1, no standby):** **accepted risk: Rift is unavailable for everyone until a new number is ready** (typically days: buy, pair, warm). Schedules keep running and results queue; nothing is lost. Users then move with a user-initiated message ("message the new Rift number with code X", linked from the email and portal). A new number never messages users first — that would break reply-first and get it banned too.
+   - **Revisit** (add web chat or a warmed standby) if the number is banned once, or before the beta passes ~100 users.
 6. **Interactive UI degrades gracefully.** Choices render as numbered options accepting free text; buttons are an enhancement only.
 7. **Groups via the Rift number (no personal linking needed).** The Rift number is itself a WhatsApp account and can be added to an existing family group as a member (RIFT-38; groups ON in v1 per the 6 Oct decisions). Reply-first in groups means:
    - Rift joins only after the person who added it confirms privately in their 1:1 chat with Rift; otherwise it leaves.
@@ -62,8 +63,8 @@ We will **not** use the WhatsApp Cloud API for the general assistant while §4.7
 ## Consequences
 
 - Positive: fastest path to live users; proactive messages and (later) groups are possible; channel can be swapped without touching the agent.
-- Negative / accepted risks: a ban can take a shard offline; WhatsApp protocol changes can break Baileys (v7 is still a release candidate); Rift is knowingly outside WhatsApp's terms.
-- Follow-ups: ban-risk and load check before wave 1 (RIFT-47, Harshith); legal read on §4.7 and ToS exposure (founders); monitor WhatsApp "3P Agents" beta (terms dated 2026-08-25) as a possible official route; whatsmeow (MPL-2.0, Go) sidecar as the fallback library if Baileys proves unstable.
+- Negative / accepted risks: a ban takes Rift offline for every user until a new number is warmed (no web-chat fallback in v1); WhatsApp protocol changes can break Baileys (v7 is still a release candidate); Rift is knowingly outside WhatsApp's terms.
+- Follow-ups: ban-risk and load check before wave 1 (RIFT-47, Adarsh); legal read on §4.7 and ToS exposure (founders); monitor WhatsApp "3P Agents" beta (terms dated 2026-08-25) as a possible official route; whatsmeow (MPL-2.0, Go) sidecar as the fallback library if Baileys proves unstable.
 
 ## Validation
 

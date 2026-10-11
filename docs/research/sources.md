@@ -17,7 +17,7 @@
 | Rift Library: SOP; Memory migration; Persistent Worker vs OpenClaw (historical); v0 Prototype Spec (historical); Where everything lives | Process rules, memory import design, latency evidence, prior designs |
 | Vault brief (Shaurya, Oct 2026): "Vault: logins and cards that Rift can use but cannot read" | ADR-0017, ADR-0018, PRD §6.10 |
 | First-run brief (Shaurya, Oct 2026): "First run: Rift learns from Google, then proposes the first tasks" | PRD §6.1a, ADR-0008, ADR-0009 |
-| "Agent Flow Maps (Copy)" PDF supplied by Harshith | Same content as the Notion page, used as a cross-check |
+| "Agent Flow Maps (Copy)" PDF supplied by Adarsh | Same content as the Notion page, used as a cross-check |
 
 Restricted pages (September competitive dossier, October 1 one-pager, evidence map) were not accessed; the Notion index marks them superseded or restricted.
 

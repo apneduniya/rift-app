@@ -19,7 +19,7 @@
 | **DBOS** | DBOS Transact, an MIT library for durable workflows, queues and schedules stored in Postgres (ADR-0006). |
 | **DEC-##** | A row in the Notion Rift Decisions Log. |
 | **Durable workflow** | A sequence of steps whose progress is checkpointed, so a crash resumes at the failed step instead of starting over. |
-| **Fallback channel** | A channel Rift controls (web chat; Telegram next) used if WhatsApp is unavailable. |
+| **Fallback channel** | A channel Rift controls (web chat or Telegram) used if WhatsApp is unavailable. Not in v1. |
 | **Household** | Two (or more) adults linked to share children, schedules and tasks, each keeping private data private. |
 | **Linked device** | WhatsApp's mechanism for companion devices (WhatsApp Web/Desktop); Baileys acts as one. |
 | **Notification gate** | The check every proactive message passes: importance, quiet hours, daily budget, dedupe, batching. |

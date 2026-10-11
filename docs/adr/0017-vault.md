@@ -1,8 +1,8 @@
 # ADR-0017: Vault — Rift can use a secret but never read it
 
-- **Status:** Proposed — scope "v1 as briefed" chosen by Harshith (2026-10-11); product decisions pending Shaurya (see §Open)
+- **Status:** Proposed — scope "v1 as briefed" chosen by Adarsh (2026-10-11); product decisions pending Shaurya (see §Open)
 - **Date:** 2026-10-11
-- **Deciders:** Harshith (design), Shaurya (product scope)
+- **Deciders:** Adarsh (design), Shaurya (product scope)
 - **Notion record:** Vault brief (Notion, Oct 2026); reverses the "password-manager vaults off" item of RIFT-4 for logins and personal details; to be logged
 - **Related:** ADR-0007 (encryption), ADR-0010 (approvals), ADR-0015 (signed links), ADR-0016 (boxes), ADR-0018 (agent browser)
 
@@ -12,7 +12,7 @@ The Vault brief (Shaurya, Oct 2026) sets one rule: **"Rift can use a secret. Rif
 
 Evidence in the brief: Instinct refuses secrets in chat and sends one form link (32% of its users share a login; it adds authenticator codes and 1Password; card payments via Stripe Link one-time cards) but shows no proof of how it protects secrets; Town stores website logins per exact address in the portal and never checks them. Published designs that keep secrets from the model (1Password agent autofill, Skyvern, TinyFish) all use the same method: **code fills the secret; the model gets a name only.** A report says some Instinct users revoked access over account-access worries — trust is fragile.
 
-Harshith chose to ship the brief's version-1 scope in v1.
+Adarsh chose to ship the brief's version-1 scope in v1.
 
 ## Decision
 
@@ -74,14 +74,14 @@ A hit is replaced with `[hidden: card ending 4242]`-style placeholders in everyt
 
 No consumer agent documents bulk import; only the OpenInstinct clone does, and it uploads plaintext rows to its server. Google Password Manager and Apple Passwords offer no third-party read API, so the only bulk path is a CSV the user exports (Chrome, Apple, 1Password and Bitwarden all warn it is plaintext). Rift's design ([vault-import-research.md](../research/vault-import-research.md)):
 
-1. **Where:** in the **portal** — offered as an optional "Bring your logins" step during onboarding (the first portal visit, when the user sets up a passkey, ADR-0015 §6) and any time on the Vault page. The agent never handles the file. If the user asks in chat, Rift replies with the portal import link (single-use, opens on desktop or phone, short expiry; one active import link per user). A file sent in chat is also accepted (item 8). Decided by Harshith 2026-10-11.
+1. **Where:** in the **portal** — offered as an optional "Bring your logins" step during onboarding (the first portal visit, after Google sign-in, ADR-0015 §6) and any time on the Vault page. The agent never handles the file. If the user asks in chat, Rift replies with the portal import link (single-use, opens on desktop or phone, short expiry; one active import link per user). A file sent in chat is also accepted (item 8). Decided by Adarsh 2026-10-11.
 2. **Parse in the browser:** the file never leaves the page. CSV only (JSON and 1PUX rejected); notes and TOTP columns dropped; up to 3,000 rows.
 3. **Review screen, nothing selected by default:** the user ticks what Rift may use. A hard deny-list hides email and identity accounts, government-ID sites, banks/UPI/brokers and password managers. Only `https` origins; punycode-normalised; bound to the exact host; duplicates flagged via an HMAC index, never silently overwritten.
 4. **Encrypt in the browser:** each selected row is encrypted to the vault service's public key (WebCrypto RSA-OAEP + AES-GCM) and uploaded; the vault service re-checks origins and re-wraps each item with KMS as above.
 5. **Commit gate:** nothing is saved until a WhatsApp YES that names the count and device ("Save 23 logins from the Mac import?") — the import link is a bearer token, so this stops an attacker planting logins.
 6. **Verify lazily:** imported logins are checked at first approved use, not all at once.
 7. **After:** the page tells the user to delete the export file; audit event per import; one-tap "remove this import".
-8. **Export file sent in WhatsApp — accepted, portal recommended next time** (Harshith, 2026-10-11):
+8. **Export file sent in WhatsApp — accepted, portal recommended next time** (Adarsh, 2026-10-11):
    - The gateway detects a password-export file (CSV headers such as `name,url,username,password`, or a password-manager export name) **before** normal handling. It never enters messages, media storage (S3), memory, the agent or any model.
    - The gateway streams the file straight to the vault service over mTLS. The vault service parses it **in memory only**, applies the same rules (https only, deny-list, notes/TOTP dropped, de-dupe, row limit), encrypts each candidate row with KMS as **pending**, and discards the file.
    - Rift sends the user a single-use review link: the same review screen as the portal import, **nothing selected by default**; nothing becomes usable until the user selects rows and gives the WhatsApp YES naming the count. Unselected pending rows are destroyed after 24 h.

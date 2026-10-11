@@ -2,7 +2,7 @@
 
 - **Status:** Proposed — STT vendor to be chosen by evaluation
 - **Date:** 2026-10-11
-- **Deciders:** Harshith
+- **Deciders:** Adarsh
 - **Related:** RIFT-4 (no spoofed transcription headers), RIFT-36 (forwarded documents), RIFT-41 (voice notes in), PRD IN-1, FT-1
 
 ## Context
