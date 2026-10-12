@@ -4,7 +4,16 @@ import { planLabel } from "@/lib/box";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
 import { simPersonName, whatsAppLink } from "@/lib/onboarding";
-import { buttonClass, Footer, Lead, Loading, Screen, Title } from "../../_components/ui";
+import { Check, MessageCircle } from "lucide-react";
+import {
+  buttonClass,
+  ChatBubble,
+  ChatPreview,
+  Lead,
+  Loading,
+  Screen,
+  Title,
+} from "../../_components/ui";
 import { SignOut } from "../_components/signout";
 
 export const metadata: Metadata = { title: "You're all set" };
@@ -35,39 +44,35 @@ async function Done() {
   });
   return (
     <Screen
-      texture="dither"
       header={<SignOut />}
       actions={
         <a href={open} target="_blank" rel="noopener noreferrer" className={buttonClass.primary}>
+          <MessageCircle aria-hidden className="size-5" />
           Open WhatsApp
         </a>
       }
     >
-      <p
-        className="mb-5 flex size-12 items-center justify-center rounded-full bg-brand-green text-xl text-white"
+      <span
         aria-hidden
+        className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
       >
-        ✓
-      </p>
+        <Check className="size-6" strokeWidth={2.5} />
+      </span>
       <Title>You&rsquo;re all set{first ? `, ${first}` : ""}</Title>
       <Lead>
         Carry on in WhatsApp. Rift is ready to help
         {p.plans[0] ? `, using your ${planLabel(p.plans[0].provider, p.plans[0].planType)}` : ""}.
       </Lead>
-      <div className="mt-8 rounded-2xl border border-line bg-white/90 p-4 backdrop-blur-sm">
-        <p className="text-base font-medium">Things to try</p>
-        <ul className="mt-3 space-y-2">
-          {TRY.map((t) => (
-            <li key={t} className="rounded-xl bg-mist px-4 py-2.5 text-[15px]">
-              &ldquo;{t}&rdquo;
-            </li>
-          ))}
-        </ul>
-      </div>
-      <p className="mt-5 text-[15px] text-muted">
+      <ChatPreview label="Things to try" subtitle="Things to try" className="mt-8">
+        {TRY.map((t) => (
+          <ChatBubble key={t} from="me">
+            {t}
+          </ChatBubble>
+        ))}
+      </ChatPreview>
+      <p className="mt-5 text-[14px] leading-relaxed text-muted">
         Want to change what Rift can see? Just ask it in chat, or come back here.
       </p>
-      <Footer />
     </Screen>
   );
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Footer, Screen } from "../../_components/ui";
+import { Screen } from "../../_components/ui";
 import { EmailForm } from "./email-form";
 
 export const metadata: Metadata = { title: "Use email" };
@@ -9,7 +9,6 @@ export default function EmailPage() {
   return (
     <Screen step={1}>
       <EmailForm />
-      <Footer />
     </Screen>
   );
 }

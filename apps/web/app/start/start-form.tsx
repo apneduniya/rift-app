@@ -1,7 +1,8 @@
 "use client";
 
+import { Mail } from "lucide-react";
 import { useActionState, useEffect } from "react";
-import { buttonClass, inputClass } from "../_components/ui";
+import { actionsClass, buttonClass, inputClass, labelClass } from "../_components/ui";
 import { GoogleMark } from "../_components/google-button";
 import { begin, type StartState } from "./actions";
 
@@ -11,8 +12,8 @@ export function StartForm() {
     if (state.go) window.location.assign(state.go);
   }, [state]);
   return (
-    <form action={action} className="mt-7 flex flex-1 flex-col">
-      <label htmlFor="name" className="block text-base font-medium">
+    <form action={action} className="mt-8 flex flex-1 flex-col">
+      <label htmlFor="name" className={labelClass}>
         Your first name
       </label>
       <input
@@ -22,13 +23,15 @@ export function StartForm() {
         autoCapitalize="words"
         maxLength={40}
         required
-        className={`${inputClass} mt-1.5`}
+        placeholder="e.g. Maya"
+        className={`${inputClass} mt-2`}
+        aria-invalid={state.error ? true : undefined}
         aria-describedby="name-error"
       />
-      <p id="name-error" aria-live="polite" className="mt-1.5 min-h-5 text-sm text-danger">
+      <p id="name-error" aria-live="polite" className="mt-2 min-h-5 text-sm text-danger">
         {state.error}
       </p>
-      <div className="mt-auto space-y-3 pt-8">
+      <div className={actionsClass}>
         <button
           name="via"
           value="google"
@@ -38,11 +41,17 @@ export function StartForm() {
           <GoogleMark />
           Continue with Google
         </button>
-        <button name="via" value="email" className={buttonClass.secondary} disabled={pending}>
+        <button
+          name="via"
+          value="email"
+          className={`${buttonClass.quiet} mt-2 w-full`}
+          disabled={pending}
+        >
+          <Mail aria-hidden className="size-4" />
           Use email instead
         </button>
-        <p className="pt-1 text-center text-sm text-muted">
-          Google only shares your name and email. We ask about your calendar later, if you want.
+        <p className="mt-1 text-center text-[13px] text-muted">
+          Google only shares your name and email with Rift.
         </p>
       </div>
     </form>

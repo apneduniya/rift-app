@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
-import { Footer, Lead, Loading, Screen, Title } from "../../_components/ui";
+import { Eyebrow, Lead, Loading, Screen, Title } from "../../_components/ui";
 import { WhatsAppLink } from "./whatsapp-link";
 
 export const metadata: Metadata = { title: "Say hi on WhatsApp" };
@@ -21,14 +21,15 @@ export default function WhatsAppPage() {
 async function WhatsApp() {
   await requireStep("whatsapp");
   return (
-    <Screen step={4} texture="dither">
-      <Title>Last step: say hi to Rift on WhatsApp</Title>
-      <Lead>
-        We&rsquo;ll fill in the message. Just press send. That’s how Rift knows this number is
-        yours.
-      </Lead>
-      <WhatsAppLink />
-      <Footer />
+    <Screen step={4} wide>
+      <WhatsAppLink>
+        <Eyebrow>Last step</Eyebrow>
+        <Title>Say hi to Rift on WhatsApp</Title>
+        <Lead>
+          We&rsquo;ve written the message for you. Just press send. That&rsquo;s how Rift knows this
+          number is yours.
+        </Lead>
+      </WhatsAppLink>
     </Screen>
   );
 }

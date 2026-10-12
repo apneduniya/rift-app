@@ -1,3 +1,4 @@
+import { UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -36,8 +37,8 @@ async function FakeGoogle({
   const state = typeof sp["state"] === "string" ? sp["state"] : "";
 
   return (
-    <div className="min-h-dvh bg-[#f0f4f9] px-4 py-8">
-      <div className="mx-auto max-w-md rounded-[28px] bg-white p-6 shadow-sm">
+    <div className="min-h-dvh bg-[#f0f4f9] px-4 py-8 md:py-16">
+      <div className="mx-auto max-w-[448px] rounded-[28px] bg-white p-6 md:p-9">
         <p className="text-sm font-medium text-[#1f1f1f]">
           <span className="rounded bg-[#fde7e9] px-1.5 py-0.5 text-xs text-[#b3261e]">DEV</span>{" "}
           Fake Google · no real account is used
@@ -55,13 +56,13 @@ async function FakeGoogle({
                   <button
                     name="decision"
                     value="allow"
-                    className="flex min-h-16 w-full items-center gap-3 px-1 text-left hover:bg-[#f8fafd]"
+                    className="flex min-h-16 w-full items-center gap-3 px-2 text-left hover:bg-[#f8fafd]"
                   >
                     <span
                       aria-hidden
-                      className="flex size-9 items-center justify-center rounded-full bg-[#1279bb] text-sm font-medium text-white"
+                      className="flex size-9 items-center justify-center rounded-full bg-[#e8f0fe] text-[#0b57d0]"
                     >
-                      {p.name.charAt(0)}
+                      <UserRound className="size-5" strokeWidth={1.75} />
                     </span>
                     <span>
                       <span className="block text-[15px] font-medium text-[#1f1f1f]">{p.name}</span>

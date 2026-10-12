@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getProgress, pathFor } from "@/lib/onboarding";
-import { Footer, Lead, Loading, Screen, Title } from "../_components/ui";
+import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
 import { StartForm } from "./start-form";
 
 export const metadata: Metadata = { title: "Get started" };
@@ -36,16 +36,11 @@ async function Start({
         ? "Something went wrong with Google. Please try again."
         : null;
   return (
-    <Screen step={1} texture="grid">
-      <Title>Let&rsquo;s get you set up</Title>
-      <Lead>It takes about three minutes. First, what should Rift call you?</Lead>
-      {notice && (
-        <p role="status" className="mt-5 rounded-2xl bg-warn-bg p-4 text-base">
-          {notice}
-        </p>
-      )}
+    <Screen step={1}>
+      <Title>What should Rift call you?</Title>
+      <Lead>Setup takes about three minutes.</Lead>
+      {notice && <Notice className="mt-6">{notice}</Notice>}
       <StartForm />
-      <Footer />
     </Screen>
   );
 }

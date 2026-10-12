@@ -1,14 +1,26 @@
 "use client";
 
+import { MessageCircle, Smartphone } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Bubble, buttonClass } from "../../_components/ui";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  actionsClass,
+  buttonClass,
+  ChatBubble,
+  ChatPreview,
+  Notice,
+  Waiting,
+} from "../../_components/ui";
 import { issueCode, type IssuedCode } from "../actions";
 import { CopyButton } from "../../_components/copy-button";
 
 const POLL_MS = 2500;
 
-export function WhatsAppLink() {
+/**
+ * Step 4 body: the prefilled message, "Open WhatsApp" and a quiet waiting state; on larger
+ * screens a QR card sits beside it for scanning with a phone. `children` is the intro.
+ */
+export function WhatsAppLink({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [issued, setIssued] = useState<IssuedCode | null>(null);
   const [failed, setFailed] = useState(false);
@@ -57,66 +69,83 @@ export function WhatsAppLink() {
     };
   }, [router]);
 
-  if (failed) {
-    return (
-      <div className="mt-6" role="alert">
-        <p className="rounded-2xl bg-warn-bg p-4 text-base">
-          We couldn&rsquo;t make your code. Please try again.
-        </p>
-        <button className={`${buttonClass.primary} mt-6`} onClick={fetchCode}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="mt-6 flex flex-1 flex-col">
-      <div className="rounded-2xl border border-line bg-white/90 p-4 backdrop-blur-sm">
-        <p className="mb-3 text-sm font-medium text-muted">You&rsquo;ll send</p>
-        {issued ? (
-          <Bubble from="me">{issued.message}</Bubble>
+    <div className="grid flex-1 grid-cols-1 content-start md:grid-cols-[minmax(0,440px)_340px] md:content-center md:justify-between md:gap-x-16">
+      <div className="flex flex-col">
+        {children}
+
+        {failed ? (
+          <>
+            <Notice role="alert" className="mt-8">
+              We couldn&rsquo;t make your code. Please try again.
+            </Notice>
+            <div className={actionsClass}>
+              <button className={buttonClass.primary} onClick={fetchCode}>
+                Try again
+              </button>
+            </div>
+          </>
         ) : (
-          <div className="ml-auto h-10 w-56 animate-pulse rounded-[20px] bg-brand/20" />
+          <>
+            <ChatPreview
+              label="The message you'll send"
+              subtitle="You'll send this message"
+              className="mt-8"
+            >
+              {issued ? (
+                <ChatBubble from="me">{issued.message}</ChatBubble>
+              ) : (
+                <div className="flex justify-end" aria-hidden>
+                  <div className="h-9 w-60 animate-pulse rounded-xl rounded-tr-[4px] bg-wa-out" />
+                </div>
+              )}
+            </ChatPreview>
+
+            <div className={actionsClass}>
+              <a
+                href={issued?.link ?? "#"}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-disabled={!issued}
+                className={`${buttonClass.primary} ${issued ? "" : "pointer-events-none opacity-60"}`}
+              >
+                <MessageCircle aria-hidden className="size-5" />
+                Open WhatsApp
+              </a>
+              <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
+                <Waiting className="min-w-0">Waiting for your message…</Waiting>
+                {issued && (
+                  <CopyButton text={issued.message} label="Copy" className="-mr-3 shrink-0" />
+                )}
+              </div>
+            </div>
+            <p className="mt-4 text-[13px] leading-relaxed text-muted">
+              Rift only messages you after you message it. The code works once, for 15 minutes.
+            </p>
+          </>
         )}
       </div>
 
-      {issued && (
-        <div className="mt-6 hidden items-center gap-5 rounded-2xl border border-line bg-white p-4 md:flex">
+      {issued && !failed && (
+        <aside
+          aria-label="Scan with your phone"
+          className="hidden self-center rounded-[20px] border border-line bg-white p-6 shadow-[0_1px_2px_rgb(0_0_0/0.03)] md:block"
+        >
+          <p className="flex items-center gap-2 text-[15px] font-medium">
+            <Smartphone aria-hidden className="size-4 text-muted" />
+            On a computer?
+          </p>
+          <p className="mt-1 text-[14px] leading-relaxed text-muted">
+            Scan with your phone&rsquo;s camera to open WhatsApp with the message ready.
+          </p>
           <div
-            className="size-32 shrink-0 [&>svg]:size-full"
+            className="mx-auto mt-5 aspect-square w-full max-w-[220px] rounded-xl border border-line p-3 [&>svg]:size-full"
             role="img"
             aria-label="QR code that opens WhatsApp with your message"
             dangerouslySetInnerHTML={{ __html: issued.qrSvg }}
           />
-          <p className="text-[15px] text-muted">
-            On a computer? Scan this with your phone&rsquo;s camera to open WhatsApp, or use the
-            button to open WhatsApp Web.
-          </p>
-        </div>
+        </aside>
       )}
-
-      <div className="mt-auto pt-8">
-        <a
-          href={issued?.link ?? "#"}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-disabled={!issued}
-          className={`${buttonClass.primary} ${issued ? "" : "pointer-events-none opacity-60"}`}
-        >
-          Open WhatsApp
-        </a>
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="flex items-center gap-2 text-[15px] text-muted" role="status">
-            <span aria-hidden className="rift-dot size-2 rounded-full bg-brand" />
-            Waiting for your message…
-          </p>
-          {issued && <CopyButton text={issued.message} label="Copy message" />}
-        </div>
-        <p className="mt-4 text-sm text-muted">
-          Rift only messages you after you message it. The code works once, for 15 minutes.
-        </p>
-      </div>
     </div>
   );
 }
