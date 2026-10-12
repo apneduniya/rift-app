@@ -72,7 +72,10 @@ start worker   node apps/worker/dist/main.js
 sleep 3
 start gateway  node apps/gateway/dist/main.js
 # Apps connect through Composio when .dev/env.sh has COMPOSIO_API_KEY; otherwise a dev fake.
-start web      RIFT_DEV_FAKE_APPS="$([ -n "${COMPOSIO_API_KEY:-}" ] && echo 0 || echo 1)" pnpm --filter @rift/web start
+# On real WhatsApp the portal links to the Rift number (wa.me), never to the simulator.
+web_env=()
+[ "${WA_DRIVER:-sim}" = sim ] || web_env=(-u RIFT_WA_SIM_URL)
+start web      ${web_env[@]+"${web_env[@]}"} RIFT_DEV_FAKE_APPS="$([ -n "${COMPOSIO_API_KEY:-}" ] && echo 0 || echo 1)" pnpm --filter @rift/web start
 if [ "${WA_DRIVER:-sim}" = sim ]; then
   echo "Rift is up. Open http://localhost:4800/?as=Priya and message Rift."
 else
