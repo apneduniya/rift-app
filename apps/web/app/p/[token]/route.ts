@@ -21,12 +21,13 @@ const fmt = (d: Date) =>
     timeZone: "Asia/Singapore",
   }).format(d);
 
+const expired = (): Response => new Response(EXPIRED_PAGE, { status: 404, headers: pageHeaders() });
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ token: string }> },
 ): Promise<Response> {
   const { token } = await params;
-  const expired = () => new Response(EXPIRED_PAGE, { status: 404, headers: pageHeaders() });
   if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) return expired();
 
   const hash = createHash("sha256").update(token).digest("hex");
