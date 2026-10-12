@@ -2,7 +2,6 @@ import { randomInt } from "node:crypto";
 import { generateLinkCode, normalizeLinkCode, uuidv7 } from "@rift/core";
 import {
   type Database,
-  deleteMyAccount,
   ensureMyHousehold,
   hashCode,
   hitRateLimit,
@@ -278,11 +277,6 @@ export async function exportMyData(db: Database, userId: string): Promise<Record
       memory: "Ask Rift in WhatsApp to show or export what it remembers.",
     };
   });
-}
-
-/** "Delete my account": closes every way in at once; data purge follows (ADR-0015 §8). */
-export async function deleteAccount(db: Database, userId: string): Promise<void> {
-  await withUser(db, userId, (tx) => deleteMyAccount(tx));
 }
 
 export type AppRowStatus = "ok" | "needs_reauth" | "revoked";

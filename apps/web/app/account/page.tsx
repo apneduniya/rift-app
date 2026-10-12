@@ -2,30 +2,26 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireProgress } from "@/lib/dal";
 import { describeSignIn } from "@/lib/onboarding";
-import { buttonClass, inputClass, Lead, Loading, Screen, Title } from "../_components/ui";
+import { buttonClass, Lead, Loading, Screen, Title } from "../_components/ui";
 import { SignOut } from "../onboarding/_components/signout";
 
 export const metadata: Metadata = { title: "Your account" };
 
 /**
- * Account settings (stub): how you sign in, sign out everywhere, download your data, delete your
- * account (ADR-0015 §8). Plain forms posting to same-origin route handlers.
+ * Account settings (stub): how you sign in, sign out everywhere, download your data (ADR-0015 §8).
+ * Plain forms posting to same-origin route handlers. No "Delete my account" until the purge job
+ * exists (Adarsh, 2026-10-12).
  */
-export default function AccountPage({ searchParams }: PageProps<"/account">) {
+export default function AccountPage() {
   return (
     <Suspense fallback={<Loading />}>
-      <Account searchParams={searchParams} />
+      <Account />
     </Suspense>
   );
 }
 
-async function Account({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+async function Account() {
   const p = await requireProgress();
-  const error = (await searchParams)["error"];
   return (
     <Screen header={<SignOut />}>
       <Title>Your account</Title>
@@ -40,27 +36,6 @@ async function Account({
 
       <form action="/api/account/export" method="post" className="mt-3">
         <button className={buttonClass.secondary}>Download my data</button>
-      </form>
-
-      <form action="/api/account/delete" method="post" className="mt-8">
-        <label htmlFor="confirm" className="block text-base font-medium">
-          Delete my account
-        </label>
-        <p className="mt-1 text-[15px] text-muted">
-          Type &ldquo;delete&rdquo; to confirm. You won&rsquo;t be able to sign in again.
-        </p>
-        <input
-          id="confirm"
-          name="confirm"
-          required
-          autoComplete="off"
-          className={`${inputClass} mt-1.5`}
-          aria-describedby="confirm-error"
-        />
-        <p id="confirm-error" aria-live="polite" className="mt-1.5 min-h-5 text-sm text-danger">
-          {error === "confirm" ? "Type delete to confirm." : null}
-        </p>
-        <button className={`${buttonClass.secondary} mt-2`}>Delete my account</button>
       </form>
     </Screen>
   );

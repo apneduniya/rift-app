@@ -15,7 +15,6 @@ import {
   allowAttempt,
   cleanName,
   createSession,
-  deleteAccount,
   describeSignIn,
   exportMyData,
   knownGoogleAccount,
@@ -173,17 +172,13 @@ describe("one account per person", () => {
     expect(new Set(results.map((r) => r?.userId)).size).toBe(1);
   });
 
-  it("deleting the account closes every way in; exporting lists sign-in methods", async () => {
+  it("exporting lists sign-in methods", async () => {
     const person = googlePerson();
     const { userId } = (await signIn(db, person, "Maya"))!;
-    const token = await createSession(db, userId);
     const data = await exportMyData(db, userId);
     expect(data["signInMethods"]).toEqual([
       expect.objectContaining({ provider: "google", email: person.email }),
     ]);
-    await deleteAccount(db, userId);
-    expect(await sessionUser(db, token)).toBeNull();
-    expect(await knownGoogleAccount(db, person.subject)).toBe(false);
   });
 });
 
