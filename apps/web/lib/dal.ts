@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { config } from "./config";
 import { db } from "./db";
 import {
@@ -149,5 +150,8 @@ async function setSealed(base: string, value: object, ttl: number): Promise<void
 
 async function getSealed<T>(base: string): Promise<T | null> {
   const c = config();
-  return unseal<T>((await cookies()).get(cookieName(base, c.secureCookies))?.value, c.cookieKey);
+  const value = (await cookies()).get(cookieName(base, c.secureCookies))?.value;
+  // Checking expiry reads the clock: request time only (not in a prefetch prerender).
+  await connection();
+  return unseal<T>(value, c.cookieKey);
 }
