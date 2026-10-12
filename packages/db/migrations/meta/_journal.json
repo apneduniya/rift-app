@@ -225,6 +225,20 @@
       "when": 1791798548879,
       "tag": "0031_setup_reminders_security",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1791799884639,
+      "tag": "0032_wa_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1791799885262,
+      "tag": "0033_wa_auth_security",
+      "breakpoints": true
     }
   ]
 }
