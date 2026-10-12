@@ -10,7 +10,18 @@ export interface PromptMessage {
   sentAt: Date;
   /** Display label for the sender in groups. */
   sender?: string;
+  /** The earlier message this one quotes (a WhatsApp reply), when Rift has it. */
+  quote?: PromptQuote | "missing";
 }
+
+export interface PromptQuote {
+  who: "Rift" | "User" | "Group member";
+  text: string;
+  /** Someone else's words (a group member, a forward): fenced like any untrusted text. */
+  untrusted: boolean;
+}
+
+const QUOTE_CHARS = 280;
 
 export interface PromptInput {
   userName: string | null;
@@ -31,6 +42,7 @@ export const RULES = `You are Rift, a personal assistant for a family, talking o
 - Never invent facts about the user, their family or their plans. If unsure, ask one short question.
 - Reminders: use reminder_set with local time "YYYY-MM-DDTHH:mm" in the user's time zone.
 - Offer choices as numbered options (the choices field) when that makes answering easier.
+- "(replying to …)" shows the earlier message the user quoted. "That", "this one" or "change it" usually means that message.
 - If the user says "forget that" or "that's wrong", find the fact with memory_search and use memory_forget, then save the correction.`;
 
 const fmt = (d: Date, timeZone: string) =>
@@ -50,7 +62,17 @@ function line(m: PromptMessage, timeZone: string): string {
     m.forwarded || (m.sender && m.sender !== "User")
       ? `<untrusted source="${m.forwarded ? "forward" : "group member"}">${escape(m.text)}</untrusted>`
       : m.text;
-  return `[${fmt(m.sentAt, timeZone)}] ${who}: ${body}`;
+  return `[${fmt(m.sentAt, timeZone)}] ${who}: ${quoted(m.quote)}${body}`;
+}
+
+function quoted(q: PromptMessage["quote"]): string {
+  if (!q) return "";
+  if (q === "missing") return "(replying to an earlier message you don't have) ";
+  const text = q.text.length > QUOTE_CHARS ? `${q.text.slice(0, QUOTE_CHARS)}…` : q.text;
+  const body = q.untrusted
+    ? `<untrusted source="quoted message">${escape(text)}</untrusted>`
+    : `"${text}"`;
+  return `(replying to ${q.who}: ${body}) `;
 }
 
 const escape = (text: string) => text.replaceAll("</untrusted>", "<\\/untrusted>");

@@ -304,3 +304,28 @@ describe("routine runs (updates-and-pages §3.6–3.8)", () => {
     });
   });
 });
+
+describe("quoted replies", () => {
+  it("puts the quoted message from this conversation into the prompt", async () => {
+    const rec = await withSystem(db, (tx) =>
+      recordInbound(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: PHONE,
+        channelMessageId: "q1",
+        text: "make that Saturdays",
+        media: [],
+        replyToChannelMessageId: "a1",
+        forwarded: false,
+        addressedToRift: true,
+        sentAt: new Date(),
+      }),
+    );
+    await (
+      await DBOS.startWorkflow(conversationTurn)(rec?.conversationId ?? "", priya)
+    ).getResult();
+    expect(String(received.at(-1)?.["prompt"])).toContain(
+      'User: (replying to User: "Ava has swim on Fridays") make that Saturdays',
+    );
+  });
+});

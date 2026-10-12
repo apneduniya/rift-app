@@ -3,9 +3,9 @@ import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
 import { type Database, schema, type Scope, withUser } from "@rift/db";
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
-import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { type BoxEndpoint, type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
-import { buildPrompt, type PromptMessage } from "./prompt.js";
+import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
 
 export interface WorkerConfig {
   db: Database;
@@ -135,6 +135,36 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
         ),
       );
 
+    // WhatsApp replies: the quoted message, looked up in this conversation only.
+    const replyIds = [
+      ...new Set(pending.map((p) => p.replyToChannelMessageId).filter((id) => id !== null)),
+    ];
+    const quotedRows =
+      replyIds.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(m)
+            .where(
+              and(eq(m.conversationId, conversationId), inArray(m.channelMessageId, replyIds)),
+            );
+    const quotes = new Map(
+      quotedRows.map((q): [string, PromptQuote] => {
+        const mine = q.senderUserId === userId;
+        return [
+          q.channelMessageId,
+          {
+            who: q.direction === "outbound" ? "Rift" : mine ? "User" : "Group member",
+            text: q.text,
+            untrusted: q.direction === "inbound" && (!mine || q.forwarded),
+          },
+        ];
+      }),
+    );
+    const quoteOf = (x: typeof m.$inferSelect): Pick<PromptMessage, "quote"> =>
+      x.replyToChannelMessageId
+        ? { quote: quotes.get(x.replyToChannelMessageId) ?? "missing" }
+        : {};
     const toPrompt = (x: typeof m.$inferSelect): PromptMessage => ({
       direction: x.direction,
       text: x.text,
@@ -153,9 +183,12 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
         f.status === "confirmed" ? f.statement : `${f.statement} (inferred)`,
       ),
       history: history.toReversed().map(toPrompt),
-      incoming: pending.map(toPrompt),
+      incoming: pending.map((p) => ({ ...toPrompt(p), ...quoteOf(p) })),
     });
-    const tainted = Boolean(conv.groupId) || pending.some((p) => p.forwarded);
+    const tainted =
+      Boolean(conv.groupId) ||
+      pending.some((p) => p.forwarded) ||
+      [...quotes.values()].some((q) => q.untrusted);
     return {
       turnId,
       conversationId,
