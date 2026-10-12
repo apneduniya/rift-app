@@ -77,3 +77,39 @@ export async function finishChatConnect(
   // Best effort: the note waits for the next turn if the queue can't be reached right now.
   if (noted) await enqueueTurn(claims.conversationId, claims.userId).catch(() => undefined);
 }
+
+/** Reconnecting an AI plan can take up to 10 minutes of sign-in after the link was opened. */
+const PLAN_GRACE_MS = 15 * 60_000;
+
+/** A "reconnect your AI plan" link from chat (app "plan"), or null. */
+export function readPlanLink(token: string): ConnectLinkClaims | null {
+  const key = config().connectLinkKey;
+  if (!key) return null;
+  const claims = verifyConnectLink(token, key, Date.now(), PLAN_GRACE_MS);
+  return claims?.app === "plan" ? claims : null;
+}
+
+/** Says so in the chat and lets Rift answer whatever arrived while it was signed out. */
+export async function finishPlanReconnect(
+  db: Database,
+  claims: ConnectLinkClaims,
+  name: string,
+): Promise<void> {
+  const key = `plan:${claims.conversationId}:${claims.exp}`;
+  await withUser(db, claims.userId, (tx) =>
+    tx
+      .insert(schema.outboxMessages)
+      .values({
+        id: uuidv7(),
+        userId: claims.userId,
+        conversationId: claims.conversationId,
+        idempotencyKey: key,
+        payload: { text: `✅ ${name} is reconnected. I'm back.` },
+      })
+      .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey }),
+  );
+  const noted = await withUser(db, claims.userId, (tx) =>
+    noteAppConnected(tx, claims.conversationId, name, key),
+  );
+  if (noted) await enqueueTurn(claims.conversationId, claims.userId).catch(() => undefined);
+}

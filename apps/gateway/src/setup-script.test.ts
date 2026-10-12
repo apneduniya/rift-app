@@ -37,6 +37,17 @@ describe("setup script (no model, ADR-0005 §0)", () => {
     expect(say("what's the weather", 2)?.text).toContain('Say "link"');
   });
 
+  it("sends a signed-out user straight to the reconnect link", () => {
+    const r = scriptReply(
+      { kind: "needs_ai", firstName: null, reconnectUrl: "https://rift.example.com/c/abc" },
+      { text: "hi", hasMedia: false },
+      links,
+      0,
+    );
+    expect(r?.text).toContain("https://rift.example.com/c/abc");
+    expect(r?.text).not.toContain(links.setupUrl);
+  });
+
   it("nudges linked users without an AI plan to connect one", () => {
     const r = scriptReply(
       { kind: "needs_ai", firstName: "Priya" },

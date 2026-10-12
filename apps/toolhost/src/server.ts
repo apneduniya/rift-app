@@ -8,7 +8,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { CONNECT_LINK_TTL_MS, signConnectLink } from "@rift/core";
+import { connectLinkUrl } from "@rift/core";
 import { type Database, schema, withUser } from "@rift/db";
 import {
   CHAT_ONLY,
@@ -183,15 +183,12 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     if (!links || claims.scope.kind !== "private" || claims.run.kind === "automation") return {};
     return {
       connectLink: (app) =>
-        `${links.baseUrl}/c/${signConnectLink(
-          {
-            userId: claims.userId,
-            app,
-            conversationId: claims.conversationId,
-            exp: now().getTime() + CONNECT_LINK_TTL_MS,
-          },
+        connectLinkUrl(
+          links.baseUrl,
           links.key,
-        )}`,
+          { userId: claims.userId, app, conversationId: claims.conversationId },
+          now().getTime(),
+        ),
     };
   }
 }

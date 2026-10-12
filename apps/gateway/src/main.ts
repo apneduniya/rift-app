@@ -46,6 +46,14 @@ const gateway = new Gateway({
     supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@rift.example.com",
   },
   hasAiPlan: (userId) => hasConnectedPlan(db, userId),
+  ...(process.env["PUBLIC_URL"] && process.env["CONNECT_LINK_KEY"]
+    ? {
+        connectLinks: {
+          baseUrl: process.env["PUBLIC_URL"],
+          key: process.env["CONNECT_LINK_KEY"],
+        },
+      }
+    : {}),
   ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
   log,
 });

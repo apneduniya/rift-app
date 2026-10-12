@@ -1,5 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { activeAccount, finishChatConnect, readConnectLink } from "@/lib/chat-connect";
+import {
+  activeAccount,
+  finishChatConnect,
+  readConnectLink,
+  readPlanLink,
+} from "@/lib/chat-connect";
 import { config } from "@/lib/config";
 import { connector } from "@/lib/connector";
 import { db } from "@/lib/db";
@@ -15,6 +20,9 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/c/[token]">) {
     NextResponse.redirect(new URL(`/connected?${q}`, c.publicUrl), {
       headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
     });
+  // "Reconnect your AI plan" links open the reconnect page instead.
+  if (readPlanLink(token))
+    return NextResponse.redirect(new URL(`/reconnect/${token}`, c.publicUrl));
   const link = readConnectLink(token);
   if (!link.ok) return result(`state=${link.reason}`);
   const { claims, app } = link;

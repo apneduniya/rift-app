@@ -43,6 +43,11 @@ const box = createServer((req: IncomingMessage, res) => {
       });
       return;
     }
+    if (String(r["prompt"]).includes("signed-out-test")) {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.end(`${JSON.stringify({ type: "error", turnId: r["turnId"], code: "auth_required" })}\n`);
+      return;
+    }
     res.writeHead(200, { "content-type": "application/x-ndjson" });
     res.write(
       `${JSON.stringify({ type: "session_init", turnId: r["turnId"], sessionId: "sess-1" })}\n`,
@@ -79,6 +84,10 @@ beforeAll(async () => {
     devProvider: "claude",
     maxTurns: 8,
     wallClockMs: 60_000,
+    reconnect: {
+      baseUrl: "https://rift.example.com",
+      key: "test-only-connect-link-key-0123456789",
+    },
   });
   DBOS.setConfig({
     name: "rift-test",
@@ -407,5 +416,29 @@ describe("reactions, edits and deletes", () => {
     const prompt = String(received.at(-1)?.["prompt"]);
     expect(prompt).toContain("User: [deleted]");
     expect(prompt).not.toContain("card number");
+  });
+});
+
+describe("signed out of the AI plan", () => {
+  it("sends a reconnect link and marks the plan signed out", async () => {
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.ai_plans (id, owner_user_id, provider, plan_type, status, signed_in_at) values ($1, $2, 'claude', 'max', 'connected', now())",
+        [uuidv7(), priya],
+      ],
+    ]);
+    const rec = await inbound("so1", "signed-out-test: what's on today?");
+    await (
+      await DBOS.startWorkflow(conversationTurn)(rec?.conversationId ?? "", priya)
+    ).getResult();
+    const out = await withUser(db, priya, (tx) => tx.select().from(schema.outboxMessages));
+    const note = out
+      .map((o) => (o.payload as { text: string }).text)
+      .find((t) => t.includes("signed out"));
+    expect(note).toMatch(
+      /Reconnect it here, it takes a minute: https:\/\/rift\.example\.com\/c\/\S+$/,
+    );
+    const plans = await withUser(db, priya, (tx) => tx.select().from(schema.aiPlans));
+    expect(plans.map((p) => p.status)).toContain("signed_out");
   });
 });

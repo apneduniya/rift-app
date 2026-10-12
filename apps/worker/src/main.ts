@@ -26,6 +26,9 @@ configureWorker({
   // Sonnet for chat turns for now (Adarsh, 2026-10-12): faster replies than the plan's default Opus.
   model: process.env["WORKER_CLAUDE_MODEL"] ?? "sonnet",
   wallClockMs: 3 * 60_000,
+  ...(process.env["PUBLIC_URL"] && process.env["CONNECT_LINK_KEY"]
+    ? { reconnect: { baseUrl: process.env["PUBLIC_URL"], key: process.env["CONNECT_LINK_KEY"] } }
+    : {}),
 });
 configureReminders(db);
 

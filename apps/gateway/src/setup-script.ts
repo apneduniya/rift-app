@@ -9,7 +9,8 @@ export type ScriptState =
   /** Number not linked to any account. Only the generic setup link (it starts with sign-in). */
   | { kind: "new" }
   /** Linked account with no AI plan connected (or it was removed). */
-  | { kind: "needs_ai"; firstName: string | null };
+  /** Set up, but their AI plan isn't connected (signed out): `reconnectUrl` goes straight there. */
+  | { kind: "needs_ai"; firstName: string | null; reconnectUrl?: string };
 
 export interface ScriptLinks {
   setupUrl: string;
@@ -82,7 +83,7 @@ export function scriptReply(
           ],
         }
       : {
-          text: `${state.firstName ? `Hi ${state.firstName}. ` : ""}I need your AI account connected before I can help. It takes about a minute: ${links.setupUrl}`,
+          text: `${state.firstName ? `Hi ${state.firstName}. ` : ""}I need your AI account connected before I can help. It takes about a minute: ${state.reconnectUrl ?? links.setupUrl}`,
         };
   }
   if (inbound.hasMedia) {

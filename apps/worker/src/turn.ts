@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { uuidv7 } from "@rift/core";
+import { connectLinkUrl, uuidv7 } from "@rift/core";
 import { type Database, schema, type Scope, withUser } from "@rift/db";
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
@@ -21,6 +21,8 @@ export interface WorkerConfig {
   wallClockMs: number;
   /** Model alias passed to the CLI, e.g. "sonnet". Unset = the plan's default. */
   model?: string;
+  /** Portal base URL and key for "reconnect your AI plan" links (ADR-0019 chat links). */
+  reconnect?: { baseUrl: string; key: string };
 }
 
 let config: WorkerConfig | undefined;
@@ -304,7 +306,7 @@ async function finishTurn(
           resumeId: outcome.sessionId,
         });
       }
-      const note = noteFor(outcome);
+      const note = noteFor(outcome, reconnectLink(userId, turn));
       if (note) {
         await tx
           .insert(schema.outboxMessages)
@@ -320,13 +322,42 @@ async function finishTurn(
     },
     turn.scope,
   );
+  // Further messages get the reconnect link from the gateway until the plan is back.
+  if (outcome.errorCode === "auth_required") {
+    await withUser(cfg().db, userId, (tx) =>
+      tx
+        .update(schema.aiPlans)
+        .set({ status: "signed_out" })
+        .where(
+          and(
+            eq(schema.aiPlans.ownerUserId, userId),
+            eq(schema.aiPlans.provider, turn.provider),
+            eq(schema.aiPlans.status, "connected"),
+          ),
+        ),
+    );
+  }
+}
+
+/** A link to reconnect the AI plan, for the person's own chat only. */
+function reconnectLink(userId: string, turn: OpenedTurn): string | null {
+  const r = cfg().reconnect;
+  if (!r || turn.scope.kind !== "private") return null;
+  return connectLinkUrl(
+    r.baseUrl,
+    r.key,
+    { userId, app: "plan", conversationId: turn.conversationId },
+    Date.now(),
+  );
 }
 
 /** What the user hears when a turn couldn't finish, so they're never left waiting in silence. */
-function noteFor(outcome: BoxTurnOutcome): string | null {
+function noteFor(outcome: BoxTurnOutcome, reconnect: string | null): string | null {
   if (outcome.status === "success") return null;
   if (outcome.errorCode === "auth_required")
-    return "I've been signed out of your AI plan. I'll send you a link to reconnect.";
+    return reconnect
+      ? `I've been signed out of your AI account, so I can't answer just now. Reconnect it here, it takes a minute: ${reconnect}`
+      : "I've been signed out of the AI account I use here. Message me privately and I'll send you a link to reconnect.";
   if (outcome.errorCode === "recovered")
     return "Sorry, I lost track of your last message while restarting. Could you send it again?";
   return "Sorry, something went wrong on my side. Could you try again in a moment?";

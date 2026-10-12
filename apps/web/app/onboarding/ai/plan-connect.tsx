@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useRef, useState, useTransition } from "reac
 import type { Provider } from "@/lib/box";
 import { buttonClass, inputClass, Notice, Steps, Waiting } from "../../_components/ui";
 import { CopyButton } from "../../_components/copy-button";
+import type { StartResult } from "@/lib/plan";
 import { devConnectPlan, startPlan, submitPlanCode } from "../actions";
 
 type Phase =
@@ -27,7 +28,39 @@ const NAMES: Record<Provider, string> = { claude: "Claude", codex: "ChatGPT" };
  * the CLI's own, in the user's box (Claude: provider page + paste the code; OpenAI: device
  * code), polled until signed in.
  */
-export function PlanConnect({ provider, children }: { provider: Provider; children: ReactNode }) {
+/**
+ * How a row talks to the server. Onboarding uses the session (defaults); the reconnect page passes
+ * Server Actions bound to the signed link from chat.
+ */
+export interface PlanConnectActions {
+  start: (provider: Provider) => Promise<StartResult>;
+  submitCode: (code: FormDataEntryValue | null) => Promise<{ ok: boolean }>;
+  status: (provider: Provider) => Promise<{ kind: string; planType?: string }>;
+  ineligibleHref: (provider: Provider, planType: string) => string;
+}
+
+const ONBOARDING: PlanConnectActions = {
+  start: (provider) => startPlan(provider),
+  submitCode: (code) => submitPlanCode(code),
+  status: async (provider) => {
+    const res = await fetch(`/api/onboarding/plan-status?provider=${provider}`, {
+      cache: "no-store",
+    });
+    return (await res.json()) as { kind: string; planType?: string };
+  },
+  ineligibleHref: (provider, planType) =>
+    `/onboarding/ai?ineligible=${encodeURIComponent(planType || "free")}&provider=${provider}`,
+};
+
+export function PlanConnect({
+  provider,
+  children,
+  actions = ONBOARDING,
+}: {
+  provider: Provider;
+  children: ReactNode;
+  actions?: PlanConnectActions;
+}) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -36,9 +69,7 @@ export function PlanConnect({ provider, children }: { provider: Provider; childr
   const popup = useRef<Window | null>(null);
   const name = NAMES[provider];
   const ineligible = (planType: string) =>
-    router.replace(
-      `/onboarding/ai?ineligible=${encodeURIComponent(planType || "free")}&provider=${provider}`,
-    );
+    router.replace(actions.ineligibleHref(provider, planType));
 
   // Poll the box until the CLI reports signed in.
   useEffect(() => {
@@ -49,10 +80,7 @@ export function PlanConnect({ provider, children }: { provider: Provider; childr
       if (stopped) return;
       if (Date.now() - phase.startedAt > ATTEMPT_MS) return setPhase({ kind: "expired" });
       try {
-        const res = await fetch(`/api/onboarding/plan-status?provider=${provider}`, {
-          cache: "no-store",
-        });
-        const body = (await res.json()) as { kind: string; planType?: string };
+        const body = await actions.status(provider);
         if (body.kind === "connected" || body.kind === "moved_on") return router.refresh();
         if (body.kind === "ineligible") return ineligible(body.planType ?? "");
         if (body.kind === "unavailable") return setPhase({ kind: "unavailable" });
@@ -66,7 +94,7 @@ export function PlanConnect({ provider, children }: { provider: Provider; childr
       stopped = true;
       clearTimeout(timer);
     };
-  }, [phase, provider, router]);
+  }, [phase, provider, router, actions]);
 
   const start = () => {
     // Open the tab synchronously (popup blockers), then point it at the provider's page.
@@ -75,7 +103,7 @@ export function PlanConnect({ provider, children }: { provider: Provider; childr
     setCodeError(null);
     setPhase({ kind: "starting" });
     startTransition(async () => {
-      const r = await startPlan(provider);
+      const r = await actions.start(provider);
       if (r.kind !== "started") popup.current?.close();
       if (r.kind === "connected") return router.refresh();
       if (r.kind === "ineligible") return ineligible(r.planType);
@@ -91,7 +119,7 @@ export function PlanConnect({ provider, children }: { provider: Provider; childr
   const sendCode = (formData: FormData) => {
     setCodeError(null);
     startTransition(async () => {
-      const r = await submitPlanCode(formData.get("code"));
+      const r = await actions.submitCode(formData.get("code"));
       if (r.ok) setCodeSent(true);
       else setCodeError("That code didn't work. Copy it again from Claude's page, or start again.");
     });

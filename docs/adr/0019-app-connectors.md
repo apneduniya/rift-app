@@ -75,6 +75,12 @@ Pipedream's per-credit pricing makes chatty agent workloads expensive unless a B
   - The person then lands on `/connected`, which has a "Back to WhatsApp" button.
   - No cookies are used, because in-app browsers can lose them across Google's redirects. Query parameters are never trusted.
 
+- **Reconnecting an AI plan.**
+  - When a turn fails with `auth_required`, the worker marks the plan `signed_out` and replies in the person's private chat with a link whose app is `"plan"`. In a group it asks them to message privately instead.
+  - Later messages get the same kind of link from the gateway's setup script, instead of the sign-up link.
+  - `/c/<token>` for `"plan"` opens `/reconnect/<token>`. That page runs the onboarding sign-in rows (`PlanConnect`) through Server Actions bound to the token. The token is accepted for 15 minutes past expiry, because sign-in can take up to 10 minutes.
+  - On success Rift says "✅ Claude is reconnected. I'm back.", adds a `[connected: Claude]` note and enqueues a turn, so whatever arrived while it was signed out gets answered.
+
 ## References
 
 - [Composio pricing](https://composio.dev/pricing) · [Composio security](https://docs.composio.dev/docs/security/overview) · [Token custody](https://docs.composio.dev/docs/security/token-custody) · [Multiple accounts](https://docs.composio.dev/docs/authentication/managing-multiple-connected-accounts)

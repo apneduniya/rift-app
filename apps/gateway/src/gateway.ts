@@ -8,7 +8,7 @@ import {
   type SendTarget,
   timeZoneForNumber,
 } from "@rift/channels";
-import { findLinkCodes, uuidv7 } from "@rift/core";
+import { connectLinkUrl, findLinkCodes, uuidv7 } from "@rift/core";
 import {
   claimOutbox,
   confirmGroup,
@@ -87,6 +87,8 @@ export interface GatewayOptions {
   pageBaseUrl?: string;
   /** Does this user have an AI plan connected (own or shared)? */
   hasAiPlan?: (userId: string) => Promise<boolean>;
+  /** Portal base URL and key for "reconnect your AI plan" links; absent = the setup link. */
+  connectLinks?: { baseUrl: string; key: string };
   /** Rift's own number on this shard, to recognise Rift in membership changes. */
   riftNumber: string;
   /** How often to look for outbound messages. */
@@ -162,7 +164,20 @@ export class Gateway {
       }
     }
     if (!event.groupId && this.opts.hasAiPlan && !(await this.opts.hasAiPlan(recorded.userId))) {
-      return this.runScript(event, { kind: "needs_ai", firstName: null });
+      const links = this.opts.connectLinks;
+      const reconnectUrl = links
+        ? connectLinkUrl(
+            links.baseUrl,
+            links.key,
+            { userId: recorded.userId, app: "plan", conversationId: recorded.conversationId },
+            Date.now(),
+          )
+        : undefined;
+      return this.runScript(event, {
+        kind: "needs_ai",
+        firstName: null,
+        ...(reconnectUrl ? { reconnectUrl } : {}),
+      });
     }
     await this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
     // "typing…" while the turn runs; best effort, never holds up the message.

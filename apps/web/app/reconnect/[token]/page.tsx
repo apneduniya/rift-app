@@ -1,0 +1,133 @@
+import { schema, withUser } from "@rift/db";
+import { and, eq } from "drizzle-orm";
+import { Check, MessageCircle } from "lucide-react";
+import type { Metadata } from "next";
+import Image from "next/image";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import type { Provider } from "@/lib/box";
+import { readPlanLink } from "@/lib/chat-connect";
+import { config } from "@/lib/config";
+import { db } from "@/lib/db";
+import { whatsAppLink } from "@/lib/onboarding";
+import {
+  buttonClass,
+  Group,
+  Lead,
+  Loading,
+  LogoTile,
+  Notice,
+  Screen,
+  Title,
+} from "../../_components/ui";
+import { reconnectCode, reconnectStart, reconnectStatus } from "../actions";
+import { ReconnectRow } from "./reconnect-rows";
+
+export const metadata: Metadata = { title: "Reconnect your AI", robots: { index: false } };
+
+const PROVIDERS: Array<{
+  id: Provider;
+  product: string;
+  company: string;
+  logo: [string, number, number];
+}> = [
+  {
+    id: "claude",
+    product: "Claude",
+    company: "Anthropic",
+    logo: ["/logos/anthropic-symbol.svg", 22, 15],
+  },
+  {
+    id: "codex",
+    product: "ChatGPT",
+    company: "OpenAI",
+    logo: ["/logos/openai-blossom.svg", 40, 40],
+  },
+];
+
+/**
+ * "Reconnect your AI" from a link Rift sent in chat after it was signed out (ADR-0019 chat links).
+ * The signed link stands in for a session; the sign-in itself is the onboarding one.
+ */
+export default function ReconnectPage(props: PageProps<"/reconnect/[token]">) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Reconnect {...props} />
+    </Suspense>
+  );
+}
+
+async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]">) {
+  const { token } = await params;
+  const claims = readPlanLink(token);
+  if (!claims) redirect("/connected?state=expired");
+  const sp = await searchParams;
+  const connected = await withUser(db(), claims.userId, (tx) =>
+    tx
+      .select({ provider: schema.aiPlans.provider })
+      .from(schema.aiPlans)
+      .where(
+        and(eq(schema.aiPlans.ownerUserId, claims.userId), eq(schema.aiPlans.status, "connected")),
+      ),
+  );
+  const c = config();
+  const back = whatsAppLink({ riftNumber: c.whatsappNumber, simUrl: c.waSimUrl });
+
+  if (connected.length > 0) {
+    return (
+      <Screen
+        actions={
+          <a href={back} className={buttonClass.primary}>
+            <MessageCircle aria-hidden className="size-5" />
+            Back to WhatsApp
+          </a>
+        }
+      >
+        <span
+          aria-hidden
+          className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
+        >
+          <Check className="size-6" strokeWidth={2.5} />
+        </span>
+        <Title>You&rsquo;re reconnected</Title>
+        <Lead>Rift has messaged you on WhatsApp and is answering anything you sent meanwhile.</Lead>
+      </Screen>
+    );
+  }
+
+  const ineligible = typeof sp["ineligible"] === "string" ? sp["ineligible"] : null;
+  return (
+    <Screen>
+      <Title>Reconnect your AI</Title>
+      <Lead>Rift was signed out of your AI account. Sign in again to carry on.</Lead>
+      {ineligible && (
+        <Notice role="alert" className="mt-6">
+          That account is on a free plan. Rift needs a paid Claude or ChatGPT plan.
+        </Notice>
+      )}
+      <Group className="mt-8">
+        {PROVIDERS.map((p) => (
+          <section key={p.id} aria-labelledby={`card-${p.id}`} className="p-4">
+            <ReconnectRow
+              token={token}
+              provider={p.id}
+              start={reconnectStart.bind(null, token)}
+              submitCode={reconnectCode.bind(null, token)}
+              status={reconnectStatus.bind(null, token)}
+            >
+              <LogoTile>
+                <Image src={p.logo[0]} alt="" width={p.logo[1]} height={p.logo[2]} />
+              </LogoTile>
+              <div className="min-w-0 flex-1">
+                <h2 id={`card-${p.id}`}>
+                  <span className="block text-base leading-snug font-medium">{p.product}</span>{" "}
+                  <span className="block text-[14px] leading-snug text-muted">by {p.company}</span>
+                </h2>
+              </div>
+            </ReconnectRow>
+          </section>
+        ))}
+      </Group>
+    </Screen>
+  );
+}

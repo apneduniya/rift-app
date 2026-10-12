@@ -50,3 +50,16 @@ export function verifyConnectLink(
   if (now > exp + graceMs) return null;
   return { userId, app, conversationId, exp };
 }
+
+/**
+ * The link to send: `<base>/c/<token>`. `app` is a catalog app id, or "plan" to reconnect the
+ * person's AI plan (Claude or ChatGPT).
+ */
+export function connectLinkUrl(
+  baseUrl: string,
+  key: string,
+  claims: Omit<ConnectLinkClaims, "exp">,
+  now: number,
+): string {
+  return `${baseUrl.replace(/\/$/, "")}/c/${signConnectLink({ ...claims, exp: now + CONNECT_LINK_TTL_MS }, key)}`;
+}
