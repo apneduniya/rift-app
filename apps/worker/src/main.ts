@@ -20,6 +20,8 @@ configureWorker({
   workspaceRoot: required("BOX_WORKSPACE_ROOT"),
   ...(devProvider === "claude" || devProvider === "codex" ? { devProvider } : {}),
   maxTurns: 12,
+  // Sonnet for chat turns for now (Adarsh, 2026-10-12): faster replies than the plan's default Opus.
+  model: process.env["WORKER_CLAUDE_MODEL"] ?? "sonnet",
   wallClockMs: 3 * 60_000,
 });
 configureReminders(db);

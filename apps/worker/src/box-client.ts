@@ -18,6 +18,7 @@ export interface BoxTurnRequest {
   allowedTools: string[];
   maxTurns: number;
   wallClockMs: number;
+  model?: string;
 }
 
 /** What the worker keeps from a turn's event stream: never the content, only the outcome. */

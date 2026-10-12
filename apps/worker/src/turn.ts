@@ -19,6 +19,8 @@ export interface WorkerConfig {
   devProvider?: "claude" | "codex";
   maxTurns: number;
   wallClockMs: number;
+  /** Model alias passed to the CLI, e.g. "sonnet". Unset = the plan's default. */
+  model?: string;
 }
 
 let config: WorkerConfig | undefined;
@@ -211,6 +213,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
     allowedTools: MCP_TOOLS,
     maxTurns: c.maxTurns,
     wallClockMs: c.wallClockMs,
+    ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
   });
 }
 
