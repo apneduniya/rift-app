@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { planLabel } from "@/lib/box";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
-import { simPersonName, whatsAppLink } from "@/lib/onboarding";
+import { describeSignIn, simPersonName, whatsAppLink } from "@/lib/onboarding";
 import { buttonClass, Footer, Lead, Loading, Screen, Title } from "../../_components/ui";
 import { SignOut } from "../_components/signout";
 
@@ -66,6 +66,12 @@ async function Done() {
       </div>
       <p className="mt-5 text-[15px] text-muted">
         Want to change what Rift can see? Just ask it in chat, or come back here.
+      </p>
+      <p className="mt-3 text-[15px] text-muted">
+        {describeSignIn(p.signInMethods)}{" "}
+        <a className="font-medium text-brand underline underline-offset-4" href="/account">
+          Your account
+        </a>
       </p>
       <Footer />
     </Screen>

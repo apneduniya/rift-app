@@ -30,6 +30,12 @@ export const users = app
       locale: text("locale").notNull().default("en"),
       status: userStatus("status").notNull().default("onboarding"),
       onboardingStep: onboardingStep("onboarding_step").default("plan"),
+      /** Last sign-in or setup step while onboarding; setup reminder emails count from here. */
+      onboardingActivityAt: timestamp("onboarding_activity_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      /** "Stop reminders" (one-click unsubscribe from setup reminder emails). */
+      setupRemindersOffAt: timestamp("setup_reminders_off_at", { withTimezone: true }),
       ...timestamps,
     },
     () => [

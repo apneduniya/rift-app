@@ -1,27 +1,39 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { config } from "./config";
 import { db } from "./db";
-import { EMAIL_COOKIE, SIGNUP_COOKIE, sessionCookieName } from "./names";
 import {
+  cookieName,
+  EMAIL_COOKIE,
+  GOOGLE_PENDING_COOKIE,
+  SIGNUP_COOKIE,
+  sessionCookieName,
+} from "./names";
+import {
+  createSession,
   getProgress,
   pathFor,
   type Progress,
+  revokeSession,
   SESSION_TTL_SECONDS,
   sessionUser,
   type Step,
 } from "./onboarding";
+import { clientIp } from "./request";
 import { seal, unseal } from "./seal";
 
 /**
  * Data Access Layer (ADR-0011): the only place pages, Server Actions and Route Handlers learn who
- * is signed in. The session is re-validated against the database on every call; `proxy.ts` only
- * does an optimistic cookie check.
+ * is signed in. The session is re-validated against the database on every call (absolute expiry,
+ * idle timeout, revocation); `proxy.ts` only does an optimistic cookie check.
  */
 export async function currentUserId(): Promise<string | null> {
-  const jar = await cookies();
-  return sessionUser(db(), jar.get(sessionCookieName(config().secureCookies))?.value);
+  return sessionUser(db(), await currentSessionToken());
+}
+
+async function currentSessionToken(): Promise<string | undefined> {
+  return (await cookies()).get(sessionCookieName(config().secureCookies))?.value;
 }
 
 /** The signed-in person's progress, or a redirect to sign-in. */
@@ -41,15 +53,31 @@ export async function requireStep(...allowed: Array<Step | "done">): Promise<Pro
   return p;
 }
 
-export async function setSessionCookie(token: string): Promise<void> {
+/**
+ * Signs the person in: any session the browser already had is revoked and a new token is issued
+ * (no session fixation), and the short-lived sign-up cookies are cleared.
+ */
+export async function startSession(userId: string): Promise<void> {
+  const previous = await currentSessionToken();
+  if (previous) await revokeSession(db(), previous);
+  const token = await createSession(db(), userId);
   const c = config();
-  (await cookies()).set(sessionCookieName(c.secureCookies), token, {
+  const jar = await cookies();
+  jar.set(sessionCookieName(c.secureCookies), token, {
     httpOnly: true,
     secure: c.secureCookies,
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
   });
+  await clearSignupCookies();
+}
+
+/** Signs out here, or everywhere (every session of this user is revoked server-side). */
+export async function endSession(scope: "this" | "everywhere"): Promise<void> {
+  const token = await currentSessionToken();
+  if (token) await revokeSession(db(), token, scope);
+  await clearSessionCookie();
 }
 
 export async function clearSessionCookie(): Promise<void> {
@@ -62,10 +90,7 @@ export async function setSignupName(name: string): Promise<void> {
 }
 
 export async function getSignupName(): Promise<string | null> {
-  const v = unseal<{ name?: unknown }>(
-    (await cookies()).get(SIGNUP_COOKIE)?.value,
-    config().cookieKey,
-  );
+  const v = await getSealed<{ name?: unknown }>(SIGNUP_COOKIE);
   return typeof v?.name === "string" ? v.name : null;
 }
 
@@ -75,26 +100,54 @@ export async function setPendingEmail(email: string): Promise<void> {
 }
 
 export async function getPendingEmail(): Promise<string | null> {
-  const v = unseal<{ email?: unknown }>(
-    (await cookies()).get(EMAIL_COOKIE)?.value,
-    config().cookieKey,
-  );
+  const v = await getSealed<{ email?: unknown }>(EMAIL_COOKIE);
   return typeof v?.email === "string" ? v.email : null;
+}
+
+/**
+ * A Google sign-in whose address Google does not vouch for, waiting for that address to be
+ * confirmed with an email code before it can create or join an account (signed, 15 minutes).
+ */
+export interface PendingGoogle {
+  subject: string;
+  email: string;
+  name: string | null;
+}
+
+export async function setPendingGoogle(p: PendingGoogle): Promise<void> {
+  await setSealed(GOOGLE_PENDING_COOKIE, { ...p }, 900);
+}
+
+export async function getPendingGoogle(): Promise<PendingGoogle | null> {
+  const v = await getSealed<Partial<PendingGoogle>>(GOOGLE_PENDING_COOKIE);
+  if (typeof v?.subject !== "string" || typeof v.email !== "string") return null;
+  return { subject: v.subject, email: v.email, name: typeof v.name === "string" ? v.name : null };
 }
 
 export async function clearSignupCookies(): Promise<void> {
   const jar = await cookies();
-  jar.delete(SIGNUP_COOKIE);
-  jar.delete(EMAIL_COOKIE);
+  const secure = config().secureCookies;
+  for (const base of [SIGNUP_COOKIE, EMAIL_COOKIE, GOOGLE_PENDING_COOKIE])
+    jar.delete(cookieName(base, secure));
 }
 
-async function setSealed(name: string, value: object, ttl: number): Promise<void> {
+/** This request's client IP as seen through the trusted proxy (rate limits only). */
+export async function requestIp(): Promise<string> {
+  return clientIp(await headers(), config().trustedIpHeader);
+}
+
+async function setSealed(base: string, value: object, ttl: number): Promise<void> {
   const c = config();
-  (await cookies()).set(name, seal(value, c.cookieKey, ttl), {
+  (await cookies()).set(cookieName(base, c.secureCookies), seal(value, c.cookieKey, ttl), {
     httpOnly: true,
     secure: c.secureCookies,
     sameSite: "lax",
     path: "/",
     maxAge: ttl,
   });
+}
+
+async function getSealed<T>(base: string): Promise<T | null> {
+  const c = config();
+  return unseal<T>((await cookies()).get(cookieName(base, c.secureCookies))?.value, c.cookieKey);
 }

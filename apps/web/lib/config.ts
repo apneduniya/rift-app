@@ -29,6 +29,18 @@ const Env = z.object({
   BOX_AGENT_TOKEN: z.string().optional(),
   RIFT_WHATSAPP_NUMBER: z.string().default("+99900000000"),
   RIFT_WA_SIM_URL: z.string().url().optional(),
+  /** Email (Resend, decided 2026-10-12). Without a key: dev outbox outside production. */
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().min(3).default("Rift <hello@rift.example.com>"),
+  /** Signing secret of the Resend webhook (bounces and complaints), `whsec_…`. */
+  RESEND_WEBHOOK_SECRET: z.string().optional(),
+  /** Development: also write outgoing email to this directory. */
+  EMAIL_DEV_OUTBOX_DIR: z.string().optional(),
+  /**
+   * The header the edge proxy sets to the client's IP (e.g. `cf-connecting-ip` behind Cloudflare).
+   * Unset: the last `x-forwarded-for` hop. Used only for rate limits, as a keyed hash.
+   */
+  TRUSTED_IP_HEADER: z.string().optional(),
   NODE_ENV: z.string().optional(),
 });
 
@@ -47,17 +59,30 @@ export interface Config {
   box: { url: string; token: string } | null;
   whatsappNumber: string;
   waSimUrl: string | null;
+  email: {
+    resendApiKey: string | null;
+    from: string;
+    webhookSecret: string | null;
+    devOutboxDir: string | null;
+  };
+  /** Deployed production (`RIFT_ENV=production`): every development shortcut is off. */
+  production: boolean;
+  trustedIpHeader: string | null;
 }
 
 export function parseConfig(source: Record<string, string | undefined>): Config {
   const env = Env.parse(source);
-  const production = env.NODE_ENV === "production";
+  // `next start` sets NODE_ENV=production locally too, so deployed production is RIFT_ENV.
+  // Development shortcuts (fake Google, on-screen email codes) are refused there whatever the
+  // flags say: either would let anyone sign in as anyone.
+  const deployed = env.RIFT_ENV === "production";
+  const production = env.NODE_ENV === "production" || deployed;
   const google =
     env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
       : null;
   // Fake Google only when asked for, or in development without a Google client.
-  const fakeGoogle = env.RIFT_DEV_FAKE_GOOGLE === "1" || (!google && !production);
+  const fakeGoogle = !deployed && (env.RIFT_DEV_FAKE_GOOGLE === "1" || (!google && !production));
   const digits = env.RIFT_WHATSAPP_NUMBER.replace(/\D/g, "");
   if (digits.length < 8) throw new Error("RIFT_WHATSAPP_NUMBER must be a full number");
   return {
@@ -68,9 +93,11 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     secureCookies: env.PUBLIC_URL.startsWith("https://"),
     google,
     fakeGoogle,
-    fakePlan: env.RIFT_DEV_FAKE_PLAN === "1",
+    fakePlan: !deployed && env.RIFT_DEV_FAKE_PLAN === "1",
     devEmailCodes:
-      env.RIFT_DEV_EMAIL_CODES === "1" || (!production && env.RIFT_DEV_EMAIL_CODES !== "0"),
+      !deployed &&
+      !env.RESEND_API_KEY &&
+      (env.RIFT_DEV_EMAIL_CODES === "1" || (!production && env.RIFT_DEV_EMAIL_CODES !== "0")),
     composio: env.COMPOSIO_API_KEY
       ? {
           apiKey: env.COMPOSIO_API_KEY,
@@ -78,13 +105,22 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
           allowManaged: env.RIFT_ENV !== "production",
         }
       : null,
-    fakeApps: env.RIFT_DEV_FAKE_APPS === "1" || (!env.COMPOSIO_API_KEY && !production),
+    fakeApps:
+      !deployed && (env.RIFT_DEV_FAKE_APPS === "1" || (!env.COMPOSIO_API_KEY && !production)),
     box:
       env.BOX_AGENT_URL && env.BOX_AGENT_TOKEN
         ? { url: env.BOX_AGENT_URL.replace(/\/$/, ""), token: env.BOX_AGENT_TOKEN }
         : null,
     whatsappNumber: `+${digits}`,
     waSimUrl: env.RIFT_WA_SIM_URL?.replace(/\/$/, "") ?? null,
+    email: {
+      resendApiKey: env.RESEND_API_KEY || null,
+      from: env.EMAIL_FROM,
+      webhookSecret: env.RESEND_WEBHOOK_SECRET || null,
+      devOutboxDir: deployed ? null : (env.EMAIL_DEV_OUTBOX_DIR ?? null),
+    },
+    production: deployed,
+    trustedIpHeader: env.TRUSTED_IP_HEADER?.toLowerCase() || null,
   };
 }
 

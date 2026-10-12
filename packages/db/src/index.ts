@@ -6,7 +6,9 @@ export { finishApproval, settleApproval, useGrant } from "./permissions.js";
 export {
   checkInvite,
   claimInvite,
+  deleteMyAccount,
   ensureMyHousehold,
+  hitRateLimit,
   holdInvite,
   issueEmailCode,
   issueLinkCode,
@@ -15,6 +17,9 @@ export {
   resolveAuthIdentity,
   resolveIdentity,
   resolveWebSession,
+  signInIdentity,
+  type SignInOutcome,
+  touchWebSession,
 } from "./identity.js";
 export * as schema from "./schema/index.js";
 export {

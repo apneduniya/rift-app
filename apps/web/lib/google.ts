@@ -1,4 +1,4 @@
-import { pkceChallenge, randomToken } from "./seal";
+import { pkceChallenge, randomToken, safeEqual } from "./seal";
 
 /**
  * "Continue with Google" — sign-in only (Adarsh, 2026-10-12): authorization code + PKCE, scopes
@@ -45,17 +45,36 @@ export function fakeAuthorizeUrl(publicUrl: string, oauth: OAuthState): string {
   return `${publicUrl}/dev/google?${new URLSearchParams({ state: oauth.state }).toString()}`;
 }
 
-/** Who signed in. Nothing else from Google is kept. */
+/**
+ * Who signed in. Nothing else from Google is kept. `emailVerified` is true only where Google is
+ * authoritative for the address — `email_verified` and either a Gmail address or a Workspace
+ * account (`hd`) — so it can link accounts. Other addresses may have been verified once, at
+ * account creation, and changed hands since (Google's ID token guidance); they are confirmed
+ * with an email code before they can link.
+ */
 export interface GoogleProfile {
   subject: string;
   email: string;
+  emailVerified: boolean;
   name: string | null;
+}
+
+export function googleAuthoritative(claims: {
+  email: string;
+  email_verified?: unknown;
+  hd?: unknown;
+}): boolean {
+  if (claims.email_verified !== true) return false;
+  const email = claims.email.trim().toLowerCase();
+  return email.endsWith("@gmail.com") || (typeof claims.hd === "string" && claims.hd.length > 0);
 }
 
 interface FakeProfile {
   sub: string;
   email: string;
   name: string;
+  /** Development: pretend Google does not vouch for the address. */
+  unverified?: boolean;
 }
 
 export function encodeFakeCode(profile: FakeProfile): string {
@@ -71,6 +90,8 @@ export function decodeFakeCode(code: string): GoogleProfile | null {
     return {
       subject: p.sub,
       email: p.email,
+      // The fake Google plays a Workspace domain for example.com unless told otherwise.
+      emailVerified: p.unverified !== true,
       name: typeof p.name === "string" && p.name ? p.name : null,
     };
   } catch {
@@ -117,14 +138,20 @@ export async function exchangeGoogleCode(input: {
   if (claims.iss !== "https://accounts.google.com" && claims.iss !== "accounts.google.com")
     throw new GoogleError("bad issuer");
   if (claims.aud !== input.clientId) throw new GoogleError("bad audience");
+  if (claims.azp !== undefined && claims.azp !== input.clientId) throw new GoogleError("bad azp");
   if (typeof claims.exp !== "number" || claims.exp < now) throw new GoogleError("expired");
-  if (claims.nonce !== input.nonce) throw new GoogleError("bad nonce");
+  if (typeof claims.nonce !== "string" || !safeEqual(claims.nonce, input.nonce))
+    throw new GoogleError("bad nonce");
   if (typeof claims.sub !== "string" || typeof claims.email !== "string")
     throw new GoogleError("missing claims");
-  if (claims.email_verified !== true) throw new GoogleError("email not verified");
   return {
     subject: claims.sub,
     email: claims.email,
+    emailVerified: googleAuthoritative({
+      email: claims.email,
+      email_verified: claims.email_verified,
+      hd: claims.hd,
+    }),
     name: typeof claims.name === "string" ? claims.name : null,
   };
 }

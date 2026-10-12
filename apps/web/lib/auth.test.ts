@@ -7,10 +7,12 @@ import {
   decodeFakeCode,
   encodeFakeCode,
   exchangeGoogleCode,
+  googleAuthoritative,
   googleAuthorizeUrl,
   newOAuthState,
 } from "./google";
-import { pkceChallenge, seal, unseal } from "./seal";
+import { clientIp, sameOrigin } from "./request";
+import { pkceChallenge, safeEqual, seal, unseal } from "./seal";
 
 const KEY = "test-only-cookie-key-0123456789abcdef";
 
@@ -62,6 +64,7 @@ describe("Continue with Google (sign-in only)", () => {
       sub: "1234",
       email: "maya@example.com",
       email_verified: true,
+      hd: "example.com",
       name: "Maya Tan",
     };
     const input = {
@@ -74,16 +77,59 @@ describe("Continue with Google (sign-in only)", () => {
       now: 1_900_000_000_000,
     };
     const ok = await exchangeGoogleCode({ ...input, fetch: fetchWith(good) });
-    expect(ok).toEqual({ subject: "1234", email: "maya@example.com", name: "Maya Tan" });
+    expect(ok).toEqual({
+      subject: "1234",
+      email: "maya@example.com",
+      emailVerified: true,
+      name: "Maya Tan",
+    });
     for (const bad of [
       { ...good, aud: "other" },
+      { ...good, azp: "someone-else" },
       { ...good, iss: "https://evil.example.com" },
       { ...good, nonce: "n2" },
+      { ...good, nonce: undefined },
       { ...good, exp: 1 },
-      { ...good, email_verified: false },
     ]) {
       await expect(exchangeGoogleCode({ ...input, fetch: fetchWith(bad) })).rejects.toThrow();
     }
+  });
+
+  it("lets an unverified address sign in, but never vouches for it", async () => {
+    const claims = {
+      iss: "https://accounts.google.com",
+      aud: "client-1",
+      exp: 2_000_000_000,
+      nonce: "n1",
+      sub: "1234",
+      email: "maya@example.com",
+      email_verified: false,
+      hd: "example.com",
+    };
+    const p = await exchangeGoogleCode({
+      code: "c",
+      verifier: "v",
+      nonce: "n1",
+      clientId: "client-1",
+      clientSecret: "s",
+      redirectUri: "https://app.example.com/cb",
+      now: 1_900_000_000_000,
+      fetch: fetchWith(claims),
+    });
+    expect(p.emailVerified).toBe(false);
+  });
+
+  it("trusts an address only where Google is authoritative: verified Gmail or Workspace", () => {
+    expect(googleAuthoritative({ email: "Maya@Gmail.com", email_verified: true })).toBe(true);
+    expect(
+      googleAuthoritative({ email: "maya@work.example", email_verified: true, hd: "work.example" }),
+    ).toBe(true);
+    // A Google account made with someone's Outlook address: verified once, maybe not theirs now.
+    expect(googleAuthoritative({ email: "maya@outlook.example", email_verified: true })).toBe(
+      false,
+    );
+    expect(googleAuthoritative({ email: "maya@gmail.com", email_verified: false })).toBe(false);
+    expect(googleAuthoritative({ email: "maya@gmail.com", email_verified: "true" })).toBe(false);
   });
 
   it("fake codes carry fictional people only", () => {
@@ -91,8 +137,14 @@ describe("Continue with Google (sign-in only)", () => {
     expect(decodeFakeCode(code)).toEqual({
       subject: "fake-1",
       email: "maya.tan@example.com",
+      emailVerified: true,
       name: "Maya Tan",
     });
+    expect(
+      decodeFakeCode(
+        encodeFakeCode({ sub: "f", email: "x@example.com", name: "X", unverified: true }),
+      )?.emailVerified,
+    ).toBe(false);
     expect(
       decodeFakeCode(encodeFakeCode({ sub: "x", email: "a@gmail.com", name: "A" })),
     ).toBeNull();
@@ -196,6 +248,35 @@ describe("configuration", () => {
     );
   });
 
+  it("refuses every development shortcut in deployed production, whatever the flags say", () => {
+    const prod = parseConfig({
+      ...base,
+      RIFT_ENV: "production",
+      NODE_ENV: "production",
+      RIFT_DEV_FAKE_GOOGLE: "1",
+      RIFT_DEV_EMAIL_CODES: "1",
+      RIFT_DEV_FAKE_PLAN: "1",
+      RIFT_DEV_FAKE_APPS: "1",
+      EMAIL_DEV_OUTBOX_DIR: "/tmp/outbox",
+    });
+    expect(prod).toMatchObject({
+      fakeGoogle: false,
+      devEmailCodes: false,
+      fakePlan: false,
+      fakeApps: false,
+      production: true,
+    });
+    expect(prod.email.devOutboxDir).toBeNull();
+    // `next start` locally (NODE_ENV=production, no RIFT_ENV) keeps explicit dev flags.
+    expect(
+      parseConfig({ ...base, NODE_ENV: "production", RIFT_DEV_EMAIL_CODES: "1" }).devEmailCodes,
+    ).toBe(true);
+    // With a Resend key, codes are emailed, never shown.
+    expect(
+      parseConfig({ ...base, RIFT_DEV_EMAIL_CODES: "1", RESEND_API_KEY: "re_x" }).devEmailCodes,
+    ).toBe(false);
+  });
+
   it("refuses short keys", () => {
     expect(() => parseConfig({ ...base, CODE_HASH_KEY: "short" })).toThrow();
   });
@@ -230,5 +311,34 @@ describe("app connections (ADR-0019)", () => {
     const r = await new FakeConnector().start("user-1", "gmail");
     expect(r).toMatchObject({ kind: "connected" });
     expect(r.externalAccountId).toMatch(/^fake_gmail_/);
+  });
+});
+
+const h = (init: Record<string, string>) => new Headers(init);
+
+describe("request checks", () => {
+  it("accept only same-origin POSTs (CSRF)", () => {
+    const url = "https://app.example.com";
+    expect(sameOrigin(h({ origin: "https://app.example.com" }), url)).toBe(true);
+    expect(sameOrigin(h({ origin: "https://evil.example.com" }), url)).toBe(false);
+    expect(sameOrigin(h({ origin: "null" }), url)).toBe(false);
+    expect(sameOrigin(h({ "sec-fetch-site": "same-origin" }), url)).toBe(true);
+    expect(sameOrigin(h({ "sec-fetch-site": "cross-site" }), url)).toBe(false);
+    expect(sameOrigin(h({}), url)).toBe(false);
+  });
+
+  it("take the client IP from the trusted header, else the last proxy hop", () => {
+    expect(clientIp(h({ "cf-connecting-ip": "203.0.113.7" }), "cf-connecting-ip")).toBe(
+      "203.0.113.7",
+    );
+    // A client can prepend anything to x-forwarded-for; the proxy appends the real address.
+    expect(clientIp(h({ "x-forwarded-for": "1.2.3.4, 203.0.113.9" }), null)).toBe("203.0.113.9");
+    expect(clientIp(h({}), null)).toBe("unknown");
+  });
+
+  it("compare OAuth state in constant time", () => {
+    expect(safeEqual("abc", "abc")).toBe(true);
+    expect(safeEqual("abc", "abd")).toBe(false);
+    expect(safeEqual("abc", "abcd")).toBe(false);
   });
 });

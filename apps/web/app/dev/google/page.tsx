@@ -93,6 +93,10 @@ async function FakeGoogle({
                 className="mt-1 block min-h-11 w-full rounded-lg border border-[#c4c7c5] px-3 text-base"
               />
             </label>
+            <label className="flex items-center gap-2 text-sm text-[#444746]">
+              <input type="checkbox" name="unverified" value="1" />
+              Google doesn&rsquo;t vouch for this email (not Gmail or Workspace)
+            </label>
             <div className="flex justify-between pt-2">
               <button
                 name="decision"

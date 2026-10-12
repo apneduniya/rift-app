@@ -5,7 +5,7 @@ import { config } from "@/lib/config";
 import { APPS_CALLBACK_PATH, connector } from "@/lib/connector";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { APPS_COOKIE } from "@/lib/names";
+import { APPS_COOKIE, cookieName } from "@/lib/names";
 import { recordAppConnection } from "@/lib/onboarding";
 import { seal } from "@/lib/seal";
 
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return back();
   }
   jar.set(
-    APPS_COOKIE,
+    cookieName(APPS_COOKIE, c.secureCookies, true),
     seal({ app: app.id, account: started.externalAccountId }, c.cookieKey, 900),
     { httpOnly: true, secure: c.secureCookies, sameSite: "lax", path: "/api/apps", maxAge: 900 },
   );

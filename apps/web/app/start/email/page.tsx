@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { Footer, Screen } from "../../_components/ui";
+import { Suspense } from "react";
+import { getPendingGoogle } from "@/lib/dal";
+import { Footer, Loading, Screen } from "../../_components/ui";
 import { EmailForm } from "./email-form";
 
 export const metadata: Metadata = { title: "Use email" };
@@ -8,8 +10,16 @@ export const metadata: Metadata = { title: "Use email" };
 export default function EmailPage() {
   return (
     <Screen step={1}>
-      <EmailForm />
+      <Suspense fallback={<Loading />}>
+        <Email />
+      </Suspense>
       <Footer />
     </Screen>
   );
+}
+
+/** After a Google sign-in whose address Google doesn't vouch for: confirm it with a code first. */
+async function Email() {
+  const google = await getPendingGoogle();
+  return <EmailForm confirmEmail={google?.email ?? null} />;
 }

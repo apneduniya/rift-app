@@ -1,16 +1,17 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
-import { clearSessionCookie } from "@/lib/dal";
-import { db } from "@/lib/db";
-import { sessionCookieName } from "@/lib/names";
-import { revokeSession } from "@/lib/onboarding";
+import { endSession } from "@/lib/dal";
+import { sameOrigin } from "@/lib/request";
 
-/** Sign out: the session is revoked server-side, then the cookie is cleared (ADR-0011). */
-export async function POST(): Promise<NextResponse> {
+/**
+ * Sign out (ADR-0011): the session is revoked server-side, then the cookie is cleared. With
+ * `scope=everywhere`, every session of this account is revoked. Same-origin POSTs only (CSRF).
+ */
+export async function POST(request: Request): Promise<NextResponse> {
   const c = config();
-  const token = (await cookies()).get(sessionCookieName(c.secureCookies))?.value;
-  if (token) await revokeSession(db(), token);
-  await clearSessionCookie();
+  if (!sameOrigin(request.headers, c.publicUrl))
+    return new NextResponse("Forbidden", { status: 403 });
+  const form = await request.formData().catch(() => null);
+  await endSession(form?.get("scope") === "everywhere" ? "everywhere" : "this");
   return NextResponse.redirect(new URL("/", c.publicUrl), { status: 303 });
 }

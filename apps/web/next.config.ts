@@ -1,5 +1,27 @@
 import type { NextConfig } from "next";
 
+const dev = process.env["NODE_ENV"] === "development";
+
+/**
+ * Content Security Policy. Not nonce-based: nonces need every page rendered per request, which
+ * Cache Components' static shells and Partial Prefetching (ADR-0011) cannot do, so inline scripts
+ * Next.js emits are allowed with 'unsafe-inline'. Everything else is locked to this origin: no
+ * third-party scripts, no plugins, no framing, forms post only here. `style-src 'unsafe-inline'`
+ * is needed for React `style` attributes. 'unsafe-eval' and ws: only in `next dev`.
+ */
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  `connect-src 'self'${dev ? " ws:" : ""}`,
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 /** ADR-0011: App Router, Cache Components with Partial Prefetching, self-hosted standalone. */
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -13,9 +35,19 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
+          { key: "Content-Security-Policy", value: csp },
+          // Ignored by browsers over plain HTTP (local development), so always sent.
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
+          // allow-popups: step 2 opens the provider's sign-in page in a tab it then points there.
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+          {
+            key: "Permissions-Policy",
+            value:
+              "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+          },
         ],
       },
     ];

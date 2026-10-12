@@ -16,6 +16,7 @@ import {
   redeemLinkCode,
   resolveAuthIdentity,
   resolveWebSession,
+  signInIdentity,
 } from "./identity.js";
 import { aiPlans, authIdentities, users, webSessions } from "./schema/index.js";
 import { HASH_KEY, pgErrorOf, seed, seedUser } from "./test/fixtures.js";
@@ -40,38 +41,40 @@ async function adminRow<T>(text: string, values: unknown[]): Promise<T | undefin
 
 describe("Google sign-in identities (ADR-0011)", () => {
   it("resolve a subject to its user before any session exists, and nothing else", async () => {
-    const priya = await seedUser(adminUrl, "Priya");
     const subject = `google-${uuidv7()}`;
-    await withUser(db, priya, (tx) =>
-      tx.insert(authIdentities).values({
-        id: uuidv7(),
-        userId: priya,
+    const signedIn = await withSystem(db, (tx) =>
+      signInIdentity(tx, {
         provider: "google",
         subject,
-        email: "priya@example.com",
+        email: `priya.${uuidv7()}@gmail.com`,
+        emailVerified: true,
+        newUserId: uuidv7(),
+        identityId: uuidv7(),
+        displayName: "Priya",
       }),
     );
-    expect(await withSystem(db, (tx) => resolveAuthIdentity(tx, "google", subject))).toBe(priya);
+    expect(await withSystem(db, (tx) => resolveAuthIdentity(tx, "google", subject))).toBe(
+      signedIn?.userId,
+    );
     expect(await withSystem(db, (tx) => resolveAuthIdentity(tx, "google", "nobody"))).toBeNull();
     expect(await withSystem(db, (tx) => tx.select().from(authIdentities))).toEqual([]);
   });
 
-  it("cannot be created for someone else", async () => {
+  it("cannot be created directly by the app role, for anyone", async () => {
     const priya = await seedUser(adminUrl, "Priya");
-    const arjun = await seedUser(adminUrl, "Arjun");
     expect(
       await pgErrorOf(
         withUser(db, priya, (tx) =>
           tx.insert(authIdentities).values({
             id: uuidv7(),
-            userId: arjun,
+            userId: priya,
             provider: "google",
             subject: `google-${uuidv7()}`,
-            email: "arjun@example.com",
+            email: "priya@example.com",
           }),
         ),
       ),
-    ).toMatch(/row-level security/);
+    ).toMatch(/permission denied/);
   });
 });
 

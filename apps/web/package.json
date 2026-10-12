@@ -15,6 +15,7 @@
     "@composio/core": "^0.22.0",
     "@rift/core": "workspace:*",
     "@rift/db": "workspace:*",
+    "@rift/email": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "next": "16.4.0",
     "qrcode": "^1.5.4",

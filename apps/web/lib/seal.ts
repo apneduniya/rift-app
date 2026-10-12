@@ -48,3 +48,10 @@ export function sha256(value: string): string {
 export function pkceChallenge(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
+
+/** Constant-time string comparison (OAuth state and nonce). */
+export function safeEqual(a: string, b: string): boolean {
+  const x = createHash("sha256").update(a).digest();
+  const y = createHash("sha256").update(b).digest();
+  return timingSafeEqual(x, y) && a === b;
+}

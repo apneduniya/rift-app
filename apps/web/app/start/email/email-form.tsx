@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { buttonClass, inputClass, Lead, Title } from "../../_components/ui";
 import { type EmailState, emailStep } from "../actions";
 
-export function EmailForm() {
+export function EmailForm({ confirmEmail = null }: { confirmEmail?: string | null }) {
   const [state, action, pending] = useActionState<EmailState, FormData>(emailStep, {
     phase: "email",
     error: null,
@@ -64,6 +64,11 @@ export function EmailForm() {
     <form action={action} className="flex flex-1 flex-col" key="email">
       <Title>Use your email</Title>
       <Lead>We&rsquo;ll email you a code. No password needed.</Lead>
+      {confirmEmail && (
+        <p role="status" className="mt-5 rounded-2xl bg-warn-bg p-4 text-base">
+          Please confirm this email with a code to finish signing in with Google.
+        </p>
+      )}
       <label htmlFor="email" className="mt-7 block text-base font-medium">
         Email address
       </label>
@@ -73,6 +78,7 @@ export function EmailForm() {
         type="email"
         inputMode="email"
         autoComplete="email"
+        defaultValue={confirmEmail ?? undefined}
         required
         className={`${inputClass} mt-1.5`}
         aria-describedby="email-error"

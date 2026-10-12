@@ -37,7 +37,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       return new NextResponse("Use a name and an @example.com email", { status: 400 });
     back.set(
       "code",
-      encodeFakeCode({ sub: fakeSubject(a.data.email), email: a.data.email, name: a.data.name }),
+      encodeFakeCode({
+        sub: fakeSubject(a.data.email),
+        email: a.data.email,
+        name: a.data.name,
+        ...(form.get("unverified") === "1" ? { unverified: true } : {}),
+      }),
     );
   }
   return NextResponse.redirect(new URL(`${CALLBACK_PATH}?${back.toString()}`, c.publicUrl), 303);

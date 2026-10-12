@@ -183,6 +183,20 @@
       "when": 1791794457312,
       "tag": "0025_rename_snapshot_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1791797098779,
+      "tag": "0026_account_linking",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1791797135870,
+      "tag": "0027_account_linking_security",
+      "breakpoints": true
     }
   ]
 }

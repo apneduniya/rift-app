@@ -108,3 +108,61 @@ export async function redeemEmailCode(
   );
   return firstValue<boolean>(r.rows, "ok") === true;
 }
+
+export type SignInOutcome = "existing" | "linked" | "created";
+
+/**
+ * Sign-in with account linking (`app_private.sign_in_identity`): a known identity signs in; a
+ * new identity whose verified address a user already owns is attached to that user; otherwise a
+ * new account is created. `emailVerified` must be true only for an address proven by an email
+ * code or one Google is authoritative for. Null for a deleted account.
+ */
+export async function signInIdentity(
+  tx: Tx,
+  input: {
+    provider: "google" | "email";
+    subject: string;
+    email: string;
+    emailVerified: boolean;
+    newUserId: string;
+    identityId: string;
+    displayName: string | null;
+  },
+): Promise<{ userId: string; outcome: SignInOutcome } | null> {
+  const r = await tx.execute(
+    sql`select * from app_private.sign_in_identity(${input.provider}::app.auth_provider, ${input.subject}, ${input.email}, ${input.emailVerified}, ${input.newUserId}::uuid, ${input.identityId}::uuid, ${input.displayName ?? ""})`,
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return { userId: row["user_id"] as string, outcome: row["outcome"] as SignInOutcome };
+}
+
+/** Session token hash → user id, enforcing expiry, revocation and the idle timeout; records activity. */
+export async function touchWebSession(
+  tx: Tx,
+  tokenHash: string,
+  idleSeconds: number,
+): Promise<string | null> {
+  const r = await tx.execute(
+    sql`select app_private.touch_web_session(${tokenHash}, make_interval(secs => ${idleSeconds})) as user_id`,
+  );
+  return firstValue<string>(r.rows, "user_id");
+}
+
+/** Counts one hit against a rate-limit bucket (pass a keyed hash); false once over `max` in the window. */
+export async function hitRateLimit(
+  tx: Tx,
+  bucket: string,
+  windowSeconds: number,
+  max: number,
+): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.hit_rate_limit(${bucket}, make_interval(secs => ${windowSeconds}), ${max}) as ok`,
+  );
+  return firstValue<boolean>(r.rows, "ok") === true;
+}
+
+/** Marks the current user's account deleted and removes every way into it (call inside `withUser`). */
+export async function deleteMyAccount(tx: Tx): Promise<void> {
+  await tx.execute(sql`select app_private.delete_my_account()`);
+}

@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
 import { CALLBACK_PATH, fakeAuthorizeUrl, googleAuthorizeUrl, newOAuthState } from "@/lib/google";
-import { OAUTH_COOKIE } from "@/lib/names";
+import { cookieName, OAUTH_COOKIE } from "@/lib/names";
 import { seal } from "@/lib/seal";
 
 /**
@@ -17,7 +17,7 @@ export async function GET(): Promise<NextResponse> {
     return new NextResponse("Google sign-in is not configured", { status: 503 });
   }
   const oauth = newOAuthState();
-  jar.set(OAUTH_COOKIE, seal(oauth, c.cookieKey, 600), {
+  jar.set(cookieName(OAUTH_COOKIE, c.secureCookies, true), seal(oauth, c.cookieKey, 600), {
     httpOnly: true,
     secure: c.secureCookies,
     sameSite: "lax",
