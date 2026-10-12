@@ -1,5 +1,5 @@
 import { OutboundPacer } from "@rift/channels";
-import { createDatabase } from "@rift/db";
+import { createDatabase, hasConnectedPlan } from "@rift/db";
 import { dbosTurnEnqueuer } from "./enqueue.js";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
@@ -34,7 +34,12 @@ const gateway = new Gateway({
   enqueueTurn: turns.enqueue,
   recentSenders,
   riftNumber: process.env["WA_RIFT_NUMBER"] ?? "+99900000000",
-  waitlistUrl: process.env["WAITLIST_URL"] ?? "https://rift.example.com/waitlist",
+  links: {
+    setupUrl: process.env["RIFT_SETUP_URL"] ?? "http://localhost:3000/start",
+    privacyUrl: process.env["RIFT_PRIVACY_URL"] ?? "http://localhost:3000/privacy",
+    supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@rift.example.com",
+  },
+  hasAiPlan: (userId) => hasConnectedPlan(db, userId),
   log,
 });
 await gateway.start();
