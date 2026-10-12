@@ -156,13 +156,27 @@ describe("step 3 — apps (optional)", () => {
       db,
       userId,
       new Map([
-        ["ca_gmail_1", { status: "needs_reauth" as const }],
-        ["ca_cal_1", { status: "pending" as const }],
-        ["someone-elses", { status: "revoked" as const }],
+        ["ca_gmail_1", { toolkit: "gmail", status: "needs_reauth" as const }],
+        ["ca_cal_1", { toolkit: "googlecalendar", status: "pending" as const }],
+        ["ca_other", { toolkit: "notion", status: "revoked" as const }],
       ]),
+      new Set(["gmail", "googlecalendar", "notion"]),
     );
     p = await getProgress(db, userId);
     expect(p?.apps).toEqual({ googlecalendar: "ok", gmail: "needs_reauth" });
+
+    // A connection that finished after the redirect is adopted, if its toolkit is in the catalog.
+    await syncAppStatuses(
+      db,
+      userId,
+      new Map([
+        ["ca_todoist_late", { toolkit: "todoist", status: "ok" as const }],
+        ["ca_github", { toolkit: "github", status: "ok" as const }],
+      ]),
+      new Set(["todoist"]),
+    );
+    p = await getProgress(db, userId);
+    expect(p?.apps).toEqual({ googlecalendar: "ok", gmail: "needs_reauth", todoist: "ok" });
 
     // Reconnecting the same Composio account updates the row.
     await recordAppConnection(db, userId, {

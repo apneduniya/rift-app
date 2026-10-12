@@ -27,9 +27,14 @@ export async function GET(): Promise<NextResponse> {
   const app = connectableApp(pending?.app ?? null);
   if (!app || !pending?.account) return back();
 
+  // The connection can finish a moment after Composio redirects back: wait up to ~5 s.
   let status;
   try {
-    status = (await connector().statuses(userId)).get(pending.account);
+    for (let i = 0; i < 6; i++) {
+      status = (await connector().statuses(userId)).get(pending.account);
+      if (status?.status !== "pending") break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
   } catch {
     return back(`?error=unavailable&app=${app.id}`);
   }

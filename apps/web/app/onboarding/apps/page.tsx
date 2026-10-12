@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { APP_CATALOG, appsFor, type CatalogApp } from "@/lib/apps";
+import { APP_CATALOG, appsFor, type CatalogApp, CONNECTABLE_TOOLKITS } from "@/lib/apps";
 import { connector } from "@/lib/connector";
 import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -30,7 +30,12 @@ async function Apps({
   const first = await requireStep("apps");
   // Show Composio's current view (connected / needs reconnecting); best effort.
   try {
-    await syncAppStatuses(db(), first.userId, await connector().statuses(first.userId));
+    await syncAppStatuses(
+      db(),
+      first.userId,
+      await connector().statuses(first.userId),
+      CONNECTABLE_TOOLKITS,
+    );
   } catch {
     // Composio unreachable: show what we last knew.
   }

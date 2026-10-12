@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { BoxClient, BoxUnavailable, planEligible, planLabel } from "./box";
 import { parseConfig } from "./config";
-import { FakeConnector, mapStatus } from "./composio";
+import { ComposioConnector, FakeConnector, mapStatus, UnavailableConnector } from "./composio";
+import { pickConnector } from "./connector";
 import {
   decodeFakeCode,
   encodeFakeCode,
@@ -207,6 +208,22 @@ describe("app connections (ADR-0019)", () => {
     expect(mapStatus("EXPIRED")).toBe("needs_reauth");
     expect(mapStatus("FAILED")).toBe("needs_reauth");
     expect(mapStatus("REVOKED")).toBe("revoked");
+  });
+
+  it("are faked only in development; a deployed portal without a key fails visibly", async () => {
+    const base = {
+      DATABASE_URL: "postgres://x",
+      CODE_HASH_KEY: "k".repeat(32),
+      WEB_COOKIE_KEY: "c".repeat(32),
+    };
+    expect(pickConnector(parseConfig({ ...base, NODE_ENV: "production" }))).toBeInstanceOf(
+      UnavailableConnector,
+    );
+    expect(pickConnector(parseConfig(base))).toBeInstanceOf(FakeConnector);
+    expect(
+      pickConnector(parseConfig({ ...base, NODE_ENV: "production", COMPOSIO_API_KEY: "k" })),
+    ).toBeInstanceOf(ComposioConnector);
+    await expect(new UnavailableConnector().start()).rejects.toThrow(/not configured/);
   });
 
   it("connect at once in development", async () => {

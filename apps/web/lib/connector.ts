@@ -1,18 +1,32 @@
 import "server-only";
-import { type AppConnector, ComposioConnector, FakeConnector } from "./composio";
-import { config } from "./config";
+import {
+  type AppConnector,
+  ComposioConnector,
+  FakeConnector,
+  UnavailableConnector,
+} from "./composio";
+import { type Config, config } from "./config";
 
 const g = globalThis as typeof globalThis & { riftConnector?: AppConnector };
 
-/** Composio when COMPOSIO_API_KEY is set (and fake apps are off); otherwise the dev stand-in. */
+/**
+ * The dev stand-in only when fake apps are on; Composio when configured; otherwise connecting
+ * fails visibly — never a silent fake outside development.
+ */
 export function connector(): AppConnector {
-  if (g.riftConnector) return g.riftConnector;
-  const c = config();
-  g.riftConnector =
-    c.composio && !c.fakeApps
-      ? new ComposioConnector(c.composio.apiKey, c.composio.authConfigs, c.composio.allowManaged)
-      : new FakeConnector();
+  g.riftConnector ??= pickConnector(config());
   return g.riftConnector;
+}
+
+export function pickConnector(c: Pick<Config, "fakeApps" | "composio">): AppConnector {
+  if (c.fakeApps) return new FakeConnector();
+  if (c.composio)
+    return new ComposioConnector(
+      c.composio.apiKey,
+      c.composio.authConfigs,
+      c.composio.allowManaged,
+    );
+  return new UnavailableConnector();
 }
 
 export const APPS_CALLBACK_PATH = "/api/apps/callback";

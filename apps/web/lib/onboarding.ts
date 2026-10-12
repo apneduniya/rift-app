@@ -339,14 +339,19 @@ export async function recordAppConnection(
   });
 }
 
-/** Applies Composio's live statuses to this user's rows (connected / needs reconnect / revoked). */
+/**
+ * Applies Composio's live statuses to this user's rows (connected / needs reconnect / revoked),
+ * and adopts accounts that became active after the person came back (a connection can finish a
+ * moment after Composio's redirect). Only toolkits in `toolkits` (the catalog) are adopted.
+ */
 export async function syncAppStatuses(
   db: Database,
   userId: string,
-  live: ReadonlyMap<string, { status: AppRowStatus | "pending" }>,
+  live: ReadonlyMap<string, { toolkit: string; status: AppRowStatus | "pending" }>,
+  toolkits: ReadonlySet<string>,
 ): Promise<void> {
   if (live.size === 0) return;
-  await withUser(db, userId, async (tx) => {
+  const known = await withUser(db, userId, async (tx) => {
     const rows = await tx
       .select({ id: schema.connectedAccounts.id, ext: schema.connectedAccounts.externalAccountId })
       .from(schema.connectedAccounts)
@@ -365,7 +370,16 @@ export async function syncAppStatuses(
           .set({ status: s })
           .where(eq(schema.connectedAccounts.id, row.id));
     }
+    return new Set(rows.map((r) => r.ext));
   });
+  for (const [externalAccountId, a] of live) {
+    if (!known.has(externalAccountId) && a.status === "ok" && toolkits.has(a.toolkit))
+      await recordAppConnection(db, userId, {
+        toolkit: a.toolkit,
+        externalAccountId,
+        status: "ok",
+      });
+  }
 }
 
 /** "Continue" or "Skip for now" on step 3. */

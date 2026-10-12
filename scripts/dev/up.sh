@@ -53,6 +53,7 @@ start box      PORT=4900 node apps/box/dist/main.js
 start worker   node apps/worker/dist/main.js
 sleep 3
 start gateway  node apps/gateway/dist/main.js
-start web      pnpm --filter @rift/web start
+# Apps connect through Composio when .dev/env.sh has COMPOSIO_API_KEY; otherwise a dev fake.
+start web      RIFT_DEV_FAKE_APPS="$([ -n "${COMPOSIO_API_KEY:-}" ] && echo 0 || echo 1)" pnpm --filter @rift/web start
 echo "Rift is up. Open http://localhost:4800/?as=Priya and message Rift."
 echo "Sign up as someone new: http://localhost:3000/start"

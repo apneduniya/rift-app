@@ -113,3 +113,17 @@ export class FakeConnector implements AppConnector {
     return new Map();
   }
 }
+
+/**
+ * Deployed without COMPOSIO_API_KEY: connecting fails visibly ("We couldn't reach …") instead of
+ * pretending to connect.
+ */
+export class UnavailableConnector implements AppConnector {
+  async start(): Promise<ConnectStart> {
+    throw new Error("Composio is not configured (COMPOSIO_API_KEY)");
+  }
+
+  async statuses(): Promise<Map<string, { toolkit: string; status: AppStatus }>> {
+    return new Map();
+  }
+}

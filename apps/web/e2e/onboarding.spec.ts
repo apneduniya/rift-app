@@ -31,11 +31,15 @@ test("sign up with Google, connect an AI plan and an app, say hi on WhatsApp", a
 
   await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible();
   await shot(page, "04-ai");
+  // RIFT_E2E_REAL_BOX=1: use the box agent's real sign-in check (a box already signed in to
+  // Claude connects without a new sign-in); otherwise the dev shortcut.
   await page
     .getByRole("region", { name: /Anthropic/ })
-    .getByRole("button", { name: /already connected/ })
+    .getByRole("button", {
+      name: process.env["RIFT_E2E_REAL_BOX"] === "1" ? "Connect Claude" : /already connected/,
+    })
     .click();
-  await expect(page.getByText(/Connected · Claude/)).toBeVisible();
+  await expect(page.getByText(/Connected · Claude/)).toBeVisible({ timeout: 30_000 });
   await shot(page, "05-ai-connected");
   await page.getByRole("button", { name: "Continue" }).click();
 
@@ -84,4 +88,16 @@ test("sign up with email: the code is shown on screen in development", async ({ 
   await shot(page, "12-email-code");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible();
+});
+
+test("signed-out pages: sign in and the legal placeholders", async ({ page }) => {
+  await page.goto("/signin");
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await shot(page, "13-signin");
+  await page.goto("/privacy");
+  await expect(page.getByRole("heading", { name: "Privacy notice" })).toBeVisible();
+  await shot(page, "14-privacy");
+  await page.goto("/terms");
+  await expect(page.getByRole("heading", { name: "Terms of use" })).toBeVisible();
+  await shot(page, "15-terms");
 });

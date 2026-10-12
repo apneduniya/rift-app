@@ -99,3 +99,8 @@ export function connectableApp(id: string | null): (CatalogApp & { toolkit: stri
     ? { ...app, toolkit: app.toolkit }
     : null;
 }
+
+/** Toolkits the catalog can connect now (for adopting connections Composio finished later). */
+export const CONNECTABLE_TOOLKITS: ReadonlySet<string> = new Set(
+  APP_CATALOG.flatMap((a) => (a.status === "available" && a.toolkit ? [a.toolkit] : [])),
+);
