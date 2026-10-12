@@ -66,6 +66,31 @@ We will **not** use the WhatsApp Cloud API for the general assistant while §4.7
 - Negative / accepted risks: a ban takes Rift offline for every user until a new number is warmed (no web-chat fallback in v1); WhatsApp protocol changes can break Baileys (v7 is still a release candidate); Rift is knowingly outside WhatsApp's terms.
 - Follow-ups: ban-risk and load check before wave 1 (RIFT-47, Adarsh); legal read on §4.7 and ToS exposure (founders); monitor WhatsApp "3P Agents" beta (terms dated 2026-08-25) as a possible official route; whatsmeow (MPL-2.0, Go) sidecar as the fallback library if Baileys proves unstable.
 
+## As built (feat/whatsapp-live, 2026-10-12)
+
+- **Driver.** `WA_DRIVER=baileys` runs Baileys 7.0.0-rc14 in the gateway (`packages/channels/src/whatsapp`, wired in `apps/gateway/src/adapters.ts`). `sim`, the local simulator, stays the default. libsignal (GPL-3.0) is a runtime dependency only, under ADR-0020.
+- **Auth store.** Creds and every Signal key go in `app.wa_auth`, one row per key per shard (migrations 0032/0033). Each value is an `@rift/crypto` envelope bound to its shard and key (ADR-0007): KMS via `WA_AUTH_KMS_KEY_ID`, or `WA_AUTH_DEV_KEY` locally, refused in production. The table has forced RLS, no policies and no table grants; access is only through the `SECURITY DEFINER` `app_private.gw_wa_auth_*` functions.
+- **Pairing.** The gateway never pairs by itself and opens no socket until a pairing has finished. It polls the store, so a running gateway picks up a new pairing within seconds.
+  - `pnpm --filter @rift/gateway wa:pair -- --qr` prints the QR in the terminal (MIT `qrcode`). `-- --code +<number>` prints the 8-character code instead.
+  - Both handle the 515 restart, save the creds and exit.
+  - `wa:unpair` logs the device out and clears the store.
+  - "Paired" means `creds.account` is set. `registered` is not used: QR linking never sets it, and pairing-code linking sets it before linking has finished.
+- **Allowlist mode** (for a developer's own number):
+  - `WA_ALLOWED_SENDERS` (E.164) and optional `WA_ALLOWED_GROUPS`. The gateway refuses to start with `baileys` unless the allowlist is set or `WA_OPEN=1` is given.
+  - The adapter drops these before normalising further, caching media, calling the gateway or sending any receipt: senders not listed, unmapped LIDs, groups not listed, and in listed groups any sender not listed.
+  - Outbound targets must also be listed, on top of reply-first.
+- **Always on:**
+  - `fromMe`, `append` (history and offline backlog) and anything older than the socket's connect time are dropped.
+  - `markOnlineOnConnect: false`, no history sync, no read receipts at all. Protocol delivery acks still happen.
+  - Baileys logs pass on only the text of warnings and errors.
+- **Disconnects.** Ordinary closes reconnect with backoff. 401 (logged out) stops, with a re-pair message in the log. 440 (replaced) and 403 (forbidden) also stop.
+- **Not yet built:**
+  - The advisory-lock single-owner lease (§2).
+  - Group membership events for Baileys, so Rift never joins or leaves groups by itself.
+  - `leaveGroup`.
+  - Number warm-up.
+- **Developer guide:** [whatsapp-live.md](../engineering/whatsapp-live.md).
+
 ## Validation
 
 - Weekly: session disconnects, send failures, block/report signals per number.

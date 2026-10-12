@@ -10,6 +10,7 @@ Start here. Each document has one job; the table says which to read for what.
 | [adr/](adr/README.md) | Why each technical choice was made (19 ADRs) | 2 Accepted (0002 pending founders' risk sign-off), 17 Proposed |
 | [security/threat-model.md](security/threat-model.md) | Assets, trust boundaries, threats, mitigations | Draft |
 | [engineering/conventions.md](engineering/conventions.md) | How we write, test and merge code | Draft |
+| [engineering/whatsapp-live.md](engineering/whatsapp-live.md) | Running the local stack on real WhatsApp: pairing, allowlist, personal-number risks | Draft |
 | [engineering/cost-model.md](engineering/cost-model.md) | What v1 costs per month at 30 and 100 users, and how to keep it lean | Estimate |
 | [open-questions.md](open-questions.md) | Decisions still needed, who owns them, what they block | Live |
 | [glossary.md](glossary.md) | Terms used across the docs | Live |
