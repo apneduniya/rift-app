@@ -14,11 +14,12 @@
     "lint": "oxlint --deny-warnings .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
+    "check": "pnpm lint && pnpm format:check && pnpm check:licences && pnpm typecheck && pnpm test",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "dev:up": "scripts/dev/up.sh",
-    "dev:down": "scripts/dev/down.sh"
+    "dev:down": "scripts/dev/down.sh",
+    "check:licences": "node scripts/check-licences.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

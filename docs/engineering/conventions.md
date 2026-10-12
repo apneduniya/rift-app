@@ -78,7 +78,7 @@ Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) 
 ## 7. Security hygiene
 
 - Secrets only in AWS Secrets Manager / local `.env` (gitignored); `.env.example` documents names only.
-- gitleaks + `pnpm audit` + licence check in CI; Renovate for updates (grouped, reviewed).
+- gitleaks + `pnpm audit` + licence check in CI (`pnpm check:licences`, part of `pnpm check`; exceptions only per ADR-0020); Renovate for updates (grouped, reviewed).
 - Licence allowlist: MIT, Apache-2.0, BSD-2/3, ISC, PostgreSQL, MPL-2.0 (unmodified). Anything else needs an ADR. Never copy AGPL/GPL/SSPL/BSL/Elastic/source-available code.
 - A leaked secret is reported immediately, rotated within 24 h, and logged (SOP).
 
