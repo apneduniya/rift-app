@@ -14,6 +14,7 @@ export {
   setupReminderEmail,
   signInCodeEmail,
 } from "./templates.js";
+export { readUnsubscribeToken, unsubscribeToken, unsubscribeUrl } from "./unsubscribe.js";
 export {
   classify,
   type DeliveryEvent,

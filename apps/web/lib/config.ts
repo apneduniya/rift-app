@@ -34,6 +34,8 @@ const Env = z.object({
   EMAIL_FROM: z.string().min(3).default("Rift <hello@rift.example.com>"),
   /** Signing secret of the Resend webhook (bounces and complaints), `whsec_…`. */
   RESEND_WEBHOOK_SECRET: z.string().optional(),
+  /** Signs "Stop reminders" links; the same key as the worker's (≥ 32 chars). */
+  EMAIL_LINK_KEY: z.string().min(32).optional(),
   /** Development: also write outgoing email to this directory. */
   EMAIL_DEV_OUTBOX_DIR: z.string().optional(),
   /**
@@ -63,6 +65,7 @@ export interface Config {
     resendApiKey: string | null;
     from: string;
     webhookSecret: string | null;
+    linkKey: string | null;
     devOutboxDir: string | null;
   };
   /** Deployed production (`RIFT_ENV=production`): every development shortcut is off. */
@@ -117,6 +120,7 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
       resendApiKey: env.RESEND_API_KEY || null,
       from: env.EMAIL_FROM,
       webhookSecret: env.RESEND_WEBHOOK_SECRET || null,
+      linkKey: env.EMAIL_LINK_KEY ?? null,
       devOutboxDir: deployed ? null : (env.EMAIL_DEV_OUTBOX_DIR ?? null),
     },
     production: deployed,

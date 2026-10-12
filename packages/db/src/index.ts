@@ -35,3 +35,11 @@ export {
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export { hasConnectedPlan } from "./accounts-dal.js";
+export {
+  claimEmailSend,
+  type DueSetupReminder,
+  dueSetupReminders,
+  finishEmailSend,
+  stopSetupReminders,
+  suppressEmail,
+} from "./email.js";

@@ -223,6 +223,9 @@ importers:
       '@rift/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rift/email':
+        specifier: workspace:*
+        version: link:../../packages/email
       '@rift/tools':
         specifier: workspace:*
         version: link:../../packages/tools

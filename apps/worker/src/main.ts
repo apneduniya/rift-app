@@ -1,6 +1,8 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { createDatabase } from "@rift/db";
+import { pickSender } from "@rift/email";
 import { configureReminders, reminderSweep } from "./reminders.js";
+import { configureSetupReminders, setupReminderSweep } from "./setup-reminders.js";
 import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 
@@ -25,6 +27,21 @@ configureWorker({
   wallClockMs: 3 * 60_000,
 });
 configureReminders(db);
+
+// Setup reminder emails (optional): need the portal's address, the unsubscribe link key and a
+// sender — Resend with RESEND_API_KEY, else the dev outbox outside production.
+const emailSender = pickSender({
+  resendApiKey: process.env["RESEND_API_KEY"] || undefined,
+  from: process.env["EMAIL_FROM"] ?? "Rift <hello@rift.example.com>",
+  production: process.env["RIFT_ENV"] === "production",
+  devOutboxDir: process.env["EMAIL_DEV_OUTBOX_DIR"] ?? null,
+});
+const publicUrl = process.env["PUBLIC_URL"]?.replace(/\/$/, "");
+const linkKey = process.env["EMAIL_LINK_KEY"];
+const setupReminders = Boolean(emailSender && publicUrl && linkKey && linkKey.length >= 32);
+if (emailSender && publicUrl && linkKey && setupReminders)
+  configureSetupReminders({ db, sender: emailSender, publicUrl, linkKey });
+
 DBOS.setConfig({
   name: "rift",
   systemDatabaseUrl: required("DBOS_DATABASE_URL"),
@@ -34,5 +51,16 @@ await DBOS.launch();
 await DBOS.registerQueue(TURN_QUEUE, turnQueueOptions(Number(process.env["BOX_CONCURRENCY"] ?? 5)));
 await DBOS.applySchedules([
   { scheduleName: "reminder-sweep", workflowFn: reminderSweep, schedule: "*/30 * * * * *" },
+  ...(setupReminders
+    ? [
+        {
+          scheduleName: "setup-reminder-sweep",
+          workflowFn: setupReminderSweep,
+          schedule: "0 */15 * * * *",
+        },
+      ]
+    : []),
 ]);
-process.stdout.write("worker running\n");
+process.stdout.write(
+  `worker running${setupReminders ? "" : " (setup reminder emails off: set PUBLIC_URL, EMAIL_LINK_KEY and RESEND_API_KEY)"}\n`,
+);

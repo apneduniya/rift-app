@@ -9,9 +9,12 @@ import {
   DevOutbox,
   EmailSendError,
   pickSender,
+  readUnsubscribeToken,
   ResendSender,
   setupReminderEmail,
   signInCodeEmail,
+  unsubscribeToken,
+  unsubscribeUrl,
   verifyResendWebhook,
   WebhookSignatureError,
 } from "./index.js";
@@ -153,5 +156,26 @@ describe("Resend webhooks", () => {
       classify({ type: "email.bounced", data: { to, bounce: { type: "Transient" } } }),
     ).toEqual({ kind: "ignored" });
     expect(classify({ type: "email.delivered", data: { to } })).toEqual({ kind: "ignored" });
+  });
+});
+
+describe("unsubscribe links", () => {
+  const key = "test-only-email-link-key-0123456789abcdef";
+  const user = "01890a5d-ac96-774b-bcce-b302099a8057";
+
+  it("name the user, and only with the right key and an untouched token", () => {
+    const t = unsubscribeToken(user, key);
+    expect(readUnsubscribeToken(t, key)).toBe(user);
+    expect(readUnsubscribeToken(t, `${key}x`)).toBeNull();
+    const other = "01890a5d-ac96-774b-bcce-b302099a8058";
+    const [, sig] = t.split(".");
+    expect(
+      readUnsubscribeToken(`${Buffer.from(other).toString("base64url")}.${sig}`, key),
+    ).toBeNull();
+    expect(readUnsubscribeToken("garbage", key)).toBeNull();
+    expect(readUnsubscribeToken(null, key)).toBeNull();
+    expect(unsubscribeUrl("https://app.example.com/", user, key)).toBe(
+      `https://app.example.com/api/email/unsubscribe?t=${t}`,
+    );
   });
 });

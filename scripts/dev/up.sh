@@ -36,6 +36,9 @@ add_env RIFT_DEV_EMAIL_CODES 1
 add_env RIFT_WA_SIM_URL http://localhost:4800
 add_env RIFT_WHATSAPP_NUMBER +99900000000
 add_env SIGNUP_URL http://localhost:3000/start
+# Email: no RESEND_API_KEY locally, so email goes to the dev outbox (files, never the console).
+add_env EMAIL_LINK_KEY "$(openssl rand -hex 32)"
+add_env EMAIL_DEV_OUTBOX_DIR "$PWD/.dev/outbox"
 source .dev/env.sh
 
 docker compose up -d postgres >/dev/null
