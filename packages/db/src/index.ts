@@ -44,3 +44,4 @@ export {
   suppressEmail,
 } from "./email.js";
 export { createPage, dueRoutines, viewPage } from "./routines-dal.js";
+export { waAuthClear, waAuthDelete, waAuthGet, waAuthSet } from "./wa-auth.js";

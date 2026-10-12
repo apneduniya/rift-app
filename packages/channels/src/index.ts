@@ -42,9 +42,17 @@ export {
 export {
   createAuthState,
   InMemoryKeyValueStore,
+  isPaired,
   type KeyValueStore,
   type StoredAuthState,
 } from "./whatsapp/auth-store.js";
+export {
+  type DropReason,
+  type InboundPolicy,
+  OPEN_POLICY,
+  postFilter,
+  preFilter,
+} from "./whatsapp/inbound-filter.js";
 export {
   type LidResolver,
   mediaHandle,

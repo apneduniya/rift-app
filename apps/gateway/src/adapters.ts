@@ -7,6 +7,9 @@ import {
   SimulatorAdapter,
 } from "@rift/channels";
 import type { Database } from "@rift/db";
+import { authKeyProviderFromEnv, PgAuthStore } from "./whatsapp/auth-store.js";
+import { allowlistedOnly, whatsAppPolicyFromEnv } from "./whatsapp/config.js";
+import { LiveWhatsAppAdapter } from "./whatsapp/live-adapter.js";
 
 export interface AdapterInput {
   driver: string;
@@ -16,18 +19,22 @@ export interface AdapterInput {
   pacer: OutboundPacer;
   log: (line: string) => void;
   onMembership: (event: MembershipEvent) => void;
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 /**
- * `sim`: the local WhatsApp simulator (apps/wa-sim). `baileys`: real WhatsApp (ADR-0002); needs the
- * encrypted Postgres auth store, which lands with the deployment work.
+ * `sim`: the local WhatsApp simulator (apps/wa-sim). `baileys`: real WhatsApp (ADR-0002) with the
+ * encrypted Postgres auth store; refuses to start without an allowlist or an explicit WA_OPEN=1.
+ * Group membership events are not wired for Baileys yet, so Rift never leaves or joins groups on
+ * its own there.
  */
 export function createAdapter(input: AdapterInput): ChannelAdapter {
+  const env = input.env ?? process.env;
   if (input.driver === "sim") {
     return new SimulatorAdapter({
       shard: input.shard,
-      url: process.env["WA_SIM_URL"] ?? "ws://localhost:4800/bot",
-      token: process.env["WA_SIM_BOT_TOKEN"] ?? "dev-bot-token",
+      url: env["WA_SIM_URL"] ?? "ws://localhost:4800/bot",
+      token: env["WA_SIM_BOT_TOKEN"] ?? "dev-bot-token",
       canMessage: input.canMessage,
       pacer: input.pacer,
       onConnectionState: (s) => input.log(`simulator: ${s.status}`),
@@ -46,5 +53,21 @@ export function createAdapter(input: AdapterInput): ChannelAdapter {
         }),
     });
   }
-  throw new Error(`WA_DRIVER=${input.driver} is not wired yet (use "sim" for local development)`);
+  if (input.driver === "baileys") {
+    const { policy, open } = whatsAppPolicyFromEnv(env);
+    input.log(
+      open
+        ? "whatsapp: OPEN mode (WA_OPEN=1): anyone may message Rift on this number"
+        : `whatsapp: allowlist mode (${policy.allowedSenders?.size ?? 0} senders, ${policy.allowedGroups.size} groups); everyone else is ignored`,
+    );
+    return new LiveWhatsAppAdapter({
+      shard: input.shard,
+      store: new PgAuthStore(input.db, input.shard, authKeyProviderFromEnv(env)),
+      policy,
+      canMessage: allowlistedOnly(policy, input.canMessage),
+      pacer: input.pacer,
+      log: input.log,
+    });
+  }
+  throw new Error(`WA_DRIVER=${input.driver} is not supported (use "sim" or "baileys")`);
 }

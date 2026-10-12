@@ -9,20 +9,27 @@
     "test": "vitest run",
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
-    "seed-dev": "tsx src/seed-dev.ts"
+    "seed-dev": "tsx src/seed-dev.ts",
+    "wa:pair": "tsx src/wa-pair.ts",
+    "wa:unpair": "tsx src/wa-unpair.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-kms": "^3.1149.0",
     "@dbos-inc/dbos-sdk": "^5.2.11",
     "@rift/channels": "workspace:*",
     "@rift/core": "workspace:*",
+    "@rift/crypto": "workspace:*",
     "@rift/db": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@rift/config": "workspace:*",
     "@testcontainers/postgresql": "^12.2.0",
     "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
     "tsx": "^4.23.15"
   }
 }

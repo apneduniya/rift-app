@@ -47,6 +47,12 @@ export interface StoredAuthState {
 }
 
 const CREDS_KEY = "creds";
+
+/**
+ * True once pairing finished (`pair-success` stored the signed device identity). `registered` is
+ * not enough: it is set mid-way through pairing-code linking and never for QR linking.
+ */
+export const isPaired = (creds: AuthenticationCreds): boolean => Boolean(creds.account);
 /** `keys/<type>/<id>`: the slash keeps `sender-key` and `sender-key-memory` from colliding. */
 const keyFor = (type: string, id: string): string => `keys/${type}/${id}`;
 

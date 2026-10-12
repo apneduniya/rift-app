@@ -22,7 +22,13 @@ export type SendDecision =
   | {
       allowed: false;
       reason:
-        "never_messaged" | "opted_out" | "group_unconfirmed" | "group_left" | "group_proactive";
+        | "never_messaged"
+        | "opted_out"
+        | "group_unconfirmed"
+        | "group_left"
+        | "group_proactive"
+        /** Allowlist mode (personal test number): the target is not on the allowlist. */
+        | "not_allowlisted";
     };
 
 export function mayMessage(facts: ReplyFirstFacts): SendDecision {

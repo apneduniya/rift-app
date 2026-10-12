@@ -23,7 +23,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0017](0017-vault.md) | Vault: Rift can use a secret but never read it; separate vault service and KMS key; gateway redacts pasted secrets; no stored cards in v1 | Proposed — v1 scope chosen; Shaurya's 4 product calls pending | RIFT-4 (partly reversed) |
 | [0019](0019-app-connectors.md) | Composio for third-party apps, called only from the toolhost; Google stays direct; Pro + Zero Data Retention | Proposed | DEC-9 |
 | [0018](0018-agent-browser.md) | Agent browser in a separate per-task micro-VM via the toolhost; code fills secrets; redaction everywhere | Proposed — amends 0004 | — |
-| [0020](0020-gpl-libsignal-runtime-dependency.md) | Accept GPL-3.0 libsignal as an unmodified, server-only runtime dependency of the WhatsApp gateway | Proposed — needs Adarsh | — |
+| [0020](0020-gpl-libsignal-runtime-dependency.md) | Accept GPL-3.0 libsignal as an unmodified, server-only runtime dependency of the WhatsApp gateway; CI licence check | Accepted 2026-10-12 | — |
 
 ## How the ADRs fit together
 
