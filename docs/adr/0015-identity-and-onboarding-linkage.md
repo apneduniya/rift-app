@@ -40,6 +40,13 @@ Open sign-up replaces §2a's order D and §3's allowlist (Adarsh, 2026-10-12):
 
 §6 changes accordingly: an account is complete with a verified WhatsApp number and **a Google account or an email address**. Progress is saved in `users.onboarding_step` (`plan`, `apps`, `whatsapp`); signing in again resumes there.
 
+## As built (feat/auth-hardening, 2026-10-12)
+
+1. **One account per person.** A verified email address belongs to one account (`app.user_emails`). Signing in with Google or an email code for an address an account already verified signs in to that account and adds the new sign-in method. Verified = proven by an email code, or a Google account Google is authoritative for (verified Gmail or Workspace); a new Google account with any other address confirms it by email code first. Unverified addresses never link. Emails are compared trimmed and lower-cased only (no Gmail dot/`+tag` folding).
+2. **Email provider = Resend** (decided by the tech lead, 2026-10-12) for sign-in codes and reminders; a new sub-processor.
+3. **Setup reminders replace §2a's "at most one reminder email with a signed resume link"** (tech lead, 2026-10-12): an account that stops setting up gets **two** emails, 24 h and 72 h after its last setup activity, then none. The link goes to sign-in, which resumes setup — no token that skips sign-in (a §4 signed link would expire long before a 24-hour email is read). Every reminder has a one-click "Stop reminders" link (RFC 8058) and respects bounces and complaints.
+4. **§8 entry points:** the portal's `/account` has "Download my data" (account, sign-in methods, plans, apps, WhatsApp link; memory stays in chat, ADR-0011) and "Delete my account" (marks the account deleted and closes every way in at once; purging the rest of the data is a follow-up job).
+
 ## References
 
 - Notion: Agent Flow Maps (Eight patterns for the Rift portal), RIFT-2 audit finding

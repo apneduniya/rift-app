@@ -42,6 +42,7 @@ flowchart LR
         LLM["Model APIs"]
         STT["STT API"]
         GA["Google APIs"]
+        RS["Resend (email)"]
     end
     WAN --> GW
     EM --> GA --> WK
@@ -54,6 +55,8 @@ flowchart LR
     WK --> STT
     WK --> KMS
     WK --> BX
+    WEB --> RS
+    WK --> RS
     BX -- "MCP + turn token (via host egress proxy, internal)" --> TH["toolhost"]
     TH --> DB
     BX --> UP["User's own Claude / ChatGPT plan"]
@@ -94,6 +97,8 @@ Every arrow crossing into the Rift boundary is validated (schema, signature or s
 | T28 | **Password export sent over WhatsApp** | User sends their whole password CSV to the Rift number | Gateway routes it straight to the vault (never messages, S3, memory, agent or model); in-memory parse; rows pending until reviewed and confirmed; Rift deletes its copy and asks the user to delete theirs; Rift-number phones run with backups and auto-download off. Residual: copies on the user's phone/backups and the Rift number's primary phone until deleted (ADR-0017 §Import 8) | Accepted risk |
 | T29 | **Connector vendor key or tokens exposed** | Composio key leaks from a VM, or a user's app token is used for another user | Key only in the toolhost role (never in boxes/browser VMs); calls scoped to the Rift user id; Zero Data Retention; DPA; Enterprise customer-managed keys if needed (ADR-0019) | Designed |
 | T30 | **v1 single server and managed boxes** | One host runs control plane, vault and database; boxes and browser VMs run at Boat in the EU, with egress enforced only inside the guest (ADR-0016 §6a accepted risks); toolhost reachable from the internet | Separate containers with separate IAM scopes; vault key only in the vault container; Cloudflare Tunnel (no open ports); SSM-only access; turn tokens on the toolhost; Maritime DPA + sub-processor disclosure; no Rift secrets in boxes | Accepted for v1 |
+| T31 | **Account takeover through sign-in linking** | Attacker signs up first with someone else's address (pre-hijack), or uses a Google account whose address isn't really theirs, to land in the victim's account | Only verified addresses link (email code, or Google authoritative: verified Gmail/Workspace); other new Google accounts confirm by email code; unverified addresses never claim; one address → one account (DB key); session rotation; rate limits; audit of every link (apps/web/README → Security) | Designed |
+| T32 | **Email provider (Resend) — sub-processor** | Resend sees recipient addresses, sign-in codes and reminder text; a leaked API key could send as Rift | Sending-only API key in the secret store, server-side only; no message content beyond codes and setup reminders; signed webhooks; SPF/DKIM/DMARC on the sending domain; DPA + sub-processor disclosure in the privacy notice (to do with the domain) | Designed |
 | T15 | **Children's data** | Under-18 data processed beyond need | 18+ users; children only as schedule data; counsel review under DPDP s.9 (open question) | Open |
 
 ## Carried over from the 30 Sep 2026 audit of the previous codebase
