@@ -1,4 +1,4 @@
-import { OutboundPacer } from "@rift/channels";
+import { type ChannelAdapter, OutboundPacer } from "@rift/channels";
 import { createDatabase, hasConnectedPlan } from "@rift/db";
 import { dbosTurnEnqueuer } from "./enqueue.js";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
@@ -14,17 +14,23 @@ const { db } = createDatabase(required("DATABASE_URL"));
 const shard = Number(process.env["WA_SHARD"] ?? 0);
 const recentSenders = new RecentSenders();
 const log = (line: string) => process.stderr.write(`${line}\n`);
-const adapter = createAdapter({
-  driver: process.env["WA_DRIVER"] ?? "sim",
-  shard,
-  db,
-  canMessage: replyFirstGate(db, recentSenders),
-  pacer: new OutboundPacer({ perMinute: 20, burst: 5, jitterMs: [100, 400] }),
-  log,
-  onMembership: (event) => {
-    gateway.onMembership(event).catch((e: unknown) => log(`membership: ${String(e)}`));
-  },
-});
+let adapter: ChannelAdapter;
+try {
+  adapter = createAdapter({
+    driver: process.env["WA_DRIVER"] ?? "sim",
+    shard,
+    db,
+    canMessage: replyFirstGate(db, recentSenders),
+    pacer: new OutboundPacer({ perMinute: 20, burst: 5, jitterMs: [100, 400] }),
+    log,
+    onMembership: (event) => {
+      gateway.onMembership(event).catch((e: unknown) => log(`membership: ${String(e)}`));
+    },
+  });
+} catch (error: unknown) {
+  log(`gateway: not starting: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+}
 const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"));
 const gateway = new Gateway({
   db,
