@@ -22,6 +22,12 @@ describe("renderWhatsApp (ADR-0002 §6)", () => {
   });
 });
 
+it("puts the footer after the choices", () => {
+  const out = renderWhatsApp({ text: "Got it.", choices, footer: "Saved: Ava swim Fri 4pm." });
+  expect(out.endsWith("Reply with a number.\n\nSaved: Ava swim Fri 4pm.")).toBe(true);
+  expect(renderWhatsApp({ text: "Got it.", footer: "Saved: x." })).toBe("Got it.\n\nSaved: x.");
+});
+
 describe("parseChoiceReply", () => {
   it("reads single answers", () => {
     expect(parseChoiceReply("2", choices)).toEqual(["b"]);

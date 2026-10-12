@@ -92,9 +92,10 @@ describe("memory tools (ADR-0008)", () => {
     const [out] = await withUser(db, priya, (tx) =>
       tx.select().from(schema.outboxMessages).orderBy(schema.outboxMessages.createdAt),
     );
-    expect((out?.payload as { text: string } | undefined)?.text).toBe(
-      "Got it.\n\nSaved: Ava has swim on Fridays at 4pm.",
-    );
+    expect(out?.payload).toMatchObject({
+      text: "Got it.",
+      footer: "Saved: Ava has swim on Fridays at 4pm.",
+    });
     expect(c.receipts).toEqual([]);
   });
 

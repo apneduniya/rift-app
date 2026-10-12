@@ -6,12 +6,13 @@ import type { Choice, OutboundMessage } from "./types.js";
  */
 export function renderWhatsApp(message: OutboundMessage): string {
   const choices = message.choices ?? [];
-  if (choices.length === 0) return message.text;
+  const footer = message.footer ? `\n\n${message.footer}` : "";
+  if (choices.length === 0) return `${message.text}${footer}`;
   const lines = choices.map((c, i) => `${i + 1}. ${c.label}`);
   const hint = message.multiSelect
     ? "Reply with the numbers you want (like 1 3), or 'all' or 'none'."
     : "Reply with a number.";
-  return `${message.text}\n\n${lines.join("\n")}\n\n${hint}`;
+  return `${message.text}\n\n${lines.join("\n")}\n\n${hint}${footer}`;
 }
 
 /**
