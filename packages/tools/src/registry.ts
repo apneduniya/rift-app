@@ -61,6 +61,9 @@ function decisionContext(ctx: ToolContext, hash: string): DecisionContext {
   };
 }
 
+/** Tools that talk to the user in the chat; routine runs use routine_report instead. */
+export const CHAT_ONLY: ReadonlySet<string> = new Set(["send_to_user", "react_to_message"]);
+
 /**
  * Validates arguments, asks the policy engine, and runs the tool only if the decision allows it.
  * Every tool call goes through here, from the box (MCP) and from Rift's own model alike.
@@ -75,7 +78,7 @@ export async function callTool(
   if (!tool) return fail(`Unknown tool "${name}".`);
   // Routine runs speak only through routine_report and the notification gate (updates-and-pages §3.4).
   const automation = ctx.claims.run.kind === "automation";
-  if (automation && name === "send_to_user")
+  if (automation && CHAT_ONLY.has(name))
     return fail("Routines can't message the user directly. Use routine_report.");
   if (!automation && name === "routine_report")
     return fail("routine_report is only for routine runs. Use send_to_user.");

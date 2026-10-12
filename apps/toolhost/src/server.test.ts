@@ -85,6 +85,33 @@ describe("toolhost (ADR-0016 §1)", () => {
     const { tools } = await c.listTools();
     expect(tools.map((t) => t.name)).toContain("send_to_user");
     expect(tools.find((t) => t.name === "reminder_set")?.inputSchema.type).toBe("object");
+    expect(tools.map((t) => t.name)).toContain("react_to_message");
+    await c.close();
+  });
+
+  it("offers routine runs neither send_to_user nor react_to_message", async () => {
+    const routine: TurnClaims = {
+      ...claims,
+      turnId: uuidv7(),
+      run: { kind: "automation", routineId: uuidv7(), mode: "do_it" },
+    };
+    const c = await client(await signTurnToken(routine, KEY));
+    const names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("routine_report");
+    expect(names).not.toContain("send_to_user");
+    expect(names).not.toContain("react_to_message");
+    await c.close();
+  });
+
+  it("reacts to the turn's own message through the outbox", async () => {
+    const c = await client(await signTurnToken(claims, KEY));
+    const r = await c.callTool({ name: "react_to_message", arguments: { emoji: "👍" } });
+    expect(r.isError).toBeFalsy();
+    const out = await withUser(db, claims.userId, (tx) => tx.select().from(schema.outboxMessages));
+    expect(out.map((o) => o.payload)).toContainEqual({
+      text: "",
+      reaction: { emoji: "👍", messageId: "m-1" },
+    });
     await c.close();
   });
 

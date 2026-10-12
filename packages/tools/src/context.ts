@@ -21,6 +21,10 @@ export interface TriggerMessage {
   fromUser: boolean;
   /** The channel's id for it, so a group reply can quote it. */
   channelMessageId?: string;
+  /** An emoji reaction rather than a message: nothing to quote or react to. */
+  reaction?: boolean;
+  /** The new text of an edited message: the channel id of the original it changed. */
+  revisionOf?: string;
 }
 
 /** Everything a tool may know about the call. Built by the toolhost from a verified turn token. */

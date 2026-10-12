@@ -239,3 +239,78 @@ describe("reminders, lists and notes", () => {
 function schemaEq(statement: string) {
   return eq(schema.memoryFacts.statement, statement);
 }
+
+const trig = (channelMessageId: string, over: Partial<TriggerMessage> = {}): TriggerMessage => ({
+  ...said("thanks!"),
+  channelMessageId,
+  ...over,
+});
+const reactions = async () =>
+  (await withUser(db, priya, (tx) => tx.select().from(schema.outboxMessages)))
+    .map((r) => r.payload as { text: string; reaction?: { emoji: string; messageId: string } })
+    .filter((p) => p.reaction);
+
+describe("react_to_message", () => {
+  it("queues one reaction to the latest message, through the outbox, once per turn", async () => {
+    const c = ctx([trig("in-a"), trig("in-b")]);
+    expect(await callTool(tools, "react_to_message", { emoji: "👍" }, c)).toMatchObject({
+      ok: true,
+    });
+    await callTool(tools, "react_to_message", { emoji: "👍" }, c);
+    expect((await reactions()).filter((p) => p.reaction?.messageId === "in-b")).toEqual([
+      { text: "", reaction: { emoji: "👍", messageId: "in-b" } },
+    ]);
+  });
+
+  it("reacts to the original of an edited message and never to a reaction", async () => {
+    const c = ctx([
+      trig("in-c"),
+      trig("in-c-edit", { revisionOf: "in-c" }),
+      trig("in-r", { reaction: true }),
+    ]);
+    await callTool(tools, "react_to_message", { emoji: "❤️" }, c);
+    expect(await reactions()).toContainEqual({
+      text: "",
+      reaction: { emoji: "❤️", messageId: "in-c" },
+    });
+    expect(
+      await callTool(
+        tools,
+        "react_to_message",
+        { emoji: "👍" },
+        ctx([trig("x", { reaction: true })]),
+      ),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("no message to react to") });
+  });
+
+  it("takes exactly one emoji", async () => {
+    for (const emoji of ["ok", "👍👍", "", "👍 thanks"]) {
+      expect(
+        await callTool(tools, "react_to_message", { emoji }, ctx([trig("in-d")])),
+      ).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("exactly one emoji"),
+      });
+    }
+  });
+
+  it("leaves a saved fact's receipt to send_to_user", async () => {
+    const c = ctx([trig("in-e")]);
+    c.receipts.push("Ava has swim on Fridays");
+    expect(await callTool(tools, "react_to_message", { emoji: "👍" }, c)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("send_to_user"),
+    });
+  });
+
+  it("is not available to routine runs", async () => {
+    const c = ctx([trig("in-f")], {
+      run: { kind: "automation", routineId: uuidv7(), mode: "do_it" },
+    });
+    expect(await callTool(tools, "react_to_message", { emoji: "👍" }, c)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("routine_report"),
+    });
+    expect((await reactions()).some((p) => p.reaction?.messageId === "in-f")).toBe(false);
+  });
+});

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ok, type ToolContext } from "../context.js";
 import { riftTool } from "../registry.js";
 import { ownDescriptor, sha256 } from "./common.js";
+import { answeredMessageId } from "./react.js";
 
 const Input = z.strictObject({
   text: z.string().min(1).max(4000).describe("The message, in plain words."),
@@ -26,7 +27,7 @@ export const sendToUser = riftTool({
     const receipts = ctx.claims.scope.kind === "private" ? ctx.receipts.splice(0) : [];
     // In a group, quote the message being answered so it's clear who Rift is replying to.
     const answering =
-      ctx.claims.scope.kind === "group" ? ctx.triggers.at(-1)?.channelMessageId : undefined;
+      ctx.claims.scope.kind === "group" ? answeredMessageId(ctx.triggers) : undefined;
     const payload = {
       text: args.text,
       ...(answering ? { replyTo: answering } : {}),

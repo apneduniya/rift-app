@@ -10,6 +10,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { type Database, schema, withUser } from "@rift/db";
 import {
+  CHAT_ONLY,
   callTool,
   type AppsClient,
   type RiftTool,
@@ -118,6 +119,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
             forwarded: schema.messages.forwarded,
             sender: schema.messages.senderUserId,
             channelMessageId: schema.messages.channelMessageId,
+            reaction: schema.messages.reaction,
+            revisionOf: schema.messages.revisionOf,
             sentAt: schema.messages.sentAt,
           })
           .from(schema.messages)
@@ -132,8 +135,10 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
         const fromTurn: TriggerMessage[] = rows.map((m) => ({
           id: m.id,
           text: m.text,
-          fromUser: isPrivate && !m.forwarded && m.sender === claims.userId,
+          fromUser: isPrivate && !m.forwarded && !m.reaction && m.sender === claims.userId,
           channelMessageId: m.channelMessageId,
+          ...(m.reaction ? { reaction: true } : {}),
+          ...(m.revisionOf ? { revisionOf: m.revisionOf } : {}),
         }));
         let approved: string[] | undefined;
         if (claims.run.kind === "automation") {
@@ -171,7 +176,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
 /** Routine runs report through routine_report; chats talk through send_to_user (§3.4). */
 function offered(name: string, claims: TurnClaims): boolean {
   const automation = claims.run.kind === "automation";
-  if (name === "send_to_user") return !automation;
+  if (CHAT_ONLY.has(name)) return !automation;
   if (name === "routine_report") return automation;
   return true;
 }
