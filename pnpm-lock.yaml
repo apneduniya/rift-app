@@ -156,6 +156,9 @@ importers:
       '@rift/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rift/render':
+        specifier: workspace:*
+        version: link:../../packages/render
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -323,6 +326,16 @@ importers:
       zod:
         specifier: ^4.6.6
         version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
+
+  packages/render:
+    dependencies:
+      '@rift/core':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       '@rift/config':
         specifier: workspace:*
