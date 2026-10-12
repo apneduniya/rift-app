@@ -253,12 +253,12 @@ describe("finishing web sign-up on WhatsApp (ADR-0015 §2a)", () => {
   });
 });
 
-describe("email sign-in codes", () => {
-  const issue = (emailHash: string, codeHash: string) =>
-    withSystem(db, (tx) =>
-      issueEmailCode(tx, { id: uuidv7(), emailHash, codeHash, ttlSeconds: 600 }),
-    );
+const issue = (emailHash: string, codeHash: string) =>
+  withSystem(db, (tx) =>
+    issueEmailCode(tx, { id: uuidv7(), emailHash, codeHash, ttlSeconds: 600 }),
+  );
 
+describe("email sign-in codes", () => {
   it("work once, and only for their email", async () => {
     const email = tokenHash();
     const good = code();

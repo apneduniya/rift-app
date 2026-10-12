@@ -66,6 +66,56 @@ describe("connected accounts (ADR-0009)", () => {
   });
 });
 
+const composio = (userId: string, extra: Record<string, unknown> = {}) => ({
+  id: uuidv7(),
+  userId,
+  provider: "composio" as const,
+  providerAccountId: `ca_${uuidv7()}`,
+  externalAccountId: `ca_${uuidv7()}`,
+  toolkit: "googlecalendar",
+  scopes: [],
+  ...extra,
+});
+
+describe("apps connected through Composio (ADR-0019)", () => {
+  it("store only the toolkit and Composio's account id, for their owner", async () => {
+    const row = composio(priya);
+    await withUser(db, priya, (tx) => tx.insert(connectedAccounts).values(row));
+    const [mine] = await withUser(db, priya, (tx) =>
+      tx.select().from(connectedAccounts).where(eq(connectedAccounts.id, row.id)),
+    );
+    expect(mine).toMatchObject({
+      toolkit: "googlecalendar",
+      email: null,
+      refreshTokenEnvelope: null,
+    });
+    expect(
+      await withUser(db, arjun, (tx) =>
+        tx.select().from(connectedAccounts).where(eq(connectedAccounts.id, row.id)),
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuse a token, or a row without toolkit and account id", async () => {
+    expect(
+      await pgErrorOf(
+        withUser(db, priya, (tx) =>
+          tx
+            .insert(connectedAccounts)
+            .values(composio(priya, { refreshTokenEnvelope: '{"v":1,"k":"x"}' })),
+        ),
+      ),
+    ).toMatch(/connected_accounts_composio_shape/);
+    expect(
+      await pgErrorOf(
+        withUser(db, priya, (tx) =>
+          tx.insert(connectedAccounts).values(composio(priya, { toolkit: null })),
+        ),
+      ),
+    ).toMatch(/connected_accounts_composio_shape/);
+  });
+});
+
 async function plan(owner: string, shared: boolean, provider: "claude" | "codex"): Promise<string> {
   const id = uuidv7();
   await withUser(db, owner, (tx) =>

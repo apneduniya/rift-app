@@ -12,14 +12,15 @@ import {
 import { app, currentUserId, id, timestamps } from "./common.js";
 import { households, users } from "./identity.js";
 
-export const accountProvider = app.enum("account_provider", ["google"]);
+export const accountProvider = app.enum("account_provider", ["google", "composio"]);
 export const accountLabel = app.enum("account_label", ["personal", "work", "other"]);
 export const accountStatus = app.enum("account_status", ["ok", "needs_reauth", "revoked"]);
 
 /**
- * A connected Google account (ADR-0009). The refresh token is stored only as an envelope from
- * `@rift/crypto`, bound to this row's id and owner; the app role reads the ciphertext, and only
- * the toolhost holds the key provider that can open it.
+ * A connected app account. `google`: Rift's own Google OAuth (ADR-0009); the refresh token is
+ * stored only as an envelope from `@rift/crypto`, bound to this row's id and owner. `composio`:
+ * an app connected through Composio (ADR-0019) — Composio holds the tokens, Rift stores only the
+ * toolkit and Composio's connected account id (`external_account_id`), never a token.
  */
 export const connectedAccounts = app
   .table(
@@ -31,7 +32,12 @@ export const connectedAccounts = app
         .references(() => users.id, { onDelete: "cascade" }),
       provider: accountProvider("provider").notNull(),
       providerAccountId: text("provider_account_id").notNull(),
-      email: text("email").notNull(),
+      /** The account's address where known (Google); Composio rows may not have one. */
+      email: text("email"),
+      /** Composio toolkit slug, e.g. "googlecalendar", "gmail", "outlook" (composio rows). */
+      toolkit: text("toolkit"),
+      /** Composio's connected account id (composio rows). */
+      externalAccountId: text("external_account_id"),
       label: accountLabel("label").notNull().default("personal"),
       scopes: text("scopes").array().notNull(),
       refreshTokenEnvelope: text("refresh_token_envelope"),
@@ -44,6 +50,10 @@ export const connectedAccounts = app
         t.userId,
         t.provider,
         t.providerAccountId,
+      ),
+      check(
+        "connected_accounts_composio_shape",
+        sql`${t.provider}::text <> 'composio' or (${t.toolkit} is not null and ${t.externalAccountId} is not null and ${t.refreshTokenEnvelope} is null)`,
       ),
       check(
         "connected_accounts_envelope_shape",
