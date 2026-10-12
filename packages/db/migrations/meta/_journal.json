@@ -239,6 +239,20 @@
       "when": 1791799885262,
       "tag": "0033_wa_auth_security",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1791802933528,
+      "tag": "0034_message_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1791802938046,
+      "tag": "0035_message_changes_functions",
+      "breakpoints": true
     }
   ]
 }

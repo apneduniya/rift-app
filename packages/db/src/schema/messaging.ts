@@ -69,6 +69,15 @@ export const messages = app
       replyToChannelMessageId: text("reply_to_channel_message_id"),
       forwarded: boolean("forwarded").notNull().default(false),
       addressedToRift: boolean("addressed_to_rift").notNull().default(true),
+      /** An emoji reaction to `replyToChannelMessageId` (text is "[reacted 👍]"), not a message. */
+      reaction: text("reaction"),
+      /**
+       * Set on the "[edited: …]" row recorded when someone edits a message Rift already answered:
+       * the channel id of the edited original (so deleting the original redacts this copy too).
+       */
+      revisionOf: text("revision_of"),
+      /** Deleted for everyone by its sender: text and media are wiped, this marker stays. */
+      deletedAt: timestamp("deleted_at", { withTimezone: true }),
       turnId: uuid("turn_id"),
       sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

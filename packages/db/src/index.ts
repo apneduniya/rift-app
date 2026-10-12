@@ -23,15 +23,20 @@ export {
 } from "./identity.js";
 export * as schema from "./schema/index.js";
 export {
+  type ChangeTarget,
   type ClaimedOutbox,
   claimOutbox,
   dueReminders,
   finishOutbox,
   hasMessagedRift,
+  type InboundEdit,
   type InboundRecord,
   type OutboxResult,
+  type RecordedEdit,
   type RecordedInbound,
+  recordEdit,
   recordInbound,
+  redactInbound,
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export { hasConnectedPlan } from "./accounts-dal.js";

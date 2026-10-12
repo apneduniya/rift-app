@@ -16,6 +16,8 @@ export interface InboundRecord {
   replyToChannelMessageId?: string;
   forwarded: boolean;
   addressedToRift: boolean;
+  /** An emoji reaction to `replyToChannelMessageId` rather than a message. */
+  reaction?: string;
   sentAt: Date;
 }
 
@@ -34,7 +36,8 @@ export async function recordInbound(tx: Tx, m: InboundRecord): Promise<RecordedI
   const r = await tx.execute(sql`select * from app_private.gw_record_inbound(
     ${m.channel}::app.channel, ${m.shard}, ${m.sender}, ${m.groupExternalId ?? null},
     ${m.channelMessageId}, ${m.text}, ${JSON.stringify(m.media)}::jsonb, ${m.replyToChannelMessageId ?? null},
-    ${m.forwarded}, ${m.addressedToRift}, ${m.sentAt.toISOString()}::timestamptz, ${uuidv7()}::uuid, ${uuidv7()}::uuid)`);
+    ${m.forwarded}, ${m.addressedToRift}, ${m.sentAt.toISOString()}::timestamptz, ${uuidv7()}::uuid, ${uuidv7()}::uuid,
+    ${m.reaction ?? null})`);
   const row = r.rows[0];
   if (!row) return null;
   return {
@@ -43,6 +46,68 @@ export async function recordInbound(tx: Tx, m: InboundRecord): Promise<RecordedI
     messageId: row["message_id"] as string,
     isNew: row["is_new"] === true,
   };
+}
+
+/** Where an edit or delete happened: the sender, and the group if it was in one. */
+export interface ChangeTarget {
+  channel: Channel;
+  shard: number;
+  sender: string;
+  groupExternalId?: string;
+  /** The channel id of the message that was edited or deleted. */
+  channelMessageId: string;
+}
+
+export interface InboundEdit extends ChangeTarget {
+  /** The edit's own channel id; makes a redelivered edit a no-op. */
+  editId: string;
+  text: string;
+  /** The edited text @-mentions Rift (groups). */
+  addressedToRift: boolean;
+  sentAt: Date;
+}
+
+export interface RecordedEdit {
+  userId: string | null;
+  conversationId: string;
+  messageId: string;
+  /**
+   * `updated`: not answered yet, so the stored text was replaced. `recorded`: already answered, so
+   * the new text was stored as its own message. `duplicate`: this edit was recorded before.
+   */
+  outcome: "updated" | "recorded" | "duplicate";
+  addressedToRift: boolean;
+}
+
+/**
+ * Applies an edit by the message's own author, from a known sender or confirmed group. Returns
+ * null when Rift doesn't have the message (or isn't allowed to store it).
+ */
+export async function recordEdit(tx: Tx, e: InboundEdit): Promise<RecordedEdit | null> {
+  const r = await tx.execute(sql`select * from app_private.gw_edit_inbound(
+    ${e.channel}::app.channel, ${e.shard}, ${e.sender}, ${e.groupExternalId ?? null},
+    ${e.channelMessageId}, ${e.editId}, ${e.text}, ${e.addressedToRift},
+    ${e.sentAt.toISOString()}::timestamptz, ${uuidv7()}::uuid)`);
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    userId: (row["user_id"] as string | null) ?? null,
+    conversationId: row["conversation_id"] as string,
+    messageId: row["message_id"] as string,
+    outcome: row["outcome"] as RecordedEdit["outcome"],
+    addressedToRift: row["addressed"] === true,
+  };
+}
+
+/**
+ * "Delete for everyone": wipes Rift's copy (text and media, and any "[edited]" copy), keeping a
+ * `deleted_at` marker. Returns how many stored rows were redacted (0 if Rift never had it).
+ */
+export async function redactInbound(tx: Tx, t: ChangeTarget): Promise<number> {
+  const r = await tx.execute(sql`select app_private.gw_redact_inbound(
+    ${t.channel}::app.channel, ${t.shard}, ${t.sender}, ${t.groupExternalId ?? null},
+    ${t.channelMessageId}) as n`);
+  return Number(r.rows[0]?.["n"] ?? 0);
 }
 
 /** Reply-first fact: has this person (or confirmed group) messaged Rift? (ADR-0002 §3) */
