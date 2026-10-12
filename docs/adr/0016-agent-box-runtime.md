@@ -78,7 +78,7 @@ flowchart LR
 - **Rift's system of record stays in Postgres** (memory facts, messages, approvals, routines). The workspace holds only what the CLI needs; losing it costs the user a re-login and CLI session history, nothing else.
 - **Box manager** (in the worker service) provisions one workspace per user, wakes a box on demand, routes turns, keeps a box warm for a short idle window, and reaps it.
 - **Toolhost** is Rift's MCP server. It is the **only** way the CLI can act, and the same registry serves the in-process harness (ADR-0004). Tool families:
-  - **Native:** `send_to_user`, `memory_search/write/forget`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`.
+  - **Native:** `send_to_user`, `react_to_message` (a WhatsApp reaction instead of a text reply; added 2026-10-12, `message.self`), `memory_search/write/forget`, `draft_outbound`, `routine_upsert`, `reminder_set`, `list_update`, `note_save`, `log_entry`, `household_share`, `web_search`.
   - **Google (direct, ADR-0009):** `calendar_*`, `mail_*`.
   - **App connectors (Composio, ADR-0019):** `apps_search`, `apps_execute` for apps the user has connected; Composio's key and the user's connected-account ids stay in the toolhost.
   - **Browser (ADR-0018):** `browser_task_start/act/observe/end`, which drive a separate per-task browser VM; page content returns fenced as untrusted.

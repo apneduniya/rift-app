@@ -91,6 +91,15 @@ From the allowlisted phone, message the linked number. Then follow the same flow
 
 The portal shows `RIFT_WHATSAPP_NUMBER`, so set it to the linked number, or type the number yourself.
 
+### Reactions, edits and deletes
+
+Worth trying on a real phone, because the simulator only fakes them:
+
+- **React** (long-press a Rift message, 👍). It reaches Rift as `[reacted 👍]` on that message. A bare reaction usually gets no reply; 👍 to "Shall I set it?" counts as yes, but never as approval for anything that needs the user's OK. Reactions to your own messages and reactions in groups don't start a turn (group reactions aren't stored at all), and removing a reaction does nothing.
+- **Say "thanks"**: Rift may react with 👍 or ❤️ instead of replying. Its reaction goes through the outbox, reply-first and pacing like any send. It needs the reacted message's key: in a group, Rift only reacts while the message is in its in-memory cache (lost on restart); in a private chat it rebuilds the key.
+- **Edit** a message (long-press > Edit). Before Rift has picked it up, the stored text is just replaced. After Rift has answered it, the new text arrives as `[edited: "…"]` against the original, and Rift acts on the correction.
+- **Delete for everyone**. Rift's stored copy is wiped (text and media, plus any edited copy), and the prompt shows `[deleted]`. Deletes are applied even when they come from the offline backlog, and even after Rift has left the group.
+
 ## Disconnects and unpairing
 
 - Ordinary disconnects reconnect with backoff.
@@ -112,4 +121,6 @@ pnpm --filter @rift/gateway wa:unpair
 - Baileys warns that disabling history sync (which Rift does, ADR-0002 §3) can leave LID↔phone mappings unknown. An allowlisted contact whose message arrives with only a LID is then dropped (fail closed), and the log says `inbound dropped (unmapped_lid)`. Ask them to message again. The mapping is often learned after the first exchange.
 - There is no single-owner lease yet (ADR-0002 §2). Run one gateway per number.
 - Every key write calls the key provider. Locally that is cheap. With KMS, roughly every message sent or received (each Signal session update) costs a `GenerateDataKey` call.
+- "Delete for everyone" wipes only Rift's message store. Anything the model already did with the text (a saved memory fact, the CLI session transcript in the box) is not touched.
+- Admin deletes in groups are honoured, whoever deleted the message.
 - Don't use the channel-layer harness (`pnpm --filter @rift/channels live`) with a personal number: it has no allowlist, and its demo bot replies to anyone who writes.
