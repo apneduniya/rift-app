@@ -22,7 +22,12 @@ export type StateEvent =
       /** Members before the change, to tell whether Rift was there. */
       before: string[];
     }
-  | { type: "presence"; personId: string; presence: Presence };
+  | { type: "presence"; personId: string; presence: Presence }
+  /** `emoji` "" = removed. `id` is the reaction's own id, as WhatsApp gives each one. */
+  | { type: "reaction"; message: Message; personId: string; emoji: string; id: string }
+  /** `id` is unique per edit. */
+  | { type: "edited"; message: Message; id: string }
+  | { type: "deleted"; message: Message; actorId: string; id: string };
 
 export class SimError extends Error {
   override readonly name = "SimError";
@@ -329,11 +334,60 @@ export class SimState {
   deleteMessage(messageId: string, actorId: string): Message {
     const message = this.mustMessage(messageId);
     if (message.senderId !== actorId) throw new SimError("You can only delete your own messages");
+    if (message.deleted) return message;
     message.deleted = true;
     message.text = "";
     message.media = [];
     message.mentions = [];
+    delete message.reactions;
     this.emit({ type: "message", message, isNew: false });
+    this.emit({ type: "deleted", message, actorId, id: newMessageId() });
+    return message;
+  }
+
+  /**
+   * Sets the actor's reaction to a message ("" removes it). One reaction per person, like
+   * WhatsApp; members only. Returns the reaction's own id.
+   */
+  react(messageId: string, actorId: string, emoji: string): string {
+    const message = this.mustMessage(messageId);
+    const chat = this.mustChat(message.chatId);
+    if (!chat.members.includes(actorId)) throw new SimError("Not a member of this chat");
+    if (message.deleted || message.system) throw new SimError("Cannot react to that message");
+    if (emoji !== "" && !/^\p{RGI_Emoji}$/v.test(emoji)) throw new SimError("One emoji only");
+    const reactions = { ...message.reactions };
+    if (emoji === "") {
+      if (!(actorId in reactions)) return newMessageId();
+      delete reactions[actorId];
+    } else {
+      if (reactions[actorId] === emoji) return newMessageId();
+      reactions[actorId] = emoji;
+    }
+    if (Object.keys(reactions).length > 0) message.reactions = reactions;
+    else delete message.reactions;
+    const id = newMessageId();
+    this.emit({ type: "message", message, isNew: false });
+    this.emit({ type: "reaction", message, personId: actorId, emoji, id });
+    return id;
+  }
+
+  /** The sender changes the text (or caption) of their own message. */
+  editMessage(messageId: string, actorId: string, text: string): Message {
+    const message = this.mustMessage(messageId);
+    if (message.senderId !== actorId) throw new SimError("You can only edit your own messages");
+    if (message.deleted || message.system || message.forwarded) {
+      throw new SimError("Cannot edit that message");
+    }
+    if (!text.trim()) throw new SimError("Empty message");
+    if (text === message.text) return message;
+    const chat = this.mustChat(message.chatId);
+    const members = chat.members.map((id) => this.mustPerson(id));
+    message.text = text;
+    message.mentions =
+      chat.kind === "group" ? parseMentions(text, members).filter((id) => id !== actorId) : [];
+    message.editedAt = Date.now();
+    this.emit({ type: "message", message, isNew: false });
+    this.emit({ type: "edited", message, id: newMessageId() });
     return message;
   }
 

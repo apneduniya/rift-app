@@ -26,22 +26,27 @@ How a bot logs in to the simulator as the Rift account. `SimulatorAdapter` in `@
 | `read`        | `chatId`, `messageIds`                                                               | none (blue ticks for the sender)          |
 | `media.get`   | `requestId`, `mediaId`                                                               | `media {mimeType, dataBase64}` or `error` |
 | `group.leave` | `requestId`, `chatId`                                                                | `ack` or `error`                          |
+| `react`       | `requestId`, `chatId` **or** `to`, `messageId`, `emoji` (one emoji; `""` removes)    | `ack {messageId, chatId}` or `error`      |
 
 - `send` with `to` opens the 1:1 chat if it doesn't exist, as WhatsApp does. The simulator does **not** enforce reply-first. That is the adapter's job, and a message Rift sends first is shown in the UI with a red "reply-first violation" marker. An unknown number returns `error`.
 - Write mentions in `text` as `@<digits>` and list the phones in `mentions`. The UI shows them as `@Name`.
 - Rift never shows as online unless the bot sends `presence: available`. This matches the ban-hygiene setting `markOnlineOnConnect: false`.
+- `react` sets Rift's reaction to a message in that chat (one per person, as in WhatsApp). The `ack`'s `messageId` is the reaction's own id, never the reacted message's.
 
 ## Server → bot
 
-| `type`       | Fields                                                                                                     |
-| ------------ | ---------------------------------------------------------------------------------------------------------- |
-| `welcome`    | `protocol`, `self {id, phone, name}`, `chats [{id, kind, name, members (phones)}]`                         |
-| `message`    | `message` (below)                                                                                          |
-| `membership` | `event {chatId, chatName, action: created\|added\|removed\|left, actor, participants, members, timestamp}` |
-| `receipt`    | `chatId`, `messageId`, `by` (phone), `status: sent\|delivered\|read`, for Rift's own messages              |
-| `ack`        | `requestId`, `messageId?`, `chatId?`                                                                       |
-| `media`      | `requestId`, `mimeType`, `dataBase64`                                                                      |
-| `error`      | `requestId?`, `code`, `message`                                                                            |
+| `type`       | Fields                                                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `welcome`    | `protocol`, `self {id, phone, name}`, `chats [{id, kind, name, members (phones)}]`                               |
+| `message`    | `message` (below)                                                                                                |
+| `reaction`   | `reaction {id, chatId, chatKind, from, messageId, messageSenderPhone, emoji, timestamp}`; `emoji` `""` = removed |
+| `edited`     | `editId`, `message` (the message as it is now, same shape as below; `message.id` is the edited message)          |
+| `deleted`    | `deletion {id, chatId, chatKind, from, messageId, timestamp}`: deleted for everyone by its sender                |
+| `membership` | `event {chatId, chatName, action: created\|added\|removed\|left, actor, participants, members, timestamp}`       |
+| `receipt`    | `chatId`, `messageId`, `by` (phone), `status: sent\|delivered\|read`, for Rift's own messages                    |
+| `ack`        | `requestId`, `messageId?`, `chatId?`                                                                             |
+| `media`      | `requestId`, `mimeType`, `dataBase64`                                                                            |
+| `error`      | `requestId?`, `code`, `message`                                                                                  |
 
 `message`:
 
@@ -67,7 +72,8 @@ How a bot logs in to the simulator as the Rift account. `SimulatorAdapter` in `@
 - The bot receives **every** message in every chat Rift is in, including group messages that don't mention Rift. The adapter decides `addressedToRift` itself: true for 1:1 chats, and in groups only when Rift is mentioned or quoted. This mirrors what Baileys delivers.
 - Rift's own messages and system messages ("Priya added Arjun") are never sent as `message`. Group changes arrive as `membership` instead.
 - Messages that arrive while no bot is connected stay at one tick. They are delivered in order after the next `welcome`, with `offline: true`.
+- `reaction`, `edited` and `deleted` are sent for other people's actions in chats Rift is in, never for Rift's own. Each carries its own unique `id` / `editId`. Unlike messages they are **not** queued while the bot is offline (real WhatsApp does deliver deletes from the offline backlog, and the Baileys adapter honours them).
 
 ## Versioning
 
-Bump `SIM_PROTOCOL_VERSION` for any breaking change, and update this file and the adapter in the same PR.
+Bump `SIM_PROTOCOL_VERSION` for any breaking change, and update this file and the adapter in the same PR. Additive changes keep the version: `react`, `reaction`, `edited` and `deleted` were added in version 1, and a bot that doesn't know them ignores the events.

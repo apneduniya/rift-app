@@ -173,3 +173,59 @@ describe("outbound", () => {
     expect(sim.state.presenceOf(sim.state.riftId).online).toBe(true);
   });
 });
+
+describe("reactions, edits and deletes", () => {
+  it("tells the bot about reactions, edits and deletes by others", async () => {
+    const b = await bot();
+    await b.next(is("welcome"));
+    b.send({ type: "send", requestId: "s1", chatId: familyId(), text: "Shall I book it?" });
+    const riftMsg = (await b.next(is("ack"))).messageId;
+    const priya = await tab("Priya");
+    say(priya, { type: "react", messageId: riftMsg ?? "", emoji: "👍" });
+    const r = (await b.next(is("reaction"))).reaction;
+    expect(r).toMatchObject({
+      chatId: familyId(),
+      chatKind: "group",
+      messageId: riftMsg,
+      messageSenderPhone: "+99900000000",
+      emoji: "👍",
+    });
+    expect(r.from.phone).toBe("+99910000001");
+    say(priya, { type: "react", messageId: riftMsg ?? "", emoji: "" });
+    expect((await b.next(is("reaction"))).reaction).toMatchObject({ emoji: "" });
+
+    say(priya, { type: "send", chatId: familyId(), text: "dinner at 7" });
+    const original = (await b.next(is("message"))).message;
+    say(priya, { type: "edit", messageId: original.id, text: "@Rift dinner at 8" });
+    const edited = await b.next(is("edited"));
+    expect(edited.editId).not.toBe(original.id);
+    expect(edited.message).toMatchObject({
+      id: original.id,
+      text: "@99900000000 dinner at 8",
+      mentions: ["+99900000000"],
+    });
+
+    say(priya, { type: "delete", messageId: original.id });
+    expect((await b.next(is("deleted"))).deletion).toMatchObject({
+      chatId: familyId(),
+      messageId: original.id,
+    });
+  });
+
+  it("lets the bot react as Rift and acks with the reaction's own id", async () => {
+    const b = await bot();
+    await b.next(is("welcome"));
+    const priya = await tab("Priya");
+    say(priya, { type: "send", chatId: familyId(), text: "thanks Rift!" });
+    const m = (await b.next(is("message"))).message;
+    b.send({ type: "react", requestId: "r1", chatId: familyId(), messageId: m.id, emoji: "❤️" });
+    const ack = await b.next(is("ack"));
+    expect(ack.messageId).toBeTruthy();
+    expect(ack.messageId).not.toBe(m.id);
+    expect(sim.state.message(m.id)?.reactions).toEqual({ [sim.state.riftId]: "❤️" });
+    // Its own reaction is not echoed back.
+    b.send({ type: "react", requestId: "r2", chatId: familyId(), messageId: "nope", emoji: "👍" });
+    expect(await b.next(is("error"))).toMatchObject({ requestId: "r2" });
+    expect(b.frames.some((f) => f.type === "reaction")).toBe(false);
+  });
+});

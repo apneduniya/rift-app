@@ -114,6 +114,12 @@ export class UiHub {
       case "delete":
         s.deleteMessage(cmd.messageId, me());
         return;
+      case "react":
+        s.react(cmd.messageId, me(), cmd.emoji);
+        return;
+      case "edit":
+        s.editMessage(cmd.messageId, me(), cmd.text);
+        return;
       case "typing":
         if (s.chat(cmd.chatId)?.members.includes(me())) this.typing(cmd.chatId, me(), cmd.state);
         return;
@@ -134,7 +140,10 @@ export class UiHub {
       case "presence":
         return this.broadcast({ type: "presence", personId: e.personId, presence: e.presence });
       case "membership":
-        return;
+      case "reaction":
+      case "edited":
+      case "deleted":
+        return; // the "message" event already carries the change
     }
   }
 

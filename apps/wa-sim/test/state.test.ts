@@ -174,3 +174,45 @@ describe("mention text", () => {
     expect(fromWireText(wire, [people[2]!, people[1]!])).toBe("@Rift what's on, @Ravi (driver)?");
   });
 });
+
+describe("reactions and edits", () => {
+  it("keeps one reaction per person, replaces it, and removes it with an empty emoji", () => {
+    const { state, priya, arjun, family, events } = world();
+    const m = state.sendMessage({ chatId: family.id, senderId: priya.id, text: "pizza?" });
+    state.react(m.id, arjun.id, "👍");
+    state.react(m.id, arjun.id, "❤️");
+    state.react(m.id, priya.id, "😂");
+    expect(state.message(m.id)?.reactions).toEqual({ [arjun.id]: "❤️", [priya.id]: "😂" });
+    state.react(m.id, arjun.id, "");
+    state.react(m.id, priya.id, "");
+    expect(state.message(m.id)?.reactions).toBeUndefined();
+    const ids = events.flatMap((e) => (e.type === "reaction" ? [e.id] : []));
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
+    expect(() => state.react(m.id, arjun.id, "nice")).toThrow(SimError);
+  });
+
+  it("lets only the sender edit, re-reads mentions and marks it edited", () => {
+    const { state, priya, arjun, family, events } = world();
+    const m = state.sendMessage({ chatId: family.id, senderId: priya.id, text: "dinner at 7" });
+    expect(() => state.editMessage(m.id, arjun.id, "mine now")).toThrow(SimError);
+    state.editMessage(m.id, priya.id, "@Arjun dinner at 8");
+    expect(state.message(m.id)).toMatchObject({
+      text: "@Arjun dinner at 8",
+      mentions: [arjun.id],
+      editedAt: expect.any(Number),
+    });
+    expect(events.filter((e) => e.type === "edited")).toHaveLength(1);
+  });
+
+  it("announces a delete once and drops its reactions", () => {
+    const { state, priya, arjun, family, events } = world();
+    const m = state.sendMessage({ chatId: family.id, senderId: priya.id, text: "oops" });
+    state.react(m.id, arjun.id, "😮");
+    state.deleteMessage(m.id, priya.id);
+    state.deleteMessage(m.id, priya.id);
+    expect(state.message(m.id)?.reactions).toBeUndefined();
+    expect(events.filter((e) => e.type === "deleted")).toHaveLength(1);
+    expect(() => state.react(m.id, arjun.id, "👍")).toThrow(SimError);
+  });
+});

@@ -119,6 +119,10 @@ export function ChatView({ view, me, chat, send, onModal, onBack, initialText }:
                   onForward={() => onModal({ kind: "forward", messageId: m.id })}
                   onDelete={() => send({ type: "delete", messageId: m.id })}
                   onJump={jumpTo}
+                  onReact={
+                    member ? (emoji) => send({ type: "react", messageId: m.id, emoji }) : undefined
+                  }
+                  onEdit={(text) => send({ type: "edit", messageId: m.id, text })}
                 />
               )}
             </Fragment>

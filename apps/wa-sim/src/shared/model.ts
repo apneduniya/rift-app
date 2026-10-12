@@ -69,11 +69,18 @@ export interface Message {
   at: number;
   /** Per recipient (everyone in the chat except the sender when it was sent). */
   status: Record<string, TickStatus>;
+  /** Emoji reactions, one per person (person id → emoji), like WhatsApp. */
+  reactions?: Record<string, string>;
+  /** Last edit by its sender (epoch ms); shown as "Edited". */
+  editedAt?: number;
   deleted?: boolean;
   system?: SystemInfo;
   /** Rift wrote first to someone who never wrote to it: a reply-first violation (ADR-0002 §3). */
   riftFirstContact?: boolean;
 }
+
+/** The reactions offered in the picker, as in WhatsApp. */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 
 export interface Presence {
   online: boolean;

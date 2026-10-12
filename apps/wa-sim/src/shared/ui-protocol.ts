@@ -22,6 +22,9 @@ export type UiCommand =
     }
   | { type: "forward"; messageId: string; chatIds: string[] }
   | { type: "delete"; messageId: string }
+  /** "" removes the acting person's reaction. */
+  | { type: "react"; messageId: string; emoji: string }
+  | { type: "edit"; messageId: string; text: string }
   | { type: "typing"; chatId: string; state: "composing" | "paused" }
   | { type: "read"; chatId: string };
 

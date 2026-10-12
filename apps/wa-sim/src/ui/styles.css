@@ -284,6 +284,12 @@ select {
   display: inline-block;
   width: 78px;
 }
+.text.edited::after {
+  width: 118px;
+}
+.edited-label {
+  margin-right: 2px;
+}
 .mention {
   color: #027eb5;
 }
@@ -384,6 +390,83 @@ select {
 }
 .menu button {
   padding: 2px 7px;
+}
+/* Reactions: a small pill hanging off the bubble's bottom edge, and a picker above it. */
+.bubble.has-reactions {
+  margin-bottom: 16px;
+}
+.reactions {
+  position: absolute;
+  bottom: -18px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  font-size: 14px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(11, 20, 26, 0.15);
+}
+.row.mine .reactions {
+  left: auto;
+  right: 8px;
+}
+.reaction-count {
+  font-size: 12px;
+  color: var(--muted);
+  padding-left: 2px;
+}
+.reaction-picker {
+  position: absolute;
+  top: -44px;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px;
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: 0 2px 6px rgba(11, 20, 26, 0.2);
+}
+.row.mine .reaction-picker {
+  left: auto;
+  right: 0;
+}
+.reaction-picker button {
+  font-size: 22px;
+  padding: 2px 4px;
+  border-radius: 50%;
+}
+.reaction-picker button:hover,
+.reaction-picker button.picked {
+  background: var(--panel);
+}
+.edit-box textarea {
+  width: 100%;
+  min-width: 220px;
+  min-height: 56px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+}
+.edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+.edit-actions button {
+  padding: 3px 10px;
+  border-radius: 14px;
+  color: var(--green);
+}
+.edit-actions button.primary {
+  background: var(--green);
+  color: #fff;
 }
 .not-member {
   padding: 16px;

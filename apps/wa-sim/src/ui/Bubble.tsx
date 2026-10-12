@@ -1,5 +1,11 @@
-import { type ReactNode, useRef } from "react";
-import type { Chat, MediaMeta, Message, Person } from "../shared/model.js";
+import { type ReactNode, useRef, useState } from "react";
+import {
+  type Chat,
+  type MediaMeta,
+  type Message,
+  type Person,
+  QUICK_REACTIONS,
+} from "../shared/model.js";
 import { time } from "./format.js";
 import type { SimView } from "./sim-client.js";
 import { Ticks } from "./Ticks.js";
@@ -14,6 +20,40 @@ interface Props {
   onForward: () => void;
   onDelete: () => void;
   onJump: (id: string) => void;
+  /** Set or ("") remove my reaction; absent when I can't react (not a member). */
+  onReact: ((emoji: string) => void) | undefined;
+  onEdit: (text: string) => void;
+}
+
+/** Reactions under a bubble: each emoji once with a count; tapping removes mine. */
+function Reactions({
+  message: m,
+  me,
+  view,
+  onReact,
+}: {
+  message: Message;
+  me: Person;
+  view: SimView;
+  onReact: ((emoji: string) => void) | undefined;
+}) {
+  const entries = Object.entries(m.reactions ?? {});
+  if (entries.length === 0) return null;
+  const emojis = [...new Set(entries.map(([, e]) => e))];
+  const who = entries
+    .map(([id, e]) => `${id === me.id ? "You" : (view.people[id]?.name ?? "")} ${e}`)
+    .join(", ");
+  const mine = m.reactions?.[me.id];
+  return (
+    <button
+      className="reactions"
+      title={mine ? `${who} (tap to remove yours)` : who}
+      onClick={() => mine && onReact?.("")}
+    >
+      {emojis.join("")}
+      {entries.length > 1 && <span className="reaction-count">{entries.length}</span>}
+    </button>
+  );
 }
 
 /** Highlights "@Name" for people the message mentions. */
@@ -74,11 +114,21 @@ export function Bubble({
   onForward,
   onDelete,
   onJump,
+  onReact,
+  onEdit,
 }: Props) {
   const mine = m.senderId === me.id;
   const sender = view.people[m.senderId];
   const quoted = m.quotedId ? view.messages[m.quotedId] : undefined;
   const touch = useRef<number | undefined>(undefined);
+  const [picking, setPicking] = useState(false);
+  const [draft, setDraft] = useState<string | undefined>();
+  const myReaction = m.reactions?.[me.id];
+  const editable = mine && !m.forwarded && Boolean(m.text);
+  const saveEdit = () => {
+    if (draft?.trim() && draft !== m.text) onEdit(draft);
+    setDraft(undefined);
+  };
 
   return (
     <div
@@ -92,8 +142,14 @@ export function Bubble({
         const end = e.changedTouches[0]?.clientX;
         if (start !== undefined && end !== undefined && end - start > 60) onReply?.();
       }}
+      // Long-press (or right-click) opens the reaction picker, like the phone app.
+      onContextMenu={(e) => {
+        if (!onReact || m.deleted) return;
+        e.preventDefault();
+        setPicking(true);
+      }}
     >
-      <div className="bubble">
+      <div className={`bubble ${m.reactions ? "has-reactions" : ""}`}>
         {m.riftFirstContact && (
           <div className="violation">
             ⚠ Rift messaged first: reply-first violation (ADR-0002 §3)
@@ -124,15 +180,64 @@ export function Bubble({
             {m.media.map((x) => (
               <Media key={x.id} media={x} />
             ))}
-            {m.text && <div className="text">{withMentions(m.text, m, view)}</div>}
+            {draft !== undefined ? (
+              <div className="edit-box">
+                <textarea
+                  autoFocus
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      saveEdit();
+                    } else if (e.key === "Escape") setDraft(undefined);
+                  }}
+                />
+                <div className="edit-actions">
+                  <button onClick={() => setDraft(undefined)}>Cancel</button>
+                  <button className="primary" onClick={saveEdit}>
+                    Save
+                  </button>
+                </div>
+              </div>
+            ) : (
+              m.text && (
+                <div className={`text ${m.editedAt ? "edited" : ""}`}>
+                  {withMentions(m.text, m, view)}
+                </div>
+              )
+            )}
           </>
         )}
         <div className="meta">
+          {m.editedAt && !m.deleted && <span className="edited-label">Edited</span>}
           {time(m.at)}
           {mine && <Ticks message={m} />}
         </div>
+        {picking && onReact && (
+          <div className="reaction-picker" onMouseLeave={() => setPicking(false)}>
+            {QUICK_REACTIONS.map((e) => (
+              <button
+                key={e}
+                className={myReaction === e ? "picked" : ""}
+                onClick={() => {
+                  onReact(myReaction === e ? "" : e);
+                  setPicking(false);
+                }}
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
+        {!m.deleted && <Reactions message={m} me={me} view={view} onReact={onReact} />}
         {!m.deleted && (
           <div className="menu">
+            {onReact && (
+              <button onClick={() => setPicking((x) => !x)} title="React">
+                ☺
+              </button>
+            )}
             {onReply && (
               <button onClick={onReply} title="Reply">
                 ↩
@@ -141,6 +246,11 @@ export function Bubble({
             <button onClick={onForward} title="Forward">
               ↪
             </button>
+            {editable && (
+              <button onClick={() => setDraft(m.text)} title="Edit">
+                ✎
+              </button>
+            )}
             {mine && (
               <button onClick={onDelete} title="Delete for everyone">
                 🗑

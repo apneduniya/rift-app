@@ -41,7 +41,8 @@ pnpm --filter @rift/channels sim-bot      # terminal 2: the demo bot logs in as 
 It has a chat list with unread counts, last messages and search, plus new chats and new groups (Rift is optional). Group info lets you see members, admins and who added whom, add or remove members (admins only), rename the group and leave it. In a chat:
 
 - **Reply:** hover a message and click ↩, double-click it, or swipe right on touch screens.
-- **Messages:** forward ↪, delete for everyone 🗑, and use @mention autocomplete in groups.
+- **Messages:** forward ↪, edit your own text ✎ (shown as "Edited"), delete for everyone 🗑, and use @mention autocomplete in groups.
+- **Reactions:** hover a message and click ☺ (or right-click / long-press it) for 👍 ❤️ 😂 😮 😢 🙏. One reaction per person, shown under the bubble; pick the same one again, or tap the pill, to remove yours.
 - **Media and emoji:** attach images or documents 📎, record a voice note 🎤 with the browser's MediaRecorder, and pick emoji.
 - **Status:** typing indicators, and online or last-seen presence. Rift is shown online only if the bot sets its presence.
 - **Rules:** group changes appear as WhatsApp-style system messages. A message Rift sends to someone who never wrote first gets a red **reply-first violation** marker.

@@ -164,6 +164,20 @@ export class BotHub {
       case "group.leave":
         state.leaveGroup(cmd.chatId, riftId);
         return this.send(ws, { type: "ack", requestId: cmd.requestId, chatId: cmd.chatId });
+      case "react": {
+        const chat = cmd.chatId ? state.chat(cmd.chatId) : this.directTo(cmd.to);
+        if (!chat) throw new SimError("Unknown chat");
+        if (state.message(cmd.messageId)?.chatId !== chat.id) {
+          throw new SimError("That message is not in this chat");
+        }
+        const id = state.react(cmd.messageId, riftId, cmd.emoji);
+        return this.send(ws, {
+          type: "ack",
+          requestId: cmd.requestId,
+          messageId: id,
+          chatId: chat.id,
+        });
+      }
     }
   }
 
@@ -208,6 +222,8 @@ export class BotHub {
       } else if (!e.isNew && m.senderId === riftId) {
         this.emitReceipts(ws, m);
       }
+    } else if (e.type === "reaction" || e.type === "edited" || e.type === "deleted") {
+      this.onChange(ws, e);
     } else if (e.type === "membership") {
       if (!e.before.includes(riftId) && !e.chat.members.includes(riftId)) return;
       const phone = (id: string) => this.opts.state.person(id)?.phone ?? "";
@@ -222,6 +238,53 @@ export class BotHub {
       };
       this.send(ws, { type: "membership", event });
     }
+  }
+
+  /** Reactions, edits and deletes by others, in chats Rift is in. Not queued while offline. */
+  private onChange(
+    ws: WebSocket,
+    e: Extract<StateEvent, { type: "reaction" | "edited" | "deleted" }>,
+  ): void {
+    const { state } = this.opts;
+    const riftId = state.riftId;
+    const m = e.message;
+    const chat = state.chat(m.chatId);
+    if (!chat?.members.includes(riftId) || m.system) return;
+    if (e.type === "reaction") {
+      const from = state.person(e.personId);
+      const author = state.person(m.senderId);
+      if (!from || !author || e.personId === riftId) return;
+      return this.send(ws, {
+        type: "reaction",
+        reaction: {
+          id: e.id,
+          chatId: chat.id,
+          chatKind: chat.kind,
+          from: this.ref(from),
+          messageId: m.id,
+          messageSenderPhone: author.phone,
+          emoji: e.emoji,
+          timestamp: Date.now(),
+        },
+      });
+    }
+    if (m.senderId === riftId) return;
+    if (e.type === "edited") {
+      return this.send(ws, { type: "edited", editId: e.id, message: this.toBot(m, false) });
+    }
+    const from = state.person(m.senderId);
+    if (!from) return;
+    this.send(ws, {
+      type: "deleted",
+      deletion: {
+        id: e.id,
+        chatId: chat.id,
+        chatKind: chat.kind,
+        from: this.ref(from),
+        messageId: m.id,
+        timestamp: Date.now(),
+      },
+    });
   }
 
   private emitReceipts(ws: WebSocket, m: Message): void {
