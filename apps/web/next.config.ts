@@ -33,7 +33,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/:path*",
+        // Not /p/…: shared result pages send their own, stricter headers (packages/render).
+        source: "/((?!p/).*)",
         headers: [
           { key: "Content-Security-Policy", value: csp },
           // Ignored by browsers over plain HTTP (local development), so always sent.

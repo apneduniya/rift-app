@@ -14,8 +14,11 @@ export interface CatalogApp {
   toolkit?: string;
   status: "available" | "soon" | "hidden";
   rank: number;
-  /** Tile colour behind the app's initial (no third-party logos). */
-  tint: string;
+  /**
+   * The app's logo in public/ (from its Composio toolkit, fetched by scripts/fetch-app-logos.ts);
+   * none for apps Composio doesn't cover, which show a neutral glyph instead.
+   */
+  logo?: string;
   /** Sign-in email domains that move this app to the top (Outlook for hotmail.com, …). */
   boostDomains?: readonly string[];
 }
@@ -24,32 +27,32 @@ export const APP_CATALOG: readonly CatalogApp[] = [
   {
     id: "google-calendar",
     name: "Google Calendar",
-    oneLine: "See your family's week, remind you, and add events you agree to.",
+    oneLine: "See the family's week and add events you agree to.",
     provider: "composio",
     toolkit: "googlecalendar",
     status: "available",
     rank: 1,
-    tint: "#1279bb",
+    logo: "/logos/apps/google-calendar.svg",
   },
   {
     id: "gmail",
     name: "Gmail",
-    oneLine: "Spot school notices, bills and bookings. Never sends without asking.",
+    oneLine: "Spot school notices, bills and bookings.",
     provider: "composio",
     toolkit: "gmail",
     status: "available",
     rank: 2,
-    tint: "#c5221f",
+    logo: "/logos/apps/gmail.svg",
   },
   {
     id: "outlook",
     name: "Outlook",
-    oneLine: "Mail and calendar: the same help for your Outlook or Hotmail.",
+    oneLine: "Mail and calendar, for Outlook and Hotmail.",
     provider: "composio",
     toolkit: "outlook",
     status: "available",
     rank: 3,
-    tint: "#0f6cbd",
+    logo: "/logos/apps/outlook.svg",
     boostDomains: ["outlook.com", "hotmail.com", "live.com", "msn.com"],
   },
   {
@@ -60,7 +63,7 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     toolkit: "notion",
     status: "available",
     rank: 4,
-    tint: "#25252d",
+    logo: "/logos/apps/notion.svg",
   },
   {
     id: "todoist",
@@ -70,16 +73,15 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     toolkit: "todoist",
     status: "available",
     rank: 5,
-    tint: "#c53727",
+    logo: "/logos/apps/todoist.svg",
   },
   {
     id: "apple-calendar",
     name: "Apple Calendar",
-    oneLine: "See your iCloud calendar alongside the rest.",
+    oneLine: "Your iCloud calendar, alongside the rest.",
     provider: "direct",
     status: "soon",
     rank: 6,
-    tint: "#6e7078",
   },
 ];
 

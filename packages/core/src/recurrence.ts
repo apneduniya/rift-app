@@ -86,3 +86,30 @@ function fromWall(w: Wall, timeZone: string): Date {
   utc = asUtc - offset(utc);
   return new Date(utc);
 }
+
+/**
+ * First run of a schedule at or after `now`: today's local "HH:mm" if it's still ahead and today
+ * matches the rule, otherwise the next occurrence. `at` is local wall-clock time in `timeZone`.
+ */
+export function firstOccurrence(
+  rule: string,
+  at: string,
+  timeZone: string,
+  now: Date,
+): Date | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(at);
+  if (!m) return null;
+  const today = toWall(now, timeZone);
+  const candidate = fromWall({ ...today, hour: Number(m[1]), minute: Number(m[2]) }, timeZone);
+  const parts = new Map(rule.split(";").map((p) => p.split("=") as [string, string]));
+  const byDay = (parts.get("BYDAY") ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map((d) => DAYS.indexOf(d.slice(-2)));
+  const todayOk =
+    parts.get("FREQ") !== "WEEKLY" || byDay.length === 0 || byDay.includes(weekday(today));
+  if (todayOk && candidate.getTime() > now.getTime()) return candidate;
+  // Step from "yesterday at that time" so today's occurrence is never skipped by mistake.
+  const dayBefore = new Date(candidate.getTime() - 86_400_000);
+  return nextOccurrence(dayBefore, rule, timeZone, now);
+}

@@ -1,12 +1,23 @@
 import type { RiftTool } from "./registry.js";
 import { toolMap } from "./registry.js";
+import { calendarEvents, mailRecent } from "./tools/apps.js";
 import { listAdd, listCheck, listShow } from "./tools/lists.js";
 import { memoryForget, memorySearch, memoryWrite } from "./tools/memory.js";
 import { noteSave, noteSearch } from "./tools/notes.js";
+import { pageManage, pagePublish } from "./tools/pages.js";
+import { routineReport } from "./tools/report.js";
+import { routineControl, routineList, routineUpsert } from "./tools/routines.js";
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
 import { sendToUser } from "./tools/send.js";
 
-export { fail, ok, type ToolContext, type ToolResult, type TriggerMessage } from "./context.js";
+export {
+  type AppsClient,
+  fail,
+  ok,
+  type ToolContext,
+  type ToolResult,
+  type TriggerMessage,
+} from "./context.js";
 export { actionHash, callTool, type RiftTool, riftTool, toolMap } from "./registry.js";
 export { formatLocal, toUtc } from "./time.js";
 export {
@@ -31,6 +42,14 @@ export const V1_TOOLS: readonly RiftTool[] = [
   listCheck,
   noteSave,
   noteSearch,
+  routineUpsert,
+  routineList,
+  routineControl,
+  routineReport,
+  pagePublish,
+  pageManage,
+  calendarEvents,
+  mailRecent,
 ] as readonly RiftTool[];
 
 export const v1Tools = () => toolMap(V1_TOOLS);

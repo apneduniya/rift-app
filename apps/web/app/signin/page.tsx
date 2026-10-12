@@ -5,7 +5,8 @@ import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getProgress, pathFor } from "@/lib/onboarding";
 import { GoogleButton } from "../_components/google-button";
-import { ButtonLink, Footer, Lead, Loading, Screen, Small, Title } from "../_components/ui";
+import { Mail } from "lucide-react";
+import { ButtonLink, Lead, Loading, Notice, Screen, Title } from "../_components/ui";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -39,28 +40,27 @@ async function SignIn({
   return (
     <Screen
       actions={
-        <div className="space-y-3">
+        <>
           <GoogleButton href="/api/oauth/google/start">Continue with Google</GoogleButton>
-          <ButtonLink href="/start/email" variant="secondary">
+          <ButtonLink href="/start/email" variant="quiet" className="mt-2 w-full">
+            <Mail aria-hidden className="size-4" />
             Use email instead
           </ButtonLink>
-        </div>
+        </>
       }
     >
       <Title>Welcome back</Title>
       <Lead>Sign in the way you did when you set up Rift.</Lead>
-      {notice && (
-        <p role="status" className="mt-5 rounded-2xl bg-warn-bg p-4 text-base">
-          {notice}
-        </p>
-      )}
-      <Small className="mt-6">
+      {notice && <Notice className="mt-6">{notice}</Notice>}
+      <p className="mt-6 text-[15px] text-muted">
         New to Rift?{" "}
-        <a className="font-medium text-brand underline underline-offset-4" href="/start">
+        <a
+          className="inline-flex min-h-11 items-center font-medium text-brand underline-offset-4 hover:underline"
+          href="/start"
+        >
           Get started
         </a>
-      </Small>
-      <Footer />
+      </p>
     </Screen>
   );
 }

@@ -1,6 +1,18 @@
 import type { Database } from "@rift/db";
 import type { TurnClaims } from "./turn-token.js";
 
+/**
+ * Runs an app action for a user through the connector (Composio in the toolhost, ADR-0019). Keys
+ * and the user's tokens never reach the tool; only the action's result data.
+ */
+export interface AppsClient {
+  execute(
+    userId: string,
+    action: string,
+    args: Record<string, unknown>,
+  ): Promise<{ ok: true; data: unknown } | { ok: false; error: string; notConnected?: boolean }>;
+}
+
 /** A message from the user that triggered this turn; used for grounding checks (ADR-0008). */
 export interface TriggerMessage {
   id: string;
@@ -19,6 +31,12 @@ export interface ToolContext {
   triggers: readonly TriggerMessage[];
   /** Receipts collected this turn ("Saved: …"), appended by `send_to_user` (ADR-0008). */
   receipts: string[];
+  /** Routine runs: the capabilities the user's routine was approved for (ADR-0010 §3). */
+  manifest?: readonly string[];
+  /** App connector; absent when no connector is configured. */
+  apps?: AppsClient;
+  /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */
+  pageBaseUrl?: string;
 }
 
 /** Tool results are written for the model: what happened, or what failed and what to try. */

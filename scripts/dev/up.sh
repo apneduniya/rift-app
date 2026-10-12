@@ -39,6 +39,7 @@ add_env SIGNUP_URL http://localhost:3000/start
 # Email: no RESEND_API_KEY locally, so email goes to the dev outbox (files, never the console).
 add_env EMAIL_LINK_KEY "$(openssl rand -hex 32)"
 add_env EMAIL_DEV_OUTBOX_DIR "$PWD/.dev/outbox"
+add_env PAGE_BASE_URL http://localhost:3000
 source .dev/env.sh
 
 docker compose up -d postgres >/dev/null

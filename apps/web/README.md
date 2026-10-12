@@ -38,7 +38,7 @@ A verified email address belongs to exactly one account (`app.user_emails`, prim
 - An unverified address never links and is never claimed; an address another account owns is never moved.
 - Addresses are trimmed and lower-cased only. Gmail dots and `+tags` are **not** stripped: only Gmail ignores them, and for other providers `a.b@` and `ab@` can be different people.
 - Race-safe: concurrent sign-ins for the same address or identity are serialised with transaction-scoped advisory locks; unique keys on `(provider, subject)` and `user_emails.email` are the backstop. The app role can no longer insert `auth_identities` directly.
-- Accounts duplicated before linking existed (migration 0027) stay separate; the earliest one owns the address. Merge by hand if anyone asks.
+- Accounts duplicated before linking existed (migration 0029) stay separate; the earliest one owns the address. Merge by hand if anyone asks.
 
 ## Security (OWASP ASVS 4/5 L2, Google OAuth best practices) — audit 2026-10-12
 
@@ -111,6 +111,12 @@ RIFT_SHOTS=/tmp pnpm --filter @rift/web e2e   # Playwright against a running dev
 ```
 
 Docker images build with `NEXT_OUTPUT=standalone`.
+
+## UI
+
+- Building blocks live in `app/_components/ui.tsx`: `Screen` (logo header, thin 4-step progress bar, content column, primary action pinned to the thumb zone on phones, quiet footer, and a `dev` strip for development-only shortcuts), `Group`/`LogoTile`/`StatusChip` rows, `ChatPreview` and `Notice`. Tokens are in `app/globals.css`; icons are `lucide-react`.
+- Mobile first (390 px), one 440 px column on desktop; the home and WhatsApp screens use a second column on wide screens (chat preview, QR code).
+- Logos are files in `public/logos/`, never loaded from third parties at render time: the Anthropic symbol and OpenAI Blossom from their press kits (unaltered, with "Claude by Anthropic" / "ChatGPT by OpenAI" in words and no partner wording), and app logos from each Composio toolkit. Refresh app logos after changing the catalog: `COMPOSIO_API_KEY=… node apps/web/scripts/fetch-app-logos.ts`, then point `logo` in `lib/apps.ts` at the file. Apple Calendar shows a neutral calendar glyph (Apple's icon isn't licensable for this).
 
 ## Gaps
 

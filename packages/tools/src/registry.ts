@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  CapabilitySchema,
   type DecisionContext,
   decide,
   defineTool,
@@ -44,7 +45,10 @@ function decisionContext(ctx: ToolContext, hash: string): DecisionContext {
           mode: ctx.claims.run.mode,
           routineId: ctx.claims.run.routineId,
           routineVersion: 0,
-          manifest: [],
+          manifest: (ctx.manifest ?? []).flatMap((c) => {
+            const parsed = CapabilitySchema.safeParse(c);
+            return parsed.success ? [{ capability: parsed.data, target: {} }] : [];
+          }),
           preview: false,
         };
   return {
@@ -69,6 +73,12 @@ export async function callTool(
 ): Promise<ToolResult> {
   const tool = tools.get(name);
   if (!tool) return fail(`Unknown tool "${name}".`);
+  // Routine runs speak only through routine_report and the notification gate (updates-and-pages §3.4).
+  const automation = ctx.claims.run.kind === "automation";
+  if (automation && name === "send_to_user")
+    return fail("Routines can't message the user directly. Use routine_report.");
+  if (!automation && name === "routine_report")
+    return fail("routine_report is only for routine runs. Use send_to_user.");
   const parsed = tool.input.safeParse(rawArgs);
   if (!parsed.success) {
     return fail(

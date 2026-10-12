@@ -27,30 +27,30 @@ test("sign up with Google, connect an AI plan and an app, say hi on WhatsApp", a
   await shot(page, "03-fake-google");
   await page.getByLabel("Name").fill("Maya Tan");
   await page.getByLabel(/^Email/).fill(`maya.${run}@example.com`);
-  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible();
   await shot(page, "04-ai");
   // RIFT_E2E_REAL_BOX=1: use the box agent's real sign-in check (a box already signed in to
   // Claude connects without a new sign-in); otherwise the dev shortcut.
-  await page
-    .getByRole("region", { name: /Anthropic/ })
-    .getByRole("button", {
-      name: process.env["RIFT_E2E_REAL_BOX"] === "1" ? "Connect Claude" : /already connected/,
-    })
-    .click();
-  await expect(page.getByText(/Connected · Claude/)).toBeVisible({ timeout: 30_000 });
+  const claude = page.getByRole("region", { name: /Anthropic/ });
+  if (process.env["RIFT_E2E_REAL_BOX"] === "1") {
+    await claude.getByRole("button", { name: "Connect Claude" }).click();
+  } else {
+    await page.getByRole("button", { name: "Claude already connected" }).click();
+  }
+  await expect(claude.getByText(/Connected/)).toBeVisible({ timeout: 30_000 });
   await shot(page, "05-ai-connected");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await expect(page.getByRole("heading", { name: "Connect useful apps" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
   await shot(page, "06-apps");
   await page.getByRole("link", { name: "Connect Google Calendar" }).click();
   await expect(page.getByText("Connected")).toBeVisible();
   await shot(page, "07-apps-connected");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await expect(page.getByRole("heading", { name: /say hi to Rift on WhatsApp/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /say hi to Rift on WhatsApp/i })).toBeVisible();
   const bubble = page.getByText(/Hi Rift! My code is [0-9A-Z]{4}-[0-9A-Z]{4}/);
   await expect(bubble).toBeVisible();
   await shot(page, "08-whatsapp");
@@ -82,7 +82,7 @@ test("sign up with email: the code is shown on screen in development", async ({ 
   await shot(page, "11-email");
   await page.getByRole("button", { name: "Send me a code" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  const code = await page.locator(".font-mono.tracking-widest").textContent();
+  const code = await page.getByTestId("dev-code").textContent();
   expect(code).toMatch(/^\d{6}$/);
   await page.getByLabel("Code").fill(code ?? "");
   await shot(page, "12-email-code");

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getPendingGoogle } from "@/lib/dal";
-import { Footer, Loading, Screen } from "../../_components/ui";
+import { Loading, Screen } from "../../_components/ui";
 import { EmailForm } from "./email-form";
 
 export const metadata: Metadata = { title: "Use email" };
@@ -13,7 +13,6 @@ export default function EmailPage() {
       <Suspense fallback={<Loading />}>
         <Email />
       </Suspense>
-      <Footer />
     </Screen>
   );
 }

@@ -3,8 +3,11 @@ import { buttonClass } from "./ui";
 /** Google's "G" on a white tile, for "Continue with Google" buttons (decorative). */
 export function GoogleMark() {
   return (
-    <span className="flex size-7 items-center justify-center rounded-md bg-white" aria-hidden>
-      <svg width="18" height="18" viewBox="0 0 48 48">
+    <span
+      className="-ml-1 flex size-7 items-center justify-center rounded-[7px] bg-white"
+      aria-hidden
+    >
+      <svg width="17" height="17" viewBox="0 0 48 48">
         <path
           fill="#FFC107"
           d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"

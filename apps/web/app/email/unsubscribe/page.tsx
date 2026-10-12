@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { buttonClass, Footer, Lead, Loading, Screen, Title } from "../../_components/ui";
+import { buttonClass, Lead, Loading, Screen, Title } from "../../_components/ui";
 
 export const metadata: Metadata = { title: "Stop reminders" };
 
@@ -24,7 +24,6 @@ async function Unsubscribe({
       <Screen>
         <Title>Reminders stopped</Title>
         <Lead>We won&rsquo;t email you about finishing setup again.</Lead>
-        <Footer />
       </Screen>
     );
   const t = typeof sp["t"] === "string" ? sp["t"] : "";
@@ -40,7 +39,6 @@ async function Unsubscribe({
         <input type="hidden" name="from" value="page" />
         <button className={buttonClass.primary}>Stop reminders</button>
       </form>
-      <Footer />
     </Screen>
   );
 }

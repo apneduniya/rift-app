@@ -16,7 +16,8 @@
     "@rift/db": "workspace:*",
     "@rift/tools": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "@composio/core": "0.22.0"
   },
   "devDependencies": {
     "@rift/config": "workspace:*",

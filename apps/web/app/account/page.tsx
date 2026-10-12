@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireProgress } from "@/lib/dal";
 import { describeSignIn } from "@/lib/onboarding";
-import { buttonClass, Footer, inputClass, Lead, Loading, Screen, Title } from "../_components/ui";
+import { buttonClass, inputClass, Lead, Loading, Screen, Title } from "../_components/ui";
 import { SignOut } from "../onboarding/_components/signout";
 
 export const metadata: Metadata = { title: "Your account" };
@@ -62,7 +62,6 @@ async function Account({
         </p>
         <button className={`${buttonClass.secondary} mt-2`}>Delete my account</button>
       </form>
-      <Footer />
     </Screen>
   );
 }

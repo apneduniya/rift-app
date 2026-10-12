@@ -1,29 +1,61 @@
+import { Check, ChevronDown, Lock } from "lucide-react";
 import type { Metadata } from "next";
+import Image from "next/image";
 import { Suspense } from "react";
 import { planLabel, type Provider } from "@/lib/box";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
 import type { ConnectedPlan } from "@/lib/onboarding";
-import { buttonClass, Footer, Lead, Loading, Screen, Small, Title } from "../../_components/ui";
+import {
+  actionsClass,
+  buttonClass,
+  Group,
+  Lead,
+  Loading,
+  LogoTile,
+  Notice,
+  Screen,
+  StatusChip,
+  Title,
+} from "../../_components/ui";
 import { finishPlan } from "../actions";
-import { PlanConnect } from "./plan-connect";
+import { DevConnect, PlanConnect } from "./plan-connect";
 
 export const metadata: Metadata = { title: "Connect your AI" };
 
-const PROVIDERS: Array<{ id: Provider; company: string; product: string; tip: string }> = [
+/**
+ * Official marks from the providers' press kits (public/logos), shown at their own
+ * proportions on a neutral tile, with the product named in words beside them.
+ */
+const PROVIDERS: Array<{
+  id: Provider;
+  company: string;
+  product: string;
+  logo: { src: string; width: number; height: number };
+  pricing: string;
+}> = [
   {
     id: "claude",
     company: "Anthropic",
     product: "Claude",
-    tip: "In Claude's settings you can turn off “Help improve Claude” if you don't want chats used for training.",
+    logo: { src: "/logos/anthropic-symbol.svg", width: 22, height: 15 },
+    pricing: "https://claude.com/pricing",
   },
   {
     id: "codex",
     company: "OpenAI",
     product: "ChatGPT",
-    tip: "In ChatGPT's settings you can turn off “Improve the model for everyone” if you don't want chats used for training.",
+    logo: { src: "/logos/openai-blossom.svg", width: 40, height: 40 },
+    pricing: "https://chatgpt.com/pricing",
   },
 ];
+
+/** "Pro" from "Claude Pro plan"; empty when the plan type is unknown. */
+function tier(plan: ConnectedPlan): string {
+  return planLabel(plan.provider, plan.planType)
+    .replace(/^(Claude|ChatGPT)\s?/, "")
+    .replace(/\s?plan$/, "");
+}
 
 /**
  * Step 2 — Connect your AI: Anthropic (Claude) and/or OpenAI (ChatGPT). At least one is needed
@@ -51,119 +83,152 @@ async function Ai({
       ? { provider: sp["provider"] as Provider, planType: sp["ineligible"] }
       : null;
   const connected = progress.plans;
+  const notConnected = PROVIDERS.filter((p) => !connected.some((c) => c.provider === p.id));
 
   return (
-    <Screen step={2}>
+    <Screen
+      step={2}
+      dev={
+        fakePlan && notConnected.length > 0
+          ? notConnected.map((p) => <DevConnect key={p.id} provider={p.id} />)
+          : undefined
+      }
+    >
       <Title>Connect your AI</Title>
-      <Lead>
-        Rift does its work on your own Claude or ChatGPT account. Connect one or both. You sign in
-        on their page; Rift never sees your password.
-      </Lead>
-      <div className="mt-6 space-y-3">
+      <Lead>Rift runs on your own paid Claude or ChatGPT plan. Connect one, or both.</Lead>
+
+      <Group className="mt-8">
         {PROVIDERS.map((p) => (
-          <ProviderCard
+          <ProviderRow
             key={p.id}
             provider={p}
             plan={connected.find((c) => c.provider === p.id) ?? null}
             ineligible={ineligible?.provider === p.id ? ineligible.planType : null}
-            fakePlan={fakePlan}
           />
         ))}
-      </div>
+      </Group>
+
+      <p className="mt-4 flex items-center gap-2 text-[14px] text-muted">
+        <Lock aria-hidden className="size-4 shrink-0" />
+        You sign in on their page. Rift never sees your password.
+      </p>
+
       <form action={finishPlan} className="mt-6 flex flex-1 flex-col">
-        {connected.length > 0 && (
-          <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 rounded-2xl border border-line p-4">
-            <span>
-              <span className="block text-base font-medium">Share with my household</span>
-              <span className="mt-0.5 block text-[15px] text-muted">
-                Family members you add can use it too. You&rsquo;ll see that they do, not what they
-                ask. You can stop any time.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              name="share"
-              defaultChecked={connected.some((c) => c.shared)}
-              className="peer sr-only"
-            />
-            <span
+        {connected.length > 0 && <ShareToggle defaultOn={connected.some((c) => c.shared)} />}
+
+        <details className="group mt-2">
+          <summary className="-mx-2 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[15px] font-medium text-muted hover:text-ink">
+            Good to know
+            <ChevronDown
               aria-hidden
-              className="relative h-7 w-12 shrink-0 rounded-full bg-mist transition-colors peer-checked:bg-brand-green peer-focus-visible:outline-3 peer-focus-visible:outline-brand/60 after:absolute after:top-1 after:left-1 after:size-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5"
+              className="size-4 transition-transform duration-200 group-open:rotate-180"
             />
-          </label>
-        )}
-        <div className="mt-auto pt-8">
+          </summary>
+          <div className="mt-1 space-y-2 rounded-xl bg-subtle p-4 text-[14px] leading-relaxed text-muted">
+            <p>
+              Rift&rsquo;s work counts towards your plan&rsquo;s usage, just like your own chats.
+            </p>
+            <p>
+              Don&rsquo;t want your chats used for training? In Claude&rsquo;s settings, turn off
+              &ldquo;Help improve Claude&rdquo;. In ChatGPT&rsquo;s settings, turn off
+              &ldquo;Improve the model for everyone&rdquo;.
+            </p>
+            <p>
+              Rift isn&rsquo;t made by or affiliated with Anthropic or OpenAI. Their names and logos
+              belong to them.
+            </p>
+          </div>
+        </details>
+
+        <div className={actionsClass}>
           <button className={buttonClass.primary} disabled={connected.length === 0}>
             Continue
           </button>
           {connected.length === 0 && (
-            <p className="mt-2 text-center text-sm text-muted">Connect at least one to continue.</p>
+            <p className="mt-2 text-center text-[13px] text-muted">
+              Connect at least one to continue.
+            </p>
           )}
         </div>
       </form>
-      <Footer />
     </Screen>
   );
 }
 
-function ProviderCard({
+function ProviderRow({
   provider,
   plan,
   ineligible,
-  fakePlan,
 }: {
   provider: (typeof PROVIDERS)[number];
   plan: ConnectedPlan | null;
   ineligible: string | null;
-  fakePlan: boolean;
 }) {
-  return (
-    <section
-      aria-labelledby={`card-${provider.id}`}
-      className={`rounded-2xl border p-4 ${plan ? "border-brand-green/40 bg-brand-green/[0.04]" : "border-line bg-white"}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 id={`card-${provider.id}`} className="text-[17px] font-medium">
-            {provider.company} <span className="text-muted">({provider.product})</span>
-          </h2>
-          {plan ? (
-            <p className="mt-0.5 flex items-center gap-1.5 text-[15px] font-medium text-[#126e49]">
-              <span aria-hidden>✓</span> Connected · {planLabel(plan.provider, plan.planType)}
-            </p>
-          ) : (
-            <p className="mt-0.5 text-[15px] text-muted">
-              Works with a paid {provider.product} plan.
-            </p>
-          )}
-        </div>
-        <span
-          aria-hidden
-          className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-base font-medium text-white ${provider.id === "claude" ? "bg-[#c96442]" : "bg-ink"}`}
-        >
-          {provider.product.charAt(0)}
-        </span>
+  const identity = (
+    <>
+      <LogoTile>
+        <Image
+          src={provider.logo.src}
+          alt=""
+          width={provider.logo.width}
+          height={provider.logo.height}
+        />
+      </LogoTile>
+      <div className="min-w-0 flex-1">
+        <h2 id={`card-${provider.id}`}>
+          <span className="block text-base leading-snug font-medium">{provider.product}</span>{" "}
+          <span className="block text-[14px] leading-snug text-muted">by {provider.company}</span>
+        </h2>
       </div>
+    </>
+  );
+  const label = plan ? tier(plan) : "";
+  return (
+    <section aria-labelledby={`card-${provider.id}`} className="p-4">
+      {plan ? (
+        <div className="flex items-center gap-3">
+          {identity}
+          <StatusChip>
+            <Check aria-hidden className="size-3.5" strokeWidth={2.5} />
+            Connected{label ? ` · ${label}` : ""}
+          </StatusChip>
+        </div>
+      ) : (
+        <PlanConnect provider={provider.id}>{identity}</PlanConnect>
+      )}
       {ineligible && !plan && (
-        <p role="alert" className="mt-3 rounded-xl bg-warn-bg p-3 text-[15px]">
+        <Notice role="alert" className="mt-4">
           This account is on {planLabel(provider.id, ineligible).replace(/ plan$/, "")}, which
           doesn&rsquo;t include what Rift needs.{" "}
           <a
-            className="font-medium text-brand underline underline-offset-4"
-            href={
-              provider.id === "claude"
-                ? "https://claude.com/pricing"
-                : "https://chatgpt.com/pricing"
-            }
+            className="font-medium underline underline-offset-4"
+            href={provider.pricing}
             target="_blank"
             rel="noopener noreferrer"
           >
             See plans
           </a>
-        </p>
+        </Notice>
       )}
-      {!plan && <PlanConnect provider={provider.id} fakePlan={fakePlan} />}
-      {!plan && <Small className="mt-3 text-sm">{provider.tip}</Small>}
     </section>
+  );
+}
+
+function ShareToggle({ defaultOn }: { defaultOn: boolean }) {
+  return (
+    <label className="mb-4 flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-line p-4">
+      <span>
+        <span className="block text-base font-medium">Share with my household</span>
+        <span className="mt-0.5 block text-[14px] leading-relaxed text-muted">
+          Family members you add can use it too. You&rsquo;ll see that they do, not what they ask.
+          You can stop any time.
+        </span>
+      </span>
+      <input type="checkbox" name="share" defaultChecked={defaultOn} className="peer sr-only" />
+      <span
+        aria-hidden
+        className="relative mt-0.5 h-7 w-12 shrink-0 rounded-full bg-line-strong transition-colors peer-checked:bg-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand after:absolute after:top-1 after:left-1 after:size-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:after:translate-x-5"
+      />
+    </label>
   );
 }

@@ -23,6 +23,7 @@ import {
   syncGroup,
   withSystem,
 } from "@rift/db";
+import { pageForLatestUpdate } from "./page-reply.js";
 import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
 
 /**
@@ -78,6 +79,8 @@ export interface GatewayOptions {
   recentSenders: RecentSenders;
   /** Setup script links (pre-plan-chat §3). */
   links: ScriptLinks;
+  /** Base URL for page links; enables the "page" reply shortcut. */
+  pageBaseUrl?: string;
   /** Does this user have an AI plan connected (own or shared)? */
   hasAiPlan?: (userId: string) => Promise<boolean>;
   /** Rift's own number on this shard, to recognise Rift in membership changes. */
@@ -137,6 +140,17 @@ export class Gateway {
     );
     if (!recorded) return this.runScript(event, { kind: "new" });
     if (!recorded.isNew || !event.addressedToRift || !recorded.userId) return;
+    if (!event.groupId && this.opts.pageBaseUrl && /^page[.!]?$/i.test(event.text.trim())) {
+      const reply = await pageForLatestUpdate(this.opts.db, recorded.userId, this.opts.pageBaseUrl);
+      if (reply) {
+        await this.opts.adapter.send(
+          { channel: event.channel, shard: this.opts.shard, to: event.from },
+          { text: reply },
+          `${event.messageId}:page`,
+        );
+        return;
+      }
+    }
     if (!event.groupId && this.opts.hasAiPlan && !(await this.opts.hasAiPlan(recorded.userId))) {
       return this.runScript(event, { kind: "needs_ai", firstName: null });
     }

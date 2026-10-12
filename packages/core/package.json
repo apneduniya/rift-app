@@ -16,5 +16,8 @@
   },
   "devDependencies": {
     "@rift/config": "workspace:*"
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
   }
 }

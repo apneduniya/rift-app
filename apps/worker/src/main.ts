@@ -3,6 +3,7 @@ import { createDatabase } from "@rift/db";
 import { pickSender } from "@rift/email";
 import { configureReminders, reminderSweep } from "./reminders.js";
 import { configureSetupReminders, setupReminderSweep } from "./setup-reminders.js";
+import { routineSweep } from "./routines.js";
 import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 
@@ -60,6 +61,7 @@ await DBOS.applySchedules([
         },
       ]
     : []),
+  { scheduleName: "routine-sweep", workflowFn: routineSweep, schedule: "*/30 * * * * *" },
 ]);
 process.stdout.write(
   `worker running${setupReminders ? "" : " (setup reminder emails off: set PUBLIC_URL, EMAIL_LINK_KEY and RESEND_API_KEY)"}\n`,

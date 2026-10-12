@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextOccurrence } from "./recurrence.js";
+import { firstOccurrence, nextOccurrence } from "./recurrence.js";
 
 const sg = "Asia/Singapore";
 const at = (iso: string) => new Date(iso);
@@ -83,5 +83,33 @@ describe("nextOccurrence", () => {
         at("2026-10-12T01:00:01Z"),
       ),
     ).toBeNull();
+  });
+});
+
+describe("firstOccurrence", () => {
+  it("today at the given time if still ahead", () => {
+    // Mon 12 Oct 2026, 6am SGT → 7:30am today
+    expect(
+      firstOccurrence("FREQ=DAILY", "07:30", sg, new Date("2026-10-11T22:00:00Z"))?.toISOString(),
+    ).toBe("2026-10-11T23:30:00.000Z");
+  });
+  it("tomorrow if today's time has passed", () => {
+    expect(
+      firstOccurrence("FREQ=DAILY", "07:30", sg, new Date("2026-10-12T02:00:00Z"))?.toISOString(),
+    ).toBe("2026-10-12T23:30:00.000Z");
+  });
+  it("the next listed weekday", () => {
+    // Mon 12 Oct → Sun 18 Oct 7pm SGT
+    expect(
+      firstOccurrence(
+        "FREQ=WEEKLY;BYDAY=SU",
+        "19:00",
+        sg,
+        new Date("2026-10-12T02:00:00Z"),
+      )?.toISOString(),
+    ).toBe("2026-10-18T11:00:00.000Z");
+  });
+  it("rejects bad times", () => {
+    expect(firstOccurrence("FREQ=DAILY", "7.30", sg, new Date())).toBeNull();
   });
 });

@@ -1,13 +1,24 @@
 "use client";
 
+import { Check, Copy } from "lucide-react";
 import { useState } from "react";
+import { buttonClass } from "./ui";
 
-export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+/** Quiet copy-to-clipboard link with a brief "Copied" confirmation. */
+export function CopyButton({
+  text,
+  label = "Copy",
+  className = "",
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      className="min-h-11 shrink-0 rounded-lg border border-line bg-white px-4 text-base font-medium hover:bg-mist"
+      className={`${buttonClass.quiet} ${className}`}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => {
           setCopied(true);
@@ -15,6 +26,11 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
         });
       }}
     >
+      {copied ? (
+        <Check aria-hidden className="size-4 text-ok" />
+      ) : (
+        <Copy aria-hidden className="size-4" />
+      )}
       <span aria-live="polite">{copied ? "Copied" : label}</span>
     </button>
   );

@@ -5,15 +5,17 @@ import { uuidv7 } from "@rift/core";
 import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { verifyTurnToken } from "@rift/tools";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
+import { routineRun } from "./routines.js";
 import { callBox, configureWorker, conversationTurn } from "./turn.js";
 
 const KEY = "test-only-turn-token-key-0123456789";
 const BOX_TOKEN = "test-only-box-agent-token-0123";
 const { db, pool } = createDatabase(inject("appUrl"));
 const received: Array<Record<string, unknown>> = [];
+let routineReporter: (turnId: string) => Promise<void> = async () => undefined;
 
 /** A fake box agent: records the request and streams a successful turn. */
 const box = createServer((req: IncomingMessage, res) => {
@@ -23,6 +25,16 @@ const box = createServer((req: IncomingMessage, res) => {
     if (req.headers.authorization !== `Bearer ${BOX_TOKEN}`) return void res.writeHead(401).end();
     const r = JSON.parse(body) as Record<string, unknown>;
     received.push(r);
+    if (String(r["prompt"]).includes("running the user's routine")) {
+      // Plays the agent: files the routine's result the way routine_report would.
+      void routineReporter(String(r["turnId"])).then(() => {
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        res.end(
+          `${JSON.stringify({ type: "result", turnId: r["turnId"], subtype: "success", isError: false })}\n`,
+        );
+      });
+      return;
+    }
     res.writeHead(200, { "content-type": "application/x-ndjson" });
     res.write(
       `${JSON.stringify({ type: "session_init", turnId: r["turnId"], sessionId: "sess-1" })}\n`,
@@ -155,5 +167,140 @@ describe("conversation turn (ADR-0006, ADR-0016 §4)", () => {
     });
     expect(outcome).toMatchObject({ status: "interrupted", errorCode: "recovered" });
     expect(received).toHaveLength(before);
+  });
+});
+
+describe("routine runs (updates-and-pages §3.6–3.8)", () => {
+  const brief = {
+    v: 1,
+    title: "Tuesday 13 Oct",
+    sections: [
+      {
+        key: "today",
+        title: "Today",
+        blocks: [
+          {
+            type: "item",
+            when: "4:00pm",
+            title: "Swim",
+            who: "Ava",
+            source: { label: "family calendar" },
+          },
+        ],
+      },
+    ],
+  };
+
+  it("runs a due routine in the box, renders the update and holds it until the minute", async () => {
+    const routineId = uuidv7();
+    const scheduledFor = new Date(Date.now() + 60_000);
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.routines).values({
+        id: routineId,
+        userId: priya,
+        templateSlug: "morning-brief",
+        templateVersion: 1,
+        name: "Morning brief",
+        scheduleRrule: "FREQ=DAILY",
+        scheduleAt: "07:30",
+        timeZone: "Asia/Singapore",
+        nextRunAt: scheduledFor,
+        manifest: {
+          capabilities: ["calendar.read", "memory.read", "message.self"],
+          recipients: [],
+        },
+        status: "active",
+      }),
+    );
+    routineReporter = async (turnId) => {
+      await withUser(db, priya, (tx) =>
+        tx
+          .update(schema.routineRuns)
+          .set({ outcome: "result", urgency: "normal", result: brief })
+          .where(eq(schema.routineRuns.turnId, turnId)),
+      );
+    };
+    await (
+      await DBOS.startWorkflow(routineRun)(routineId, priya, scheduledFor.toISOString())
+    ).getResult();
+
+    const prompt = String(received.at(-1)?.["prompt"]);
+    expect(prompt).toContain('routine "Morning brief"');
+    expect(received.at(-1)?.["resumeId"]).toBeUndefined();
+    const token = await verifyTurnToken(
+      (received.at(-1)?.["mcp"] as { turnToken: string } | undefined)?.turnToken ?? "",
+      KEY,
+    );
+    expect(token.run).toMatchObject({ kind: "automation", routineId, mode: "do_it" });
+
+    const [msg] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.outboxMessages).where(isNotNull(schema.outboxMessages.runId)),
+    );
+    expect((msg?.payload as { text: string } | undefined)?.text).toBe(
+      "*Tuesday 13 Oct*\n*Today*\n• 4:00pm Swim — Ava (family calendar)",
+    );
+    expect(msg?.deliverAfter?.toISOString()).toBe(scheduledFor.toISOString());
+    expect(msg?.proactive).toBe(true);
+
+    const [after] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.routines).where(eq(schema.routines.id, routineId)),
+    );
+    expect(after?.nextRunAt?.getTime()).toBeGreaterThan(scheduledFor.getTime());
+
+    // Running the same due time again does nothing.
+    const before = received.length;
+    await (
+      await DBOS.startWorkflow(routineRun)(routineId, priya, scheduledFor.toISOString())
+    ).getResult();
+    expect(received).toHaveLength(before);
+  });
+
+  it("stays silent for an empty watcher and marks a run with no report as failed", async () => {
+    const routineId = uuidv7();
+    const scheduledFor = new Date(Date.now() + 60_000);
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.routines).values({
+        id: routineId,
+        userId: priya,
+        templateSlug: "custom",
+        templateVersion: 1,
+        name: "Bills",
+        instructions: "Tell me about bills due this week",
+        scheduleRrule: "FREQ=WEEKLY;BYDAY=FR",
+        scheduleAt: "18:00",
+        timeZone: "Asia/Singapore",
+        nextRunAt: scheduledFor,
+        manifest: { capabilities: ["mail.read", "message.self"], recipients: [] },
+        status: "active",
+      }),
+    );
+    routineReporter = async (turnId) => {
+      await withUser(db, priya, (tx) =>
+        tx
+          .update(schema.routineRuns)
+          .set({ outcome: "nothing_to_report", reason: "no bills" })
+          .where(eq(schema.routineRuns.turnId, turnId)),
+      );
+    };
+    await (
+      await DBOS.startWorkflow(routineRun)(routineId, priya, scheduledFor.toISOString())
+    ).getResult();
+    const [run] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routineId)),
+    );
+    expect(run).toMatchObject({ outcome: "nothing_to_report", gateDecision: "suppressed_empty" });
+
+    routineReporter = async () => undefined; // the agent never reports
+    const next = new Date(Date.now() + 120_000);
+    await withUser(db, priya, (tx) =>
+      tx.update(schema.routines).set({ nextRunAt: next }).where(eq(schema.routines.id, routineId)),
+    );
+    await (await DBOS.startWorkflow(routineRun)(routineId, priya, next.toISOString())).getResult();
+    const runs = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routineId)),
+    );
+    expect(runs.find((r) => r.scheduledFor.getTime() === next.getTime())).toMatchObject({
+      outcome: "failed",
+    });
   });
 });
