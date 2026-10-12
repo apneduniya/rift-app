@@ -28,7 +28,7 @@ export const chatGroups = app
 /** People tiers from ADR-0010 §5a. */
 export const peopleTier = app.enum("people_tier", [
   "household_adult",
-  "family",
+  "relative",
   "helper",
   "friend",
   "contact",

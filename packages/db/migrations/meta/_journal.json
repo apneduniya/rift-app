@@ -134,6 +134,20 @@
       "when": 1791787942681,
       "tag": "0018_group_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1791792626363,
+      "tag": "0019_rename_tier_and_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1791792626904,
+      "tag": "0020_rename_snapshot_sync",
+      "breakpoints": true
     }
   ]
 }

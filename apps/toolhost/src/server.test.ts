@@ -94,7 +94,7 @@ describe("toolhost (ADR-0016 §1)", () => {
       name: "memory_write",
       arguments: {
         statement: "Leo has chess on Tuesdays",
-        kind: "routine",
+        kind: "schedule",
         evidence_quote: "chess on Tuesdays",
       },
     });

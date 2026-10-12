@@ -135,9 +135,11 @@ Unattended work must finish on its own (Claude's scheduled tasks and headless al
 
 ### 5a. People and agents other than the user
 
+*Tier "Family" renamed "Relative" (code: `relative`) on 2026-10-12 to avoid clashing with household, family calendar and family group ([naming.md](../research/naming.md)).*
+
 Who may ask Rift for what, and what Rift may reveal about the user to them. Enforced by the toolhost, like grants; the model never decides tier. Adopted by Adarsh 2026-10-11 (pattern: open-instinct's tiers); defaults pending Shaurya (Q21).
 
-| Capability | Me | Household adult | Family | Helper (driver, nanny) | Friend | Contact (school, coach, service) | Unknown |
+| Capability | Me | Household adult | Relative | Helper (driver, nanny) | Friend | Contact (school, coach, service) | Unknown |
 |---|---|---|---|---|---|---|---|
 | Talk to Rift about me / leave a message for me | yes | yes | yes | yes | yes | yes | one intro, relayed, 3/day |
 | See my free/busy | yes | yes | yes | only for tasks they're part of | yes | no | no |

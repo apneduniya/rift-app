@@ -28,7 +28,7 @@ export const approvedOnce: Rule = (input) => {
   return g === undefined ? undefined : { outcome: "auto", reason: "approved_once", grantId: g.id };
 };
 
-/** §5a "ask me": household adults and family may ask Rift to commit, but the user decides. */
+/** §5a "ask me": household adults and relatives may ask Rift to commit, but the user decides. */
 export const tierAskOwner: Rule = ({ spec, ctx }) =>
   effectiveActAccess(ctx, spec.capability) === "ask_owner" ? ask("tier_ask_owner") : undefined;
 

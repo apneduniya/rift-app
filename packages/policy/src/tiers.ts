@@ -5,7 +5,7 @@ import type { Capability } from "./capabilities.js";
 export const TIERS = [
   "owner",
   "household_adult",
-  "family",
+  "relative",
   "helper",
   "friend",
   "contact",
@@ -88,7 +88,7 @@ const OWNER_ONLY: ReadonlySet<Capability> = new Set<Capability>([
   "policy.change",
 ]);
 
-/** "Book or commit for me": owner yes, household adult and family ask me, others no. */
+/** "Book or commit for me": owner yes, household adult and relatives ask me, others no. */
 const COMMIT: ReadonlySet<Capability> = new Set<Capability>([
   "calendar.write_own",
   "calendar.write_family",
@@ -103,7 +103,7 @@ export function actAccess(tier: Tier, capability: Capability): ActAccess {
   if (tier === "owner") return "yes";
   if (OWNER_ONLY.has(capability)) return "no";
   if (COMMIT.has(capability)) {
-    return tier === "household_adult" || tier === "family" ? "ask_owner" : "no";
+    return tier === "household_adult" || tier === "relative" ? "ask_owner" : "no";
   }
   if (capability === "message.self") return tier === "unknown" ? "relay_limited" : "yes";
   // calendar.read and web.read: governed by data classes; unknown gets nothing but one intro.

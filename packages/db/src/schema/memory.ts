@@ -60,7 +60,7 @@ export const factKind = app.enum("fact_kind", [
   "identity",
   "relationship",
   "preference",
-  "routine",
+  "schedule",
   "goal",
   "commitment",
   "contact",

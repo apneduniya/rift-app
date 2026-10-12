@@ -32,6 +32,9 @@
 
 ## Decided on 2026-10-11 (to log in Notion)
 
+- Open sign-up, no invite list; onboarding = name + Google or email → connect Anthropic and/or OpenAI → optional apps → WhatsApp (Adarsh, 2026-10-12). Needs a DEC to supersede DEC-1 (closed beta).
+- Zero Rift tokens for chat: fixed setup script, no Rift fallback (ADR-0005 §0, Adarsh, 2026-10-12).
+- Product names adopted (naming.md): Routine, Reminder, List, Note, Update, Page, Household, Connections, "your AI plan"; tier "Family" → "Relative"; fact kind "routine" → "schedule" (Adarsh, 2026-10-12; Shaurya to confirm the tier rename).
 - Clean rewrite in a new repo; no code from the previous rift-app or the Warocky fork (Adarsh).
 - v0 = general agent; ICP and feature focus = families; lifestyle tracking is general help, not a pillar (clarified by Adarsh for the founders; log per Q3).
 - ADRs hold technical rationale; Notion stays canonical (ADR-0001).

@@ -55,7 +55,7 @@ async function writeFact(
         ...place,
         statement,
         statementHash: uuidv7(),
-        kind: "routine",
+        kind: "schedule",
         sensitiveClass: extra.sensitive ? "health" : null,
         status: "confirmed",
         confidence: 0.9,

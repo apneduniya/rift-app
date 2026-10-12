@@ -82,7 +82,7 @@ describe("memory tools (ADR-0008)", () => {
       "memory_write",
       {
         statement: "Ava has swim on Fridays at 4pm",
-        kind: "routine",
+        kind: "schedule",
         evidence_quote: "swim on Fridays at 4pm",
       },
       c,
