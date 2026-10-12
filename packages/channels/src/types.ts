@@ -86,8 +86,16 @@ export interface ChannelAdapter {
   stop(): Promise<void>;
   /** Leave a group (Rift was not confirmed, or was asked to leave). */
   leaveGroup?(groupId: string): Promise<void>;
-  /** Show "typing…" to someone who just messaged Rift, while their turn runs. Best effort. */
-  typing?(target: SendTarget): Promise<void>;
+  /**
+   * Show "typing…" (`composing`, the default) to someone who just messaged Rift, while their turn
+   * runs, or clear it (`paused`) when no reply is coming. Best effort.
+   */
+  typing?(target: SendTarget, state?: "composing" | "paused"): Promise<void>;
+  /**
+   * Blue ticks for inbound messages in this chat (ids from `InboundEvent.messageId`). A no-op unless
+   * the adapter was built to send read receipts. The gateway decides when (ADR-0002 as built).
+   */
+  markRead?(target: SendTarget, messageIds: string[]): Promise<void>;
 }
 
 /**

@@ -41,7 +41,7 @@ export interface SimulatorAdapterOptions {
   onMembership?: (event: SimMembershipEvent) => void;
   /** Delivery and read receipts for Rift's own messages. */
   onReceipt?: (receipt: { messageId: string; by: string; status: SimDeliveryStatus }) => void;
-  /** Send blue ticks for inbound messages. Off by default, like the Baileys adapter. */
+  /** Let `markRead` send blue ticks for inbound messages. Off by default, like the Baileys adapter. */
   sendReadReceipts?: boolean;
   /** An `onInbound` handler threw; the queue carries on. */
   onInboundError?: (error: unknown, messageId: string) => void;
@@ -174,16 +174,19 @@ export class SimulatorAdapter implements ChannelAdapter {
     this.fire({ type: "presence", state });
   }
 
-  async typing(target: SendTarget): Promise<void> {
+  async typing(target: SendTarget, state: "composing" | "paused" = "composing"): Promise<void> {
     const chatId = this.chats.get(target.groupId ?? target.to);
-    if (chatId) this.sendTyping(chatId, "composing");
+    if (chatId) this.sendTyping(chatId, state);
   }
 
   sendTyping(chatId: string, state: "composing" | "paused"): void {
     this.fire({ type: "typing", chatId, state });
   }
 
-  markRead(chatId: string, messageIds: string[]): void {
+  /** Blue ticks, only with `sendReadReceipts`, in a chat Rift has had a message from. */
+  async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
+    const chatId = this.chats.get(target.groupId ?? target.to);
+    if (!this.opts.sendReadReceipts || !chatId || messageIds.length === 0) return;
     this.fire({ type: "read", chatId, messageIds });
   }
 
