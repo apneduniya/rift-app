@@ -129,6 +129,9 @@ export const invites = app
       expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
       usedAt: timestamp("used_at", { withTimezone: true }),
       usedBy: uuid("used_by").references(() => users.id, { onDelete: "set null" }),
+      /** "Save my place" (S1b): optional reminder address, kept only while the hold lasts. */
+      holdEmail: text("hold_email"),
+      heldUntil: timestamp("held_until", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [uniqueIndex("invites_code_hash_uq").on(t.codeHash)],

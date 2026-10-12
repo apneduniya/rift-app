@@ -51,3 +51,37 @@ export async function redeemLinkCode(
   );
   return firstValue<string>(r.rows, "user_id");
 }
+
+/** Google sign-in subject → user id, or null. Safe to call before any session exists. */
+export async function resolveAuthIdentity(
+  tx: Tx,
+  provider: "google",
+  subject: string,
+): Promise<string | null> {
+  const r = await tx.execute(
+    sql`select app_private.resolve_auth_identity(${provider}::app.auth_provider, ${subject}) as user_id`,
+  );
+  return firstValue<string>(r.rows, "user_id");
+}
+
+/** Portal session token hash → user id, or null if unknown, revoked or expired. */
+export async function resolveWebSession(tx: Tx, tokenHash: string): Promise<string | null> {
+  const r = await tx.execute(sql`select app_private.resolve_web_session(${tokenHash}) as user_id`);
+  return firstValue<string>(r.rows, "user_id");
+}
+
+/** "Save my place" (S1b): holds a valid invite for 14 days, with an optional reminder email. */
+export async function holdInvite(tx: Tx, codeHash: string, email: string | null): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.hold_invite(${codeHash}, ${email ?? ""}) as ok`,
+  );
+  return firstValue<boolean>(r.rows, "ok") === true;
+}
+
+/** The current user's household, created if they have none (call inside `withUser`). */
+export async function ensureMyHousehold(tx: Tx): Promise<string> {
+  const r = await tx.execute(sql`select app_private.ensure_my_household() as household_id`);
+  const id = firstValue<string>(r.rows, "household_id");
+  if (!id) throw new Error("ensure_my_household returned no household");
+  return id;
+}

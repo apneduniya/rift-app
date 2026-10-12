@@ -134,6 +134,20 @@
       "when": 1791787942681,
       "tag": "0018_group_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1791791519687,
+      "tag": "0019_web_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1791791523521,
+      "tag": "0020_web_auth_security",
+      "breakpoints": true
     }
   ]
 }

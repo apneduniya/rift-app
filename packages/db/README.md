@@ -5,7 +5,8 @@ Postgres schema, migrations and the data access layer (ADR-0007, ADR-0015).
 - **Schema:** Drizzle tables in the `app` schema (`src/schema`). Every user-owned table has row-level security, forced for table owners too.
 - **Roles:** migrations run as a `BYPASSRLS` migration role; services connect as `rift_app`, which never bypasses RLS. Ops give `rift_app` a login and password outside migrations.
 - **DAL:** `withUser(db, userId, fn)` runs `fn` in a transaction where RLS sees only that user (`set_config('app.user_id', …, true)`, so nothing leaks to the next use of a pooled connection). `withSystem` has no user, so protected tables return nothing.
-- **System entry points** (`SECURITY DEFINER`, in `app_private`): `resolve_identity`, `check_invite`, `claim_invite`, `issue_link_code`, `redeem_link_code`. They are the only way the app role touches invites and WhatsApp link codes, which it cannot read directly.
+- **System entry points** (`SECURITY DEFINER`, in `app_private`): `resolve_identity`, `check_invite`, `claim_invite`, `hold_invite`, `issue_link_code`, `redeem_link_code`, `resolve_auth_identity`, `resolve_web_session`, `ensure_my_household`. They are the only way the app role touches invites and WhatsApp link codes, which it cannot read directly, and the only cross-user lookups the portal makes (Google subject → user, session token hash → user). Redeeming a WhatsApp code also finishes web sign-up for an account waiting at the `whatsapp` step (status `active`, `onboarding_step` null).
+- **Portal sign-in** (`auth_identities`, `web_sessions`): the Google subject a user signs in with, and portal sessions stored as the SHA-256 of the cookie token, revoked server-side with `revoked_at` (ADR-0011).
 - **Codes** (invites, reverse-OTP link codes) are stored only as HMAC-SHA256 hashes (`hashCode`); the key lives in the secret store.
 
 ## Migrations
