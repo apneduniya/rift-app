@@ -6,7 +6,8 @@ import { actionsClass, buttonClass, inputClass, labelClass } from "../_component
 import { GoogleMark } from "../_components/google-button";
 import { begin, type StartState } from "./actions";
 
-export function StartForm() {
+/** Without Google sign-in (no client yet), email is the only way in. */
+export function StartForm({ google }: { google: boolean }) {
   const [state, action, pending] = useActionState<StartState, FormData>(begin, { error: null });
   useEffect(() => {
     if (state.go) window.location.assign(state.go);
@@ -32,27 +33,36 @@ export function StartForm() {
         {state.error}
       </p>
       <div className={actionsClass}>
-        <button
-          name="via"
-          value="google"
-          className={buttonClass.primary}
-          disabled={pending || Boolean(state.go)}
-        >
-          <GoogleMark />
-          Continue with Google
-        </button>
-        <button
-          name="via"
-          value="email"
-          className={`${buttonClass.quiet} mt-2 w-full`}
-          disabled={pending}
-        >
-          <Mail aria-hidden className="size-4" />
-          Use email instead
-        </button>
-        <p className="mt-1 text-center text-[13px] text-muted">
-          Google only shares your name and email with Rift.
-        </p>
+        {google ? (
+          <>
+            <button
+              name="via"
+              value="google"
+              className={buttonClass.primary}
+              disabled={pending || Boolean(state.go)}
+            >
+              <GoogleMark />
+              Continue with Google
+            </button>
+            <button
+              name="via"
+              value="email"
+              className={`${buttonClass.quiet} mt-2 w-full`}
+              disabled={pending}
+            >
+              <Mail aria-hidden className="size-4" />
+              Use email instead
+            </button>
+            <p className="mt-1 text-center text-[13px] text-muted">
+              Google only shares your name and email with Rift.
+            </p>
+          </>
+        ) : (
+          <button name="via" value="email" className={buttonClass.primary} disabled={pending}>
+            <Mail aria-hidden className="size-5" />
+            Continue with email
+          </button>
+        )}
       </div>
     </form>
   );

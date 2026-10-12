@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { config } from "@/lib/config";
+import { config, googleSignIn } from "@/lib/config";
 import {
   getPendingEmail,
   getPendingGoogle,
@@ -37,7 +37,7 @@ export async function begin(_prev: StartState, formData: FormData): Promise<Star
   const name = cleanName(String(formData.get("name") ?? ""));
   if (!name) return { error: "Please tell us your first name." };
   await setSignupName(name);
-  if (formData.get("via") === "email") redirect("/start/email");
+  if (formData.get("via") === "email" || !googleSignIn(config())) redirect("/start/email");
   return { error: null, go: "/api/oauth/google/start" };
 }
 

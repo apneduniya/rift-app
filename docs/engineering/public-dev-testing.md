@@ -10,8 +10,35 @@ so a teammate can sign up and chat from their own browser and phone. Nothing is 
 - The dev stack has shortcuts that let anyone become anyone: fake Google, codes shown on screen, and
   a simulator where you pick who you are.
 
-So the tunnel **must** sit behind Cloudflare Access with an allowlist of tester emails. Don't use a
-quick tunnel (`trycloudflare.com`): it has no access control.
+## Quick test: one command
+
+For a short session with one tester (Adarsh, 2026-10-12):
+
+```bash
+pnpm dev:up          # once, so .dev/env.sh exists; needs RESEND_API_KEY and EMAIL_FROM in it
+pnpm dev:tunnel      # opens trycloudflare.com links, repoints the stack, restarts it
+pnpm dev:tunnel stop # closes them and goes back to localhost
+```
+
+It prints two links: the portal (`…/start`) for the tester, and the simulator they chat in.
+
+A quick tunnel has **no access control**: anyone with a link can use it while it's open. So
+`dev:tunnel` also:
+
+- turns off fake Google, which makes email the only way in;
+- uses real emailed codes, never codes shown on screen;
+- keys rate limits on the visitor's real address (`cf-connecting-ip`).
+
+The simulator link still lets its holder chat as anyone, so share it only with the tester and stop
+the tunnel afterwards. "Connect Google Calendar" goes through Composio to Google's real consent
+screen and comes back to the public link.
+
+For anything longer than a quick session, or more than one tester, use a named tunnel behind
+Cloudflare Access, as set up below.
+
+## Named tunnel behind Cloudflare Access
+
+The tunnel **must** sit behind Cloudflare Access with an allowlist of tester emails.
 
 ## 1. Hostnames
 

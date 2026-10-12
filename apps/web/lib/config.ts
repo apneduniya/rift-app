@@ -73,6 +73,11 @@ export interface Config {
   trustedIpHeader: string | null;
 }
 
+/** "Continue with Google" is offered only with a real Google client or the dev fake. */
+export function googleSignIn(c: Pick<Config, "google" | "fakeGoogle">): boolean {
+  return Boolean(c.google) || c.fakeGoogle;
+}
+
 export function parseConfig(source: Record<string, string | undefined>): Config {
   const env = Env.parse(source);
   // `next start` sets NODE_ENV=production locally too, so deployed production is RIFT_ENV.

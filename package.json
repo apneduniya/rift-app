@@ -18,7 +18,8 @@
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "dev:up": "scripts/dev/up.sh",
-    "dev:down": "scripts/dev/down.sh"
+    "dev:down": "scripts/dev/down.sh",
+    "dev:tunnel": "scripts/dev/tunnel.sh"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

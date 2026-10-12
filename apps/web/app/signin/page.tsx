@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
+import { config, googleSignIn } from "@/lib/config";
 import { db } from "@/lib/db";
 import { getProgress, pathFor } from "@/lib/onboarding";
 import { GoogleButton } from "../_components/google-button";
@@ -40,17 +41,28 @@ async function SignIn({
   return (
     <Screen
       actions={
-        <>
-          <GoogleButton href="/api/oauth/google/start">Continue with Google</GoogleButton>
-          <ButtonLink href="/start/email" variant="quiet" className="mt-2 w-full">
-            <Mail aria-hidden className="size-4" />
-            Use email instead
+        googleSignIn(config()) ? (
+          <>
+            <GoogleButton href="/api/oauth/google/start">Continue with Google</GoogleButton>
+            <ButtonLink href="/start/email" variant="quiet" className="mt-2 w-full">
+              <Mail aria-hidden className="size-4" />
+              Use email instead
+            </ButtonLink>
+          </>
+        ) : (
+          <ButtonLink href="/start/email">
+            <Mail aria-hidden className="size-5" />
+            Continue with email
           </ButtonLink>
-        </>
+        )
       }
     >
       <Title>Welcome back</Title>
-      <Lead>Sign in the way you did when you set up Rift.</Lead>
+      <Lead>
+        {googleSignIn(config())
+          ? "Sign in the way you did when you set up Rift."
+          : "We'll email you a code to sign in."}
+      </Lead>
       {notice && <Notice className="mt-6">{notice}</Notice>}
       <p className="mt-6 text-[15px] text-muted">
         New to Rift?{" "}

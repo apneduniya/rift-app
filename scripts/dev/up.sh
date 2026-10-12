@@ -34,6 +34,8 @@ add_env RIFT_DEV_FAKE_GOOGLE 1
 add_env RIFT_DEV_FAKE_PLAN 1
 add_env RIFT_DEV_EMAIL_CODES 1
 add_env RIFT_WA_SIM_URL http://localhost:4800
+# The simulator's bot endpoint is reachable through a public link (tunnel.sh), so never the default token.
+add_env WA_SIM_BOT_TOKEN "$(openssl rand -hex 24)"
 add_env RIFT_WHATSAPP_NUMBER +99900000000
 add_env SIGNUP_URL http://localhost:3000/start
 # Email: no RESEND_API_KEY locally, so email goes to the dev outbox (files, never the console).

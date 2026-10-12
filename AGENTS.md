@@ -18,6 +18,7 @@ pnpm db:up            # local Postgres 18 + pgvector on 127.0.0.1:5432
 pnpm --filter @rift/db db:generate   # migrations from src/schema (see packages/db/README.md)
 pnpm dev:up / pnpm dev:down         # whole stack locally with the WhatsApp simulator (http://localhost:4800) and the sign-up portal (http://localhost:3000/start); box uses RIFT_DEV_CLAUDE_CONFIG_DIR
 RIFT_SHOTS=/tmp pnpm --filter @rift/web e2e   # Playwright sign-up against the running dev stack (not in pnpm check)
+pnpm dev:tunnel [stop]              # public trycloudflare.com links for a quick teammate test (docs/engineering/public-dev-testing.md)
 node scripts/dev/say.mjs Priya "hi"  # message Rift as a fake person from the terminal
 ```
 

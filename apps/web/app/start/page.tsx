@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
+import { config, googleSignIn } from "@/lib/config";
 import { db } from "@/lib/db";
 import { getProgress, pathFor } from "@/lib/onboarding";
 import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
@@ -40,7 +41,7 @@ async function Start({
       <Title>What should Rift call you?</Title>
       <Lead>Setup takes about three minutes.</Lead>
       {notice && <Notice className="mt-6">{notice}</Notice>}
-      <StartForm />
+      <StartForm google={googleSignIn(config())} />
     </Screen>
   );
 }
