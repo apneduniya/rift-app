@@ -215,7 +215,7 @@ export class SimulatorAdapter implements ChannelAdapter {
       } catch {
         return;
       }
-      this.handle(ws, event);
+      this.handle(event);
     });
     ws.addEventListener("close", (ev: CloseEvent) => {
       if (ws === this.ws) this.onClose(ev.code);
@@ -224,7 +224,7 @@ export class SimulatorAdapter implements ChannelAdapter {
     ws.addEventListener("error", () => undefined);
   }
 
-  private handle(ws: WebSocket, event: SimBotEvent): void {
+  private handle(event: SimBotEvent): void {
     switch (event.type) {
       case "welcome":
         this.self = event.self;
@@ -233,7 +233,7 @@ export class SimulatorAdapter implements ChannelAdapter {
         this.opened.resolve();
         return;
       case "message":
-        this.inbound = this.inbound.then(() => this.deliverInbound(ws, event.message));
+        this.inbound = this.inbound.then(() => this.deliverInbound(event.message));
         return;
       case "reaction":
       case "edited":
@@ -258,7 +258,6 @@ export class SimulatorAdapter implements ChannelAdapter {
   }
 
   private async deliverInbound(
-    ws: WebSocket,
     message: Extract<SimBotEvent, { type: "message" }>["message"],
   ): Promise<void> {
     const self = this.self;
@@ -271,10 +270,8 @@ export class SimulatorAdapter implements ChannelAdapter {
       if (info) this.media.set(ref.handle, info.id);
     }
     try {
+      // Read receipts are the gateway's call (`markRead`), so they follow its pacing.
       await this.onInbound(event);
-      if (this.opts.sendReadReceipts && ws === this.ws) {
-        this.fire({ type: "read", chatId: message.chatId, messageIds: [message.id] });
-      }
     } catch (error: unknown) {
       // The gateway owns retries; one bad message must not stop the queue.
       this.opts.onInboundError?.(error, message.id);

@@ -223,6 +223,7 @@ async function setup(
     canMessage?: (t: SendTarget) => Promise<SendDecision>;
     burst?: number;
     closeWith?: number;
+    sendReadReceipts?: boolean;
   } = {},
 ) {
   const server = await fakeServer(over.closeWith ? { closeWith: over.closeWith } : {});
@@ -238,6 +239,7 @@ async function setup(
     pacer,
     onConnectionState: (s) => states.push(s),
     backoff: { initialMs: 10, maxMs: 10, factor: 1 },
+    ...(over.sendReadReceipts ? { sendReadReceipts: true } : {}),
   });
   await adapter.start(async (e) => {
     inbound.push(e);
@@ -305,6 +307,30 @@ describe("SimulatorAdapter", () => {
     const t0 = Date.now();
     await adapter.send(TO_PRIYA, { text: "2" }, "p2");
     expect(Date.now() - t0).toBeGreaterThanOrEqual(80); // 600/min = one per 100 ms
+  });
+
+  it("marks read only when asked (and only with sendReadReceipts), and pauses typing", async () => {
+    const off = await setup();
+    await off.adapter.ready();
+    off.server.push({ type: "message", message: msg() });
+    await vi.waitFor(() => expect(off.inbound).toHaveLength(1));
+    await off.adapter.markRead(TO_PRIYA, ["3EB0AAA"]);
+
+    const { server, adapter, inbound } = await setup({ sendReadReceipts: true });
+    await adapter.ready();
+    server.push({ type: "message", message: msg() });
+    await vi.waitFor(() => expect(inbound).toHaveLength(1));
+    await adapter.typing(TO_PRIYA);
+    await adapter.markRead(TO_PRIYA, ["3EB0AAA"]);
+    await adapter.typing(TO_PRIYA, "paused");
+    await vi.waitFor(() =>
+      expect(server.commands.filter((c) => c.type === "typing" || c.type === "read")).toEqual([
+        { type: "typing", chatId: "d-1", state: "composing" },
+        { type: "read", chatId: "d-1", messageIds: ["3EB0AAA"] },
+        { type: "typing", chatId: "d-1", state: "paused" },
+      ]),
+    );
+    expect(off.server.commands.filter((c) => c.type === "read")).toEqual([]);
   });
 
   it("downloads media by handle and rejects unknown handles", async () => {

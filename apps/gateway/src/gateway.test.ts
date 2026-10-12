@@ -8,7 +8,10 @@ import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 
 const KEY = "test-only-code-hash-key-0123456789ab";
 const { db, pool } = createDatabase(inject("appUrl"));
-afterAll(() => pool.end());
+afterAll(async () => {
+  await gateway.stop(); // drops pending read/typing timers
+  await pool.end();
+});
 
 /** Records sends and applies the gateway's reply-first gate, like the real adapters do. */
 class FakeAdapter implements ChannelAdapter {
@@ -26,7 +29,16 @@ class FakeAdapter implements ChannelAdapter {
     if (!(await this.gate(target)).allowed)
       throw Object.assign(new Error("blocked"), { name: "ReplyFirstViolation" });
     this.sent.push({ target, message });
+    this.events.push(`send ${target.groupId ?? target.to}`);
     return { messageId: `out-${++this.n}` };
+  }
+  /** Read receipts, presence and sends, in order. */
+  events: string[] = [];
+  async markRead(target: SendTarget, ids: string[]): Promise<void> {
+    this.events.push(`read ${target.groupId ?? target.to} ${ids.join(",")}`);
+  }
+  async typing(target: SendTarget, state = "composing"): Promise<void> {
+    this.events.push(`${state} ${target.groupId ?? target.to}`);
   }
 }
 
@@ -37,6 +49,8 @@ const NEWCOMER = "+99955550003";
 const ARJUN = "+99955550004";
 const RIFT = "+99900000000";
 const enqueued: Array<[string, string]> = [];
+const timers = new Map<number, { fn: () => void; ms: number }>();
+let timerSeq = 0;
 const recentSenders = new RecentSenders();
 const adapter = new FakeAdapter(replyFirstGate(db, recentSenders));
 const gateway = new Gateway({
@@ -52,7 +66,29 @@ const gateway = new Gateway({
   recentSenders,
   riftNumber: RIFT,
   enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+  // Read/typing timers run only when a test calls `runTimers()` (presence.test.ts covers timing).
+  presence: {
+    setTimer: (fn, ms) => {
+      const id = ++timerSeq;
+      timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimer: (id) => void timers.delete(id as number),
+  },
 });
+/**
+ * Runs the short timers pending right now (read and typing delays, not the ones they schedule and
+ * not the give-up timer), then lets promises settle.
+ */
+async function runTimers(): Promise<void> {
+  const due = Array.from(timers); // a snapshot: not the timers these schedule
+  for (const [id, t] of due) {
+    if (t.ms > 5_000) continue;
+    timers.delete(id);
+    t.fn();
+  }
+  await new Promise((r) => setImmediate(r));
+}
 let priya = "";
 
 const event = (from: string, messageId: string, text: string): InboundEvent => ({
@@ -81,6 +117,8 @@ beforeAll(async () => {
 describe("gateway (ADR-0002 §2)", () => {
   it("sends a stranger the setup script and stores nothing", async () => {
     await gateway.onInbound(event(STRANGER, "s1", "hello?"));
+    // Read first, at once, because the reply is ready; no "typing…" without a turn.
+    expect(adapter.events).toEqual([`read ${STRANGER} s1`, `send ${STRANGER}`]);
     expect(adapter.sent.at(-1)).toMatchObject({
       target: { to: STRANGER },
       message: { text: expect.stringContaining("https://rift.example.com/start") },
@@ -135,11 +173,14 @@ describe("gateway (ADR-0002 §2)", () => {
         payload: { text: "Done: I'll remind you." },
       }),
     );
+    const mark = adapter.events.length;
     expect(await gateway.drainOutbox()).toBe(1);
     expect(adapter.sent.at(-1)).toMatchObject({
       target: { to: PRIYA },
       message: { text: "Done: I'll remind you." },
     });
+    // The reply came before the paced read receipt: it goes out right before the reply.
+    expect(adapter.events.slice(mark)).toEqual([`read ${PRIYA} p1`, `send ${PRIYA}`]);
     const out = await withUser(db, priya, (tx) => tx.select().from(schema.messages));
     expect(out.some((m) => m.direction === "outbound" && m.text === "Done: I'll remind you.")).toBe(
       true,
@@ -276,6 +317,12 @@ describe("groups (ADR-0002 §7)", () => {
       addressedToRift: false,
     });
     expect(enqueued).toHaveLength(before + 1);
+    // Only the message Rift answers is read (later, by timer); never the unaddressed one.
+    const mark = adapter.events.length;
+    await runTimers(); // read
+    await runTimers(); // typing starts
+    const group = adapter.events.slice(mark).filter((e) => e.includes("g-family"));
+    expect(group).toEqual(["read g-family g2", "composing g-family"]);
   });
 
   it("leaves at once when it can't ask the person who added it", async () => {

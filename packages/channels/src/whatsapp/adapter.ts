@@ -368,8 +368,8 @@ export class BaileysAdapter implements ChannelAdapter {
           for (const m of event.media) this.media.set(m.handle, msg);
           this.recent.set(event.messageId, msg);
         }
+        // Read receipts are the gateway's call (`markRead`), so they follow its pacing.
         await this.onInbound(event);
-        if (plain && this.opts.sendReadReceipts) await sock.readMessages([msg.key]);
       } catch (error: unknown) {
         this.logger.error({ err: error }, "whatsapp: inbound message failed");
       }
