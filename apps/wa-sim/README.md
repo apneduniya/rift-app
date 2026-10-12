@@ -34,7 +34,7 @@ pnpm --filter @rift/channels sim-bot      # terminal 2: the demo bot logs in as 
 - Each tab remembers its own person, so you can open another tab and be Arjun while the first tab stays Priya. You can also go to 👥 People → **New tab**, or use `http://localhost:4800/?as=Arjun`.
 - In 👥 People you can add or rename people. New people get the next free `+9991000000N` number.
 - Ticks work as in WhatsApp. One tick (✓) means sent. Two ticks (✓✓) mean delivered, which happens once a tab is acting as that person, or once the bot is connected for Rift. Blue ticks mean read, which happens once that person opens the chat. The demo bot doesn't send read receipts; ban hygiene keeps them off by default.
-- wa.me-style links prefill a chat, which helps when testing the reverse OTP in ADR-0015: `http://localhost:4800/?as=Priya&phone=99900000000&text=Hi%20Rift!%20My%20code%20is%20ABCD-EFGH`.
+- `?as=<name>` with a name nobody has yet creates that person (the portal's dev sign-up opens the simulator this way). wa.me-style links prefill a chat, which helps when testing the reverse OTP in ADR-0015: `http://localhost:4800/?as=Priya&phone=99900000000&text=Hi%20Rift!%20My%20code%20is%20ABCD-EFGH`.
 
 ## What the UI does
 

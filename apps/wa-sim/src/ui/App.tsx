@@ -31,16 +31,20 @@ export function App() {
     setSelected(undefined);
   };
 
-  // ?as=<name or id> picks the person; otherwise the first fake person.
+  // ?as=<name or id> picks the person, creating a new fake person with that name if there is
+  // none (so the portal's dev sign-up can hand over a brand-new person); otherwise the first one.
   useEffect(() => {
     if (!view.ready) return;
     const people = Object.values(view.people).filter((p) => !p.isRift);
-    const wanted = params.get("as")?.toLowerCase();
+    const asParam = params.get("as")?.trim();
+    const wanted = asParam?.toLowerCase();
     const fromUrl = wanted
       ? people.find((p) => p.id === wanted || p.name.toLowerCase() === wanted)
       : undefined;
     if (fromUrl && fromUrl.id !== actingAs) act(fromUrl.id);
-    else if (!actingAs || !view.people[actingAs]) {
+    else if (asParam && !fromUrl) {
+      void request((requestId) => ({ type: "person.create", requestId, name: asParam })).then(act);
+    } else if (!actingAs || !view.people[actingAs]) {
       const first = people[0];
       if (first) act(first.id);
     }
