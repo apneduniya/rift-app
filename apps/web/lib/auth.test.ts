@@ -11,6 +11,8 @@ import {
   googleAuthorizeUrl,
   newOAuthState,
 } from "./google";
+import { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
+import { cookieName, expiredCookie } from "./names";
 import { clientIp, sameOrigin } from "./request";
 import { pkceChallenge, safeEqual, seal, unseal } from "./seal";
 
@@ -340,5 +342,23 @@ describe("request checks", () => {
     expect(safeEqual("abc", "abc")).toBe(true);
     expect(safeEqual("abc", "abd")).toBe(false);
     expect(safeEqual("abc", "abcd")).toBe(false);
+  });
+});
+
+const serialized = (name: string, path?: string) => {
+  const jar = new ResponseCookies(new Headers());
+  jar.set(expiredCookie(name, true, path));
+  return jar.toString();
+};
+
+describe("cookie prefixes over HTTPS", () => {
+  it("expire __Host-/__Secure- cookies with Secure, or browsers ignore the delete", () => {
+    expect(serialized(cookieName("rift_google_pending", true))).toBe(
+      "__Host-rift_google_pending=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; HttpOnly; SameSite=lax",
+    );
+    expect(serialized(cookieName("rift_oauth", true, true), "/api/oauth")).toContain(
+      "__Secure-rift_oauth=; Path=/api/oauth; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure",
+    );
+    expect(cookieName("rift_signup", false)).toBe("rift_signup");
   });
 });

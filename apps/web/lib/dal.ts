@@ -7,6 +7,7 @@ import { db } from "./db";
 import {
   cookieName,
   EMAIL_COOKIE,
+  expiredCookie,
   GOOGLE_PENDING_COOKIE,
   SIGNUP_COOKIE,
   sessionCookieName,
@@ -82,7 +83,8 @@ export async function endSession(scope: "this" | "everywhere"): Promise<void> {
 }
 
 export async function clearSessionCookie(): Promise<void> {
-  (await cookies()).delete(sessionCookieName(config().secureCookies));
+  const secure = config().secureCookies;
+  (await cookies()).set(expiredCookie(sessionCookieName(secure), secure));
 }
 
 /** Step 1's first name, carried through Google or email sign-in (signed, 30 minutes). */
@@ -129,7 +131,7 @@ export async function clearSignupCookies(): Promise<void> {
   const jar = await cookies();
   const secure = config().secureCookies;
   for (const base of [SIGNUP_COOKIE, EMAIL_COOKIE, GOOGLE_PENDING_COOKIE])
-    jar.delete(cookieName(base, secure));
+    jar.set(expiredCookie(cookieName(base, secure), secure));
 }
 
 /** This request's client IP as seen through the trusted proxy (rate limits only). */

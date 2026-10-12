@@ -5,7 +5,7 @@ import { config } from "@/lib/config";
 import { connector } from "@/lib/connector";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { APPS_COOKIE, cookieName } from "@/lib/names";
+import { APPS_COOKIE, cookieName, expiredCookie } from "@/lib/names";
 import { recordAppConnection } from "@/lib/onboarding";
 import { unseal } from "@/lib/seal";
 
@@ -21,7 +21,9 @@ export async function GET(): Promise<NextResponse> {
     jar.get(cookieName(APPS_COOKIE, c.secureCookies, true))?.value,
     c.cookieKey,
   );
-  jar.delete({ name: cookieName(APPS_COOKIE, c.secureCookies, true), path: "/api/apps" });
+  jar.set(
+    expiredCookie(cookieName(APPS_COOKIE, c.secureCookies, true), c.secureCookies, "/api/apps"),
+  );
   const userId = await currentUserId();
   if (!userId) return NextResponse.redirect(new URL("/signin", c.publicUrl));
   const app = connectableApp(pending?.app ?? null);

@@ -10,7 +10,7 @@ import {
   type GoogleProfile,
   type OAuthState,
 } from "@/lib/google";
-import { cookieName, OAUTH_COOKIE } from "@/lib/names";
+import { cookieName, expiredCookie, OAUTH_COOKIE } from "@/lib/names";
 import { allowAttempt, getProgress, knownGoogleAccount, pathFor, signIn } from "@/lib/onboarding";
 import { safeEqual, unseal } from "@/lib/seal";
 
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     NextResponse.redirect(new URL(path, c.publicUrl), { headers: { "cache-control": "no-store" } });
   const oauthCookie = cookieName(OAUTH_COOKIE, c.secureCookies, true);
   const oauth = unseal<OAuthState>(jar.get(oauthCookie)?.value, c.cookieKey);
-  jar.delete({ name: oauthCookie, path: "/api/oauth" });
+  jar.set(expiredCookie(oauthCookie, c.secureCookies, "/api/oauth"));
   const name = await getSignupName();
   const fail = (reason: "cancelled" | "failed") =>
     to(`${name ? "/start" : "/signin"}?error=${reason}`);

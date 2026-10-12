@@ -18,3 +18,18 @@ export const sessionCookieName = (secure: boolean): string =>
 /** `__Host-` for cookies on `/`, `__Secure-` for path-scoped ones, nothing over plain HTTP. */
 export const cookieName = (base: string, secure: boolean, pathScoped = false): string =>
   secure ? `${pathScoped ? "__Secure-" : "__Host-"}${base}` : base;
+
+/**
+ * Options that expire a cookie. Browsers ignore a `Set-Cookie` for a `__Host-`/`__Secure-` name
+ * without `Secure` — and Next's `cookies().delete(name)` doesn't add it — so deletes carry the
+ * same attributes the cookie was set with.
+ */
+export const expiredCookie = (name: string, secure: boolean, path = "/") => ({
+  name,
+  value: "",
+  path,
+  secure,
+  httpOnly: true,
+  sameSite: "lax" as const,
+  expires: new Date(0),
+});
