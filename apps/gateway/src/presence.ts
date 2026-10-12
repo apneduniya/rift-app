@@ -14,8 +14,8 @@ export const PRESENCE_TIMING = {
   typingDelayMs: [500, 1_000] as const,
   /**
    * Re-send `composing` this often. WhatsApp clears it by itself (Meta's Cloud API documents 25 s;
-   * the WhatsApp Web expiry is unpublished, one Baileys mirror says ~10 s). OpenClaw refreshes every
-   * 6 s by default; 8 s stays inside the shortest figure.
+   * the WhatsApp Web expiry is unpublished; an unverified Baileys doc mirror says ~10 s). OpenClaw
+   * refreshes every 6 s by default; 8 s stays inside the shortest figure.
    */
   typingRefreshMs: 8_000,
   /** Give up on a turn that never replies (failed, or chose silence) and send `paused`. */
