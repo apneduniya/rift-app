@@ -1,6 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
 import { ResultDocSchema, uuidv7 } from "@rift/core";
-import { schema, withUser } from "@rift/db";
+import { createPage, schema, withUser } from "@rift/db";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { fail, ok } from "../context.js";
@@ -10,12 +9,6 @@ import { isGroupTurn, ownDescriptor, PRIVATE_ONLY } from "./common.js";
 
 const P = schema.pages;
 const DAY = 86_400_000;
-
-/** A random, unguessable link token; only its SHA-256 is stored. */
-function newToken(): { token: string; hash: string } {
-  const token = randomBytes(32).toString("base64url");
-  return { token, hash: createHash("sha256").update(token).digest("hex") };
-}
 
 export const pagePublish = riftTool({
   name: "page_publish",
@@ -47,16 +40,14 @@ export const pagePublish = riftTool({
         runId = run.id;
       }
       if (!doc) return fail("Nothing to publish.");
-      const { token, hash } = newToken();
       const expiresAt = new Date(ctx.now.getTime() + (args.expires_in_days ?? 30) * DAY);
       const id = uuidv7();
-      await tx.insert(P).values({
+      const token = await createPage(tx, {
         id,
         userId: ctx.claims.userId,
-        tokenHash: hash,
-        runId,
         doc,
         title: doc.title,
+        runId,
         expiresAt,
       });
       return ok({

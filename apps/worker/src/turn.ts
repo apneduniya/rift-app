@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
 import { type Database, schema, type Scope, withUser } from "@rift/db";
-import { signTurnToken, V1_TOOLS } from "@rift/tools";
+import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
 import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { type BoxEndpoint, type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage } from "./prompt.js";
@@ -27,7 +27,7 @@ let config: WorkerConfig | undefined;
 export function configureWorker(c: WorkerConfig): void {
   config = c;
 }
-function cfg(): WorkerConfig {
+export function cfg(): WorkerConfig {
   if (!config) throw new Error("worker not configured");
   return config;
 }
@@ -37,6 +37,8 @@ const BATCH = 20;
 const HISTORY = 12;
 
 export interface OpenedTurn {
+  /** Routine runs set this (ADR-0010 §3); chat turns are interactive. */
+  run?: TurnClaims["run"];
   turnId: string;
   conversationId: string;
   scope: Scope;
@@ -196,7 +198,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       conversationId: turn.conversationId,
       scope: turn.scope,
       tainted: turn.tainted,
-      run: { kind: "interactive" },
+      run: turn.run ?? { kind: "interactive" },
     },
     c.turnTokenKey,
   );

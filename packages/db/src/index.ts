@@ -30,4 +30,4 @@ export {
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export { hasConnectedPlan } from "./accounts-dal.js";
-export { dueRoutines, viewPage } from "./routines-dal.js";
+export { createPage, dueRoutines, viewPage } from "./routines-dal.js";

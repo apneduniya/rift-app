@@ -40,6 +40,7 @@ const gateway = new Gateway({
     supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@rift.example.com",
   },
   hasAiPlan: (userId) => hasConnectedPlan(db, userId),
+  ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
   log,
 });
 await gateway.start();

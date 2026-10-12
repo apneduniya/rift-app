@@ -1,5 +1,7 @@
+import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Tx } from "./dal.js";
+import { pages } from "./schema/index.js";
 
 /** Active routines due by `until`, across users (ids only); each run happens in its user's RLS. */
 export async function dueRoutines(
@@ -32,4 +34,33 @@ export async function viewPage(
         expiresAt: new Date(row["expires_at"] as string),
       }
     : null;
+}
+
+/**
+ * Creates a page for the current user (call inside `withUser`). Returns the link token; only its
+ * SHA-256 is stored, so the link can't be recovered from the database.
+ */
+export async function createPage(
+  tx: Tx,
+  input: {
+    id: string;
+    userId: string;
+    doc: unknown;
+    title: string;
+    runId: string | null;
+    expiresAt: Date;
+  },
+): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  await tx.insert(pages).values({
+    id: input.id,
+    userId: input.userId,
+    tokenHash,
+    runId: input.runId,
+    doc: input.doc,
+    title: input.title,
+    expiresAt: input.expiresAt,
+  });
+  return token;
 }

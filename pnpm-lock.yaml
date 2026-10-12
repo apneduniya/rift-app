@@ -223,6 +223,12 @@ importers:
       '@rift/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rift/render':
+        specifier: workspace:*
+        version: link:../../packages/render
+      '@rift/templates':
+        specifier: workspace:*
+        version: link:../../packages/templates
       '@rift/tools':
         specifier: workspace:*
         version: link:../../packages/tools
