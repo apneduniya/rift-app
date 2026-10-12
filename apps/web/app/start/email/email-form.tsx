@@ -1,8 +1,16 @@
 "use client";
 
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useActionState } from "react";
-import { buttonClass, inputClass, Lead, Title } from "../../_components/ui";
+import {
+  actionsClass,
+  buttonClass,
+  inputClass,
+  labelClass,
+  Lead,
+  Title,
+} from "../../_components/ui";
 import { type EmailState, emailStep } from "../actions";
 
 export function EmailForm() {
@@ -20,13 +28,16 @@ export function EmailForm() {
           works for 10 minutes.
         </Lead>
         {state.devCode && (
-          <p className="mt-5 rounded-2xl border border-dashed border-line bg-surface p-4 text-[15px]">
-            <span className="font-medium">Development:</span> no email is sent. Your code is{" "}
-            <span className="font-mono font-medium tracking-widest">{state.devCode}</span>
+          <p className="mt-6 rounded-xl border border-dashed border-line-strong px-4 py-3 text-[15px] text-muted">
+            <span className="font-mono text-[11px] font-medium tracking-wide uppercase">Dev</span>{" "}
+            No email is sent. Your code is{" "}
+            <span data-testid="dev-code" className="font-mono font-medium tracking-widest text-ink">
+              {state.devCode}
+            </span>
           </p>
         )}
-        <label htmlFor="code" className="mt-7 block text-base font-medium">
-          Code
+        <label htmlFor="code" className={`${labelClass} mt-8`}>
+          6-digit code
         </label>
         <input
           id="code"
@@ -37,13 +48,15 @@ export function EmailForm() {
           maxLength={7}
           required
           autoFocus
-          className={`${inputClass} mt-1.5 font-mono tracking-[0.3em]`}
+          placeholder="000000"
+          className={`${inputClass} mt-2 text-center font-mono text-2xl tracking-[0.4em] placeholder:tracking-[0.4em]`}
+          aria-invalid={state.error ? true : undefined}
           aria-describedby="code-error"
         />
-        <p id="code-error" aria-live="polite" className="mt-1.5 min-h-5 text-sm text-danger">
+        <p id="code-error" aria-live="polite" className="mt-2 min-h-5 text-sm text-danger">
           {state.error}
         </p>
-        <div className="mt-auto space-y-2 pt-8">
+        <div className={actionsClass}>
           <button name="intent" value="verify" className={buttonClass.primary} disabled={pending}>
             {pending ? "Checking…" : "Continue"}
           </button>
@@ -51,7 +64,7 @@ export function EmailForm() {
             name="intent"
             value="change"
             formNoValidate
-            className={`${buttonClass.quiet} w-full`}
+            className={`${buttonClass.quiet} mt-2 w-full`}
           >
             Use a different email, or send a new code
           </button>
@@ -63,8 +76,8 @@ export function EmailForm() {
   return (
     <form action={action} className="flex flex-1 flex-col" key="email">
       <Title>Use your email</Title>
-      <Lead>We&rsquo;ll email you a code. No password needed.</Lead>
-      <label htmlFor="email" className="mt-7 block text-base font-medium">
+      <Lead>We&rsquo;ll email you a 6-digit code. No password needed.</Lead>
+      <label htmlFor="email" className={`${labelClass} mt-8`}>
         Email address
       </label>
       <input
@@ -74,17 +87,20 @@ export function EmailForm() {
         inputMode="email"
         autoComplete="email"
         required
-        className={`${inputClass} mt-1.5`}
+        placeholder="you@example.com"
+        className={`${inputClass} mt-2`}
+        aria-invalid={state.error ? true : undefined}
         aria-describedby="email-error"
       />
-      <p id="email-error" aria-live="polite" className="mt-1.5 min-h-5 text-sm text-danger">
+      <p id="email-error" aria-live="polite" className="mt-2 min-h-5 text-sm text-danger">
         {state.error}
       </p>
-      <div className="mt-auto space-y-2 pt-8">
+      <div className={actionsClass}>
         <button name="intent" value="send" className={buttonClass.primary} disabled={pending}>
           {pending ? "Sending…" : "Send me a code"}
         </button>
-        <Link href="/start" className={`${buttonClass.quiet} w-full`}>
+        <Link href="/start" className={`${buttonClass.quiet} mt-2 w-full`}>
+          <ArrowLeft aria-hidden className="size-4" />
           Back
         </Link>
       </div>

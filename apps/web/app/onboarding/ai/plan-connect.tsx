@@ -1,9 +1,10 @@
 "use client";
 
+import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import type { Provider } from "@/lib/box";
-import { buttonClass, inputClass, Steps } from "../../_components/ui";
+import { buttonClass, inputClass, Notice, Steps, Waiting } from "../../_components/ui";
 import { CopyButton } from "../../_components/copy-button";
 import { devConnectPlan, startPlan, submitPlanCode } from "../actions";
 
@@ -18,18 +19,22 @@ type Phase =
 const ATTEMPT_MS = 10 * 60_000;
 const POLL_MS = 2500;
 
+const NAMES: Record<Provider, string> = { claude: "Claude", codex: "ChatGPT" };
+
 /**
- * One provider's sign-in, inside its card on step 2: the CLI's own sign-in in the user's box
- * (Claude: provider page + paste the code; OpenAI: device code), polled until signed in.
+ * One provider's row on step 2: the provider's identity (`children`), a trailing
+ * Connect / Connecting… state, and the sign-in steps underneath once started. The sign-in is
+ * the CLI's own, in the user's box (Claude: provider page + paste the code; OpenAI: device
+ * code), polled until signed in.
  */
-export function PlanConnect({ provider, fakePlan }: { provider: Provider; fakePlan: boolean }) {
+export function PlanConnect({ provider, children }: { provider: Provider; children: ReactNode }) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeSent, setCodeSent] = useState(false);
   const [pending, startTransition] = useTransition();
   const popup = useRef<Window | null>(null);
-  const name = provider === "claude" ? "Claude" : "ChatGPT";
+  const name = NAMES[provider];
   const ineligible = (planType: string) =>
     router.replace(
       `/onboarding/ai?ineligible=${encodeURIComponent(planType || "free")}&provider=${provider}`,
@@ -92,117 +97,144 @@ export function PlanConnect({ provider, fakePlan }: { provider: Provider; fakePl
     });
   };
 
-  if (phase.kind === "unavailable" || phase.kind === "expired") {
-    return (
-      <div className="mt-4" role="alert">
-        <p className="rounded-xl bg-warn-bg p-3 text-[15px]">
-          {phase.kind === "unavailable"
-            ? "We can't reach your Rift workspace right now. Try again in a few minutes."
-            : "That sign-in took too long and has expired. No problem, start again."}
-        </p>
-        <button className={`${buttonClass.secondary} mt-3`} onClick={start}>
-          Start again
-        </button>
-        {fakePlan && <DevConnect provider={provider} />}
-      </div>
-    );
-  }
-
-  if (phase.kind === "signing_in" && provider === "codex") {
-    return (
-      <div className="mt-4">
-        <Steps
-          items={[
-            <>
-              In ChatGPT, allow sign-in with a code:{" "}
-              <b className="font-medium">Settings → Security</b> → turn on code sign-in.
-            </>,
-            <>Open OpenAI&rsquo;s page and enter this code:</>,
-          ]}
-        />
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-white p-3">
-          <span className="font-mono text-2xl font-medium tracking-[0.12em]" aria-label="Your code">
-            {phase.userCode}
-          </span>
-          <CopyButton text={phase.userCode ?? ""} />
-        </div>
-        <a
-          href={phase.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`${buttonClass.secondary} mt-3`}
-        >
-          Open OpenAI&rsquo;s page
-        </a>
-        <Waiting>Waiting for you to approve…</Waiting>
-      </div>
-    );
-  }
-
-  if (phase.kind === "signing_in") {
-    return (
-      <div className="mt-4">
-        <p className="text-[15px]">
-          Sign in on Claude&rsquo;s page (it opened in a new tab). Claude shows you a code: copy it
-          and paste it here.
-        </p>
-        <form action={sendCode} className="mt-3">
-          <label htmlFor="claude-code" className="block text-[15px] font-medium">
-            Code from Claude
-          </label>
-          <input
-            id="claude-code"
-            name="code"
-            autoComplete="one-time-code"
-            autoCapitalize="off"
-            spellCheck={false}
-            required
-            disabled={codeSent}
-            className={`${inputClass} mt-1.5 font-mono`}
-            aria-describedby="claude-code-error"
-          />
-          <p id="claude-code-error" aria-live="polite" className="mt-1 text-sm text-danger">
-            {codeError}
-          </p>
-          {codeSent ? (
-            <Waiting>Checking with Claude…</Waiting>
-          ) : (
-            <button className={`${buttonClass.secondary} mt-2`} disabled={pending}>
-              {pending ? "Sending…" : "Connect"}
-            </button>
-          )}
-        </form>
-        <a
-          href={phase.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`${buttonClass.quiet} mt-1 -ml-3`}
-        >
-          Open Claude&rsquo;s sign-in page again
-        </a>
-      </div>
-    );
-  }
+  const busy = phase.kind === "starting" || phase.kind === "signing_in";
+  const failed = phase.kind === "unavailable" || phase.kind === "expired";
 
   return (
-    <div className="mt-4">
-      <button className={buttonClass.secondary} onClick={start} disabled={pending}>
-        {phase.kind === "starting" ? "Opening…" : `Connect ${name}`}
-      </button>
-      {fakePlan && <DevConnect provider={provider} />}
+    <>
+      <div className="flex items-center gap-3">
+        {children}
+        {busy ? (
+          <span className="inline-flex min-h-10 shrink-0 items-center gap-1.5 px-1 text-[15px] font-medium text-muted">
+            <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+            Connecting…
+          </span>
+        ) : (
+          <button
+            type="button"
+            className={buttonClass.small}
+            onClick={start}
+            disabled={pending}
+            aria-label={`${failed ? "Try again with" : "Connect"} ${name}`}
+          >
+            {failed ? "Try again" : "Connect"}
+          </button>
+        )}
+      </div>
       <span className="sr-only" aria-live="polite">
         {phase.kind === "starting" ? `Starting ${name} sign-in` : ""}
       </span>
-    </div>
+
+      {failed && (
+        <Notice role="alert" className="mt-4">
+          {phase.kind === "unavailable"
+            ? "We can't reach your Rift workspace right now. Try again in a few minutes."
+            : "That sign-in took too long and expired. No problem, just try again."}
+        </Notice>
+      )}
+
+      {phase.kind === "signing_in" && provider === "codex" && (
+        <div className="mt-4 rounded-xl bg-subtle p-4">
+          <Steps
+            items={[
+              <>
+                In ChatGPT, allow sign-in with a code:{" "}
+                <span className="font-medium">Settings → Security</span>, then turn on code sign-in.
+              </>,
+              <>Open OpenAI&rsquo;s page and enter this code:</>,
+            ]}
+          />
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-white py-2 pr-1 pl-4">
+            <span
+              className="font-mono text-xl font-medium tracking-[0.12em] tabular-nums"
+              aria-label="Your code"
+            >
+              {phase.userCode}
+            </span>
+            <CopyButton text={phase.userCode ?? ""} />
+          </div>
+          <a
+            href={phase.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${buttonClass.secondary} mt-3`}
+          >
+            Open OpenAI&rsquo;s page
+            <ExternalLink aria-hidden className="size-4 text-muted" />
+          </a>
+          <Waiting className="mt-4">Waiting for you to approve…</Waiting>
+        </div>
+      )}
+
+      {phase.kind === "signing_in" && provider === "claude" && (
+        <div className="mt-4 rounded-xl bg-subtle p-4">
+          <Steps
+            items={[
+              <>
+                Sign in on Claude&rsquo;s page. It opened in a new tab.{" "}
+                <a
+                  href={phase.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-brand underline underline-offset-4"
+                >
+                  Open it again
+                </a>
+              </>,
+              <>Claude shows you a code. Copy it and paste it here.</>,
+            ]}
+          />
+          <form action={sendCode} className="mt-4">
+            <label htmlFor="claude-code" className="sr-only">
+              Code from Claude
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="claude-code"
+                name="code"
+                autoComplete="one-time-code"
+                autoCapitalize="off"
+                spellCheck={false}
+                required
+                disabled={codeSent}
+                placeholder="Paste the code from Claude"
+                className={`${inputClass} min-w-0 flex-1 font-mono text-base`}
+                aria-invalid={codeError ? true : undefined}
+                aria-describedby="claude-code-error"
+              />
+              {!codeSent && (
+                <button
+                  className={`${buttonClass.primary} w-auto shrink-0 px-4`}
+                  disabled={pending}
+                  aria-label="Send code to Claude"
+                >
+                  {pending ? "Sending…" : "Send"}
+                </button>
+              )}
+            </div>
+            <p
+              id="claude-code-error"
+              aria-live="polite"
+              className="mt-2 text-sm text-danger empty:hidden"
+            >
+              {codeError}
+            </p>
+            {codeSent && <Waiting className="mt-3">Checking with Claude…</Waiting>}
+          </form>
+        </div>
+      )}
+    </>
   );
 }
 
-function DevConnect({ provider }: { provider: Provider }) {
+/** Development shortcut: mark the plan connected without a real sign-in. */
+export function DevConnect({ provider }: { provider: Provider }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   return (
     <button
-      className={`${buttonClass.quiet} mt-1 w-full text-sm`}
+      type="button"
+      className="min-h-8 rounded-md px-1.5 font-medium text-brand underline-offset-4 hover:underline disabled:opacity-60"
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
@@ -211,16 +243,7 @@ function DevConnect({ provider }: { provider: Provider }) {
         })
       }
     >
-      Dev: I&rsquo;m already connected
+      {NAMES[provider]} already connected
     </button>
-  );
-}
-
-function Waiting({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="mt-3 flex items-center gap-2 text-[15px] text-muted" role="status">
-      <span aria-hidden className="rift-dot size-2 rounded-full bg-brand" />
-      {children}
-    </p>
   );
 }

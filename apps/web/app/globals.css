@@ -15,6 +15,20 @@
   --color-danger: #b42318;
   --color-warn-bg: #fff7e6;
 
+  /* Portal additions: quiet surfaces and readable status colours (all AA on their backgrounds). */
+  --color-subtle: #f5f5f6; /* hover rows, skeletons, quiet panels */
+  --color-line-strong: #d4d4d8; /* inputs, outlined buttons */
+  --color-placeholder: #75777f; /* 4.6:1 on white */
+  --color-ok: #126e49; /* "Connected" text: 6.2:1 on ok-bg */
+  --color-ok-bg: #e9f6ef;
+  --color-warn: #8a4b00; /* notice text: 6.5:1 on warn-bg */
+  --color-brand-tint: #eaf4fb;
+
+  /* WhatsApp-style preview (illustration only). */
+  --color-wa-wall: #efeae2;
+  --color-wa-out: #d9fdd3;
+  --color-wa-tick: #53bdeb;
+
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
 
   --font-sans: var(--font-geist-sans);
@@ -27,6 +41,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -39,9 +54,20 @@ body {
 
 /* Visible focus everywhere (WCAG 2.2 AA, 2.4.7 / 2.4.11). */
 :focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-brand) 60%, transparent);
+  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
-  border-radius: 8px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-brand) 18%, transparent);
+}
+
+/* Native disclosure without the default marker. */
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -58,12 +84,30 @@ body {
   0%,
   100% {
     opacity: 0.35;
+    transform: scale(0.85);
   }
   50% {
     opacity: 1;
+    transform: scale(1);
   }
 }
 
 .rift-dot {
-  animation: rift-pulse 1.4s var(--ease-out-strong) infinite;
+  animation: rift-pulse 1.6s var(--ease-out-strong) infinite;
+}
+
+@keyframes rift-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A short, calm entrance for screen content (disabled with reduced motion above). */
+.rift-rise {
+  animation: rift-rise 0.4s var(--ease-out-strong) both;
 }
