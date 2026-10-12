@@ -10,7 +10,7 @@ const KINDS = [
   "identity",
   "relationship",
   "preference",
-  "routine",
+  "schedule",
   "goal",
   "commitment",
   "contact",

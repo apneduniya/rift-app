@@ -44,7 +44,11 @@ const gateway = new Gateway({
   adapter,
   shard: 3,
   codeHashKey: KEY,
-  signupUrl: "https://rift.example.com/start",
+  links: {
+    setupUrl: "https://rift.example.com/start",
+    privacyUrl: "https://rift.example.com/privacy",
+    supportEmail: "help@rift.example.com",
+  },
   recentSenders,
   riftNumber: RIFT,
   enqueueTurn: async (c, u) => void enqueued.push([c, u]),
@@ -75,12 +79,16 @@ beforeAll(async () => {
 });
 
 describe("gateway (ADR-0002 §2)", () => {
-  it("answers a stranger once with the sign-up link and stores nothing", async () => {
+  it("sends a stranger the setup script and stores nothing", async () => {
     await gateway.onInbound(event(STRANGER, "s1", "hello?"));
-    await gateway.onInbound(event(STRANGER, "s2", "anyone?"));
-    const replies = adapter.sent.filter((s) => s.target.to === STRANGER);
-    expect(replies).toHaveLength(1);
-    expect(replies[0]?.message.text).toContain("https://rift.example.com/start");
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: STRANGER },
+      message: { text: expect.stringContaining("https://rift.example.com/start") },
+    });
+    await gateway.onInbound(event(STRANGER, "s2", "1"));
+    expect(adapter.sent.at(-1)?.message.text).toContain(
+      "Claude (from Anthropic) or ChatGPT (from OpenAI)",
+    );
     expect(enqueued).toEqual([]);
   });
 

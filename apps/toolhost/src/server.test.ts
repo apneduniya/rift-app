@@ -94,7 +94,7 @@ describe("toolhost (ADR-0016 §1)", () => {
       name: "memory_write",
       arguments: {
         statement: "Leo has chess on Tuesdays",
-        kind: "routine",
+        kind: "schedule",
         evidence_quote: "chess on Tuesdays",
       },
     });
@@ -104,9 +104,10 @@ describe("toolhost (ADR-0016 §1)", () => {
     const c2 = await client(await signTurnToken(claims, KEY));
     await c2.callTool({ name: "send_to_user", arguments: { text: "Noted!" } });
     const out = await withUser(db, claims.userId, (tx) => tx.select().from(schema.outboxMessages));
-    expect(out.map((o) => (o.payload as { text: string }).text)).toContain(
-      "Noted!\n\nSaved: Leo has chess on Tuesdays.",
-    );
+    expect(out.map((o) => o.payload)).toContainEqual({
+      text: "Noted!",
+      footer: "Saved: Leo has chess on Tuesdays.",
+    });
     await c.close();
     await c2.close();
   });

@@ -24,9 +24,9 @@ export const sendToUser = riftTool({
   policy: ownDescriptor("message.self"),
   async run(ctx: ToolContext, args) {
     const receipts = ctx.claims.scope.kind === "private" ? ctx.receipts.splice(0) : [];
-    const text = receipts.length > 0 ? `${args.text}\n\n${combineReceipts(receipts)}` : args.text;
     const payload = {
-      text,
+      text: args.text,
+      ...(receipts.length > 0 ? { footer: combineReceipts(receipts) } : {}),
       ...(args.choices
         ? { choices: args.choices.map((label, i) => ({ id: String(i + 1), label })) }
         : {}),

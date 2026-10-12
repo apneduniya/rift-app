@@ -47,6 +47,8 @@ export interface OutboundMessage {
   choices?: Choice[];
   /** Allow picking several choices ("1 3", "all", "none"). */
   multiSelect?: boolean;
+  /** A short last line after any choices, e.g. memory receipts ("Saved: …"). */
+  footer?: string;
 }
 
 export interface SendTarget {

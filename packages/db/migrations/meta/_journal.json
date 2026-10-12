@@ -169,6 +169,20 @@
       "when": 1791793272178,
       "tag": "0023_composio_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1791794456641,
+      "tag": "0024_rename_tier_and_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1791794457312,
+      "tag": "0025_rename_snapshot_sync",
+      "breakpoints": true
     }
   ]
 }

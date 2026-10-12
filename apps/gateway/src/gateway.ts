@@ -23,10 +23,11 @@ import {
   syncGroup,
   withSystem,
 } from "@rift/db";
+import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
 
 /**
  * Senders seen in the last few minutes, kept in memory only. Lets Rift answer someone who just
- * wrote in (a stranger's one sign-up reply) without storing anything about them.
+ * wrote in (the setup script's replies) without storing anything about them.
  */
 export class RecentSenders {
   private readonly seen = new Map<string, number>();
@@ -75,8 +76,10 @@ export interface GatewayOptions {
   enqueueTurn: TurnEnqueuer;
   /** Shared with the adapter's reply-first gate. */
   recentSenders: RecentSenders;
-  /** Where a stranger signs up (the portal's /start page). */
-  signupUrl: string;
+  /** Setup script links (pre-plan-chat §3). */
+  links: ScriptLinks;
+  /** Does this user have an AI plan connected (own or shared)? */
+  hasAiPlan?: (userId: string) => Promise<boolean>;
   /** Rift's own number on this shard, to recognise Rift in membership changes. */
   riftNumber: string;
   /** How often to look for outbound messages. */
@@ -94,7 +97,8 @@ const WELCOME =
 export class Gateway {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
-  private readonly strangersReplied = new Set<string>();
+  /** Script replies per number per day, in memory only (nothing is stored about strangers). */
+  private readonly scriptCount = new Map<string, { day: string; n: number }>();
 
   constructor(private readonly opts: GatewayOptions) {}
 
@@ -131,8 +135,11 @@ export class Gateway {
         sentAt: event.receivedAt,
       }),
     );
-    if (!recorded) return this.replyToStranger(event);
+    if (!recorded) return this.runScript(event, { kind: "new" });
     if (!recorded.isNew || !event.addressedToRift || !recorded.userId) return;
+    if (!event.groupId && this.opts.hasAiPlan && !(await this.opts.hasAiPlan(recorded.userId))) {
+      return this.runScript(event, { kind: "needs_ai", firstName: null });
+    }
     await this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
   }
 
@@ -234,20 +241,24 @@ export class Gateway {
     return true;
   }
 
-  /**
-   * One sign-up reply per unknown number, then silence (chat-first-onboarding §3); never in groups.
-   * Sign-up is open (Adarsh, 2026-10-12): the link starts web sign-up, and the code sent at its
-   * last step binds this number.
-   * The sender just wrote to us, so this reply doesn't break reply-first.
-   */
-  private async replyToStranger(event: InboundEvent): Promise<void> {
-    if (event.groupId || this.strangersReplied.has(event.from)) return;
-    this.strangersReplied.add(event.from);
-    const text = `Hi! I'm Rift, a family assistant on WhatsApp. Setting up takes about 3 minutes: ${this.opts.signupUrl}`;
+  /** The fixed setup script for people who haven't finished setup. Never in groups. */
+  private async runScript(event: InboundEvent, state: ScriptState): Promise<void> {
+    if (event.groupId) return;
+    const day = event.receivedAt.toISOString().slice(0, 10);
+    const count = this.scriptCount.get(event.from);
+    const n = count && count.day === day ? count.n : 0;
+    const reply = scriptReply(
+      state,
+      { text: event.text, hasMedia: event.media.length > 0 },
+      this.opts.links,
+      n,
+    );
+    this.scriptCount.set(event.from, { day, n: n + 1 });
+    if (!reply) return;
     await this.opts.adapter.send(
       { channel: event.channel, shard: this.opts.shard, to: event.from },
-      { text },
-      `${event.messageId}:signup`,
+      reply,
+      `${event.messageId}:script`,
     );
   }
 

@@ -1,0 +1,98 @@
+import type { OutboundMessage } from "@rift/channels";
+
+/**
+ * The fixed setup script (pre-plan-chat §3): what Rift says to people who haven't finished setup.
+ * Plain code and canned copy, no model, so it costs no tokens (ADR-0005 §0). Sign-up is open
+ * (Adarsh, 2026-10-12): anyone who messages gets the setup link.
+ */
+export type ScriptState =
+  /** Number not linked to any account. Only the generic setup link (it starts with sign-in). */
+  | { kind: "new" }
+  /** Linked account with no AI plan connected (or it was removed). */
+  | { kind: "needs_ai"; firstName: string | null };
+
+export interface ScriptLinks {
+  setupUrl: string;
+  privacyUrl: string;
+  supportEmail: string;
+}
+
+const norm = (text: string) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, "");
+/** Whole-word / whole-phrase match, so "hi" doesn't match "which" or "this". */
+const has = (text: string, words: readonly string[]) =>
+  words.some((w) =>
+    new RegExp(`(^|\\W)${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|\\W)`).test(text),
+  );
+
+/** Reply for one inbound message; `firstToday` is whether this is the first script reply today. */
+export function scriptReply(
+  state: ScriptState,
+  inbound: { text: string; hasMedia: boolean },
+  links: ScriptLinks,
+  repliesToday: number,
+): OutboundMessage | null {
+  if (repliesToday >= 20)
+    return repliesToday === 20
+      ? { text: "Let's pick this up tomorrow. Say \"link\" any time you're ready." }
+      : null;
+  const text = norm(inbound.text);
+
+  if (
+    text === "1" ||
+    has(text, [
+      "how does it work",
+      "which ai",
+      "anthropic",
+      "openai",
+      "claude",
+      "chatgpt",
+      "price",
+      "cost",
+    ])
+  ) {
+    return {
+      text: "I work on your own AI account: Claude (from Anthropic) or ChatGPT (from OpenAI). You connect it once during setup, in your browser. It takes about 3 minutes.",
+    };
+  }
+  if (text === "2" || has(text, ["what is rift", "what can you do", "what do you do", "help"])) {
+    return {
+      text: "I help run family life from WhatsApp: reminders, lists, your calendar and school emails, and a short morning update. It all starts once setup is done.",
+    };
+  }
+  if (text === "3" || has(text, ["human", "person", "support", "contact"])) {
+    return {
+      text: `You can reach the Rift team at ${links.supportEmail}. We usually reply within a day.`,
+    };
+  }
+  if (
+    has(text, ["link", "setup", "set up", "start", "continue", "sign up", "hi", "hello", "hey"]) ||
+    repliesToday === 0
+  ) {
+    return state.kind === "new"
+      ? {
+          text: `Hi, I'm Rift. I help families keep track of everything, right here on WhatsApp.\n\nSetup takes about 3 minutes in your browser: ${links.setupUrl}\n\nPrivacy: ${links.privacyUrl}`,
+          choices: [
+            { id: "1", label: "How does it work?" },
+            { id: "2", label: "What can you do?" },
+            { id: "3", label: "Talk to a person" },
+          ],
+        }
+      : {
+          text: `${state.firstName ? `Hi ${state.firstName}. ` : ""}I need your AI account connected before I can help. It takes about a minute: ${links.setupUrl}`,
+        };
+  }
+  if (inbound.hasMedia) {
+    return {
+      text: `I can't open voice notes or photos until setup is done. Here's where to finish: ${links.setupUrl}`,
+    };
+  }
+  return repliesToday <= 1
+    ? { text: `I can help with that once setup is done. Pick up here: ${links.setupUrl}` }
+    : {
+        text: 'Until setup is done I can only help with getting set up. Say "link" for the setup link, or 3 to reach a person.',
+      };
+}

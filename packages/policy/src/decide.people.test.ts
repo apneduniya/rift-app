@@ -14,7 +14,7 @@ function run(capability: Capability, tier: Tier, extra: Record<string, unknown> 
 describe("§5a people tiers: what they may make Rift do", () => {
   it.each([
     ["household_adult", "ask", "tier_ask_owner"],
-    ["family", "ask", "tier_ask_owner"],
+    ["relative", "ask", "tier_ask_owner"],
     ["helper", "deny", "tier_denied"],
     ["friend", "deny", "tier_denied"],
     ["contact", "deny", "tier_denied"],
@@ -30,7 +30,7 @@ describe("§5a people tiers: what they may make Rift do", () => {
     expect(run("payment", "owner").notifyOwner).toBe(false);
   });
 
-  it.each(["household_adult", "family", "helper", "friend", "contact", "unknown"] as const)(
+  it.each(["household_adult", "relative", "helper", "friend", "contact", "unknown"] as const)(
     "my mail, files, memory, vault, settings: %s → deny",
     (tier) => {
       for (const c of ["mail.read", "memory.read", "memory.write", "vault.use"] as const) {
@@ -91,7 +91,7 @@ const TABLE: readonly (readonly [DataClass, readonly string[]])[] = [
 const TIER_COLS: readonly Tier[] = [
   "owner",
   "household_adult",
-  "family",
+  "relative",
   "helper",
   "friend",
   "contact",

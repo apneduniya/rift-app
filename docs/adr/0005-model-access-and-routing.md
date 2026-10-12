@@ -28,7 +28,8 @@
 
 Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Adarsh's design input on how users connect.
 
-0. **Connecting the user's own plan is mandatory (Adarsh, 2026-10-12).** Nobody uses Rift without an account and a connected Claude (Pro/Max) or ChatGPT/Codex plan. Rift's own keys guide onboarding, run background roles (`fast`) and cover a capped fallback when a connected plan is temporarily out; they never run an ongoing assistant for someone with no plan.
+0. **Zero Rift tokens for chat (Adarsh, 2026-10-12).** Rift's own keys answer no user messages: setup chat is a fixed script in the gateway (no model), plan-limit and sign-out cases get canned notices, and background work runs in the user's box or as plain code. Details and copy: [pre-plan-chat.md](../research/pre-plan-chat.md). Remaining Rift-paid costs are speech-to-text, embeddings and box compute. DEC-12 / RIFT-22 (OpenRouter onboarding model) need a founders' DEC to close.
+0a. **Connecting the user's own plan is mandatory (Adarsh, 2026-10-12).** Nobody uses Rift without an account and a connected Claude (Pro/Max) or ChatGPT/Codex plan. Rift's own keys guide onboarding, run background roles (`fast`) and cover a capped fallback when a connected plan is temporarily out; they never run an ongoing assistant for someone with no plan.
    - **Plan scope: per person or per household (Adarsh, 2026-10-12).** A connected plan belongs to one adult (the plan owner) and can serve only them, or be shared with their household. A household member without their own plan uses the household plan; anyone may later connect their own, which then takes precedence for their turns. The plan owner sees that others use it (not what they asked) and can stop sharing at any time. Usage limits are shared, so the box manager queues per plan, and the plan owner's own messages go first. Note for the compliance revisit: provider consumer terms are per individual account.
 1. **Primary path: user-connected provider account.**
    - The backend generates the provider's own login link (Claude Code or Codex sign-in) and sends it in chat as a signed Rift link.
@@ -39,13 +40,13 @@ Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Adarsh'
 
    | Role | Use | Runs on |
    |---|---|---|
-   | `onboarding` | guides setup until the plan is connected (DEC-12); not a free tier | cheap model via OpenRouter, Rift key |
+   | `onboarding` | **not a model role any more**: a fixed setup script in the gateway (pre-plan-chat §3) | no model |
    | `fast` | routing, notification gate, memory extraction, auto-review | small model, Rift key (keeps background work off the user's plan) |
-| `automation` | routines and one-shot recipes (morning brief, first-run read of Google, weekly review) | user's connected plan in their box; **fallback** to the Rift-keyed small model when no plan is connected or the plan's limit is hit (Adarsh, 2026-10-11) |
+| `automation` | routines and one-shot recipes (morning brief, first-run read of Google, weekly review) | user's connected plan in their box; **no Rift fallback** — when the plan is out, the run waits for the reset, and the morning brief degrades to a calendar-only version built in code (Adarsh, 2026-10-12) |
    | `conversation`, `deep`, `vision` | the user's agent | user's connected Claude Code / Codex account; Rift-key fallback **TBD** (on/off, budget) |
 
 3. **Model router in `packages/models`** keeps roles, not providers, in code, so a user-connected session and an API-key provider are interchangeable behind one interface.
-3a. **Fallback budget (worst-case protection):** Rift-keyed fallback for a user whose plan is out or signed out is capped at **$1 per user per month** (configurable). After the cap Rift answers only with the onboarding model and asks the user to reconnect or upgrade their own plan. A global monthly cap stops all Rift-paid fallback at a set amount and alerts the team.
+3a. **Fallback budget: $0 (Adarsh, 2026-10-12; was $1/user/month).** No Rift-keyed fallback; a plan at its limit gets a canned notice and the message is answered after the reset. The text below is kept for history. After the cap Rift answers only with the onboarding model and asks the user to reconnect or upgrade their own plan. A global monthly cap stops all Rift-paid fallback at a set amount and alerts the team.
 4. **Prompt caching and metering:** cache-stable prompts as in the architecture; every call writes a `usage_event`. For user-connected sessions we record what the CLI reports and never show invented remaining-usage numbers (DEC-20).
 5. **Data handling:** no-training / zero-retention settings on Rift keys; consent notices say the user's own provider account processes their agent's requests.
 

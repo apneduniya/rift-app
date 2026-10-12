@@ -106,7 +106,7 @@ An automation never stops to ask. Anything you didn't approve for it is drafted 
 
 ## Table 6 — Other people and their agents
 
-| What they can get | Me | Household adult | Family | Helper (driver, nanny) | Friend | Contact | Unknown |
+| What they can get | Me | Household adult | Relative | Helper (driver, nanny) | Friend | Contact | Unknown |
 |---|---|---|---|---|---|---|---|
 | Message me through Rift | yes | yes | yes | yes | yes | yes | one intro, 3/day |
 | My free/busy | yes | yes | yes | only for their tasks | yes | no | no |
