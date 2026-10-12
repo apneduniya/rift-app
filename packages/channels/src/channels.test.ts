@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { e164ToJid, jidToE164, toE164 } from "./phone.js";
 import { OutboundPacer, withinProactiveCap } from "./rate-limit.js";
-import { parseChoiceReply, renderWhatsApp } from "./render.js";
+import { parseChoiceReply, renderWhatsApp, whatsAppFormatting } from "./render.js";
 import { mayMessage, mayPostInGroup } from "./reply-first.js";
 
 const choices = [
@@ -139,5 +139,26 @@ describe("phone numbers (conventions §2)", () => {
     expect(jidToE164("120363000000000000@g.us")).toBeNull();
     expect(e164ToJid("+6581234567")).toBe("6581234567@s.whatsapp.net");
     expect(() => e164ToJid("81234567")).toThrow(TypeError);
+  });
+});
+
+describe("whatsAppFormatting", () => {
+  it("turns markdown into WhatsApp formatting", () => {
+    expect(
+      whatsAppFormatting(
+        "## This week\n- **Swim** on Fri\n- ~~Ballet~~ moved\nSee [the page](https://p.rift.example.com/p/abc)",
+      ),
+    ).toBe(
+      "*This week*\n• *Swim* on Fri\n• ~Ballet~ moved\nSee the page (https://p.rift.example.com/p/abc)",
+    );
+  });
+
+  it("leaves WhatsApp formatting, plain asterisks and code blocks alone", () => {
+    const text = "*Already bold* and 5 * 3\n```\n**raw**\n- item\n```";
+    expect(whatsAppFormatting(text)).toBe(text);
+  });
+
+  it("is applied when rendering a message", () => {
+    expect(renderWhatsApp({ text: "**Done**", footer: "Saved: x." })).toBe("*Done*\n\nSaved: x.");
   });
 });
