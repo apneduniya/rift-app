@@ -31,7 +31,9 @@ import { seal, unseal } from "./seal";
  * idle timeout, revocation); `proxy.ts` only does an optimistic cookie check.
  */
 export async function currentUserId(): Promise<string | null> {
-  return sessionUser(db(), await currentSessionToken());
+  // Read the cookie first: it is what makes this request-time, before config is touched.
+  const token = await currentSessionToken();
+  return sessionUser(db(), token);
 }
 
 async function currentSessionToken(): Promise<string | undefined> {
@@ -151,8 +153,9 @@ async function setSealed(base: string, value: object, ttl: number): Promise<void
 }
 
 async function getSealed<T>(base: string): Promise<T | null> {
+  const jar = await cookies();
   const c = config();
-  const value = (await cookies()).get(cookieName(base, c.secureCookies))?.value;
+  const value = jar.get(cookieName(base, c.secureCookies))?.value;
   // Checking expiry reads the clock: request time only (not in a prefetch prerender).
   await connection();
   return unseal<T>(value, c.cookieKey);
