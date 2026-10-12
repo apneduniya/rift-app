@@ -596,3 +596,22 @@ export function describeSignIn(methods: readonly SignInMethod[]): string | null 
   if (parts.length === 0) return null;
   return `You can sign in with ${parts.join(" or ")}.`;
 }
+
+/** Browser-detected zone: replaces the default or a phone-number guess, never one the person set. */
+export async function setBrowserTimeZone(
+  db: Database,
+  userId: string,
+  zone: string,
+): Promise<void> {
+  await withUser(db, userId, (tx) =>
+    tx
+      .update(schema.users)
+      .set({ timeZone: zone, timeZoneSource: "browser" })
+      .where(
+        and(
+          eq(schema.users.id, userId),
+          inArray(schema.users.timeZoneSource, ["default", "phone"]),
+        ),
+      ),
+  );
+}

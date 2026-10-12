@@ -20,6 +20,12 @@ export const userStatus = app.enum("user_status", ["onboarding", "active", "paus
  */
 export const onboardingStep = app.enum("onboarding_step", ["plan", "apps", "whatsapp"]);
 
+/**
+ * Where `time_zone` came from, best last: the default, a guess from the WhatsApp number's country,
+ * the browser at sign-up, or the person saying so. A weaker source never overwrites a stronger one.
+ */
+export const timeZoneSource = app.enum("time_zone_source", ["default", "phone", "browser", "user"]);
+
 export const users = app
   .table(
     "users",
@@ -27,6 +33,7 @@ export const users = app
       id: id(),
       displayName: text("display_name"),
       timeZone: text("time_zone").notNull().default("Asia/Singapore"),
+      timeZoneSource: timeZoneSource("time_zone_source").notNull().default("default"),
       locale: text("locale").notNull().default("en"),
       status: userStatus("status").notNull().default("onboarding"),
       onboardingStep: onboardingStep("onboarding_step").default("plan"),

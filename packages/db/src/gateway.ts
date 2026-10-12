@@ -110,6 +110,14 @@ export async function redactInbound(tx: Tx, t: ChangeTarget): Promise<number> {
   return Number(r.rows[0]?.["n"] ?? 0);
 }
 
+/** Sets the linked user's time zone from their number's country unless a better source set it. */
+export async function guessTimeZone(tx: Tx, phone: string, timeZone: string): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.gw_guess_time_zone(${phone}, ${timeZone}) as ok`,
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
 /** Reply-first fact: has this person (or confirmed group) messaged Rift? (ADR-0002 §3) */
 export async function hasMessagedRift(
   tx: Tx,

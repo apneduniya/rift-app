@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Lock } from "lucide-react";
 import type { Metadata } from "next";
+import { TimeZoneSync } from "../_components/time-zone-sync";
 import Image from "next/image";
 import { Suspense } from "react";
 import { planLabel, type Provider } from "@/lib/box";
@@ -94,6 +95,7 @@ async function Ai({
           : undefined
       }
     >
+      <TimeZoneSync />
       <Title>Connect your AI</Title>
       <Lead>Rift runs on your own paid Claude or ChatGPT plan. Connect one, or both.</Lead>
 

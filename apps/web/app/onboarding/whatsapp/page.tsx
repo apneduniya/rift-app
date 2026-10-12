@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { TimeZoneSync } from "../_components/time-zone-sync";
 import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
 import { Eyebrow, Lead, Loading, Screen, Title } from "../../_components/ui";
@@ -24,6 +25,7 @@ async function WhatsApp() {
     <Screen step={4} wide>
       <WhatsAppLink>
         <Eyebrow>Last step</Eyebrow>
+        <TimeZoneSync />
         <Title>Say hi to Rift on WhatsApp</Title>
         <Lead>
           We&rsquo;ve written the message for you. Just press send. That&rsquo;s how Rift knows this

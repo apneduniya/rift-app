@@ -23,7 +23,14 @@ export async function dueRoutines(
 export async function viewPage(
   tx: Tx,
   tokenHash: string,
-): Promise<{ doc: unknown; title: string; createdAt: Date; expiresAt: Date } | null> {
+): Promise<{
+  doc: unknown;
+  title: string;
+  createdAt: Date;
+  expiresAt: Date;
+  /** The owner's time zone, for the dates on the page. */
+  timeZone: string;
+} | null> {
   const r = await tx.execute(sql`select * from app_private.view_page(${tokenHash})`);
   const row = r.rows[0];
   return row
@@ -32,6 +39,7 @@ export async function viewPage(
         title: row["title"] as string,
         createdAt: new Date(row["created_at"] as string),
         expiresAt: new Date(row["expires_at"] as string),
+        timeZone: row["time_zone"] as string,
       }
     : null;
 }

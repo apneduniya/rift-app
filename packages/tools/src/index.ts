@@ -1,6 +1,7 @@
 import type { RiftTool } from "./registry.js";
 import { toolMap } from "./registry.js";
 import { appConnectLink, calendarEvents, mailRecent } from "./tools/apps.js";
+import { setTimeZone } from "./tools/profile.js";
 import { listAdd, listCheck, listShow } from "./tools/lists.js";
 import { memoryForget, memorySearch, memoryWrite } from "./tools/memory.js";
 import { noteSave, noteSearch } from "./tools/notes.js";
@@ -53,6 +54,7 @@ export const V1_TOOLS: readonly RiftTool[] = [
   calendarEvents,
   mailRecent,
   appConnectLink,
+  setTimeZone,
 ] as readonly RiftTool[];
 
 export const v1Tools = () => toolMap(V1_TOOLS);

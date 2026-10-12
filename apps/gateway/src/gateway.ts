@@ -6,6 +6,7 @@ import {
   type OutboundMessage,
   type SendDecision,
   type SendTarget,
+  timeZoneForNumber,
 } from "@rift/channels";
 import { findLinkCodes, uuidv7 } from "@rift/core";
 import {
@@ -14,6 +15,7 @@ import {
   type Database,
   finishOutbox,
   groupLeft,
+  guessTimeZone,
   hasMessagedRift,
   hashCode,
   pendingGroup,
@@ -216,6 +218,9 @@ export class Gateway {
         }),
       );
       if (userId) {
+        // Best guess until the browser or the person says otherwise (never overrides them).
+        const zone = timeZoneForNumber(event.from);
+        if (zone) await withSystem(this.opts.db, (tx) => guessTimeZone(tx, event.from, zone));
         await this.opts.adapter.send(
           { channel: event.channel, shard: this.opts.shard, to: event.from },
           { text: WELCOME },

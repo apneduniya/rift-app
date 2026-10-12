@@ -12,6 +12,7 @@ import {
   getProgress,
   issueWhatsAppCode,
   recordConnectedPlan,
+  setBrowserTimeZone,
   simPersonName,
   whatsAppLink,
   whatsAppMessage,
@@ -89,4 +90,19 @@ export async function issueCode(): Promise<IssuedCode> {
   });
   const qrSvg = await QRCode.toString(link, { type: "svg", margin: 1, color: { dark: "#25252d" } });
   return { code, message, expiresAt, link, qrSvg };
+}
+
+/** The browser's IANA zone, from setup (see TimeZoneSync); kept unless the person set one. */
+export async function syncTimeZone(zone: unknown): Promise<void> {
+  const userId = await currentUserId();
+  if (!userId || typeof zone !== "string" || !isTimeZone(zone)) return;
+  await setBrowserTimeZone(db(), userId, zone);
+}
+
+function isTimeZone(zone: string): boolean {
+  try {
+    return zone.length <= 64 && Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }));
+  } catch {
+    return false;
+  }
 }

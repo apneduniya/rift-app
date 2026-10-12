@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { e164ToJid, jidToE164, toE164 } from "./phone.js";
+import { e164ToJid, jidToE164, timeZoneForNumber, toE164 } from "./phone.js";
 import { OutboundPacer, withinProactiveCap } from "./rate-limit.js";
 import { parseChoiceReply, renderWhatsApp, whatsAppFormatting } from "./render.js";
 import { mayMessage, mayPostInGroup } from "./reply-first.js";
@@ -160,5 +160,14 @@ describe("whatsAppFormatting", () => {
 
   it("is applied when rendering a message", () => {
     expect(renderWhatsApp({ text: "**Done**", footer: "Saved: x." })).toBe("*Done*\n\nSaved: x.");
+  });
+});
+
+describe("timeZoneForNumber", () => {
+  it("guesses single-zone countries and declines multi-zone ones", () => {
+    expect(timeZoneForNumber("+918123456789")).toBe("Asia/Kolkata");
+    expect(timeZoneForNumber("+6581234567")).toBe("Asia/Singapore");
+    expect(timeZoneForNumber("+12015550123")).toBeNull();
+    expect(timeZoneForNumber("+99912345678")).toBeNull();
   });
 });

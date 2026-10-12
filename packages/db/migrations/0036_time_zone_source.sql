@@ -1,0 +1,2 @@
+CREATE TYPE "app"."time_zone_source" AS ENUM('default', 'phone', 'browser', 'user');--> statement-breakpoint
+ALTER TABLE "app"."users" ADD COLUMN "time_zone_source" "app"."time_zone_source" DEFAULT 'default' NOT NULL;

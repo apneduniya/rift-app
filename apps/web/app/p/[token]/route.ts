@@ -10,14 +10,14 @@ import { db } from "../../../lib/db";
  * whether a link ever existed. Rendered by our template with a strict CSP; no session involved.
  * Route handlers are dynamic by default with Cache Components, so nothing here is cached.
  */
-const fmt = (d: Date) =>
+const fmt = (d: Date, timeZone: string) =>
   new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-    timeZone: "Asia/Singapore",
+    timeZone,
   }).format(d);
 
 const expired = (): Response => new Response(EXPIRED_PAGE, { status: 404, headers: pageHeaders() });
@@ -35,8 +35,8 @@ export async function GET(
   if (!page || !doc?.success) return expired();
 
   const html = renderPageHtml(doc.data, {
-    madeAt: fmt(page.createdAt),
-    expiresOn: fmt(page.expiresAt),
+    madeAt: fmt(page.createdAt, page.timeZone),
+    expiresOn: fmt(page.expiresAt, page.timeZone),
   });
   return new Response(html, { status: 200, headers: pageHeaders() });
 }

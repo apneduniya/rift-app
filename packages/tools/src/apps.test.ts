@@ -190,3 +190,18 @@ describe("app_connect_link", () => {
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("app_connect_link") });
   });
 });
+
+describe("set_time_zone", () => {
+  it("rejects names that aren't IANA zones and refuses groups", async () => {
+    expect(await callTool(tools, "set_time_zone", { time_zone: "IST" }, ctx())).toMatchObject({
+      ok: false,
+    });
+    const group = {
+      ...ctx(),
+      claims: { ...ctx().claims, scope: { kind: "group" as const, groupId: uuidv7() } },
+    };
+    expect(
+      await callTool(tools, "set_time_zone", { time_zone: "Asia/Kolkata" }, group),
+    ).toMatchObject({ ok: false });
+  });
+});
