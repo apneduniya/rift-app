@@ -16,7 +16,9 @@
     "format:check": "prettier --check .",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "db:up": "docker compose up -d postgres",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "dev:up": "scripts/dev/up.sh",
+    "dev:down": "scripts/dev/down.sh"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

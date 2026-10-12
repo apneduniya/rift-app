@@ -38,3 +38,4 @@ test-results/
 
 # wa-sim local state (fictional data only)
 .data/
+.dev/

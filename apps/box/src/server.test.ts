@@ -1,9 +1,13 @@
 import type { AddressInfo } from "node:net";
 import type { AgentDriver, DriverEvent, TurnRequest } from "@rift/agent-driver";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoxAgent } from "./server.js";
 
 const TOKEN = "test-only-box-agent-token-0123";
+const tmpRoot = mkdtempSync(join(tmpdir(), "box-"));
 const seen: TurnRequest[] = [];
 const fake: AgentDriver = {
   provider: "claude",
@@ -34,7 +38,7 @@ const fake: AgentDriver = {
 
 const server = createBoxAgent({
   token: TOKEN,
-  workspaceRoot: "/workspace",
+  workspaceRoot: tmpRoot,
   drivers: { claude: fake },
 });
 let base = "";
@@ -54,7 +58,7 @@ const turn = (over: Record<string, unknown> = {}) => ({
   turnId: "01a12c9a-3c49-7125-be96-9a19350e659b",
   prompt: "hello",
   mode: "queue",
-  cwd: "/workspace/members/u1",
+  cwd: `${tmpRoot}/members/u1`,
   mcp: { url: "http://127.0.0.1:4700/mcp", turnToken: "x".repeat(40) },
   allowedTools: ["mcp__rift__send_to_user"],
   maxTurns: 8,
@@ -82,11 +86,11 @@ describe("box agent (ADR-0016 §2)", () => {
       .split("\n")
       .map((l) => JSON.parse(l) as { type: string });
     expect(lines.map((l) => l.type)).toEqual(["text_delta", "result"]);
-    expect(seen.at(-1)?.cwd).toBe("/workspace/members/u1");
+    expect(seen.at(-1)?.cwd).toBe(`${tmpRoot}/members/u1`);
   });
 
   it("keeps turns inside the workspace", async () => {
-    for (const cwd of ["/etc", "/workspace", "/workspace/../root", "members/u1"]) {
+    for (const cwd of ["/etc", tmpRoot, `${tmpRoot}/../root`, "members/u1"]) {
       expect(
         (await call("/turn", { method: "POST", body: JSON.stringify(turn({ cwd })) })).status,
       ).toBe(400);

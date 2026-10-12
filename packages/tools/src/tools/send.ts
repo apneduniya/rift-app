@@ -55,5 +55,5 @@ export const sendToUser = riftTool({
 
 /** One line, however many facts were saved this turn (ADR-0008 receipts). */
 function combineReceipts(receipts: readonly string[]): string {
-  return `Saved: ${receipts.join("; ")}.`;
+  return `Saved: ${receipts.map((r) => r.replace(/[.!\s]+$/, "")).join("; ")}.`;
 }

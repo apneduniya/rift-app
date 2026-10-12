@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { AgentDriver } from "@rift/agent-driver";
@@ -113,6 +114,7 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       if (!insideWorkspace(t.data.cwd))
         return json(res, 400, { error: "cwd must be inside the workspace" });
       const { provider: _provider, ...request } = t.data;
+      await mkdir(request.cwd, { recursive: true, mode: 0o700 });
       // NDJSON: one event per line; the stream always ends with one `result` or `error`.
       res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
       req.on("close", () => {
