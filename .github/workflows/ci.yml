@@ -28,6 +28,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm turbo run build --output-logs=errors-only
 
   secrets:
     runs-on: ubuntu-latest

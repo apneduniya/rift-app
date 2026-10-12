@@ -8,9 +8,8 @@ import { db } from "../../../lib/db";
  * A private page Rift made (updates-and-pages §3.9). The link token is the only key: its SHA-256 is
  * looked up, and anything not live gets the same "expired" page, so the response says nothing about
  * whether a link ever existed. Rendered by our template with a strict CSP; no session involved.
+ * Route handlers are dynamic by default with Cache Components, so nothing here is cached.
  */
-export const dynamic = "force-dynamic";
-
 const fmt = (d: Date) =>
   new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
