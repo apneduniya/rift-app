@@ -48,3 +48,14 @@ describe("quoted replies in the prompt", () => {
     expect(long).toContain(`"${"x".repeat(280)}…"`);
   });
 });
+
+describe("attachments in the prompt", () => {
+  it("marks voice notes and photos it can't open yet", () => {
+    expect(prompt([msg({ text: "", media: [{ kind: "audio", voice: true }] })])).toContain(
+      "User: [voice note] ",
+    );
+    expect(prompt([msg({ text: "is this rash ok?", media: [{ kind: "image" }] })])).toContain(
+      "User: [photo] is this rash ok?",
+    );
+  });
+});

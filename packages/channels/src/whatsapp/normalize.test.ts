@@ -265,3 +265,43 @@ describe("normalizeWAMessage: protobuf-decoded content", () => {
     ]);
   });
 });
+
+describe("normalizeWAMessage: shared locations, contacts and polls", () => {
+  it("turns a location into a line the model can read", async () => {
+    const event = await normalizeWAMessage(
+      dm({
+        locationMessage: {
+          degreesLatitude: 1.28,
+          degreesLongitude: 103.85,
+          name: "Raffles Place",
+          address: "Downtown Core",
+        },
+      }),
+      ctx(),
+    );
+    expect(event?.text).toBe("[location: Raffles Place, Downtown Core (1.28000, 103.85000)]");
+  });
+
+  it("reads a contact card's name and numbers", async () => {
+    const vcard =
+      "BEGIN:VCARD\nVERSION:3.0\nFN:Maya Tan\nTEL;type=CELL;waid=6581234568:+65 8123 4568\nEND:VCARD";
+    const event = await normalizeWAMessage(
+      dm({ contactMessage: { displayName: "Maya Tan", vcard } }),
+      ctx(),
+    );
+    expect(event?.text).toBe("[contact: Maya Tan, +65 8123 4568]");
+  });
+
+  it("reads a poll's question and options", async () => {
+    const event = await normalizeWAMessage(
+      dm({
+        pollCreationMessageV3: {
+          name: "Dinner?",
+          options: [{ optionName: "Pasta" }, { optionName: "Rice" }],
+        },
+      }),
+      ctx(),
+    );
+    expect(event?.text).toBe('[poll: "Dinner?" options: Pasta / Rice]');
+  });
+});

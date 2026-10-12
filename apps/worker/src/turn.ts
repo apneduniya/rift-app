@@ -67,6 +67,17 @@ export const conversationTurn = DBOS.registerWorkflow(conversationTurnImpl, {
   name: "conversationTurn",
 });
 
+/** Stored attachment refs (channel MediaRef JSON) → just what the prompt needs. */
+function mediaOf(raw: unknown): Pick<PromptMessage, "media"> {
+  if (!Array.isArray(raw) || raw.length === 0) return {};
+  return {
+    media: raw.map((r: { kind?: unknown; voice?: unknown }) => ({
+      kind: typeof r.kind === "string" ? r.kind : "attachment",
+      ...(r.voice === true ? { voice: true } : {}),
+    })),
+  };
+}
+
 async function openTurn(conversationId: string, userId: string): Promise<OpenedTurn | null> {
   const { db, devProvider } = cfg();
   return withUser(db, userId, async (tx) => {
@@ -168,6 +179,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
     const toPrompt = (x: typeof m.$inferSelect): PromptMessage => ({
       direction: x.direction,
       text: x.text,
+      ...mediaOf(x.media),
       forwarded: x.forwarded,
       sentAt: x.sentAt,
       ...(conv.groupId && x.senderUserId !== userId && x.direction === "inbound"

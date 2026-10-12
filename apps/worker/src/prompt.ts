@@ -10,6 +10,8 @@ export interface PromptMessage {
   sentAt: Date;
   /** Display label for the sender in groups. */
   sender?: string;
+  /** Attachments, by kind: Rift can't open them yet, but says so instead of ignoring them. */
+  media?: Array<{ kind: string; voice?: boolean }>;
   /** The earlier message this one quotes (a WhatsApp reply), when Rift has it. */
   quote?: PromptQuote | "missing";
 }
@@ -42,6 +44,8 @@ export const RULES = `You are Rift, a personal assistant for a family, talking o
 - Never invent facts about the user, their family or their plans. If unsure, ask one short question.
 - Reminders: use reminder_set with local time "YYYY-MM-DDTHH:mm" in the user's time zone.
 - Offer choices as numbered options (the choices field) when that makes answering easier.
+- [voice note], [photo], [video], [document] and [sticker] are attachments you can't open yet. If the message depends on one, say so kindly and ask them to type what it says. Never guess what it contains.
+- [location: …], [contact: …] and [poll: …] are things they shared; use them like any other message.
 - "(replying to …)" shows the earlier message the user quoted. "That", "this one" or "change it" usually means that message.
 - If the user says "forget that" or "that's wrong", find the fact with memory_search and use memory_forget, then save the correction.`;
 
@@ -62,7 +66,23 @@ function line(m: PromptMessage, timeZone: string): string {
     m.forwarded || (m.sender && m.sender !== "User")
       ? `<untrusted source="${m.forwarded ? "forward" : "group member"}">${escape(m.text)}</untrusted>`
       : m.text;
-  return `[${fmt(m.sentAt, timeZone)}] ${who}: ${quoted(m.quote)}${body}`;
+  return `[${fmt(m.sentAt, timeZone)}] ${who}: ${quoted(m.quote)}${attachments(m.media)}${body}`;
+}
+
+const ATTACHMENT: Record<string, string> = {
+  image: "[photo]",
+  video: "[video]",
+  audio: "[audio]",
+  document: "[document]",
+  sticker: "[sticker]",
+};
+
+function attachments(media: PromptMessage["media"]): string {
+  if (!media || media.length === 0) return "";
+  const labels = media.map((a) =>
+    a.kind === "audio" && a.voice ? "[voice note]" : (ATTACHMENT[a.kind] ?? "[attachment]"),
+  );
+  return `${labels.join(" ")} `;
 }
 
 function quoted(q: PromptMessage["quote"]): string {

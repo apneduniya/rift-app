@@ -65,8 +65,45 @@ function textOf(content: Content): string {
     content.imageMessage?.caption ||
     content.videoMessage?.caption ||
     content.documentMessage?.caption ||
+    sharedText(content) ||
     ""
   );
+}
+
+const coords = (lat?: number | null, lng?: number | null) =>
+  lat != null && lng != null ? `(${lat.toFixed(5)}, ${lng.toFixed(5)})` : "";
+
+/** Phone numbers in a vCard ("TEL;waid=6581234567:+65 8123 4567" → "+65 8123 4567"). */
+function vcardPhones(vcard: string | null | undefined): string[] {
+  return [...(vcard ?? "").matchAll(/^TEL[^:]*:(.+)$/gim)].map((m) => (m[1] ?? "").trim());
+}
+
+function contactText(c: proto.Message.IContactMessage): string {
+  return [c.displayName, ...vcardPhones(c.vcard)].filter(Boolean).join(", ");
+}
+
+/**
+ * Locations, contact cards and polls the person shared, as a line the model can read. They are
+ * the sender's own content, so they are treated like text (fenced in groups like any text).
+ */
+function sharedText(content: Content): string {
+  const loc = content.locationMessage;
+  if (loc) {
+    const place = [loc.name, loc.address].filter(Boolean).join(", ");
+    return `[location: ${[place, coords(loc.degreesLatitude, loc.degreesLongitude)].filter(Boolean).join(" ")}]`;
+  }
+  const live = content.liveLocationMessage;
+  if (live) return `[live location: ${coords(live.degreesLatitude, live.degreesLongitude)}]`;
+  if (content.contactMessage) return `[contact: ${contactText(content.contactMessage)}]`;
+  const contacts = content.contactsArrayMessage?.contacts;
+  if (contacts?.length) return contacts.map((c) => `[contact: ${contactText(c)}]`).join(" ");
+  const poll =
+    content.pollCreationMessage ?? content.pollCreationMessageV2 ?? content.pollCreationMessageV3;
+  if (poll) {
+    const options = (poll.options ?? []).map((o) => o.optionName).filter(Boolean);
+    return `[poll: "${poll.name ?? ""}" options: ${options.join(" / ")}]`;
+  }
+  return "";
 }
 
 function contextInfoOf(content: Content): proto.IContextInfo | undefined {
@@ -77,6 +114,10 @@ function contextInfoOf(content: Content): proto.IContextInfo | undefined {
     content.audioMessage,
     content.documentMessage,
     content.stickerMessage,
+    content.locationMessage,
+    content.liveLocationMessage,
+    content.contactMessage,
+    content.contactsArrayMessage,
   ];
   for (const h of holders) if (h?.contextInfo) return h.contextInfo;
   return undefined;
