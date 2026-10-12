@@ -28,6 +28,7 @@ import {
   withSystem,
 } from "@rift/db";
 import { pageForLatestUpdate } from "./page-reply.js";
+import { ChatPresence, type PresenceOptions } from "./presence.js";
 import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
 
 /**
@@ -94,6 +95,8 @@ export interface GatewayOptions {
   /** How often to look for outbound messages. */
   outboxPollMs?: number;
   log?: (line: string) => void;
+  /** Read-receipt and "typing…" pacing; real timers and `PRESENCE_TIMING` by default. */
+  presence?: PresenceOptions;
 }
 
 const WELCOME =
@@ -109,7 +112,15 @@ export class Gateway {
   /** Script replies per number per day, in memory only (nothing is stored about strangers). */
   private readonly scriptCount = new Map<string, { day: string; n: number }>();
 
-  constructor(private readonly opts: GatewayOptions) {}
+  /** Blue ticks and "typing…", paced per chat; replies wait only for a read still pending. */
+  private readonly presence: ChatPresence;
+
+  constructor(private readonly opts: GatewayOptions) {
+    this.presence = new ChatPresence(opts.adapter, {
+      ...(opts.log ? { log: opts.log } : {}),
+      ...opts.presence,
+    });
+  }
 
   async start(): Promise<void> {
     this.stopped = false;
@@ -120,6 +131,7 @@ export class Gateway {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
+    this.presence.stop();
     await this.opts.adapter.stop();
   }
 
@@ -155,11 +167,8 @@ export class Gateway {
     if (!event.groupId && this.opts.pageBaseUrl && /^page[.!]?$/i.test(event.text.trim())) {
       const reply = await pageForLatestUpdate(this.opts.db, recorded.userId, this.opts.pageBaseUrl);
       if (reply) {
-        await this.opts.adapter.send(
-          { channel: event.channel, shard: this.opts.shard, to: event.from },
-          { text: reply },
-          `${event.messageId}:page`,
-        );
+        this.acknowledge(event, false);
+        await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:page`);
         return;
       }
     }
@@ -180,11 +189,43 @@ export class Gateway {
       });
     }
     await this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
-    // "typing…" while the turn runs; best effort, never holds up the message.
+    // Read, then "typing…" while the turn runs; timer-driven, never holds up the message.
+    this.acknowledge(event, true);
+  }
+
+  /**
+   * Rift will answer this message: blue ticks (open mode only, the adapter decides), then, for a
+   * turn, "typing…". Ignored messages are never acknowledged.
+   */
+  private acknowledge(event: InboundEvent, typing: boolean): void {
     const chat = event.groupId ? { groupId: event.groupId } : {};
-    this.opts.adapter
-      .typing?.({ channel: event.channel, shard: this.opts.shard, to: event.from, ...chat })
-      .catch(() => undefined);
+    const target = { channel: event.channel, shard: this.opts.shard, to: event.from, ...chat };
+    this.presence.acknowledge(target, event.messageId, typing);
+  }
+
+  private privateTo(event: InboundEvent): SendTarget {
+    return { channel: event.channel, shard: this.opts.shard, to: event.from };
+  }
+
+  /**
+   * Every send goes through here: a read receipt still pending for the chat goes out first (never
+   * reply before reading), and "typing…" ends. A reaction or a failed send leaves "typing…" up,
+   * so it is cleared with `paused`.
+   */
+  private async reply(
+    target: SendTarget,
+    message: OutboundMessage,
+    idempotencyKey: string,
+  ): Promise<{ messageId: string }> {
+    const typing = await this.presence.beforeReply(target);
+    try {
+      const sent = await this.opts.adapter.send(target, message, idempotencyKey);
+      if (typing && message.reaction) this.presence.paused(target);
+      return sent;
+    } catch (error: unknown) {
+      if (typing) this.presence.paused(target);
+      throw error;
+    }
   }
 
   /**
@@ -236,11 +277,8 @@ export class Gateway {
         // Best guess until the browser or the person says otherwise (never overrides them).
         const zone = timeZoneForNumber(event.from);
         if (zone) await withSystem(this.opts.db, (tx) => guessTimeZone(tx, event.from, zone));
-        await this.opts.adapter.send(
-          { channel: event.channel, shard: this.opts.shard, to: event.from },
-          { text: WELCOME },
-          `${event.messageId}:welcome`,
-        );
+        this.acknowledge(event, false);
+        await this.reply(this.privateTo(event), { text: WELCOME }, `${event.messageId}:welcome`);
         return true;
       }
     }
@@ -279,7 +317,7 @@ export class Gateway {
       return;
     }
     const name = e.groupName ? `"${e.groupName}"` : "a group";
-    await adapter.send(
+    await this.reply(
       { channel: e.channel, shard: e.shard, to: e.actor },
       {
         text: `You added me to ${name}. I only stay in groups when the person who added me says yes. In the group I'll answer only when someone @mentions me, and I never share your private things there.`,
@@ -307,9 +345,10 @@ export class Gateway {
     const pending = await withSystem(db, (tx) => pendingGroup(tx, userId));
     if (!pending) return false;
     const name = pending.name ? `"${pending.name}"` : "the group";
-    const to = { channel: event.channel, shard: this.opts.shard, to: event.from };
+    const to = this.privateTo(event);
+    this.acknowledge(event, false);
     if (yes && (await withSystem(db, (tx) => confirmGroup(tx, pending.groupId, userId)))) {
-      await adapter.send(
+      await this.reply(
         to,
         { text: `Thanks! I'll help in ${name} whenever someone @mentions me.` },
         `${event.messageId}:group-yes`,
@@ -317,7 +356,7 @@ export class Gateway {
     } else {
       await adapter.leaveGroup?.(pending.externalId);
       await withSystem(db, (tx) => groupLeft(tx, pending.externalId));
-      await adapter.send(to, { text: `Okay, I've left ${name}.` }, `${event.messageId}:group-no`);
+      await this.reply(to, { text: `Okay, I've left ${name}.` }, `${event.messageId}:group-no`);
     }
     return true;
   }
@@ -335,12 +374,9 @@ export class Gateway {
       n,
     );
     this.scriptCount.set(event.from, { day, n: n + 1 });
-    if (!reply) return;
-    await this.opts.adapter.send(
-      { channel: event.channel, shard: this.opts.shard, to: event.from },
-      reply,
-      `${event.messageId}:script`,
-    );
+    if (!reply) return; // over the daily cap: ignored, so not read either
+    this.acknowledge(event, false);
+    await this.reply(this.privateTo(event), reply, `${event.messageId}:script`);
   }
 
   private schedulePoll(delay: number): void {
@@ -353,14 +389,14 @@ export class Gateway {
   }
 
   async drainOutbox(): Promise<number> {
-    const { db, shard, adapter } = this.opts;
+    const { db, shard } = this.opts;
     const batch = await withSystem(db, (tx) => claimOutbox(tx, shard, 10));
     for (const item of batch) {
       const target: SendTarget = item.groupExternalId
         ? { channel: item.channel, shard, to: item.groupExternalId, groupId: item.groupExternalId }
         : { channel: item.channel, shard, to: item.to ?? "" };
       try {
-        const { messageId } = await adapter.send(
+        const { messageId } = await this.reply(
           target,
           item.payload as OutboundMessage,
           item.idempotencyKey,

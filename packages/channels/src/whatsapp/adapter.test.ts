@@ -482,5 +482,30 @@ describe("BaileysAdapter groups and typing", () => {
     expect(sock.groupLeave).toHaveBeenCalledWith("120363000000000001@g.us");
     await adapter.typing(TARGET);
     expect(sock.sendPresenceUpdate).toHaveBeenCalledWith("composing", "6581234567@s.whatsapp.net");
+    await adapter.typing({ ...TARGET, groupId: GROUP }, "paused");
+    expect(sock.sendPresenceUpdate).toHaveBeenLastCalledWith("paused", GROUP);
+  });
+
+  it("marks read only when asked and only with sendReadReceipts, using the cached keys", async () => {
+    const off = await setup();
+    const quiet = live(ALLOWED);
+    off.sock.emit("messages.upsert", { messages: [quiet], type: "notify" });
+    await vi.waitFor(() => expect(off.inbound).toHaveLength(1));
+    await off.adapter.markRead(TARGET, [quiet.key.id ?? ""]);
+    expect(off.sock.readMessages).not.toHaveBeenCalled();
+
+    const { adapter, sock, inbound } = await setup({ sendReadReceipts: true });
+    const dm = live(ALLOWED);
+    const inGroup = live(GROUP, { participant: ALLOWED });
+    sock.emit("messages.upsert", { messages: [dm, inGroup], type: "notify" });
+    await vi.waitFor(() => expect(inbound).toHaveLength(2));
+    expect(sock.readMessages).not.toHaveBeenCalled(); // never on arrival
+    await adapter.markRead(TARGET, [dm.key.id ?? "", "GONE"]);
+    expect(sock.readMessages).toHaveBeenLastCalledWith([
+      dm.key,
+      { remoteJid: ALLOWED, id: "GONE", fromMe: false },
+    ]);
+    await adapter.markRead({ ...TARGET, groupId: GROUP }, [inGroup.key.id ?? "", "GONE2"]);
+    expect(sock.readMessages).toHaveBeenLastCalledWith([inGroup.key]);
   });
 });

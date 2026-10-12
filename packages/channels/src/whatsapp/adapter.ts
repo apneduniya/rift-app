@@ -76,7 +76,7 @@ export interface BaileysAdapterOptions {
    * for allowlisted groups. Absent = membership is not reported.
    */
   onMembership?: (event: MembershipEvent) => void;
-  /** Send blue ticks for inbound messages. Off by default (ban hygiene). */
+  /** Let `markRead` send blue ticks for inbound messages. Off by default (ban hygiene). */
   sendReadReceipts?: boolean;
   /** WhatsApp Web version, e.g. from `fetchLatestBaileysVersion()`; Baileys' bundled one if absent. */
   version?: WAVersion;
@@ -200,12 +200,32 @@ export class BaileysAdapter implements ChannelAdapter {
     await sock.groupLeave(groupId);
   }
 
-  /** "typing…" in a chat Rift is answering; WhatsApp clears it when the reply arrives. */
-  async typing(target: SendTarget): Promise<void> {
+  /**
+   * "typing…" in a chat Rift is answering. WhatsApp clears it when the reply arrives, or by itself
+   * after a while; `paused` clears it when no reply is coming.
+   */
+  async typing(target: SendTarget, state: "composing" | "paused" = "composing"): Promise<void> {
     const sock = this.sock;
     if (!sock || !this.open) return;
-    const jid = target.groupId ?? e164ToJid(target.to);
-    await sock.sendPresenceUpdate("composing", jid);
+    await sock.sendPresenceUpdate(state, this.jidOf(target));
+  }
+
+  /**
+   * Blue ticks, only with `sendReadReceipts`. The key comes from the recent-message cache (it has
+   * the group participant and the chat's real jid). For a private chat it is rebuilt if the message
+   * has left the cache; an uncached group message is skipped.
+   */
+  async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
+    const sock = this.sock;
+    if (!this.opts.sendReadReceipts || !sock || !this.open) return;
+    const jid = this.jidOf(target);
+    const keys: WAMessageKey[] = [];
+    for (const id of messageIds) {
+      const cached = this.recent.get(id)?.key;
+      if (cached) keys.push(cached);
+      else if (!isJidGroup(jid)) keys.push({ remoteJid: jid, id, fromMe: false });
+    }
+    if (keys.length > 0) await sock.readMessages(keys);
   }
 
   private async wireSend(
@@ -348,8 +368,8 @@ export class BaileysAdapter implements ChannelAdapter {
           for (const m of event.media) this.media.set(m.handle, msg);
           this.recent.set(event.messageId, msg);
         }
+        // Read receipts are the gateway's call (`markRead`), so they follow its pacing.
         await this.onInbound(event);
-        if (plain && this.opts.sendReadReceipts) await sock.readMessages([msg.key]);
       } catch (error: unknown) {
         this.logger.error({ err: error }, "whatsapp: inbound message failed");
       }

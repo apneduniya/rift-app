@@ -41,7 +41,7 @@ export interface SimulatorAdapterOptions {
   onMembership?: (event: SimMembershipEvent) => void;
   /** Delivery and read receipts for Rift's own messages. */
   onReceipt?: (receipt: { messageId: string; by: string; status: SimDeliveryStatus }) => void;
-  /** Send blue ticks for inbound messages. Off by default, like the Baileys adapter. */
+  /** Let `markRead` send blue ticks for inbound messages. Off by default, like the Baileys adapter. */
   sendReadReceipts?: boolean;
   /** An `onInbound` handler threw; the queue carries on. */
   onInboundError?: (error: unknown, messageId: string) => void;
@@ -174,16 +174,19 @@ export class SimulatorAdapter implements ChannelAdapter {
     this.fire({ type: "presence", state });
   }
 
-  async typing(target: SendTarget): Promise<void> {
+  async typing(target: SendTarget, state: "composing" | "paused" = "composing"): Promise<void> {
     const chatId = this.chats.get(target.groupId ?? target.to);
-    if (chatId) this.sendTyping(chatId, "composing");
+    if (chatId) this.sendTyping(chatId, state);
   }
 
   sendTyping(chatId: string, state: "composing" | "paused"): void {
     this.fire({ type: "typing", chatId, state });
   }
 
-  markRead(chatId: string, messageIds: string[]): void {
+  /** Blue ticks, only with `sendReadReceipts`, in a chat Rift has had a message from. */
+  async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
+    const chatId = this.chats.get(target.groupId ?? target.to);
+    if (!this.opts.sendReadReceipts || !chatId || messageIds.length === 0) return;
     this.fire({ type: "read", chatId, messageIds });
   }
 
@@ -212,7 +215,7 @@ export class SimulatorAdapter implements ChannelAdapter {
       } catch {
         return;
       }
-      this.handle(ws, event);
+      this.handle(event);
     });
     ws.addEventListener("close", (ev: CloseEvent) => {
       if (ws === this.ws) this.onClose(ev.code);
@@ -221,7 +224,7 @@ export class SimulatorAdapter implements ChannelAdapter {
     ws.addEventListener("error", () => undefined);
   }
 
-  private handle(ws: WebSocket, event: SimBotEvent): void {
+  private handle(event: SimBotEvent): void {
     switch (event.type) {
       case "welcome":
         this.self = event.self;
@@ -230,7 +233,7 @@ export class SimulatorAdapter implements ChannelAdapter {
         this.opened.resolve();
         return;
       case "message":
-        this.inbound = this.inbound.then(() => this.deliverInbound(ws, event.message));
+        this.inbound = this.inbound.then(() => this.deliverInbound(event.message));
         return;
       case "reaction":
       case "edited":
@@ -255,7 +258,6 @@ export class SimulatorAdapter implements ChannelAdapter {
   }
 
   private async deliverInbound(
-    ws: WebSocket,
     message: Extract<SimBotEvent, { type: "message" }>["message"],
   ): Promise<void> {
     const self = this.self;
@@ -268,10 +270,8 @@ export class SimulatorAdapter implements ChannelAdapter {
       if (info) this.media.set(ref.handle, info.id);
     }
     try {
+      // Read receipts are the gateway's call (`markRead`), so they follow its pacing.
       await this.onInbound(event);
-      if (this.opts.sendReadReceipts && ws === this.ws) {
-        this.fire({ type: "read", chatId: message.chatId, messageIds: [message.id] });
-      }
     } catch (error: unknown) {
       // The gateway owns retries; one bad message must not stop the queue.
       this.opts.onInboundError?.(error, message.id);

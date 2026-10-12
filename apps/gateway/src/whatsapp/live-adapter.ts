@@ -106,8 +106,12 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     await this.inner.leaveGroup?.(groupId);
   }
 
-  async typing(target: SendTarget): Promise<void> {
-    await this.inner?.typing?.(target);
+  async typing(target: SendTarget, state?: "composing" | "paused"): Promise<void> {
+    await this.inner?.typing?.(target, state);
+  }
+
+  async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
+    await this.inner?.markRead?.(target, messageIds);
   }
 
   private async tryStart(onInbound: (event: InboundEvent) => Promise<void>): Promise<void> {
