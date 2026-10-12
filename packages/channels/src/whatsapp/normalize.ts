@@ -164,6 +164,16 @@ async function resolveSender(
   return { from: user, fromKind: "lid" };
 }
 
+function isViewOnce(raw: Content | null | undefined, content: Content): boolean {
+  if (raw?.viewOnceMessage || raw?.viewOnceMessageV2 || raw?.viewOnceMessageV2Extension)
+    return true;
+  return Boolean(
+    content.imageMessage?.viewOnce ||
+    content.videoMessage?.viewOnce ||
+    content.audioMessage?.viewOnce,
+  );
+}
+
 /**
  * Baileys message → channel-neutral event, or null when Rift should ignore it: its own messages,
  * status/broadcast/newsletter traffic, system stubs, protocol messages, reactions and anything with
@@ -184,8 +194,10 @@ export async function normalizeWAMessage(
   if (!content) return null;
   if (IGNORED_FIELDS.some((f) => content[f])) return null;
 
-  const text = textOf(content);
-  const media = mediaOf(content, messageId);
+  // View-once photos, videos and voice notes are neither kept nor opened: only a marker goes on.
+  const viewOnce = isViewOnce(msg.message, content);
+  const text = viewOnce ? "[view-once message, not opened]" : textOf(content);
+  const media = viewOnce ? [] : mediaOf(content, messageId);
   if (text === "" && media.length === 0) return null;
 
   const group = isJidGroup(chat) === true;

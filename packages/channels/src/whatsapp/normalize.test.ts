@@ -305,3 +305,18 @@ describe("normalizeWAMessage: shared locations, contacts and polls", () => {
     expect(event?.text).toBe('[poll: "Dinner?" options: Pasta / Rice]');
   });
 });
+
+describe("normalizeWAMessage: view-once", () => {
+  it("keeps neither the media nor the caption", async () => {
+    const event = await normalizeWAMessage(
+      dm({
+        viewOnceMessageV2: {
+          message: { imageMessage: { mimetype: "image/jpeg", caption: "my PIN", viewOnce: true } },
+        },
+      }),
+      ctx(),
+    );
+    expect(event?.text).toBe("[view-once message, not opened]");
+    expect(event?.media).toEqual([]);
+  });
+});
