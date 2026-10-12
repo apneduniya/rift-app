@@ -172,6 +172,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       receipts: state.receipts(claims.turnId),
       ...(manifest ? { manifest } : {}),
       ...(opts.apps ? { apps: opts.apps } : {}),
+      ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
       ...connectLinkFor(claims),
     };
   }

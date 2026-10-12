@@ -12,7 +12,16 @@ import { createToolhost } from "./server.js";
 
 const KEY = "test-only-turn-token-key-0123456789";
 const { db, pool } = createDatabase(inject("appUrl"));
-const server = createToolhost({ db, turnTokenKey: KEY, tools: v1Tools() });
+const server = createToolhost({
+  db,
+  turnTokenKey: KEY,
+  tools: v1Tools(),
+  pageBaseUrl: "https://rift.example.com",
+  connectLinks: {
+    baseUrl: "https://rift.example.com",
+    key: "test-only-connect-link-key-0123456789",
+  },
+});
 let base = "";
 let claims: TurnClaims;
 let inboundId = "";
@@ -137,6 +146,24 @@ describe("toolhost (ADR-0016 §1)", () => {
     });
     await c.close();
     await c2.close();
+  });
+
+  it("hands the tools the page and connect-link settings", async () => {
+    const c = await client(await signTurnToken(claims, KEY));
+    const doc = {
+      v: 1,
+      title: "Packing",
+      sections: [{ key: "main", blocks: [{ type: "bullets", items: ["Towel"] }] }],
+    };
+    const page = await c.callTool({ name: "page_publish", arguments: { doc } });
+    expect(page.isError).toBeFalsy();
+    expect(JSON.stringify(page.content)).toContain("https://rift.example.com/p/");
+    const link = await c.callTool({
+      name: "app_connect_link",
+      arguments: { app: "google-calendar" },
+    });
+    expect(JSON.stringify(link.content)).toContain("https://rift.example.com/c/");
+    await c.close();
   });
 
   it("returns tool errors to the model instead of failing the request", async () => {
