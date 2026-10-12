@@ -24,7 +24,8 @@ async function WhatsApp() {
     <Screen step={4} texture="dither">
       <Title>Last step: say hi to Rift on WhatsApp</Title>
       <Lead>
-        We&rsquo;ll fill in the message. Just press send. Your first summary is being prepared.
+        We&rsquo;ll fill in the message. Just press send. That’s how Rift knows this number is
+        yours.
       </Lead>
       <WhatsAppLink />
       <Footer />
