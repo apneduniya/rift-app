@@ -313,7 +313,9 @@ flowchart TD
 
 ### 4.4 Copy for the key screens
 
-Sentence case, no jargon, no provider logos or "Sign in with Claude" buttons. Wording follows Anthropic's trademark rule (§1.3) and its statement that it does not offer Claude.ai login to third parties.
+Sentence case, no jargon, no "Sign in with Claude" buttons. Wording follows Anthropic's trademark rule (§1.3) and its statement that it does not offer Claude.ai login to third parties.
+
+*Update 2026-10-12 (portal redesign, tech lead's call):* the step-2 rows now show the providers' official marks from their own press kits (Anthropic symbol, OpenAI Blossom), unaltered on a neutral tile, beside the product named in words ("Claude by Anthropic", "ChatGPT by OpenAI"). No partner or "official" wording; a "Good to know" note says Rift isn't made by or affiliated with either company. Re-check against both brand pages before launch.
 
 **S1 Invite + plan check**
 > **Rift runs on your own AI plan**
