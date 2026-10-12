@@ -5,5 +5,5 @@
 export const TURN_QUEUE = "turns";
 
 export function turnQueueOptions(boxes: number) {
-  return { partitionConcurrency: 1, concurrency: boxes };
+  return { partitionConcurrency: 1, concurrency: boxes, minPollingIntervalMs: 200 };
 }

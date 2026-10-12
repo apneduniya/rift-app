@@ -83,6 +83,9 @@ export function claudeEnv(
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       // The box image pins the CLI version; it must not update itself.
       DISABLE_AUTOUPDATER: "1",
+      // Rift exposes a dozen MCP tools; deferring them behind ToolSearch only adds a model
+      // round-trip to every turn (measured 2026-10-12: ~2 s). Load them all up front.
+      ENABLE_TOOL_SEARCH: "false",
     },
   });
 }

@@ -169,7 +169,7 @@ export class Gateway {
     this.timer = setTimeout(() => {
       this.drainOutbox()
         .catch((e: unknown) => this.opts.log?.(`outbox: ${String(e)}`))
-        .finally(() => this.schedulePoll(this.opts.outboxPollMs ?? 500));
+        .finally(() => this.schedulePoll(this.opts.outboxPollMs ?? 200));
     }, delay);
   }
 

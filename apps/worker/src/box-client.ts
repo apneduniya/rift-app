@@ -25,11 +25,15 @@ export interface BoxTurnOutcome {
   status: "success" | "error" | "interrupted";
   errorCode?: string;
   sessionId?: string;
+  model?: string;
   toolCalls: string[];
+  /** Milliseconds from request to: CLI session ready, first tool call, end of turn. */
+  timings: { sessionMs?: number; firstToolMs?: number; totalMs?: number };
 }
 
 interface WireEvent {
   type: string;
+  model?: string;
   subtype?: string;
   code?: string;
   sessionId?: string;
@@ -41,15 +45,21 @@ export async function runBoxTurn(
   request: BoxTurnRequest,
   fetchImpl: typeof fetch = fetch,
 ): Promise<BoxTurnOutcome> {
+  const started = Date.now();
   const res = await fetchImpl(`${box.url}/turn`, {
     method: "POST",
     headers: { authorization: `Bearer ${box.token}`, "content-type": "application/json" },
     body: JSON.stringify(request),
   });
   if (!res.ok || !res.body)
-    return { status: "error", errorCode: `http_${res.status}`, toolCalls: [] };
+    return { status: "error", errorCode: `http_${res.status}`, toolCalls: [], timings: {} };
 
-  const outcome: BoxTurnOutcome = { status: "error", errorCode: "no_result", toolCalls: [] };
+  const outcome: BoxTurnOutcome = {
+    status: "error",
+    errorCode: "no_result",
+    toolCalls: [],
+    timings: {},
+  };
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
@@ -58,21 +68,28 @@ export async function runBoxTurn(
     while (nl >= 0) {
       const line = buffer.slice(0, nl).trim();
       buffer = buffer.slice(nl + 1);
-      if (line) apply(outcome, JSON.parse(line) as WireEvent);
+      if (line) apply(outcome, JSON.parse(line) as WireEvent, Date.now() - started);
       nl = buffer.indexOf("\n");
     }
   }
   return outcome;
 }
 
-function apply(outcome: BoxTurnOutcome, e: WireEvent): void {
-  if (e.type === "session_init" && e.sessionId) outcome.sessionId = e.sessionId;
-  else if (e.type === "tool_call" && e.name) outcome.toolCalls.push(e.name);
-  else if (e.type === "result") {
+function apply(outcome: BoxTurnOutcome, e: WireEvent, elapsedMs: number): void {
+  if (e.type === "session_init" && e.sessionId) {
+    outcome.sessionId = e.sessionId;
+    if (e.model) outcome.model = e.model;
+    outcome.timings.sessionMs ??= elapsedMs;
+  } else if (e.type === "tool_call" && e.name) {
+    outcome.toolCalls.push(e.name);
+    outcome.timings.firstToolMs ??= elapsedMs;
+  } else if (e.type === "result") {
+    outcome.timings.totalMs = elapsedMs;
     outcome.status =
       e.subtype === "success" ? "success" : e.subtype === "interrupted" ? "interrupted" : "error";
     delete outcome.errorCode;
   } else if (e.type === "error") {
+    outcome.timings.totalMs = elapsedMs;
     outcome.status = "error";
     outcome.errorCode = e.code ?? "error";
   }

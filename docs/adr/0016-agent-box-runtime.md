@@ -127,6 +127,7 @@ The box agent drives the CLIs through `packages/agent-driver`, a **fork of the t
   - Copy no credential handling from T3 Code or sandbox-agent: both manage users' provider sign-in files themselves. Rift uses only the CLIs' own sign-in.
   - CLI versions pinned in the box image, with replay tests.
 - **As built (PR #11, 2026-10-12):** turns carry a `cwd` (each member's or group's folder, §1a). Claude runs with `--print`, `--setting-sources project`, a strict `rift`-only MCP config whose turn token sits in a 0600 file (never on argv), and file-tool deny rules for the sign-in folder, token files and other members' folders. Codex sign-in, status and turns all run through `codex app-server` (device-code login via `account/login/start`), not `codex exec`. Steer interrupts the running turn and starts the new one. CLI versions pinned: claude 2.1.296, codex 0.162.1.
+- **Latency, measured locally 2026-10-12 (Claude Code 2.1.296, Opus 5.5 on the user's plan):** CLI start-up ≈ 0.5 s per turn, so a persistent CLI process is not worth its complexity; Claude Code's MCP tool search added a model round-trip to every turn and is turned off (`ENABLE_TOOL_SEARCH=false`); queue start ≈ 0.2 s. Replies: ≈ 3.8 s without tools, ≈ 5 s with one tool, ≈ 7 s with two; the rest is the model.
 - **Spike (M0):**
   - Claude headless sign-in over pipes vs a pseudo-terminal.
   - Codex per-thread MCP and sandbox config.

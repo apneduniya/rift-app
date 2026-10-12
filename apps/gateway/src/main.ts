@@ -19,7 +19,7 @@ const adapter = createAdapter({
   shard,
   db,
   canMessage: replyFirstGate(db, recentSenders),
-  pacer: new OutboundPacer({ perMinute: 20, burst: 5, jitterMs: [300, 1200] }),
+  pacer: new OutboundPacer({ perMinute: 20, burst: 5, jitterMs: [100, 400] }),
   log,
 });
 const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"));

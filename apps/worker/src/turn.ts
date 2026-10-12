@@ -184,7 +184,8 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       .where(and(eq(schema.turns.id, turn.turnId), eq(schema.turns.status, "dispatched")))
       .returning({ id: schema.turns.id }),
   );
-  if (claimed.length === 0) return { status: "interrupted", errorCode: "recovered", toolCalls: [] };
+  if (claimed.length === 0)
+    return { status: "interrupted", errorCode: "recovered", toolCalls: [], timings: {} };
 
   const turnToken = await signTurnToken(
     {
