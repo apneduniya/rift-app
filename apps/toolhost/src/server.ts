@@ -25,6 +25,8 @@ export interface ToolhostOptions {
   turnTokenKey: string;
   tools: ReadonlyMap<string, RiftTool>;
   now?: () => Date;
+  /** Base URL for page links (updates-and-pages §3.9). */
+  pageBaseUrl?: string;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -74,11 +76,13 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   function mcpServer(claims: TurnClaims): Server {
     const server = new Server({ name: "rift", version: "0.1.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: [...opts.tools.values()].map((t) => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: z.toJSONSchema(t.input) as { type: "object"; [k: string]: unknown },
-      })),
+      tools: [...opts.tools.values()]
+        .filter((t) => offered(t.name, claims))
+        .map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: z.toJSONSchema(t.input) as { type: "object"; [k: string]: unknown },
+        })),
     }));
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const ctx = await toolContext(claims);
@@ -96,7 +100,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   }
 
   async function toolContext(claims: TurnClaims) {
-    const { timeZone, triggers } = await withUser(
+    const { timeZone, triggers, manifest } = await withUser(
       opts.db,
       claims.userId,
       async (tx) => {
@@ -124,7 +128,23 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
           text: m.text,
           fromUser: isPrivate && !m.forwarded && m.sender === claims.userId,
         }));
-        return { timeZone: user?.timeZone ?? "Asia/Singapore", triggers: fromTurn };
+        let approved: string[] | undefined;
+        if (claims.run.kind === "automation") {
+          const [run] = await tx
+            .select({ manifest: schema.routines.manifest })
+            .from(schema.routineRuns)
+            .innerJoin(schema.routines, eq(schema.routines.id, schema.routineRuns.routineId))
+            .where(eq(schema.routineRuns.turnId, claims.turnId));
+          const caps = (run?.manifest as { capabilities?: unknown } | undefined)?.capabilities;
+          approved = Array.isArray(caps)
+            ? caps.filter((c): c is string => typeof c === "string")
+            : [];
+        }
+        return {
+          timeZone: user?.timeZone ?? "Asia/Singapore",
+          triggers: fromTurn,
+          manifest: approved,
+        };
       },
       claims.scope,
     );
@@ -135,6 +155,15 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       timeZone,
       triggers,
       receipts: state.receipts(claims.turnId),
+      ...(manifest ? { manifest } : {}),
     };
   }
+}
+
+/** Routine runs report through routine_report; chats talk through send_to_user (§3.4). */
+function offered(name: string, claims: TurnClaims): boolean {
+  const automation = claims.run.kind === "automation";
+  if (name === "send_to_user") return !automation;
+  if (name === "routine_report") return automation;
+  return true;
 }

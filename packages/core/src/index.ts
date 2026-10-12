@@ -10,3 +10,4 @@ export {
   type ResultItem,
   SourceSchema,
 } from "./result-doc.js";
+export { firstOccurrence, nextOccurrence } from "./recurrence.js";

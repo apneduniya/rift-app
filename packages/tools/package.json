@@ -20,7 +20,8 @@
     "@rift/policy": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "jose": "^6.2.12",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "@rift/templates": "workspace:*"
   },
   "devDependencies": {
     "@rift/config": "workspace:*",

@@ -2,7 +2,7 @@ import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
 import { type Database, dueReminders, schema, withSystem, withUser } from "@rift/db";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
-import { nextOccurrence } from "./recurrence.js";
+import { nextOccurrence } from "@rift/core";
 
 let db: Database | undefined;
 export function configureReminders(database: Database): void {

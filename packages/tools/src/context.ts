@@ -19,6 +19,10 @@ export interface ToolContext {
   triggers: readonly TriggerMessage[];
   /** Receipts collected this turn ("Saved: …"), appended by `send_to_user` (ADR-0008). */
   receipts: string[];
+  /** Routine runs: the capabilities the user's routine was approved for (ADR-0010 §3). */
+  manifest?: readonly string[];
+  /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */
+  pageBaseUrl?: string;
 }
 
 /** Tool results are written for the model: what happened, or what failed and what to try. */
