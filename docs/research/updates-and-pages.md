@@ -85,12 +85,15 @@
    - The token is ≥128 random bits, and only its hash is stored. URLs contain no names, ids or titles.
    - It can't be single-use: WhatsApp's link-preview fetch and phone prefetchers would use it up.
    - Instead: expiry, revoke, regenerate (as Town does), and a view counter.
-3. **Private by default, like v0's "unlisted":**
+3. **v1 default is "unlisted" (v0's word), not "private" in v0's sense.** v0's *Private* is invite-only; its *Unlisted* is anyone-with-the-link. A WhatsApp parent won't sign in to read a brief, so the v1 default is:
    - not listed anywhere;
    - `noindex`;
    - a generic link preview that shows no content;
    - sent only to the user.
    - Wider sharing is a separate, explicit act.
+   - The truly private option (portal sign-in required) comes in P1 and is forced for sensitive data classes.
+   - **Trade-off for the tech lead:** unlisted is one tap to read but leaks if forwarded. Sign-in is safe but adds friction. Recommendation: unlisted plus a short expiry now, sign-in for sensitive pages next.
+   - **Why random tokens, not HMAC-signed stateless links:** revoke, withdraw-on-forget, expiry changes and view counts all need a DB row anyway. A stored token hash gives all of that, and a signature would add nothing.
 4. **Personal data:**
    - A page holds only what the run already showed the user in chat.
    - Pages with sensitive data classes (health, money, exact location) need a portal sign-in to view (P1).
@@ -230,9 +233,17 @@ Keep the number of tools small: tool search is off for latency (ADR-0016), so ev
 | `routine_upsert` (already in the docs' tool list) | `{ routine_id?, template?: slug \| "custom", name?, schedule?: { rrule, at: "HH:mm", starts_on?: date }, instructions?: string≤1500, mode?: "do_it"\|"draft_for_me"\|"just_tell_me", enabled?: boolean }` | `{ routine_id, status: "proposed"\|"active", preview: string }` (preview text built by code) | Internal (map to `reminder.self` until a `routine.write` capability is added). **Activation is never a tool**: it happens through the verified YES card flow like a grant (ADR-0010 §1 last row) | Changes to the manifest (new capability or recipient) send the routine back to `proposed` for that part only (ADR-0010 §3 "Editing") |
 | `routine_list` | `{}` | name, when (local), mode, on/off, next run, last outcome | `memory.read` | — |
 | `routine_control` | `{ routine_id, action: "pause"\|"resume"\|"delete"\|"run_now" }` | new state | internal (`reminder.self`) | `run_now` = preview run; outward steps are drafts on the first run |
-| `routine_report` | `{ outcome: { kind: "nothing_to_report", reason } \| { kind: "result", urgency: "normal"\|"time_sensitive", expires_at?, doc: ResultDoc } \| { kind: "blocked", what_user_must_do: string≤200 } }` | `{ ok }` | `message.self` | Only exposed when the turn token is `run.kind = "automation"`. Validated against the template's `output.sections`. The run's final step; free text from the CLI is ignored as usual (ADR-0016 §2 step 5) |
+| `routine_report` | `{ outcome: { kind: "nothing_to_report", reason } \| { kind: "result", urgency: "normal"\|"time_sensitive", expires_at?, doc: ResultDoc } \| { kind: "blocked", what_user_must_do: string≤200 } }` | `{ ok }` | `message.self` | Only exposed when the turn token is `run.kind = "automation"`. Validated against the template's `output.sections`. The run's final step; free text from the CLI is ignored as usual (ADR-0016 §4 step 5). **Once per run**, idempotent by turn id |
 | `page_publish` | `{ doc?: ResultDoc, run_id?: uuid, expires_in_days?: 1–90 }` (exactly one of `doc`/`run_id`) | `{ page_id, url, expires_at }` | **new capability `page.publish`, effect `to_self`, auto** (needs an ADR-0010 amendment, rule 4; until then map to `message.self`) | `run_id` re-renders a stored result with **no model call**. The link goes only to the user via `send_to_user` |
 | `page_manage` | `{ action: "list"\|"revoke"\|"extend", page_id?, days? }` | pages with title, created, expires, views | internal | "Stop that link" |
+
+**Rules for routine turns and groups.**
+
+- In an automation turn (`run.kind = "automation"`) the toolhost does **not** offer `send_to_user`. The only way out is `routine_report` → gate, so a run can't skip quiet hours, budget or dedupe.
+- A run that ends without `routine_report` is stored as `failed`. Nothing is sent and it is logged; after two failures in a row the user gets one line: "I couldn't do your morning brief today."
+- `interrupted` and `failed` are **storage statuses** on `routine_runs`, not new ADR-0006 outcome kinds.
+- `routine_*` and `page_*` are **private-only in group turns** in v1 (`isGroupTurn → PRIVATE_ONLY`, like every existing tool). A group page needs group-only content plus `group.post`, which is later.
+- The brief's `publish_page` is named `page_publish` here, to match the `noun_verb` convention.
 
 Sharing with others is **not** a new tool in v1: the user forwards the link themselves (and Rift says so). When Rift sends it for them later, it goes through the existing outward tools (`draft_outbound`, `whatsapp.send` ask first per recipient, `group.post` ask each, privately), plus a tier check (§3.9).
 
@@ -444,7 +455,8 @@ Pages are **snapshots**. Asking again makes a new page. A **live page** that alw
 
 ### 3.13 Forget, deletion and expiry
 
-- A page stores the `source_ref`s and fact ids it used. Register them in `memory_derivation` (ADR-0008) so "forget" cascades.
+- Pages **and stored run results** (`routine_runs.result`) store the `source_ref`s and fact ids they used. Both are registered in `memory_derivation` (ADR-0008) so "forget" cascades.
+- On forget, the run result is cleared and marked withdrawn. `page_publish({run_id})` and the "reply page" fast path refuse a withdrawn result and offer a fresh run instead, so an old brief can't bring a forgotten fact back.
 - When a source is forgotten, affected pages are **withdrawn** ("This page was removed because you asked me to forget something in it"). The user can ask for a fresh one.
 - Defaults:
   - ad-hoc pages expire in 30 days;
