@@ -94,3 +94,15 @@ export async function finishOutbox(tx: Tx, id: string, result: OutboxResult): Pr
   await tx.execute(sql`select app_private.gw_finish_outbox(${id}::uuid, ${result.status}::app.outbox_status,
     ${channelMessageId}, ${error}, ${uuidv7()}::uuid)`);
 }
+
+/** Due reminders across users (ids only); each is then handled in its user's transaction. */
+export async function dueReminders(
+  tx: Tx,
+  until: Date,
+  limit: number,
+): Promise<Array<{ id: string; userId: string }>> {
+  const r = await tx.execute(
+    sql`select * from app_private.due_reminders(${until.toISOString()}::timestamptz, ${limit})`,
+  );
+  return r.rows.map((row) => ({ id: row["id"] as string, userId: row["user_id"] as string }));
+}

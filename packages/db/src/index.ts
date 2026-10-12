@@ -14,6 +14,7 @@ export * as schema from "./schema/index.js";
 export {
   type ClaimedOutbox,
   claimOutbox,
+  dueReminders,
   finishOutbox,
   hasMessagedRift,
   type InboundRecord,

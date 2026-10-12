@@ -1,5 +1,6 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { createDatabase } from "@rift/db";
+import { configureReminders, reminderSweep } from "./reminders.js";
 import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 
@@ -21,6 +22,7 @@ configureWorker({
   maxTurns: 12,
   wallClockMs: 3 * 60_000,
 });
+configureReminders(db);
 DBOS.setConfig({
   name: "rift",
   systemDatabaseUrl: required("DBOS_DATABASE_URL"),
@@ -28,4 +30,7 @@ DBOS.setConfig({
 });
 await DBOS.launch();
 await DBOS.registerQueue(TURN_QUEUE, turnQueueOptions(Number(process.env["BOX_CONCURRENCY"] ?? 5)));
+await DBOS.applySchedules([
+  { scheduleName: "reminder-sweep", workflowFn: reminderSweep, schedule: "*/30 * * * * *" },
+]);
 process.stdout.write("worker running\n");
