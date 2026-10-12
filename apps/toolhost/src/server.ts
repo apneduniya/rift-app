@@ -8,6 +8,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CONNECT_LINK_TTL_MS, signConnectLink } from "@rift/core";
 import { type Database, schema, withUser } from "@rift/db";
 import {
   CHAT_ONLY,
@@ -31,6 +32,8 @@ export interface ToolhostOptions {
   pageBaseUrl?: string;
   /** App connector (Composio); absent = apps unavailable. */
   apps?: AppsClient;
+  /** Portal base URL and signing key for one-tap connect links in chat; absent = no links. */
+  connectLinks?: { baseUrl: string; key: string };
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -169,6 +172,25 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       receipts: state.receipts(claims.turnId),
       ...(manifest ? { manifest } : {}),
       ...(opts.apps ? { apps: opts.apps } : {}),
+      ...connectLinkFor(claims),
+    };
+  }
+
+  /** Only for a person's own chat with Rift (never groups or routine runs). */
+  function connectLinkFor(claims: TurnClaims): { connectLink?: (app: string) => string } {
+    const links = opts.connectLinks;
+    if (!links || claims.scope.kind !== "private" || claims.run.kind === "automation") return {};
+    return {
+      connectLink: (app) =>
+        `${links.baseUrl}/c/${signConnectLink(
+          {
+            userId: claims.userId,
+            app,
+            conversationId: claims.conversationId,
+            exp: now().getTime() + CONNECT_LINK_TTL_MS,
+          },
+          links.key,
+        )}`,
     };
   }
 }
@@ -178,5 +200,6 @@ function offered(name: string, claims: TurnClaims): boolean {
   const automation = claims.run.kind === "automation";
   if (CHAT_ONLY.has(name)) return !automation;
   if (name === "routine_report") return automation;
+  if (name === "app_connect_link") return !automation && claims.scope.kind === "private";
   return true;
 }

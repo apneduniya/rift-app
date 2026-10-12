@@ -44,6 +44,8 @@ add_env SIGNUP_URL http://localhost:3000/start
 add_env EMAIL_LINK_KEY "$(openssl rand -hex 32)"
 add_env EMAIL_DEV_OUTBOX_DIR "$PWD/.dev/outbox"
 add_env PAGE_BASE_URL http://localhost:3000
+# Signs one-tap "connect an app" links Rift sends in chat (toolhost signs, portal checks).
+add_env CONNECT_LINK_KEY "$(openssl rand -hex 32)"
 # Encrypts the stored WhatsApp session locally (WA_DRIVER=baileys); KMS in staging/production.
 add_env WA_AUTH_DEV_KEY "$(openssl rand -hex 32)"
 source .dev/env.sh

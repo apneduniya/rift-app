@@ -1,0 +1,71 @@
+import { Check, MessageCircle } from "lucide-react";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { connectableApp } from "@/lib/apps";
+import { config } from "@/lib/config";
+import { whatsAppLink } from "@/lib/onboarding";
+import { buttonClass, Lead, Loading, Screen, Title } from "../_components/ui";
+
+export const metadata: Metadata = { title: "Connect an app", robots: { index: false } };
+
+/** Where a chat connect link lands: the result, and the way back to WhatsApp. */
+export default function ConnectedPage({ searchParams }: PageProps<"/connected">) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Connected searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+const COPY = {
+  ok: (app: string) => ({
+    title: `${app} is connected`,
+    lead: "You can close this page. Rift has messaged you on WhatsApp.",
+  }),
+  cancelled: (app: string) => ({
+    title: `${app} wasn't connected`,
+    lead: "Nothing changed. Ask Rift for a new link whenever you're ready.",
+  }),
+  expired: () => ({
+    title: "This link has expired",
+    lead: "Links work for 30 minutes. Ask Rift on WhatsApp to send a new one.",
+  }),
+  unavailable: () => ({
+    title: "We couldn't connect right now",
+    lead: "Please try again in a few minutes by asking Rift for a new link.",
+  }),
+} as const;
+
+async function Connected({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const state = typeof sp["state"] === "string" && sp["state"] in COPY ? sp["state"] : "expired";
+  const app = connectableApp(typeof sp["app"] === "string" ? sp["app"] : null)?.name ?? "The app";
+  const copy = COPY[state as keyof typeof COPY](app);
+  const c = config();
+  const back = whatsAppLink({ riftNumber: c.whatsappNumber, simUrl: c.waSimUrl });
+  return (
+    <Screen
+      actions={
+        <a href={back} className={buttonClass.primary}>
+          <MessageCircle aria-hidden className="size-5" />
+          Back to WhatsApp
+        </a>
+      }
+    >
+      {state === "ok" && (
+        <span
+          aria-hidden
+          className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
+        >
+          <Check className="size-6" strokeWidth={2.5} />
+        </span>
+      )}
+      <Title>{copy.title}</Title>
+      <Lead>{copy.lead}</Lead>
+    </Screen>
+  );
+}

@@ -11,3 +11,9 @@ export {
   SourceSchema,
 } from "./result-doc.js";
 export { firstOccurrence, nextOccurrence } from "./recurrence.js";
+export {
+  CONNECT_LINK_TTL_MS,
+  type ConnectLinkClaims,
+  signConnectLink,
+  verifyConnectLink,
+} from "./connect-link.js";

@@ -62,6 +62,19 @@ Pipedream's per-credit pricing makes chatty agent workloads expensive unless a B
 - The portal uses `@composio/core` server-side only: Composio's user id is the Rift user id; `connectedAccounts.link(userId, authConfigId, { callbackUrl })` returns Composio's hosted sign-in URL; the callback trusts only a signed cookie naming the connection it started and reads its status from Composio for that user. `app.connected_accounts` gains provider `composio`, `toolkit` and `external_account_id`; `refresh_token_envelope` stays null for these rows (a check constraint enforces it). Each card shows Composio's live status (connected / needs reconnecting), refreshed when the page loads.
 - **Auth configs per environment:** `COMPOSIO_AUTH_CONFIG_<TOOLKIT>` (e.g. `…_GMAIL`, `…_GOOGLECALENDAR`). **Composio-managed auth is for dev and staging only** — its consent screen shows Composio. Production uses Rift's own OAuth apps (for Google, Rift's verified app) as custom auth configs so the consent screen says "Rift"; with `RIFT_ENV=production` a missing auth config is an error, never a managed fallback. `COMPOSIO_API_KEY` comes from the environment only (in local development, the gitignored `.dev/env.sh`) and is never sent to the browser, printed or committed. Without a key (or with `RIFT_DEV_FAKE_APPS=1`) development records a fake connection.
 
+## As built: connecting from chat (2026-10-12)
+
+- **The agent offers the link.** When a needed app isn't connected, `calendar_events`/`mail_recent` tell the model to call `app_connect_link`, which returns a one-tap link it sends in the chat. If the person asked for something that needs the app, the link goes straight away; otherwise Rift offers first. Private chats only; never in groups or routine runs.
+- **The link.**
+  - It is `PUBLIC_URL/c/<token>`: HMAC-signed with `CONNECT_LINK_KEY`, shared by the toolhost and the portal. It is bound to the user, the app and the chat, and valid for 30 minutes.
+  - The return leg accepts it for 30 minutes more.
+  - It stands in for a portal session, so no sign-in is needed in WhatsApp's in-app browser.
+  - It is not single-use. Opening it again only restarts the same user's connection.
+- **The flow.**
+  - `/c/<token>` goes to Composio's hosted sign-in. `/c/<token>/done` takes the user's live Composio account for that toolkit, records it, and queues "✅ Google Calendar is connected. Want me to check it now?" in the chat the link came from (idempotent per account).
+  - The person then lands on `/connected`, which has a "Back to WhatsApp" button.
+  - No cookies are used, because in-app browsers can lose them across Google's redirects. Query parameters are never trusted.
+
 ## References
 
 - [Composio pricing](https://composio.dev/pricing) · [Composio security](https://docs.composio.dev/docs/security/overview) · [Token custody](https://docs.composio.dev/docs/security/token-custody) · [Multiple accounts](https://docs.composio.dev/docs/authentication/managing-multiple-connected-accounts)

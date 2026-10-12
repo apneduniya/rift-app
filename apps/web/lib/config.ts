@@ -36,6 +36,8 @@ const Env = z.object({
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   /** Signs "Stop reminders" links; the same key as the worker's (≥ 32 chars). */
   EMAIL_LINK_KEY: z.string().min(32).optional(),
+  /** Signs one-tap "connect an app" links Rift sends in chat; same value as the toolhost's. */
+  CONNECT_LINK_KEY: z.string().min(32).optional(),
   /** Development: also write outgoing email to this directory. */
   EMAIL_DEV_OUTBOX_DIR: z.string().optional(),
   /**
@@ -71,6 +73,7 @@ export interface Config {
   /** Deployed production (`RIFT_ENV=production`): every development shortcut is off. */
   production: boolean;
   trustedIpHeader: string | null;
+  connectLinkKey: string | null;
 }
 
 /** "Continue with Google" is offered only with a real Google client or the dev fake. */
@@ -130,6 +133,7 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     },
     production: deployed,
     trustedIpHeader: env.TRUSTED_IP_HEADER?.toLowerCase() || null,
+    connectLinkKey: env.CONNECT_LINK_KEY ?? null,
   };
 }
 

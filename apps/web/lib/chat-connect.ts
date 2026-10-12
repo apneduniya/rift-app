@@ -1,0 +1,73 @@
+import { type ConnectLinkClaims, uuidv7, verifyConnectLink } from "@rift/core";
+import { type Database, schema, withUser } from "@rift/db";
+import { connectableApp } from "./apps";
+import { config } from "./config";
+import { connector } from "./connector";
+import { recordAppConnection } from "./onboarding";
+
+/**
+ * Connecting an app from a link Rift sent in chat (ADR-0019): the signed link stands in for a
+ * portal session. It names the user, the app and the chat; nothing in the query string is trusted.
+ */
+export type ChatConnect =
+  | { ok: true; claims: ConnectLinkClaims; app: NonNullable<ReturnType<typeof connectableApp>> }
+  | { ok: false; reason: "expired" | "unavailable" };
+
+/** Composio can take a while; the return leg accepts the link for this long after it expires. */
+const RETURN_GRACE_MS = 30 * 60_000;
+
+export function readConnectLink(token: string, returning = false): ChatConnect {
+  const key = config().connectLinkKey;
+  if (!key) return { ok: false, reason: "unavailable" };
+  const claims = verifyConnectLink(token, key, Date.now(), returning ? RETURN_GRACE_MS : 0);
+  if (!claims) return { ok: false, reason: "expired" };
+  const app = connectableApp(claims.app);
+  return app ? { ok: true, claims, app } : { ok: false, reason: "unavailable" };
+}
+
+/**
+ * The user's live Composio account for this toolkit. `tries` > 1 waits a second between looks:
+ * a connection can finish a moment after Composio redirects back.
+ */
+export async function activeAccount(
+  userId: string,
+  toolkit: string,
+  tries = 1,
+): Promise<string | null> {
+  for (let i = 0; i < tries; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 1000));
+    const statuses = await connector().statuses(userId);
+    const live = [...statuses].find(([, s]) => s.toolkit === toolkit && s.status === "ok");
+    if (live) return live[0];
+  }
+  return null;
+}
+
+/** Records the connection and tells the person in the chat the link came from. */
+export async function finishChatConnect(
+  db: Database,
+  claims: ConnectLinkClaims,
+  app: { name: string; toolkit: string },
+  externalAccountId: string,
+): Promise<void> {
+  await recordAppConnection(db, claims.userId, {
+    toolkit: app.toolkit,
+    externalAccountId,
+    status: "ok",
+  });
+  await withUser(db, claims.userId, (tx) =>
+    tx
+      .insert(schema.outboxMessages)
+      .values({
+        id: uuidv7(),
+        userId: claims.userId,
+        conversationId: claims.conversationId,
+        idempotencyKey: `connect:${externalAccountId}`,
+        payload: { text: CONNECTED_TEXT(app.name) },
+      })
+      .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey }),
+  );
+}
+
+const CONNECTED_TEXT = (name: string) =>
+  `✅ ${name} is connected. Want me to check it now? Just say yes, or ask me anything about it.`;

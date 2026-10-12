@@ -43,6 +43,8 @@ export interface ToolContext {
   apps?: AppsClient;
   /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */
   pageBaseUrl?: string;
+  /** A signed one-tap link to connect an app for this user and chat; absent = not available. */
+  connectLink?: (app: string) => string;
 }
 
 /** Tool results are written for the model: what happened, or what failed and what to try. */

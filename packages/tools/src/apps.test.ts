@@ -155,3 +155,38 @@ describe("mail_recent", () => {
     });
   });
 });
+
+describe("app_connect_link", () => {
+  it("gives a link for an app that isn't connected, in a private chat only", async () => {
+    const c = { ...ctx(), connectLink: (app: string) => `https://rift.example.com/c/${app}-token` };
+    expect(await callTool(tools, "app_connect_link", { app: "google-calendar" }, c)).toEqual({
+      ok: true,
+      data: {
+        app: "Google Calendar",
+        url: "https://rift.example.com/c/google-calendar-token",
+        expires_in: "30 minutes",
+      },
+    });
+    const group = {
+      ...c,
+      claims: { ...c.claims, scope: { kind: "group" as const, groupId: uuidv7() } },
+    };
+    expect(await callTool(tools, "app_connect_link", { app: "gmail" }, group)).toMatchObject({
+      ok: false,
+    });
+    expect(await callTool(tools, "app_connect_link", { app: "gmail" }, ctx())).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("isn't available"),
+    });
+  });
+
+  it("points the model at the link when an app isn't connected", async () => {
+    const r = await callTool(
+      tools,
+      "calendar_events",
+      { from: "2026-10-13", to: "2026-10-13" },
+      ctx(),
+    );
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("app_connect_link") });
+  });
+});
