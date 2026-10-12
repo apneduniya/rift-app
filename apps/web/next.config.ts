@@ -29,7 +29,7 @@ const nextConfig: NextConfig = {
   // Docker images build with NEXT_OUTPUT=standalone (ADR-0011); local `next start` doesn't.
   ...(process.env["NEXT_OUTPUT"] === "standalone" ? { output: "standalone" as const } : {}),
   poweredByHeader: false,
-  serverExternalPackages: ["pg"],
+  serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk"],
   async headers() {
     return [
       {

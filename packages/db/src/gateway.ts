@@ -110,6 +110,22 @@ export async function redactInbound(tx: Tx, t: ChangeTarget): Promise<number> {
   return Number(r.rows[0]?.["n"] ?? 0);
 }
 
+/**
+ * "[connected: Google Calendar]" in the current user's own chat, so the next turn can finish what
+ * they asked for (ADR-0019). Run inside `withUser`; false if it isn't their private chat.
+ */
+export async function noteAppConnected(
+  tx: Tx,
+  conversationId: string,
+  appName: string,
+  accountId: string,
+): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.note_app_connected(${conversationId}::uuid, ${appName}, ${accountId}) as ok`,
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
 /** Sets the linked user's time zone from their number's country unless a better source set it. */
 export async function guessTimeZone(tx: Tx, phone: string, timeZone: string): Promise<boolean> {
   const r = await tx.execute(

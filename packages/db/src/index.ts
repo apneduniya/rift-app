@@ -29,6 +29,7 @@ export {
   dueReminders,
   finishOutbox,
   guessTimeZone,
+  noteAppConnected,
   hasMessagedRift,
   type InboundEdit,
   type InboundRecord,

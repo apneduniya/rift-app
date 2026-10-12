@@ -1,9 +1,10 @@
 import { type ConnectLinkClaims, uuidv7, verifyConnectLink } from "@rift/core";
-import { type Database, schema, withUser } from "@rift/db";
+import { type Database, noteAppConnected, schema, withUser } from "@rift/db";
 import { connectableApp } from "./apps";
 import { config } from "./config";
 import { connector } from "./connector";
 import { recordAppConnection } from "./onboarding";
+import { enqueueTurn } from "./turns";
 
 /**
  * Connecting an app from a link Rift sent in chat (ADR-0019): the signed link stands in for a
@@ -43,7 +44,10 @@ export async function activeAccount(
   return null;
 }
 
-/** Records the connection and tells the person in the chat the link came from. */
+/**
+ * Records the connection, says so in the chat the link came from, and starts a turn so Rift
+ * finishes what the person asked ("what's on my calendar?") without them asking again.
+ */
 export async function finishChatConnect(
   db: Database,
   claims: ConnectLinkClaims,
@@ -63,11 +67,13 @@ export async function finishChatConnect(
         userId: claims.userId,
         conversationId: claims.conversationId,
         idempotencyKey: `connect:${externalAccountId}`,
-        payload: { text: CONNECTED_TEXT(app.name) },
+        payload: { text: `✅ ${app.name} is connected.` },
       })
       .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey }),
   );
+  const noted = await withUser(db, claims.userId, (tx) =>
+    noteAppConnected(tx, claims.conversationId, app.name, externalAccountId),
+  );
+  // Best effort: the note waits for the next turn if the queue can't be reached right now.
+  if (noted) await enqueueTurn(claims.conversationId, claims.userId).catch(() => undefined);
 }
-
-const CONNECTED_TEXT = (name: string) =>
-  `✅ ${name} is connected. Want me to check it now? Just say yes, or ask me anything about it.`;

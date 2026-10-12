@@ -71,7 +71,7 @@ Pipedream's per-credit pricing makes chatty agent workloads expensive unless a B
   - It stands in for a portal session, so no sign-in is needed in WhatsApp's in-app browser.
   - It is not single-use. Opening it again only restarts the same user's connection.
 - **The flow.**
-  - `/c/<token>` goes to Composio's hosted sign-in. `/c/<token>/done` takes the user's live Composio account for that toolkit, records it, and queues "✅ Google Calendar is connected. Want me to check it now?" in the chat the link came from (idempotent per account).
+  - `/c/<token>` goes to Composio's hosted sign-in. `/c/<token>/done` takes the user's live Composio account for that toolkit, records it, and queues "✅ Google Calendar is connected." in the chat the link came from (idempotent per account). It then adds an inbound note "[connected: Google Calendar]" to that private chat (`app_private.note_app_connected`, which only the chat's owner can call), and the portal enqueues a turn on the worker's queue (DBOSClient, as the gateway does). Rift then finishes what the person asked, e.g. "what's on my calendar?", without being asked again.
   - The person then lands on `/connected`, which has a "Back to WhatsApp" button.
   - No cookies are used, because in-app browsers can lose them across Google's redirects. Query parameters are never trusted.
 

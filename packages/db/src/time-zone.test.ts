@@ -51,3 +51,36 @@ describe("time zone guesses never override a better source", () => {
     expect(await zoneOf(id)).toMatchObject({ timeZone: "Europe/London" });
   });
 });
+
+describe("note_app_connected", () => {
+  it("adds one note to the owner's own private chat only", async () => {
+    const { recordInbound } = await import("./gateway.js");
+    const { noteAppConnected } = await import("./gateway.js");
+    const { messages } = await import("./schema/index.js");
+    const id = await linked("+99922220003");
+    const other = await linked("+99922220004");
+    const rec = await withSystem(db, (tx) =>
+      recordInbound(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: "+99922220003",
+        channelMessageId: "n1",
+        text: "what's on my calendar?",
+        media: [],
+        forwarded: false,
+        addressedToRift: true,
+        sentAt: new Date(),
+      }),
+    );
+    const conv = rec?.conversationId ?? "";
+    const note = (user: string) =>
+      withUser(db, user, (tx) => noteAppConnected(tx, conv, "Google Calendar", "ca_1"));
+    expect(await note(other)).toBe(false);
+    expect(await note(id)).toBe(true);
+    expect(await note(id)).toBe(false);
+    const rows = await withUser(db, id, (tx) =>
+      tx.select().from(messages).where(eq(messages.conversationId, conv)),
+    );
+    expect(rows.map((r) => r.text)).toContain("[connected: Google Calendar]");
+  });
+});

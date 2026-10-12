@@ -168,6 +168,9 @@ importers:
       '@composio/core':
         specifier: ^0.22.0
         version: 0.22.0(@aws-sdk/credential-provider-node@3.972.85)(@smithy/signature-v4@5.7.4)(ws@8.22.0)(zod@4.6.6)
+      '@dbos-inc/dbos-sdk':
+        specifier: ^5.2.11
+        version: 5.2.11
       '@rift/core':
         specifier: workspace:*
         version: link:../../packages/core

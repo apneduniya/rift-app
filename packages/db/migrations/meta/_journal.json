@@ -267,6 +267,13 @@
       "when": 1791806559752,
       "tag": "0037_time_zone_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1791806747337,
+      "tag": "0038_app_connected_note",
+      "breakpoints": true
     }
   ]
 }
