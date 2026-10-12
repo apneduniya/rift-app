@@ -25,8 +25,8 @@ export interface AdapterInput {
 /**
  * `sim`: the local WhatsApp simulator (apps/wa-sim). `baileys`: real WhatsApp (ADR-0002) with the
  * encrypted Postgres auth store; refuses to start without an allowlist or an explicit WA_OPEN=1.
- * Group membership events are not wired for Baileys yet, so Rift never leaves or joins groups on
- * its own there.
+ * A dedicated Rift number (WA_OPEN=1) also sends blue ticks. Group membership is reported for
+ * every group in open mode and only for allowlisted groups otherwise.
  */
 export function createAdapter(input: AdapterInput): ChannelAdapter {
   const env = input.env ?? process.env;
@@ -67,6 +67,8 @@ export function createAdapter(input: AdapterInput): ChannelAdapter {
       canMessage: allowlistedOnly(policy, input.canMessage),
       pacer: input.pacer,
       log: input.log,
+      onMembership: input.onMembership,
+      sendReadReceipts: open,
     });
   }
   throw new Error(`WA_DRIVER=${input.driver} is not supported (use "sim" or "baileys")`);

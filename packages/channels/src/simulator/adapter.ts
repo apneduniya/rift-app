@@ -76,6 +76,8 @@ export class SimulatorAdapter implements ChannelAdapter {
   private inbound: Promise<void> = Promise.resolve();
   private readonly pending = new Map<string, Pending>();
   private readonly media = new BoundedMap<string, string>(500);
+  /** Sender or group → simulator chat id, for typing indicators. */
+  private readonly chats = new BoundedMap<string, string>(1000);
   private readonly gate: OutboundGate;
   private opened = Promise.withResolvers<void>();
 
@@ -145,6 +147,11 @@ export class SimulatorAdapter implements ChannelAdapter {
   /** Rift is never shown online unless this is called (ban-hygiene parity). */
   setPresence(state: "available" | "unavailable"): void {
     this.fire({ type: "presence", state });
+  }
+
+  async typing(target: SendTarget): Promise<void> {
+    const chatId = this.chats.get(target.groupId ?? target.to);
+    if (chatId) this.sendTyping(chatId, "composing");
   }
 
   sendTyping(chatId: string, state: "composing" | "paused"): void {
@@ -225,6 +232,7 @@ export class SimulatorAdapter implements ChannelAdapter {
     if (!self || !this.onInbound) return;
     const event = normalizeSimMessage(message, { shard: this.opts.shard, self });
     if (!event) return;
+    this.chats.set(event.groupId ?? event.from, message.chatId);
     for (const [i, ref] of event.media.entries()) {
       const info = message.media[i];
       if (info) this.media.set(ref.handle, info.id);

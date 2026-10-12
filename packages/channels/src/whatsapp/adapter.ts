@@ -5,7 +5,13 @@ import { WhatsAppNotConnected } from "../errors.js";
 import { OutboundGate } from "../outbound.js";
 import type { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
-import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "../types.js";
+import type {
+  ChannelAdapter,
+  InboundEvent,
+  MembershipEvent,
+  OutboundMessage,
+  SendTarget,
+} from "../types.js";
 import { isPaired, type StoredAuthState } from "./auth-store.js";
 import {
   type DropReason,
@@ -14,6 +20,7 @@ import {
   postFilter,
   preFilter,
 } from "./inbound-filter.js";
+import { fromGroupCreate, fromParticipantsUpdate, type MembershipContext } from "./membership.js";
 import { type LidResolver, normalizeWAMessage, type SelfIdentity } from "./normalize.js";
 import {
   type BackoffOptions,
@@ -58,6 +65,11 @@ export interface BaileysAdapterOptions {
    * person pairing, never log it.
    */
   onQr?: (qr: string) => void;
+  /**
+   * Group membership changes (Rift added, removed, someone joined or left). In allowlist mode only
+   * for allowlisted groups. Absent = membership is not reported.
+   */
+  onMembership?: (event: MembershipEvent) => void;
   /** Send blue ticks for inbound messages. Off by default (ban hygiene). */
   sendReadReceipts?: boolean;
   /** WhatsApp Web version, e.g. from `fetchLatestBaileysVersion()`; Baileys' bundled one if absent. */
@@ -170,6 +182,21 @@ export class BaileysAdapter implements ChannelAdapter {
     return downloadMediaMessage(msg, "buffer", {});
   }
 
+  /** Leaves a WhatsApp group (Rift was not confirmed there, or was asked to leave). */
+  async leaveGroup(groupId: string): Promise<void> {
+    const sock = this.sock;
+    if (!sock || !this.open) throw new WhatsAppNotConnected();
+    await sock.groupLeave(groupId);
+  }
+
+  /** "typing…" in a chat Rift is answering; WhatsApp clears it when the reply arrives. */
+  async typing(target: SendTarget): Promise<void> {
+    const sock = this.sock;
+    if (!sock || !this.open) return;
+    const jid = target.groupId ?? e164ToJid(target.to);
+    await sock.sendPresenceUpdate("composing", jid);
+  }
+
   private async wireSend(target: SendTarget, text: string): Promise<{ messageId: string }> {
     const sock = this.sock;
     if (!sock || !this.open) throw new WhatsAppNotConnected();
@@ -212,6 +239,7 @@ export class BaileysAdapter implements ChannelAdapter {
         this.onClose(disconnectCode(update.lastDisconnect?.error));
       }
     });
+    if (this.opts.onMembership) this.wireMembership(sock, this.opts.onMembership);
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       if (sock !== this.sock || type !== "notify") return; // "append" = history / own devices
       this.inbound = this.inbound.then(() => this.handleInbound(sock, messages, notBefore));
@@ -272,6 +300,42 @@ export class BaileysAdapter implements ChannelAdapter {
         this.logger.error({ err: error }, "whatsapp: inbound message failed");
       }
     }
+  }
+
+  private wireMembership(sock: WhatsAppSocket, report: (event: MembershipEvent) => void): void {
+    const policy = this.opts.inboundPolicy ?? OPEN_POLICY;
+    const allowed = (groupId: string) =>
+      !policy.allowedSenders || policy.allowedGroups.has(groupId);
+    const ctx = (): MembershipContext => {
+      const self: SelfIdentity = {};
+      if (sock.user?.id) self.pn = sock.user.id;
+      if (sock.user?.lid) self.lid = sock.user.lid;
+      return {
+        shard: this.opts.shard,
+        self,
+        resolveLid: this.opts.resolveLid ?? (async (lid: string) => this.lookupLid(sock, lid)),
+        groupMetadata: (id) => sock.groupMetadata(id),
+        now: () => new Date((this.opts.now ?? Date.now)()),
+      };
+    };
+    const handle = (work: () => Promise<MembershipEvent | null>) => {
+      this.inbound = this.inbound.then(async () => {
+        try {
+          const event = await work();
+          if (event) report(event);
+        } catch (error: unknown) {
+          this.logger.error({ err: error }, "whatsapp: membership event failed");
+        }
+      });
+    };
+    sock.ev.on("groups.upsert", (groups) => {
+      if (sock !== this.sock) return;
+      for (const g of groups) if (allowed(g.id)) handle(() => fromGroupCreate(g, ctx()));
+    });
+    sock.ev.on("group-participants.update", (update) => {
+      if (sock !== this.sock || !allowed(update.id)) return;
+      handle(() => fromParticipantsUpdate(update, ctx()));
+    });
   }
 
   private async lookupLid(sock: WhatsAppSocket, lid: string): Promise<string | null> {

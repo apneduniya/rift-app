@@ -3,6 +3,7 @@ import makeWASocket, {
   type BaileysEventMap,
   type Contact,
   DisconnectReason,
+  type GroupMetadata,
   makeCacheableSignalKeyStore,
   type WAMessage,
   type WAMessageKey,
@@ -27,6 +28,10 @@ export interface WhatsAppSocket {
   };
   sendMessage(jid: string, content: { text: string }): Promise<WAMessage | undefined>;
   readMessages(keys: WAMessageKey[]): Promise<void>;
+  groupMetadata(jid: string): Promise<GroupMetadata>;
+  groupLeave(id: string): Promise<void>;
+  /** "composing" shows typing… in that chat until Rift's message arrives (or it times out). */
+  sendPresenceUpdate(type: "composing" | "paused", jid?: string): Promise<void>;
   requestPairingCode(phoneNumber: string): Promise<string>;
   /** Unlinks this device from the account (Linked devices). Only for unpairing. */
   logout(msg?: string): Promise<void>;

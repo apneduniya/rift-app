@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type { DropReason, InboundPolicy } from "./inbound-filter.js";
-import type { InboundEvent, SendTarget } from "../types.js";
+import type { InboundEvent, MembershipEvent, SendTarget } from "../types.js";
 import { BaileysAdapter, type WhatsAppConnectionState } from "./adapter.js";
 import { createAuthState, InMemoryKeyValueStore } from "./auth-store.js";
 import { ReplyFirstViolation } from "./errors.js";
@@ -32,6 +32,19 @@ class FakeSocket implements WhatsAppSocket {
     Promise.resolve({ key: { remoteJid: jid, id: `OUT${++this.n}`, fromMe: true } } as WAMessage),
   );
   readonly readMessages = vi.fn(() => Promise.resolve());
+  readonly groupMetadata = vi.fn((id: string) =>
+    Promise.resolve({
+      id,
+      owner: undefined,
+      subject: "Tan family",
+      participants: [
+        { id: "6581234567@s.whatsapp.net" },
+        { id: "111@lid", phoneNumber: "6581234568@s.whatsapp.net" },
+      ],
+    }),
+  );
+  readonly groupLeave = vi.fn(() => Promise.resolve());
+  readonly sendPresenceUpdate = vi.fn(() => Promise.resolve());
   readonly requestPairingCode = vi.fn(() => Promise.resolve("ABCD1234"));
   readonly logout = vi.fn(() => Promise.resolve());
   readonly end = vi.fn();
@@ -56,6 +69,7 @@ async function setup(
     burst?: number;
     inboundPolicy?: InboundPolicy;
     sendReadReceipts?: boolean;
+    onMembership?: (e: MembershipEvent) => void;
   } = {},
 ) {
   const sockets: FakeSocket[] = [];
@@ -87,6 +101,7 @@ async function setup(
     onQr: (qr) => qrs.push(qr),
     ...(overrides.inboundPolicy ? { inboundPolicy: overrides.inboundPolicy } : {}),
     ...(overrides.sendReadReceipts ? { sendReadReceipts: true } : {}),
+    ...(overrides.onMembership ? { onMembership: overrides.onMembership } : {}),
   });
   await adapter.start(async (e) => {
     inbound.push(e);
@@ -288,5 +303,52 @@ describe("BaileysAdapter inbound filtering (personal-number safety)", () => {
     });
     await vi.waitFor(() => expect(dropped).toEqual(["from_me", "stale"]));
     expect(inbound).toEqual([]);
+  });
+});
+
+describe("BaileysAdapter groups and typing", () => {
+  it("reports someone added to a group, with the group's name and members", async () => {
+    const events: MembershipEvent[] = [];
+    const { sock } = await setup({ onMembership: (e) => events.push(e) });
+    sock.emit("group-participants.update", {
+      id: "120363000000000001@g.us",
+      author: "222@lid",
+      authorPn: "6581234567@s.whatsapp.net",
+      participants: [{ id: "6581234568@s.whatsapp.net" }],
+      action: "add",
+    });
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(events[0]).toMatchObject({
+      groupId: "120363000000000001@g.us",
+      groupName: "Tan family",
+      action: "added",
+      actor: "+6581234567",
+      members: ["+6581234567", "+6581234568"],
+    });
+  });
+
+  it("ignores groups outside the allowlist", async () => {
+    const events: MembershipEvent[] = [];
+    const { sock } = await setup({
+      onMembership: (e) => events.push(e),
+      inboundPolicy: { allowedSenders: new Set(["+6581234567"]), allowedGroups: new Set() },
+    });
+    sock.emit("group-participants.update", {
+      id: "120363000000000001@g.us",
+      author: "6581234567@s.whatsapp.net",
+      participants: [{ id: "6581234568@s.whatsapp.net" }],
+      action: "add",
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(events).toEqual([]);
+    expect(sock.groupMetadata).not.toHaveBeenCalled();
+  });
+
+  it("leaves a group and shows typing in a chat", async () => {
+    const { adapter, sock } = await setup();
+    await adapter.leaveGroup("120363000000000001@g.us");
+    expect(sock.groupLeave).toHaveBeenCalledWith("120363000000000001@g.us");
+    await adapter.typing(TARGET);
+    expect(sock.sendPresenceUpdate).toHaveBeenCalledWith("composing", "6581234567@s.whatsapp.net");
   });
 });

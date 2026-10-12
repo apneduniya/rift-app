@@ -72,6 +72,8 @@ export interface ChannelAdapter {
   stop(): Promise<void>;
   /** Leave a group (Rift was not confirmed, or was asked to leave). */
   leaveGroup?(groupId: string): Promise<void>;
+  /** Show "typing…" to someone who just messaged Rift, while their turn runs. Best effort. */
+  typing?(target: SendTarget): Promise<void>;
 }
 
 /**

@@ -155,6 +155,11 @@ export class Gateway {
       return this.runScript(event, { kind: "needs_ai", firstName: null });
     }
     await this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
+    // "typing…" while the turn runs; best effort, never holds up the message.
+    const chat = event.groupId ? { groupId: event.groupId } : {};
+    this.opts.adapter
+      .typing?.({ channel: event.channel, shard: this.opts.shard, to: event.from, ...chat })
+      .catch(() => undefined);
   }
 
   /** Reverse OTP (ADR-0015): "Hi Rift! My code is K7QM-4F2X" from the user's own phone. */

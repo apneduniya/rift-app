@@ -6,6 +6,7 @@ import {
   type InboundEvent,
   type InboundPolicy,
   isPaired,
+  type MembershipEvent,
   type OutboundMessage,
   type OutboundPacer,
   type SendDecision,
@@ -52,6 +53,10 @@ export interface LiveWhatsAppOptions {
   canMessage: (target: SendTarget) => Promise<SendDecision>;
   pacer: OutboundPacer;
   log: (line: string) => void;
+  /** Group membership changes, for the gateway's group flow (ADR-0002 §7). */
+  onMembership?: (event: MembershipEvent) => void;
+  /** Blue ticks on messages Rift handles: on for a dedicated Rift number (WA_OPEN=1). */
+  sendReadReceipts?: boolean;
   /** How often to look for a pairing while unpaired. */
   pollMs?: number;
   /** Test seam. */
@@ -96,6 +101,15 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     return this.inner.send(target, message, idempotencyKey);
   }
 
+  async leaveGroup(groupId: string): Promise<void> {
+    if (!this.inner) throw new WhatsAppNotConnected("WhatsApp is not paired yet");
+    await this.inner.leaveGroup?.(groupId);
+  }
+
+  async typing(target: SendTarget): Promise<void> {
+    await this.inner?.typing?.(target);
+  }
+
   private async tryStart(onInbound: (event: InboundEvent) => Promise<void>): Promise<void> {
     if (this.stopped) return;
     const { store, log } = this.opts;
@@ -123,6 +137,8 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
       inboundPolicy: this.opts.policy,
       onInboundDropped: (reason) => log(`whatsapp: inbound dropped (${reason})`),
       onConnectionState: (s) => this.onState(s),
+      ...(this.opts.onMembership ? { onMembership: this.opts.onMembership } : {}),
+      ...(this.opts.sendReadReceipts ? { sendReadReceipts: true } : {}),
     };
     this.inner = (this.opts.makeAdapter ?? ((o) => new BaileysAdapter(o)))(options);
     await this.inner.start(onInbound);

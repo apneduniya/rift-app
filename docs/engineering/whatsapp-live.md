@@ -4,6 +4,29 @@
 
 The gateway talks to WhatsApp through Baileys when `WA_DRIVER=baileys`. Everything after the gateway (setup script, link codes, turns, the outbox, reply-first) works the same as with the simulator.
 
+## A dedicated Rift number (the default from 2026-10-12)
+
+Rift has its own number (Adarsh, 2026-10-12), so run it open:
+
+```bash
+export WA_DRIVER=baileys
+export WA_OPEN=1                       # anyone may message Rift
+export RIFT_WHATSAPP_NUMBER=+99900000000   # the dedicated number (the real one only in .dev/env.sh)
+```
+
+In open mode Rift behaves like a normal contact:
+
+- **Blue ticks** on messages it handles.
+- **"typing…"** while a turn runs, cleared when the reply arrives.
+- **Groups:** when someone adds Rift to a group, the group flow from ADR-0002 §7 runs. Rift privately asks the person who added it, and leaves if they say no or have never messaged Rift. In a confirmed group it answers only @mentions.
+
+Two rules still apply to everyone:
+
+- **Reply-first** (ADR-0002/0015): Rift never messages a number that hasn't messaged it.
+- **No backlog:** history and anything older than the connection are never processed.
+
+The rest of this page is for testing on a **personal** number, where the allowlist is required.
+
 ## The risk of using your own number
 
 During testing, Rift's number is usually the developer's **own personal WhatsApp**, linked as a companion device the way WhatsApp Web is. Know what that means:
@@ -25,7 +48,7 @@ During testing, Rift's number is usually the developer's **own personal WhatsApp
 
   The log shows the reason only (`sender_not_allowed`, `group_not_allowed`, `unmapped_lid`, `from_me`, `stale`), never the sender or the text.
 - **Outbound.** Sends still pass the reply-first gate (ADR-0002 §3, ADR-0015), and in allowlist mode the target must also be on the allowlist.
-- **Groups.** Group membership events are not wired for Baileys yet, so Rift never joins, confirms or leaves your groups on its own.
+- **Groups.** Membership events are reported only for groups in `WA_ALLOWED_GROUPS`, so Rift never confirms or leaves your other groups.
 - **Encrypted session.** Credentials and Signal keys live in Postgres (`app.wa_auth`), each value envelope-encrypted with `@rift/crypto` (ADR-0007). Locally the key is `WA_AUTH_DEV_KEY`; staging and production use `WA_AUTH_KMS_KEY_ID`. Nothing is written to disk, and creds, keys and message bodies are never logged.
 
 ## Set up

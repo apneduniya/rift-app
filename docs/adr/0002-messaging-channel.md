@@ -81,13 +81,16 @@ We will **not** use the WhatsApp Cloud API for the general assistant while §4.7
   - Outbound targets must also be listed, on top of reply-first.
 - **Always on:**
   - `fromMe`, `append` (history and offline backlog) and anything older than the socket's connect time are dropped.
-  - `markOnlineOnConnect: false`, no history sync, no read receipts at all. Protocol delivery acks still happen.
+  - `markOnlineOnConnect: false`, no history sync. Protocol delivery acks still happen.
   - Baileys logs pass on only the text of warnings and errors.
+- **Dedicated number** (Adarsh, 2026-10-12: Rift has its own number, so `WA_OPEN=1`):
+  - Blue ticks on handled messages; no read receipts in allowlist mode.
+  - "typing…" (`composing`) after a turn is queued, in both modes. `ChannelAdapter.typing` is also implemented by the simulator.
+  - Group membership: `groups.upsert` (created with Rift) and `group-participants.update` (add/remove) map to `MembershipEvent`. LIDs resolve through Baileys' mapping, and Rift's own LID resolves to its number. Current members come from `groupMetadata`, except when Rift itself was removed. In allowlist mode only listed groups are reported.
+  - `leaveGroup` is wired, so the §7 confirm-or-leave flow runs on real WhatsApp.
 - **Disconnects.** Ordinary closes reconnect with backoff. 401 (logged out) stops, with a re-pair message in the log. 440 (replaced) and 403 (forbidden) also stop.
 - **Not yet built:**
   - The advisory-lock single-owner lease (§2).
-  - Group membership events for Baileys, so Rift never joins or leaves groups by itself.
-  - `leaveGroup`.
   - Number warm-up.
 - **Developer guide:** [whatsapp-live.md](../engineering/whatsapp-live.md).
 
