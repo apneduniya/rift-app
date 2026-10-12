@@ -2,7 +2,15 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
-import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
+import {
+  createDatabase,
+  recordEdit,
+  recordInbound,
+  redactInbound,
+  schema,
+  withSystem,
+  withUser,
+} from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { verifyTurnToken } from "@rift/tools";
 import { eq, isNotNull } from "drizzle-orm";
@@ -327,5 +335,77 @@ describe("quoted replies", () => {
     expect(String(received.at(-1)?.["prompt"])).toContain(
       'User: (replying to User: "Ava has swim on Fridays") make that Saturdays',
     );
+  });
+});
+
+describe("reactions, edits and deletes", () => {
+  it("shows a reaction on Rift's message and an edit against the original", async () => {
+    const asked = await inbound("ra0", "set a reminder for swim");
+    const conversationId = asked?.conversationId ?? "";
+    await seed(inject("adminUrl"), [
+      [
+        `update app.messages set turn_id = $1 where conversation_id = $2 and turn_id is null`,
+        [uuidv7(), conversationId],
+      ],
+      [
+        `insert into app.messages (id, conversation_id, direction, channel_message_id, text, sent_at)
+         values ($1, $2, 'outbound', 'rift-ask', 'Shall I set it for 6pm?', now())`,
+        [uuidv7(), conversationId],
+      ],
+    ]);
+    await withSystem(db, (tx) =>
+      recordInbound(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: PHONE,
+        channelMessageId: "ra1",
+        text: "[reacted 👍]",
+        media: [],
+        replyToChannelMessageId: "rift-ask",
+        forwarded: false,
+        addressedToRift: true,
+        reaction: "👍",
+        sentAt: new Date(),
+      }),
+    );
+    await withSystem(db, (tx) =>
+      recordEdit(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: PHONE,
+        channelMessageId: "ra0",
+        editId: "ra0-edit",
+        text: "set a reminder for tennis",
+        addressedToRift: true,
+        sentAt: new Date(Date.now() + 1000),
+      }),
+    );
+    await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
+    const prompt = String(received.at(-1)?.["prompt"]);
+    expect(prompt).toContain('User: (replying to Rift: "Shall I set it for 6pm?") [reacted 👍]');
+    expect(prompt).toContain(
+      'User: (replying to User: "set a reminder for swim") [edited: "set a reminder for tennis"]',
+    );
+  });
+
+  it("never turns a deleted message into a turn, and shows it as [deleted] afterwards", async () => {
+    const gone = await inbound("rd1", "my card number is …");
+    const conversationId = gone?.conversationId ?? "";
+    await withSystem(db, (tx) =>
+      redactInbound(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: PHONE,
+        channelMessageId: "rd1",
+      }),
+    );
+    const before = received.length;
+    await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
+    expect(received).toHaveLength(before);
+    await inbound("rd2", "anyway, what's on today?");
+    await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
+    const prompt = String(received.at(-1)?.["prompt"]);
+    expect(prompt).toContain("User: [deleted]");
+    expect(prompt).not.toContain("card number");
   });
 });

@@ -96,6 +96,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
           eq(m.direction, "inbound"),
           isNull(m.turnId),
           eq(m.addressedToRift, true),
+          isNull(m.deletedAt),
         ),
       )
       .orderBy(asc(m.sentAt))
@@ -168,6 +169,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
             who: q.direction === "outbound" ? "Rift" : mine ? "User" : "Group member",
             text: q.text,
             untrusted: q.direction === "inbound" && (!mine || q.forwarded),
+            ...(q.deletedAt ? { deleted: true } : {}),
           },
         ];
       }),
@@ -182,6 +184,9 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       ...mediaOf(x.media),
       forwarded: x.forwarded,
       sentAt: x.sentAt,
+      ...(x.reaction ? { reaction: x.reaction } : {}),
+      ...(x.revisionOf ? { edited: true } : {}),
+      ...(x.deletedAt ? { deleted: true } : {}),
       ...(conv.groupId && x.senderUserId !== userId && x.direction === "inbound"
         ? { sender: "Group member" }
         : {}),

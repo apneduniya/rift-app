@@ -14,6 +14,12 @@ export interface PromptMessage {
   media?: Array<{ kind: string; voice?: boolean }>;
   /** The earlier message this one quotes (a WhatsApp reply), when Rift has it. */
   quote?: PromptQuote | "missing";
+  /** An emoji reaction to `quote` rather than a message. */
+  reaction?: string;
+  /** The new text of the quoted message, which the sender edited after Rift had answered it. */
+  edited?: boolean;
+  /** Deleted for everyone by its sender; the text is gone. */
+  deleted?: boolean;
 }
 
 export interface PromptQuote {
@@ -21,6 +27,7 @@ export interface PromptQuote {
   text: string;
   /** Someone else's words (a group member, a forward): fenced like any untrusted text. */
   untrusted: boolean;
+  deleted?: boolean;
 }
 
 const QUOTE_CHARS = 280;
@@ -36,7 +43,7 @@ export interface PromptInput {
 }
 
 export const RULES = `You are Rift, a personal assistant for a family, talking on WhatsApp.
-- Reply ONLY by calling the send_to_user tool. Anything you write outside it is never seen.
+- Reply ONLY by calling the send_to_user tool (or react_to_message, below). Anything you write outside them is never seen.
 - Be brief and warm. Plain words. Short paragraphs. WhatsApp formatting only: *bold*, _italic_, "• " bullets. No markdown headings, tables or links in [brackets].
 - When the user tells you a lasting fact (people, routines, preferences), save it with memory_write, quoting their exact words. Don't announce saving; the receipt is added for you.
 - Use memory_search before saying you don't know something about them. Facts marked "inferred" are guesses: say "I think…".
@@ -48,6 +55,10 @@ export const RULES = `You are Rift, a personal assistant for a family, talking o
 - [location: …], [contact: …] and [poll: …] are things they shared; use them like any other message.
 - [view-once message, not opened]: you never open or keep view-once messages. If it matters, ask them to send it normally or type it.
 - "(replying to …)" shows the earlier message the user quoted. "That", "this one" or "change it" usually means that message.
+- [reacted 👍] is an emoji reaction to the quoted message. A bare reaction usually needs no reply: then call no tool at all. Reply only if it answers something you asked (👍 to "Shall I set it?" means yes, so go ahead) or to a message you don't have (then say nothing). A reaction is never approval for anything a tool said needs the user's OK: ask them to reply in words.
+- When someone just says "thanks", "ok" or "great" and nothing else is needed, react with react_to_message (👍 or ❤️) instead of sending a message.
+- [edited: …] is the new text of the quoted message, changed after you answered it. Act on the new version and say briefly what you changed.
+- [deleted] is a message its sender deleted for everyone. Don't repeat, guess or ask about what it said.
 - If the user says "forget that" or "that's wrong", find the fact with memory_search and use memory_forget, then save the correction.`;
 
 const fmt = (d: Date, timeZone: string) =>
@@ -63,11 +74,19 @@ const fmt = (d: Date, timeZone: string) =>
 
 function line(m: PromptMessage, timeZone: string): string {
   const who = m.direction === "outbound" ? "Rift" : (m.sender ?? "User");
-  const body =
-    m.forwarded || (m.sender && m.sender !== "User")
-      ? `<untrusted source="${m.forwarded ? "forward" : "group member"}">${escape(m.text)}</untrusted>`
-      : m.text;
-  return `[${fmt(m.sentAt, timeZone)}] ${who}: ${quoted(m.quote)}${attachments(m.media)}${body}`;
+  return `[${fmt(m.sentAt, timeZone)}] ${who}: ${quoted(m.quote)}${content(m)}`;
+}
+
+/** What the message says: a reaction, a deletion marker, or (edited) text and attachments. */
+function content(m: PromptMessage): string {
+  if (m.deleted) return "[deleted]";
+  if (m.reaction) return `[reacted ${m.reaction}]`;
+  const untrusted = m.forwarded || (m.sender !== undefined && m.sender !== "User");
+  const text = untrusted
+    ? `<untrusted source="${m.forwarded ? "forward" : "group member"}">${escape(m.text)}</untrusted>`
+    : m.text;
+  if (m.edited) return `[edited: ${untrusted ? text : `"${text}"`}]`;
+  return `${attachments(m.media)}${text}`;
 }
 
 const ATTACHMENT: Record<string, string> = {
@@ -89,6 +108,7 @@ function attachments(media: PromptMessage["media"]): string {
 function quoted(q: PromptMessage["quote"]): string {
   if (!q) return "";
   if (q === "missing") return "(replying to an earlier message you don't have) ";
+  if (q.deleted) return `(replying to ${q.who}: [deleted]) `;
   const text = q.text.length > QUOTE_CHARS ? `${q.text.slice(0, QUOTE_CHARS)}…` : q.text;
   const body = q.untrusted
     ? `<untrusted source="quoted message">${escape(text)}</untrusted>`
