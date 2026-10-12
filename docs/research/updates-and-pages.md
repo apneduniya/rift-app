@@ -320,7 +320,7 @@ sequenceDiagram
     participant SW as routineSweep (30 s)
     participant WF as routineRun workflow
     participant BM as box manager
-    participant BOX as user's box (CLI on user's plan)
+    participant BX as user's box (CLI on user's plan)
     participant TH as toolhost
     participant GATE as notification gate
     participant OB as outbox
@@ -332,10 +332,10 @@ sequenceDiagram
     else ready
         WF->>BM: step: pre-wake box (jittered, start limits)
         WF->>WF: step A: record dispatched (turn id)
-        WF->>BOX: step B: turn with run claims: automation, routineId, mode, manifest
-        BOX->>TH: reads (calendar, mail, memory) as allowed by the manifest
-        BOX->>TH: out-of-manifest step: drafted or skipped, becomes a needs_ok item
-        BOX->>TH: routine_report(outcome, doc)
+        WF->>BX: step B: turn with run claims: automation, routineId, mode, manifest
+        BX->>TH: reads (calendar, mail, memory) as allowed by the manifest
+        BX->>TH: out-of-manifest step: drafted or skipped, becomes a needs_ok item
+        BX->>TH: routine_report(outcome, doc)
         TH->>WF: validated outcome and data classes
     end
     WF->>GATE: step: decide on outcome, not text
