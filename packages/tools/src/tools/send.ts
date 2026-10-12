@@ -24,8 +24,12 @@ export const sendToUser = riftTool({
   policy: ownDescriptor("message.self"),
   async run(ctx: ToolContext, args) {
     const receipts = ctx.claims.scope.kind === "private" ? ctx.receipts.splice(0) : [];
+    // In a group, quote the message being answered so it's clear who Rift is replying to.
+    const answering =
+      ctx.claims.scope.kind === "group" ? ctx.triggers.at(-1)?.channelMessageId : undefined;
     const payload = {
       text: args.text,
+      ...(answering ? { replyTo: answering } : {}),
       ...(receipts.length > 0 ? { footer: combineReceipts(receipts) } : {}),
       ...(args.choices
         ? { choices: args.choices.map((label, i) => ({ id: String(i + 1), label })) }

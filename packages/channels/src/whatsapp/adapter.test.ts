@@ -133,9 +133,11 @@ describe("BaileysAdapter.send", () => {
       "k1",
     );
     expect(res).toEqual({ messageId: "OUT1" });
-    expect(sock.sendMessage).toHaveBeenCalledWith("6581234567@s.whatsapp.net", {
-      text: "Keep?\n\n1. Yes\n\nReply with a number.",
-    });
+    expect(sock.sendMessage).toHaveBeenCalledWith(
+      "6581234567@s.whatsapp.net",
+      { text: "Keep?\n\n1. Yes\n\nReply with a number." },
+      undefined,
+    );
   });
 
   it("waits for the pacer before sending", async () => {
@@ -234,6 +236,29 @@ describe("BaileysAdapter inbound", () => {
     await vi.waitFor(() => expect(inbound).toHaveLength(1));
     expect(inbound[0]).toMatchObject({ from: "+6581234567", text: "hi", messageId: "IN1" });
     expect(sock.readMessages).not.toHaveBeenCalled();
+  });
+
+  it("quotes a message it received when replying to it, and skips unknown ids", async () => {
+    const { adapter, sock, inbound } = await setup();
+    const msg: WAMessage = {
+      key: { remoteJid: "6581234567@s.whatsapp.net", id: "IN2", fromMe: false },
+      messageTimestamp: CONNECTED_AT + 5,
+      message: { conversation: "what's on friday?" },
+    };
+    sock.emit("messages.upsert", { messages: [msg], type: "notify" });
+    await vi.waitFor(() => expect(inbound).toHaveLength(1));
+    await adapter.send(TARGET, { text: "Swim at 5", replyTo: "IN2" }, "q1");
+    expect(sock.sendMessage).toHaveBeenLastCalledWith(
+      "6581234567@s.whatsapp.net",
+      { text: "Swim at 5" },
+      { quoted: msg },
+    );
+    await adapter.send(TARGET, { text: "ok", replyTo: "GONE" }, "q2");
+    expect(sock.sendMessage).toHaveBeenLastCalledWith(
+      "6581234567@s.whatsapp.net",
+      { text: "ok" },
+      undefined,
+    );
   });
 });
 

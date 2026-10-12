@@ -117,6 +117,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
             text: schema.messages.text,
             forwarded: schema.messages.forwarded,
             sender: schema.messages.senderUserId,
+            channelMessageId: schema.messages.channelMessageId,
+            sentAt: schema.messages.sentAt,
           })
           .from(schema.messages)
           .where(
@@ -124,12 +126,14 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
               eq(schema.messages.conversationId, claims.conversationId),
               eq(schema.messages.turnId, claims.turnId),
             ),
-          );
+          )
+          .orderBy(schema.messages.sentAt);
         const isPrivate = claims.scope.kind === "private";
         const fromTurn: TriggerMessage[] = rows.map((m) => ({
           id: m.id,
           text: m.text,
           fromUser: isPrivate && !m.forwarded && m.sender === claims.userId,
+          channelMessageId: m.channelMessageId,
         }));
         let approved: string[] | undefined;
         if (claims.run.kind === "automation") {

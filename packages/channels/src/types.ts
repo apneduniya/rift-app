@@ -49,6 +49,8 @@ export interface OutboundMessage {
   multiSelect?: boolean;
   /** A short last line after any choices, e.g. memory receipts ("Saved: …"). */
   footer?: string;
+  /** Channel message id to quote (a WhatsApp reply); dropped if the channel can't find it. */
+  replyTo?: string;
 }
 
 export interface SendTarget {

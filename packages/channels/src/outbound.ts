@@ -15,7 +15,11 @@ export interface OutboundGateOptions {
 }
 
 /** Puts rendered WhatsApp text on the wire; returns the channel's message id. */
-export type WireSend = (target: SendTarget, text: string) => Promise<{ messageId: string }>;
+export type WireSend = (
+  target: SendTarget,
+  text: string,
+  message: OutboundMessage,
+) => Promise<{ messageId: string }>;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -56,6 +60,6 @@ export class OutboundGate {
     if (!decision.allowed) throw new ReplyFirstViolation(decision.reason);
     const wait = this.opts.pacer.reserve();
     if (wait > 0) await this.sleep(wait);
-    return wire(target, renderWhatsApp(message));
+    return wire(target, renderWhatsApp(message), message);
   }
 }

@@ -19,6 +19,8 @@ export interface TriggerMessage {
   text: string;
   /** Sent by the verified user in a 1:1 chat (not a forward, not a group). */
   fromUser: boolean;
+  /** The channel's id for it, so a group reply can quote it. */
+  channelMessageId?: string;
 }
 
 /** Everything a tool may know about the call. Built by the toolhost from a verified turn token. */

@@ -26,7 +26,11 @@ export interface WhatsAppSocket {
   readonly signalRepository?: {
     lidMapping: { getPNForLID(lid: string): Promise<string | null> };
   };
-  sendMessage(jid: string, content: { text: string }): Promise<WAMessage | undefined>;
+  sendMessage(
+    jid: string,
+    content: { text: string },
+    options?: { quoted?: WAMessage },
+  ): Promise<WAMessage | undefined>;
   readMessages(keys: WAMessageKey[]): Promise<void>;
   groupMetadata(jid: string): Promise<GroupMetadata>;
   groupLeave(id: string): Promise<void>;

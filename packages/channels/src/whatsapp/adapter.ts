@@ -83,6 +83,7 @@ export interface BaileysAdapterOptions {
 }
 
 const MEDIA_ENTRIES = 500;
+const RECENT_ENTRIES = 1_000;
 
 /** WhatsApp channel over Baileys. One instance owns one number's socket (single-owner lease). */
 export class BaileysAdapter implements ChannelAdapter {
@@ -98,6 +99,8 @@ export class BaileysAdapter implements ChannelAdapter {
   private inbound: Promise<void> = Promise.resolve();
   private readonly gate: OutboundGate;
   private readonly media = new BoundedMap<string, WAMessage>(MEDIA_ENTRIES);
+  /** Recently handled inbound messages by id, so a reply can quote them (a quote needs the original). */
+  private readonly recent = new BoundedMap<string, WAMessage>(RECENT_ENTRIES);
   private pairingReady: { promise: Promise<void>; resolve: () => void } = Promise.withResolvers();
   private saving: Promise<void> = Promise.resolve();
 
@@ -136,7 +139,9 @@ export class BaileysAdapter implements ChannelAdapter {
     if (target.channel !== "whatsapp" || target.shard !== this.opts.shard) {
       return Promise.reject(new TypeError("BaileysAdapter: target is for another channel/shard"));
     }
-    return this.gate.send(target, message, idempotencyKey, (t, text) => this.wireSend(t, text));
+    return this.gate.send(target, message, idempotencyKey, (t, text, m) =>
+      this.wireSend(t, text, m.replyTo),
+    );
   }
 
   /**
@@ -197,11 +202,16 @@ export class BaileysAdapter implements ChannelAdapter {
     await sock.sendPresenceUpdate("composing", jid);
   }
 
-  private async wireSend(target: SendTarget, text: string): Promise<{ messageId: string }> {
+  private async wireSend(
+    target: SendTarget,
+    text: string,
+    replyTo: string | undefined,
+  ): Promise<{ messageId: string }> {
     const sock = this.sock;
     if (!sock || !this.open) throw new WhatsAppNotConnected();
     const jid = target.groupId ?? (target.to.includes("@") ? target.to : e164ToJid(target.to));
-    const result = await sock.sendMessage(jid, { text });
+    const quoted = replyTo ? this.recent.get(replyTo) : undefined;
+    const result = await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined);
     const messageId = result?.key.id;
     if (!messageId) throw new WhatsAppNotConnected("WhatsApp returned no message id");
     return { messageId };
@@ -294,6 +304,7 @@ export class BaileysAdapter implements ChannelAdapter {
           continue;
         }
         for (const m of event.media) this.media.set(m.handle, msg);
+        this.recent.set(event.messageId, msg);
         await this.onInbound(event);
         if (this.opts.sendReadReceipts) await sock.readMessages([msg.key]);
       } catch (error: unknown) {

@@ -125,9 +125,16 @@ export class SimulatorAdapter implements ChannelAdapter {
     if (target.channel !== "whatsapp" || target.shard !== this.opts.shard) {
       return Promise.reject(new TypeError("SimulatorAdapter: target is for another channel/shard"));
     }
-    return this.gate.send(target, message, idempotencyKey, async (t, text) => {
+    return this.gate.send(target, message, idempotencyKey, async (t, text, m) => {
       const dest = t.groupId ? { chatId: t.groupId } : { to: t.to };
-      const reply = await this.request({ type: "send", requestId: this.nextId(), text, ...dest });
+      const quote = m.replyTo ? { quotedId: m.replyTo } : {};
+      const reply = await this.request({
+        type: "send",
+        requestId: this.nextId(),
+        text,
+        ...dest,
+        ...quote,
+      });
       if (reply.type !== "ack" || !reply.messageId) {
         throw new WhatsAppNotConnected("Simulator returned no message id");
       }
