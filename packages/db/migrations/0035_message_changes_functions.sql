@@ -8,7 +8,7 @@ CREATE FUNCTION app_private.gw_record_inbound(
   p_channel app.channel, p_shard integer, p_sender text, p_group_external_id text,
   p_channel_message_id text, p_text text, p_media jsonb, p_reply_to text, p_forwarded boolean,
   p_addressed boolean, p_sent_at timestamptz, p_message_id uuid, p_conversation_id uuid,
-  p_reaction text
+  p_reaction text DEFAULT NULL
 ) RETURNS TABLE (user_id uuid, conversation_id uuid, message_id uuid, is_new boolean)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
   AS $$

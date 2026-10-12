@@ -284,3 +284,14 @@ describe("reactions", () => {
     });
   });
 });
+
+describe("rollout compatibility", () => {
+  it("still accepts the 13-argument gw_record_inbound call of an older gateway", async () => {
+    const r = await withSystem(db, (tx) =>
+      tx.execute(sql`select * from app_private.gw_record_inbound(
+        'whatsapp'::app.channel, ${SHARD}, ${PRIYA}, null, 'compat-1', 'hi', '[]'::jsonb, null,
+        false, true, now(), ${uuidv7()}::uuid, ${uuidv7()}::uuid)`),
+    );
+    expect(r.rows[0]?.["is_new"]).toBe(true);
+  });
+});
