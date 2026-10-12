@@ -262,6 +262,113 @@ describe("BaileysAdapter inbound", () => {
   });
 });
 
+describe("BaileysAdapter reactions, edits and deletes", () => {
+  const USER = "6581234567@s.whatsapp.net";
+  const GROUP_JID = "120363000000000001@g.us";
+  const text = (id: string, chat = USER, extra: Partial<WAMessage["key"]> = {}): WAMessage => ({
+    key: { remoteJid: chat, id, fromMe: false, ...extra },
+    messageTimestamp: CONNECTED_AT + 5,
+    message: { conversation: "thanks!" },
+  });
+
+  it("reacts with the cached message's key, through the same gate as any send", async () => {
+    const { adapter, sock, inbound } = await setup();
+    const msg = text("IN10");
+    sock.emit("messages.upsert", { messages: [msg], type: "notify" });
+    await vi.waitFor(() => expect(inbound).toHaveLength(1));
+    const sent = await adapter.send(
+      TARGET,
+      { text: "", reaction: { emoji: "👍", messageId: "IN10" } },
+      "r1",
+    );
+    expect(sock.sendMessage).toHaveBeenLastCalledWith(USER, {
+      react: { text: "👍", key: msg.key },
+    });
+    expect(sent.messageId).toMatch(/^OUT/);
+  });
+
+  it("rebuilds the key in a private chat when the message is no longer cached", async () => {
+    const { adapter, sock } = await setup();
+    await adapter.send(TARGET, { text: "", reaction: { emoji: "❤️", messageId: "OLD1" } }, "r2");
+    expect(sock.sendMessage).toHaveBeenLastCalledWith(USER, {
+      react: { text: "❤️", key: { remoteJid: USER, id: "OLD1", fromMe: false } },
+    });
+  });
+
+  it("uses the cached key (with its author) in a group, and sends nothing when it's gone", async () => {
+    const { adapter, sock, inbound } = await setup();
+    const msg = text("IN11", GROUP_JID, { participant: USER });
+    sock.emit("messages.upsert", { messages: [msg], type: "notify" });
+    await vi.waitFor(() => expect(inbound).toHaveLength(1));
+    const group: SendTarget = { ...TARGET, to: GROUP_JID, groupId: GROUP_JID };
+    await adapter.send(group, { text: "", reaction: { emoji: "👍", messageId: "IN11" } }, "r3");
+    expect(sock.sendMessage).toHaveBeenLastCalledWith(GROUP_JID, {
+      react: { text: "👍", key: msg.key },
+    });
+    sock.sendMessage.mockClear();
+    await expect(
+      adapter.send(group, { text: "", reaction: { emoji: "👍", messageId: "GONE" } }, "r4"),
+    ).rejects.toThrow(/no longer cached/);
+    expect(sock.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("never reacts past the reply-first gate", async () => {
+    const { adapter, sock } = await setup({
+      canMessage: () => Promise.resolve({ allowed: false, reason: "never_messaged" }),
+    });
+    await expect(
+      adapter.send(TARGET, { text: "", reaction: { emoji: "👍", messageId: "X" } }, "r5"),
+    ).rejects.toBeInstanceOf(ReplyFirstViolation);
+    expect(sock.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("hands over reactions and edits without caching them or sending blue ticks", async () => {
+    const { adapter, sock, inbound } = await setup({ sendReadReceipts: true });
+    const reaction: WAMessage = {
+      key: { remoteJid: USER, id: "REACT1", fromMe: false },
+      messageTimestamp: CONNECTED_AT + 5,
+      message: { reactionMessage: { text: "👍", key: { id: "OUT1", fromMe: true } } },
+    };
+    const edit: WAMessage = {
+      key: { remoteJid: USER, id: "EDIT1", fromMe: false },
+      messageTimestamp: CONNECTED_AT + 6,
+      message: {
+        protocolMessage: { type: 14, key: { id: "IN9" }, editedMessage: { conversation: "8pm" } },
+      },
+    };
+    sock.emit("messages.upsert", { messages: [reaction, edit], type: "notify" });
+    await vi.waitFor(() => expect(inbound).toHaveLength(2));
+    expect(inbound[0]).toMatchObject({ reaction: { emoji: "👍" }, replyToMessageId: "OUT1" });
+    expect(inbound[1]).toMatchObject({ text: "8pm", revision: { kind: "edit", target: "IN9" } });
+    expect(sock.readMessages).not.toHaveBeenCalled();
+    // Not cached: a reply can't quote a reaction.
+    await adapter.send(TARGET, { text: "ok", replyTo: "REACT1" }, "q9");
+    expect(sock.sendMessage).toHaveBeenLastCalledWith(USER, { text: "ok" }, undefined);
+  });
+
+  it("still passes on deletes from the offline backlog, and nothing else from it", async () => {
+    const { sock, inbound } = await setup();
+    const revoke = (id: string, ts: number): WAMessage => ({
+      key: { remoteJid: USER, id, fromMe: false },
+      messageTimestamp: ts,
+      message: { protocolMessage: { type: 0, key: { id: "IN1" } } },
+    });
+    sock.emit("messages.upsert", {
+      messages: [revoke("DEL1", CONNECTED_AT - 600), text("OLD", USER)],
+      type: "append",
+    });
+    sock.emit("messages.upsert", {
+      messages: [revoke("DEL2", CONNECTED_AT - 600)],
+      type: "notify",
+    });
+    await vi.waitFor(() => expect(inbound).toHaveLength(2));
+    expect(inbound.map((e) => e.revision)).toEqual([
+      { kind: "delete", target: "IN1" },
+      { kind: "delete", target: "IN1" },
+    ]);
+  });
+});
+
 const ALLOWED = "6581234567@s.whatsapp.net";
 const OTHER = "6591234567@s.whatsapp.net";
 const GROUP = "120363000000000001@g.us";

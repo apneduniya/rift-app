@@ -17,7 +17,9 @@ import {
   hasMessagedRift,
   hashCode,
   pendingGroup,
+  recordEdit,
   recordInbound,
+  redactInbound,
   redeemLinkCode,
   resolveIdentity,
   syncGroup,
@@ -119,9 +121,13 @@ export class Gateway {
 
   async onInbound(event: InboundEvent): Promise<void> {
     const { db, shard } = this.opts;
-    if (!event.groupId) this.opts.recentSenders.add(event.from);
-    if (!event.groupId && (await this.tryLinkCode(event))) return;
-    if (!event.groupId && (await this.tryGroupAnswer(event))) return;
+    if (event.revision) return this.onRevision(event, event.revision);
+    // A reaction is never a link code, an answer to "stay in the group?" or a reason to send the
+    // setup script, the "page" reply or "typing…": it is only stored and, if addressed, a turn.
+    const plain = !event.reaction;
+    if (!event.groupId && plain) this.opts.recentSenders.add(event.from);
+    if (!event.groupId && plain && (await this.tryLinkCode(event))) return;
+    if (!event.groupId && plain && (await this.tryGroupAnswer(event))) return;
 
     const recorded = await withSystem(db, (tx) =>
       recordInbound(tx, {
@@ -135,11 +141,13 @@ export class Gateway {
         ...(event.replyToMessageId ? { replyToChannelMessageId: event.replyToMessageId } : {}),
         forwarded: event.forwarded,
         addressedToRift: event.addressedToRift,
+        ...(event.reaction ? { reaction: event.reaction.emoji } : {}),
         sentAt: event.receivedAt,
       }),
     );
-    if (!recorded) return this.runScript(event, { kind: "new" });
+    if (!recorded) return plain ? this.runScript(event, { kind: "new" }) : undefined;
     if (!recorded.isNew || !event.addressedToRift || !recorded.userId) return;
+    if (!plain) return this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
     if (!event.groupId && this.opts.pageBaseUrl && /^page[.!]?$/i.test(event.text.trim())) {
       const reply = await pageForLatestUpdate(this.opts.db, recorded.userId, this.opts.pageBaseUrl);
       if (reply) {
@@ -160,6 +168,40 @@ export class Gateway {
     this.opts.adapter
       .typing?.({ channel: event.channel, shard: this.opts.shard, to: event.from, ...chat })
       .catch(() => undefined);
+  }
+
+  /**
+   * An edit or a delete for everyone. A delete only redacts Rift's copy. An edit of a message no
+   * turn has taken yet just changes its text; an edit of an answered message is stored as its own
+   * message and starts a turn, so Rift can act on the correction. Never the setup script.
+   */
+  private async onRevision(
+    event: InboundEvent,
+    revision: NonNullable<InboundEvent["revision"]>,
+  ): Promise<void> {
+    const { db, shard } = this.opts;
+    const target = {
+      channel: event.channel,
+      shard,
+      sender: event.from,
+      ...(event.groupId ? { groupExternalId: event.groupId } : {}),
+      channelMessageId: revision.target,
+    };
+    if (revision.kind === "delete") {
+      await withSystem(db, (tx) => redactInbound(tx, target));
+      return;
+    }
+    const edit = await withSystem(db, (tx) =>
+      recordEdit(tx, {
+        ...target,
+        editId: event.messageId,
+        text: event.text,
+        addressedToRift: event.addressedToRift,
+        sentAt: event.receivedAt,
+      }),
+    );
+    if (!edit?.userId || edit.outcome === "duplicate" || !edit.addressedToRift) return;
+    await this.opts.enqueueTurn(edit.conversationId, edit.userId);
   }
 
   /** Reverse OTP (ADR-0015): "Hi Rift! My code is K7QM-4F2X" from the user's own phone. */

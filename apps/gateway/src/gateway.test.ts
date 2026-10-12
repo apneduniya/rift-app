@@ -148,6 +148,96 @@ describe("gateway (ADR-0002 §2)", () => {
   });
 });
 
+const rows = () => withUser(db, priya, (tx) => tx.select().from(schema.messages));
+const reaction = (from: string, id: string, toRift = true): InboundEvent => ({
+  ...event(from, id, "[reacted 👍]"),
+  addressedToRift: toRift,
+  replyToMessageId: "out-1",
+  reaction: { emoji: "👍" },
+});
+
+describe("reactions, edits and deletes", () => {
+  it("never answers a stranger's reaction, edit or delete with the setup script", async () => {
+    const sends = adapter.sent.length;
+    await gateway.onInbound(reaction(STRANGER, "sr1"));
+    await gateway.onInbound({
+      ...event(STRANGER, "se1", "hello?"),
+      revision: { kind: "edit", target: "s1" },
+    });
+    await gateway.onInbound({
+      ...event(STRANGER, "sd1", ""),
+      revision: { kind: "delete", target: "s1" },
+    });
+    expect(adapter.sent).toHaveLength(sends);
+  });
+
+  it("stores a reaction to Rift as a turn, and one to anything else without a turn", async () => {
+    const before = enqueued.length;
+    await gateway.onInbound(reaction(PRIYA, "pr1"));
+    expect(enqueued).toHaveLength(before + 1);
+    await gateway.onInbound(reaction(PRIYA, "pr2", false));
+    expect(enqueued).toHaveLength(before + 1);
+    expect((await rows()).find((m) => m.channelMessageId === "pr1")).toMatchObject({
+      reaction: "👍",
+      replyToChannelMessageId: "out-1",
+    });
+  });
+
+  it("a 👍 is not a yes to the group question (only words are)", async () => {
+    await gateway.onMembership(added("g-reacts", PRIYA, [PRIYA]));
+    const sends = adapter.sent.length;
+    await gateway.onInbound({ ...reaction(PRIYA, "pr3"), text: "yes" });
+    expect(adapter.sent).toHaveLength(sends);
+    expect(adapter.left).not.toContain("g-reacts");
+  });
+
+  it("updates an unanswered message in place, and records an edit of an answered one", async () => {
+    await gateway.onInbound(event(PRIYA, "pe1", "dinner at 7"));
+    await gateway.onInbound({
+      ...event(PRIYA, "pe1-edit", "dinner at 8"),
+      revision: { kind: "edit", target: "pe1" },
+    });
+    let all = await rows();
+    expect(all.find((m) => m.channelMessageId === "pe1")?.text).toBe("dinner at 8");
+    expect(all.some((m) => m.channelMessageId === "pe1-edit")).toBe(false);
+
+    const original = all.find((m) => m.channelMessageId === "pe1");
+    await withUser(db, priya, (tx) =>
+      tx
+        .update(schema.messages)
+        .set({ turnId: uuidv7() })
+        .where(eq(schema.messages.id, original?.id ?? "")),
+    );
+    const before = enqueued.length;
+    await gateway.onInbound({
+      ...event(PRIYA, "pe1-edit2", "dinner at 9"),
+      revision: { kind: "edit", target: "pe1" },
+    });
+    expect(enqueued).toHaveLength(before + 1);
+    all = await rows();
+    expect(all.find((m) => m.channelMessageId === "pe1")?.text).toBe("dinner at 8");
+    expect(all.find((m) => m.channelMessageId === "pe1-edit2")).toMatchObject({
+      text: "dinner at 9",
+      revisionOf: "pe1",
+    });
+  });
+
+  it("redacts a message deleted for everyone and starts no turn", async () => {
+    await gateway.onInbound(event(PRIYA, "pd1", "my passport number is …"));
+    const before = enqueued.length;
+    const sends = adapter.sent.length;
+    await gateway.onInbound({
+      ...event(PRIYA, "pd1-del", ""),
+      revision: { kind: "delete", target: "pd1" },
+    });
+    const row = (await rows()).find((m) => m.channelMessageId === "pd1");
+    expect(row?.text).toBe("");
+    expect(row?.deletedAt).not.toBeNull();
+    expect(enqueued).toHaveLength(before);
+    expect(adapter.sent).toHaveLength(sends);
+  });
+});
+
 const added = (groupId: string, actor: string, members: string[]) => ({
   channel: "whatsapp" as const,
   shard: 3,

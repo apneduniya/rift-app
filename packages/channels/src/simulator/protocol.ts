@@ -52,6 +52,32 @@ export interface SimBotMessage {
   offline?: boolean;
 }
 
+/** Someone reacted to a message in a chat Rift is in. An empty `emoji` removes their reaction. */
+export interface SimBotReaction {
+  /** The reaction's own id (each reaction or removal gets a new one). */
+  id: string;
+  chatId: string;
+  chatKind: "direct" | "group";
+  from: SimPersonRef;
+  /** The reacted message and who sent it. */
+  messageId: string;
+  messageSenderPhone: string;
+  emoji: string;
+  /** Epoch ms. */
+  timestamp: number;
+}
+
+/** A message was deleted for everyone by its sender. */
+export interface SimBotDeletion {
+  /** The delete's own id. */
+  id: string;
+  chatId: string;
+  chatKind: "direct" | "group";
+  from: SimPersonRef;
+  messageId: string;
+  timestamp: number;
+}
+
 export type SimMembershipAction = "created" | "added" | "removed" | "left";
 
 export interface SimMembershipEvent {
@@ -95,13 +121,27 @@ export type SimBotCommand =
   | { type: "presence"; state: "available" | "unavailable" }
   | { type: "read"; chatId: string; messageIds: string[] }
   | { type: "media.get"; requestId: string; mediaId: string }
-  | { type: "group.leave"; requestId: string; chatId: string };
+  | { type: "group.leave"; requestId: string; chatId: string }
+  | {
+      type: "react";
+      requestId: string;
+      /** A chat id, or a phone for a direct chat (like `send`). */
+      chatId?: string;
+      to?: string;
+      messageId: string;
+      /** One emoji; "" removes Rift's reaction. */
+      emoji: string;
+    };
 
 // ── server → bot ─────────────────────────────────────────────────────────────
 
 export type SimBotEvent =
   | { type: "welcome"; protocol: number; self: SimPersonRef; chats: SimChatSummary[] }
   | { type: "message"; message: SimBotMessage }
+  | { type: "reaction"; reaction: SimBotReaction }
+  /** The sender edited `message.id`; `message` is the message as it is now. `editId` is unique per edit. */
+  | { type: "edited"; editId: string; message: SimBotMessage }
+  | { type: "deleted"; deletion: SimBotDeletion }
   | { type: "membership"; event: SimMembershipEvent }
   | {
       type: "receipt";

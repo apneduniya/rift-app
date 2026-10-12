@@ -6,13 +6,19 @@ import { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type { InboundEvent, SendTarget } from "../types.js";
 import { SimulatorAdapter, type SimulatorConnectionState } from "./adapter.js";
-import { normalizeSimMessage } from "./normalize.js";
+import {
+  normalizeSimDelete,
+  normalizeSimEdit,
+  normalizeSimMessage,
+  normalizeSimReaction,
+} from "./normalize.js";
 import {
   SIM_CLOSE,
   SIM_PROTOCOL_VERSION,
   type SimBotCommand,
   type SimBotEvent,
   type SimBotMessage,
+  type SimBotReaction,
 } from "./protocol.js";
 
 // Fictional +999 numbers only (AGENTS.md).
@@ -92,6 +98,67 @@ describe("normalizeSimMessage", () => {
   });
 });
 
+const reaction = (over: Partial<SimBotReaction> = {}): SimBotReaction => ({
+  id: "R-1",
+  chatId: "d-1",
+  chatKind: "direct",
+  from: PRIYA,
+  messageId: "3EB0RIFT",
+  messageSenderPhone: RIFT.phone,
+  emoji: "👍",
+  timestamp: 1_760_000_000_000,
+  ...over,
+});
+
+describe("normalizeSim reactions, edits and deletes", () => {
+  const ctx = { shard: 0, self: RIFT };
+
+  it("turns a reaction to Rift's message into an addressed [reacted …] on that message", () => {
+    expect(normalizeSimReaction(reaction(), ctx)).toMatchObject({
+      messageId: "R-1",
+      addressedToRift: true,
+      text: "[reacted 👍]",
+      replyToMessageId: "3EB0RIFT",
+      reaction: { emoji: "👍" },
+    });
+    const own = reaction({ messageSenderPhone: PRIYA.phone });
+    expect(normalizeSimReaction(own, ctx)?.addressedToRift).toBe(false);
+  });
+
+  it("drops removals, group reactions, Rift's own and non-emoji reactions", () => {
+    expect(normalizeSimReaction(reaction({ emoji: "" }), ctx)).toBeNull();
+    expect(normalizeSimReaction(reaction({ chatKind: "group", chatId: "g-1" }), ctx)).toBeNull();
+    expect(normalizeSimReaction(reaction({ from: RIFT }), ctx)).toBeNull();
+    expect(normalizeSimReaction(reaction({ emoji: "ok" }), ctx)).toBeNull();
+  });
+
+  it("reads an edit as a revision with the new text; group edits address Rift only by mention", () => {
+    expect(normalizeSimEdit("E-1", msg({ text: "8pm" }), ctx)).toMatchObject({
+      messageId: "E-1",
+      text: "8pm",
+      addressedToRift: true,
+      revision: { kind: "edit", target: "3EB0AAA" },
+    });
+    const g = { chatId: "g-1", chatKind: "group" as const, text: "8pm" };
+    expect(normalizeSimEdit("E-2", msg(g), ctx)).toMatchObject({
+      groupId: "g-1",
+      addressedToRift: false,
+    });
+    expect(
+      normalizeSimEdit("E-3", msg({ ...g, mentions: [RIFT.phone] }), ctx)?.addressedToRift,
+    ).toBe(true);
+  });
+
+  it("reads a delete for everyone", () => {
+    const d = { id: "D-1", chatId: "d-1", chatKind: "direct" as const, from: PRIYA };
+    expect(normalizeSimDelete({ ...d, messageId: "3EB0AAA", timestamp: 1 }, ctx)).toMatchObject({
+      messageId: "D-1",
+      text: "",
+      revision: { kind: "delete", target: "3EB0AAA" },
+    });
+  });
+});
+
 const replyTo = (ws: WebSocket, e: SimBotEvent) => ws.send(JSON.stringify(e));
 
 /** A fake `/bot` endpoint that logs commands and answers sends and media requests. */
@@ -115,7 +182,7 @@ async function fakeServer(opts: { closeWith?: number } = {}) {
           chats: [],
         });
       }
-      if (cmd.type === "send")
+      if (cmd.type === "send" || cmd.type === "react")
         replyTo(ws, { type: "ack", requestId: cmd.requestId, messageId: `OUT${++n}` });
       if (cmd.type === "media.get") {
         replyTo(ws, {
@@ -260,5 +327,58 @@ describe("SimulatorAdapter", () => {
     const bad = await setup({ closeWith: SIM_CLOSE.unauthorized });
     await expect(bad.adapter.ready()).rejects.toThrow(/unauthorized/);
     expect(bad.states.at(-1)).toEqual({ status: "unauthorized", code: SIM_CLOSE.unauthorized });
+  });
+
+  it("reacts through the reply-first gate and the pacer, with a react command", async () => {
+    const { server, adapter, reserve } = await setup();
+    await adapter.ready();
+    const sent = await adapter.send(
+      TO_PRIYA,
+      { text: "", reaction: { emoji: "👍", messageId: "3EB0AAA" } },
+      "react-1",
+    );
+    expect(sent).toEqual({ messageId: "OUT1" });
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(server.commands.at(-1)).toMatchObject({
+      type: "react",
+      to: PRIYA.phone,
+      messageId: "3EB0AAA",
+      emoji: "👍",
+    });
+    expect(server.sends()).toEqual([]);
+    const blocked = await setup({
+      canMessage: () => Promise.resolve({ allowed: false, reason: "never_messaged" }),
+    });
+    await blocked.adapter.ready();
+    await expect(
+      blocked.adapter.send(TO_PRIYA, { text: "", reaction: { emoji: "👍", messageId: "X" } }, "r"),
+    ).rejects.toBeInstanceOf(ReplyFirstViolation);
+    expect(blocked.server.commands.filter((c) => c.type === "react")).toEqual([]);
+  });
+
+  it("delivers reactions, edits and deletes in order with messages", async () => {
+    const { server, adapter, inbound } = await setup();
+    await adapter.ready();
+    server.push({ type: "message", message: msg() });
+    server.push({ type: "reaction", reaction: reaction() });
+    server.push({ type: "edited", editId: "E-1", message: msg({ text: "hello there" }) });
+    server.push({
+      type: "deleted",
+      deletion: {
+        id: "D-1",
+        chatId: "d-1",
+        chatKind: "direct",
+        from: PRIYA,
+        messageId: "3EB0AAA",
+        timestamp: 1,
+      },
+    });
+    await vi.waitFor(() => expect(inbound).toHaveLength(4));
+    expect(inbound.map((e) => e.reaction?.emoji ?? e.revision?.kind ?? "message")).toEqual([
+      "message",
+      "👍",
+      "edit",
+      "delete",
+    ]);
   });
 });

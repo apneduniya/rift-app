@@ -7,10 +7,11 @@ import {
   isPnUser,
   jidNormalizedUser,
   normalizeMessageContent,
-  type proto,
+  proto,
   toNumber,
   type WAMessage,
 } from "baileys";
+import { reactionText, receivedEmoji } from "../emoji.js";
 import { jidToE164 } from "../phone.js";
 import type { InboundEvent, MediaRef } from "../types.js";
 
@@ -47,10 +48,13 @@ const MEDIA_FIELDS = [
   ["stickerMessage", "sticker"],
 ] as const satisfies readonly (readonly [keyof Content, MediaKind])[];
 
-/** Messages that carry no user content for Rift (receipts, edits, deletes, reactions, polls…). */
+/**
+ * Messages that carry no user content for Rift (poll votes, pins…). Reactions and the edit and
+ * delete protocol messages are handled before this list is checked; other protocol messages and
+ * encrypted (community) reactions are ignored.
+ */
 const IGNORED_FIELDS = [
   "protocolMessage",
-  "reactionMessage",
   "encReactionMessage",
   "pollUpdateMessage",
   "keepInChatMessage",
@@ -174,10 +178,111 @@ function isViewOnce(raw: Content | null | undefined, content: Content): boolean 
   );
 }
 
+const PROTOCOL = proto.Message.ProtocolMessage.Type;
+
+/** "Delete for everyone". Let through even from the offline backlog, so Rift's copy is redacted. */
+export function isRevoke(msg: WAMessage): boolean {
+  return normalizeMessageContent(msg.message)?.protocolMessage?.type === PROTOCOL.REVOKE;
+}
+
+interface Origin {
+  chat: string;
+  messageId: string;
+  group: boolean;
+  from: string;
+  fromKind: "phone" | "lid";
+  receivedAt: Date;
+}
+
+async function originOf(msg: WAMessage, ctx: NormalizeContext): Promise<Origin | null> {
+  const { key } = msg;
+  const chat = key.remoteJid;
+  const messageId = key.id;
+  if (!chat || !messageId) return null;
+  const group = isJidGroup(chat) === true;
+  const sender = group ? key.participant : chat;
+  if (!sender) return null;
+  const alt = (group ? key.participantAlt : key.remoteJidAlt) ?? undefined;
+  const who = await resolveSender(sender, alt, ctx.resolveLid);
+  if (!who) return null;
+  const ts = toNumber(msg.messageTimestamp);
+  const receivedAt = ts > 0 ? new Date(ts * 1000) : (ctx.now?.() ?? new Date());
+  return { chat, messageId, group, ...who, receivedAt };
+}
+
+function eventFrom(o: Origin, ctx: NormalizeContext, fields: Partial<InboundEvent>): InboundEvent {
+  const event: InboundEvent = {
+    channel: "whatsapp",
+    shard: ctx.shard,
+    messageId: o.messageId,
+    from: o.from,
+    fromKind: o.fromKind,
+    addressedToRift: !o.group,
+    text: "",
+    media: [],
+    forwarded: false,
+    receivedAt: o.receivedAt,
+    ...fields,
+  };
+  if (o.group) event.groupId = o.chat;
+  return event;
+}
+
+/**
+ * A reaction in a private chat, addressed to Rift only when it reacts to one of Rift's messages.
+ * Baileys' `cleanMessage` has already turned the reacted key round to Rift's point of view, so
+ * `fromMe` means "Rift sent the reacted message". Group reactions and removals (empty text) are
+ * dropped.
+ */
+async function reactionEvent(
+  msg: WAMessage,
+  r: proto.Message.IReactionMessage,
+  ctx: NormalizeContext,
+): Promise<InboundEvent | null> {
+  const emoji = receivedEmoji(r.text);
+  const target = r.key?.id;
+  if (!emoji || !target || isJidGroup(msg.key.remoteJid ?? "")) return null;
+  const o = await originOf(msg, ctx);
+  if (!o) return null;
+  return eventFrom(o, ctx, {
+    addressedToRift: r.key?.fromMe === true,
+    text: reactionText(emoji),
+    replyToMessageId: target,
+    reaction: { emoji },
+  });
+}
+
+/** An edit (new text of an earlier message) or a delete for everyone; other protocol messages: null. */
+async function revisionEvent(
+  msg: WAMessage,
+  p: proto.Message.IProtocolMessage,
+  ctx: NormalizeContext,
+): Promise<InboundEvent | null> {
+  const target = p.key?.id;
+  if (!target) return null;
+  if (p.type === PROTOCOL.REVOKE) {
+    const o = await originOf(msg, ctx);
+    return o ? eventFrom(o, ctx, { revision: { kind: "delete", target } }) : null;
+  }
+  if (p.type !== PROTOCOL.MESSAGE_EDIT) return null;
+  const edited = normalizeMessageContent(p.editedMessage);
+  const text = edited ? textOf(edited) : "";
+  if (!edited || text === "") return null;
+  const o = await originOf(msg, ctx);
+  if (!o) return null;
+  const mentioned = (contextInfoOf(edited)?.mentionedJid ?? []).some((j) => isSelf(j, ctx.self));
+  return eventFrom(o, ctx, {
+    addressedToRift: o.group ? mentioned : true,
+    text,
+    revision: { kind: "edit", target },
+  });
+}
+
 /**
  * Baileys message → channel-neutral event, or null when Rift should ignore it: its own messages,
- * status/broadcast/newsletter traffic, system stubs, protocol messages, reactions and anything with
- * neither text nor media. Media is referenced, never downloaded, here.
+ * status/broadcast/newsletter traffic, system stubs, other protocol messages, group reactions and
+ * anything with neither text nor media. Reactions, edits and deletes come back as events with
+ * `reaction` or `revision` set. Media is referenced, never downloaded, here.
  */
 export async function normalizeWAMessage(
   msg: WAMessage,
@@ -192,6 +297,8 @@ export async function normalizeWAMessage(
 
   const content = normalizeMessageContent(msg.message);
   if (!content) return null;
+  if (content.reactionMessage) return reactionEvent(msg, content.reactionMessage, ctx);
+  if (content.protocolMessage) return revisionEvent(msg, content.protocolMessage, ctx);
   if (IGNORED_FIELDS.some((f) => content[f])) return null;
 
   // View-once photos, videos and voice notes are neither kept nor opened: only a marker goes on.
@@ -200,31 +307,17 @@ export async function normalizeWAMessage(
   const media = viewOnce ? [] : mediaOf(content, messageId);
   if (text === "" && media.length === 0) return null;
 
-  const group = isJidGroup(chat) === true;
-  const sender = group ? key.participant : chat;
-  if (!sender) return null;
-  const alt = (group ? key.participantAlt : key.remoteJidAlt) ?? undefined;
-  const who = await resolveSender(sender, alt, ctx.resolveLid);
-  if (!who) return null;
-
+  const o = await originOf(msg, ctx);
+  if (!o) return null;
   const info = contextInfoOf(content);
   const mentioned = (info?.mentionedJid ?? []).some((j) => isSelf(j, ctx.self));
   const quotesRift = Boolean(info?.stanzaId) && isSelf(info?.participant, ctx.self);
-  const ts = toNumber(msg.messageTimestamp);
-
-  const event: InboundEvent = {
-    channel: "whatsapp",
-    shard: ctx.shard,
-    messageId,
-    from: who.from,
-    fromKind: who.fromKind,
-    addressedToRift: group ? mentioned || quotesRift : true,
+  const event = eventFrom(o, ctx, {
+    addressedToRift: o.group ? mentioned || quotesRift : true,
     text,
     media,
     forwarded: info?.isForwarded === true,
-    receivedAt: ts > 0 ? new Date(ts * 1000) : (ctx.now?.() ?? new Date()),
-  };
-  if (group) event.groupId = chat;
+  });
   if (info?.stanzaId) event.replyToMessageId = info.stanzaId;
   return event;
 }

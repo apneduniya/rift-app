@@ -5,7 +5,12 @@ import { OutboundGate } from "../outbound.js";
 import type { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "../types.js";
-import { normalizeSimMessage } from "./normalize.js";
+import {
+  normalizeSimDelete,
+  normalizeSimEdit,
+  normalizeSimMessage,
+  normalizeSimReaction,
+} from "./normalize.js";
 import {
   SIM_CLOSE,
   SIM_PROTOCOL_VERSION,
@@ -127,6 +132,19 @@ export class SimulatorAdapter implements ChannelAdapter {
     }
     return this.gate.send(target, message, idempotencyKey, async (t, text, m) => {
       const dest = t.groupId ? { chatId: t.groupId } : { to: t.to };
+      if (m.reaction) {
+        const reply = await this.request({
+          type: "react",
+          requestId: this.nextId(),
+          ...dest,
+          messageId: m.reaction.messageId,
+          emoji: m.reaction.emoji,
+        });
+        if (reply.type !== "ack" || !reply.messageId) {
+          throw new WhatsAppNotConnected("Simulator returned no reaction id");
+        }
+        return { messageId: reply.messageId };
+      }
       const quote = m.replyTo ? { quotedId: m.replyTo } : {};
       const reply = await this.request({
         type: "send",
@@ -214,6 +232,11 @@ export class SimulatorAdapter implements ChannelAdapter {
       case "message":
         this.inbound = this.inbound.then(() => this.deliverInbound(ws, event.message));
         return;
+      case "reaction":
+      case "edited":
+      case "deleted":
+        this.inbound = this.inbound.then(() => this.deliverChange(event));
+        return;
       case "membership":
         this.opts.onMembership?.(event.event);
         return;
@@ -252,6 +275,27 @@ export class SimulatorAdapter implements ChannelAdapter {
     } catch (error: unknown) {
       // The gateway owns retries; one bad message must not stop the queue.
       this.opts.onInboundError?.(error, message.id);
+    }
+  }
+
+  /** Reactions, edits and deletes: handed over like messages, but never ticked or cached. */
+  private async deliverChange(
+    event: Extract<SimBotEvent, { type: "reaction" | "edited" | "deleted" }>,
+  ): Promise<void> {
+    const self = this.self;
+    if (!self || !this.onInbound) return;
+    const ctx = { shard: this.opts.shard, self };
+    const inbound =
+      event.type === "reaction"
+        ? normalizeSimReaction(event.reaction, ctx)
+        : event.type === "edited"
+          ? normalizeSimEdit(event.editId, event.message, ctx)
+          : normalizeSimDelete(event.deletion, ctx);
+    if (!inbound) return;
+    try {
+      await this.onInbound(inbound);
+    } catch (error: unknown) {
+      this.opts.onInboundError?.(error, inbound.messageId);
     }
   }
 

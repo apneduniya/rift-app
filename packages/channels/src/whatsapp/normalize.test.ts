@@ -1,6 +1,6 @@
-import { proto, type WAMessage } from "baileys";
+import { cleanMessage, proto, type WAMessage } from "baileys";
 import { describe, expect, it, vi } from "vitest";
-import { mediaHandle, type NormalizeContext, normalizeWAMessage } from "./normalize.js";
+import { isRevoke, mediaHandle, type NormalizeContext, normalizeWAMessage } from "./normalize.js";
 
 // Fictional fixtures only (AGENTS.md): libphonenumber example numbers and made-up LIDs.
 const RIFT_PN = "99912345678:3@s.whatsapp.net";
@@ -201,8 +201,14 @@ describe("normalizeWAMessage: ignored messages", () => {
     ["own messages", dm({ conversation: "x" }, { fromMe: true })],
     ["status updates", dm({ conversation: "x" }, { remoteJid: "status@broadcast" })],
     ["newsletters", dm({ conversation: "x" }, { remoteJid: "120363000000000002@newsletter" })],
-    ["reactions", dm({ reactionMessage: { text: "👍", key: { id: "MSG0" } } })],
-    ["protocol messages", dm({ protocolMessage: { type: 0, key: { id: "MSG0" } } })],
+    ["reaction removals", dm({ reactionMessage: { text: "", key: { id: "MSG0" } } })],
+    ["reactions that aren't one emoji", dm({ reactionMessage: { text: "hi", key: { id: "M0" } } })],
+    ["group reactions", inGroup({ reactionMessage: { text: "👍", key: { id: "MSG0" } } })],
+    ["other protocol messages", dm({ protocolMessage: { type: 3, key: { id: "MSG0" } } })],
+    [
+      "edits without text",
+      dm({ protocolMessage: { type: 14, key: { id: "MSG0" }, editedMessage: {} } }),
+    ],
     ["sender-key only", inGroup({ senderKeyDistributionMessage: { groupId: GROUP } })],
     ["empty content", dm({})],
     ["no content", { key: { remoteJid: USER_PN, id: "MSG1" } }],
@@ -318,5 +324,140 @@ describe("normalizeWAMessage: view-once", () => {
     );
     expect(event?.text).toBe("[view-once message, not opened]");
     expect(event?.media).toEqual([]);
+  });
+});
+
+const REVOKE = proto.Message.ProtocolMessage.Type.REVOKE;
+const MESSAGE_EDIT = proto.Message.ProtocolMessage.Type.MESSAGE_EDIT;
+
+/** A reaction as the sender's phone builds it, then cleaned by Baileys as on receive. */
+const received = (reactedKey: proto.IMessageKey, text = "👍"): WAMessage => {
+  const msg = dm({ reactionMessage: { text, key: reactedKey } }, { id: "REACT1" });
+  cleanMessage(msg, RIFT_PN, RIFT_LID);
+  return msg;
+};
+
+describe("normalizeWAMessage: reactions", () => {
+  it("reaches Rift as [reacted …] on the reacted message when it reacts to Rift", async () => {
+    // From the sender's side, Rift's message is not theirs and lives in their chat with Rift.
+    const event = await normalizeWAMessage(
+      received({ remoteJid: "99912345678@s.whatsapp.net", fromMe: false, id: "RIFTMSG" }),
+      ctx(),
+    );
+    expect(event).toMatchObject({
+      messageId: "REACT1",
+      from: "+6581234567",
+      addressedToRift: true,
+      text: "[reacted 👍]",
+      replyToMessageId: "RIFTMSG",
+      reaction: { emoji: "👍" },
+    });
+  });
+
+  it("also recognises Rift's message by its LID", async () => {
+    const event = await normalizeWAMessage(
+      received({ remoteJid: RIFT_LID, fromMe: false, id: "RIFTMSG" }),
+      ctx(),
+    );
+    expect(event?.addressedToRift).toBe(true);
+  });
+
+  it("is stored but not addressed when someone reacts to their own message", async () => {
+    const event = await normalizeWAMessage(
+      received({ remoteJid: "99912345678@s.whatsapp.net", fromMe: true, id: "THEIRS" }),
+      ctx(),
+    );
+    expect(event).toMatchObject({ addressedToRift: false, replyToMessageId: "THEIRS" });
+  });
+
+  it("accepts a heart without its variation selector as ❤️", async () => {
+    const event = await normalizeWAMessage(
+      received({ remoteJid: RIFT_LID, fromMe: false, id: "RIFTMSG" }, "\u2764"),
+      ctx(),
+    );
+    expect(event?.reaction).toEqual({ emoji: "\u2764\uFE0F" });
+  });
+});
+
+describe("normalizeWAMessage: edits and deletes", () => {
+  it("reads an edit sent as a top-level protocol message", async () => {
+    const event = await normalizeWAMessage(
+      dm(
+        {
+          protocolMessage: {
+            type: MESSAGE_EDIT,
+            key: { id: "MSG0" },
+            editedMessage: { conversation: "dinner at 8" },
+          },
+        },
+        { id: "EDIT1" },
+      ),
+      ctx(),
+    );
+    expect(event).toMatchObject({
+      messageId: "EDIT1",
+      text: "dinner at 8",
+      addressedToRift: true,
+      revision: { kind: "edit", target: "MSG0" },
+    });
+    expect(event?.replyToMessageId).toBeUndefined();
+  });
+
+  it("reads an edit wrapped in editedMessage, and a caption edit (decoded protobuf)", async () => {
+    const event = await normalizeWAMessage(
+      inGroup(
+        decoded({
+          editedMessage: {
+            message: {
+              protocolMessage: {
+                type: MESSAGE_EDIT,
+                key: { id: "MSG0", participant: USER_PN },
+                editedMessage: {
+                  imageMessage: {
+                    caption: "@Rift the new one",
+                    contextInfo: { mentionedJid: [RIFT_PN] },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        { id: "EDIT2" },
+      ),
+      ctx(),
+    );
+    expect(event).toMatchObject({
+      groupId: GROUP,
+      text: "@Rift the new one",
+      addressedToRift: true,
+      revision: { kind: "edit", target: "MSG0" },
+    });
+  });
+
+  it("does not address a group edit to Rift unless it mentions Rift", async () => {
+    const event = await normalizeWAMessage(
+      inGroup({
+        protocolMessage: {
+          type: MESSAGE_EDIT,
+          key: { id: "MSG0" },
+          editedMessage: { conversation: "8 instead" },
+        },
+      }),
+      ctx(),
+    );
+    expect(event?.addressedToRift).toBe(false);
+  });
+
+  it("reads a delete for everyone, with no text", async () => {
+    const msg = dm({ protocolMessage: { type: REVOKE, key: { id: "MSG0" } } }, { id: "DEL1" });
+    expect(isRevoke(msg)).toBe(true);
+    expect(isRevoke(dm({ conversation: "x" }))).toBe(false);
+    const event = await normalizeWAMessage(msg, ctx());
+    expect(event).toMatchObject({
+      messageId: "DEL1",
+      text: "",
+      media: [],
+      revision: { kind: "delete", target: "MSG0" },
+    });
   });
 });

@@ -1,4 +1,10 @@
-import { downloadMediaMessage, type WAMessage, type WAVersion } from "baileys";
+import {
+  downloadMediaMessage,
+  isJidGroup,
+  type WAMessage,
+  type WAMessageKey,
+  type WAVersion,
+} from "baileys";
 import { e164ToJid, jidToE164 } from "../phone.js";
 import { BoundedMap } from "../bounded-map.js";
 import { WhatsAppNotConnected } from "../errors.js";
@@ -21,7 +27,7 @@ import {
   preFilter,
 } from "./inbound-filter.js";
 import { fromGroupCreate, fromParticipantsUpdate, type MembershipContext } from "./membership.js";
-import { type LidResolver, normalizeWAMessage, type SelfIdentity } from "./normalize.js";
+import { isRevoke, type LidResolver, normalizeWAMessage, type SelfIdentity } from "./normalize.js";
 import {
   type BackoffOptions,
   backoffDelay,
@@ -140,7 +146,7 @@ export class BaileysAdapter implements ChannelAdapter {
       return Promise.reject(new TypeError("BaileysAdapter: target is for another channel/shard"));
     }
     return this.gate.send(target, message, idempotencyKey, (t, text, m) =>
-      this.wireSend(t, text, m.replyTo),
+      m.reaction ? this.wireReact(t, m.reaction) : this.wireSend(t, text, m.replyTo),
     );
   }
 
@@ -209,12 +215,41 @@ export class BaileysAdapter implements ChannelAdapter {
   ): Promise<{ messageId: string }> {
     const sock = this.sock;
     if (!sock || !this.open) throw new WhatsAppNotConnected();
-    const jid = target.groupId ?? (target.to.includes("@") ? target.to : e164ToJid(target.to));
+    const jid = this.jidOf(target);
     const quoted = replyTo ? this.recent.get(replyTo) : undefined;
     const result = await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined);
     const messageId = result?.key.id;
     if (!messageId) throw new WhatsAppNotConnected("WhatsApp returned no message id");
     return { messageId };
+  }
+
+  /**
+   * Reacts to a message. WhatsApp needs the reacted message's full key: from the cache of recent
+   * inbound messages, or rebuilt for a private chat (the reacted message is then the person's own).
+   * In a group the author is unknown once the message has left the cache, so nothing is sent.
+   */
+  private async wireReact(
+    target: SendTarget,
+    reaction: { emoji: string; messageId: string },
+  ): Promise<{ messageId: string }> {
+    const sock = this.sock;
+    if (!sock || !this.open) throw new WhatsAppNotConnected();
+    const jid = this.jidOf(target);
+    const cached = this.recent.get(reaction.messageId)?.key;
+    let key: WAMessageKey | undefined = cached;
+    if (!key && !isJidGroup(jid)) key = { remoteJid: jid, id: reaction.messageId, fromMe: false };
+    if (!key) {
+      this.logger.warn({}, "whatsapp: reaction skipped, reacted group message no longer cached");
+      throw new Error("The reacted group message is no longer cached");
+    }
+    const result = await sock.sendMessage(jid, { react: { text: reaction.emoji, key } });
+    const messageId = result?.key.id;
+    if (!messageId) throw new WhatsAppNotConnected("WhatsApp returned no message id");
+    return { messageId };
+  }
+
+  private jidOf(target: SendTarget): string {
+    return target.groupId ?? (target.to.includes("@") ? target.to : e164ToJid(target.to));
   }
 
   private connect(): void {
@@ -251,8 +286,11 @@ export class BaileysAdapter implements ChannelAdapter {
     });
     if (this.opts.onMembership) this.wireMembership(sock, this.opts.onMembership);
     sock.ev.on("messages.upsert", ({ messages, type }) => {
-      if (sock !== this.sock || type !== "notify") return; // "append" = history / own devices
-      this.inbound = this.inbound.then(() => this.handleInbound(sock, messages, notBefore));
+      if (sock !== this.sock) return;
+      // "append" = history / own devices / offline backlog: only deletes, so Rift's copy is wiped.
+      const batch = type === "notify" ? messages : messages.filter(isRevoke);
+      if (batch.length === 0) return;
+      this.inbound = this.inbound.then(() => this.handleInbound(sock, batch, notBefore));
     });
   }
 
@@ -292,7 +330,8 @@ export class BaileysAdapter implements ChannelAdapter {
       try {
         // Filter before anything else: a dropped message is never cached, stored or acknowledged.
         const early = preFilter(msg, notBefore, policy);
-        if (early) {
+        // A delete is honoured however late it arrives (privacy); it never starts a turn.
+        if (early && !(early === "stale" && isRevoke(msg))) {
           this.opts.onInboundDropped?.(early);
           continue;
         }
@@ -303,10 +342,14 @@ export class BaileysAdapter implements ChannelAdapter {
           this.opts.onInboundDropped?.(late);
           continue;
         }
-        for (const m of event.media) this.media.set(m.handle, msg);
-        this.recent.set(event.messageId, msg);
+        // Reactions, edits and deletes are not messages: nothing to quote, download or tick.
+        const plain = !event.reaction && !event.revision;
+        if (plain) {
+          for (const m of event.media) this.media.set(m.handle, msg);
+          this.recent.set(event.messageId, msg);
+        }
         await this.onInbound(event);
-        if (this.opts.sendReadReceipts) await sock.readMessages([msg.key]);
+        if (plain && this.opts.sendReadReceipts) await sock.readMessages([msg.key]);
       } catch (error: unknown) {
         this.logger.error({ err: error }, "whatsapp: inbound message failed");
       }

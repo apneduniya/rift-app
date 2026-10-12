@@ -28,7 +28,7 @@ export interface WhatsAppSocket {
   };
   sendMessage(
     jid: string,
-    content: { text: string },
+    content: { text: string } | { react: { text: string; key: WAMessageKey } },
     options?: { quoted?: WAMessage },
   ): Promise<WAMessage | undefined>;
   readMessages(keys: WAMessageKey[]): Promise<void>;

@@ -33,6 +33,16 @@ export interface InboundEvent {
   replyToMessageId?: string;
   forwarded: boolean;
   receivedAt: Date;
+  /**
+   * An emoji reaction rather than a message: `text` is "[reacted 👍]" and `replyToMessageId` is the
+   * reacted message. Removing a reaction is not reported. Only from private chats.
+   */
+  reaction?: { emoji: string };
+  /**
+   * This event changes the earlier message `target` instead of adding one (`messageId` is the
+   * change's own id). An edit carries the new `text`; a delete ("delete for everyone") has none.
+   */
+  revision?: { kind: "edit" | "delete"; target: string };
 }
 
 /** A numbered choice; rendered as "1 Yes" with buttons only as an enhancement (ADR-0002 §6). */
@@ -51,6 +61,8 @@ export interface OutboundMessage {
   footer?: string;
   /** Channel message id to quote (a WhatsApp reply); dropped if the channel can't find it. */
   replyTo?: string;
+  /** Send an emoji reaction to `messageId` instead of a message; `text` is then empty. */
+  reaction?: { emoji: string; messageId: string };
 }
 
 export interface SendTarget {
