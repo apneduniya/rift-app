@@ -44,7 +44,7 @@ const gateway = new Gateway({
   adapter,
   shard: 3,
   codeHashKey: KEY,
-  waitlistUrl: "https://rift.example.com/waitlist",
+  signupUrl: "https://rift.example.com/start",
   recentSenders,
   riftNumber: RIFT,
   enqueueTurn: async (c, u) => void enqueued.push([c, u]),
@@ -75,10 +75,12 @@ beforeAll(async () => {
 });
 
 describe("gateway (ADR-0002 §2)", () => {
-  it("answers a stranger once with the waitlist and stores nothing", async () => {
+  it("answers a stranger once with the sign-up link and stores nothing", async () => {
     await gateway.onInbound(event(STRANGER, "s1", "hello?"));
     await gateway.onInbound(event(STRANGER, "s2", "anyone?"));
-    expect(adapter.sent.filter((s) => s.target.to === STRANGER)).toHaveLength(1);
+    const replies = adapter.sent.filter((s) => s.target.to === STRANGER);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.message.text).toContain("https://rift.example.com/start");
     expect(enqueued).toEqual([]);
   });
 

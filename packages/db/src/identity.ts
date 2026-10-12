@@ -52,10 +52,10 @@ export async function redeemLinkCode(
   return firstValue<string>(r.rows, "user_id");
 }
 
-/** Google sign-in subject → user id, or null. Safe to call before any session exists. */
+/** Sign-in identity (Google subject or lower-case email) → user id, or null. Safe to call before any session exists. */
 export async function resolveAuthIdentity(
   tx: Tx,
-  provider: "google",
+  provider: "google" | "email",
   subject: string,
 ): Promise<string | null> {
   const r = await tx.execute(
@@ -84,4 +84,27 @@ export async function ensureMyHousehold(tx: Tx): Promise<string> {
   const id = firstValue<string>(r.rows, "household_id");
   if (!id) throw new Error("ensure_my_household returned no household");
   return id;
+}
+
+/** Email sign-in: issue a code (hashes only). False when the address asked too often. */
+export async function issueEmailCode(
+  tx: Tx,
+  input: { id: string; emailHash: string; codeHash: string; ttlSeconds: number },
+): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.issue_email_code(${input.id}::uuid, ${input.emailHash}, ${input.codeHash}, make_interval(secs => ${input.ttlSeconds})) as ok`,
+  );
+  return firstValue<boolean>(r.rows, "ok") === true;
+}
+
+/** Email sign-in: true once for the right code; wrong tries count towards a limit of 5. */
+export async function redeemEmailCode(
+  tx: Tx,
+  emailHash: string,
+  codeHash: string,
+): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.redeem_email_code(${emailHash}, ${codeHash}) as ok`,
+  );
+  return firstValue<boolean>(r.rows, "ok") === true;
 }

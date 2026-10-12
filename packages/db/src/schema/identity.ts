@@ -14,8 +14,11 @@ import { app, currentUserId, id, timestamps } from "./common.js";
 
 export const userStatus = app.enum("user_status", ["onboarding", "active", "paused", "deleted"]);
 
-/** Where an incomplete account stopped (onboarding order D, ADR-0015 §2a). */
-export const onboardingStep = app.enum("onboarding_step", ["plan", "google_data", "whatsapp"]);
+/**
+ * Where an incomplete account stopped (web sign-up, ADR-0015 §2a): connect an AI plan, connect
+ * apps (optional), say hi on WhatsApp. Null once complete.
+ */
+export const onboardingStep = app.enum("onboarding_step", ["plan", "apps", "whatsapp"]);
 
 export const users = app
   .table(

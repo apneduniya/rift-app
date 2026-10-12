@@ -26,7 +26,7 @@ import {
 
 /**
  * Senders seen in the last few minutes, kept in memory only. Lets Rift answer someone who just
- * wrote in (a stranger's one waitlist reply) without storing anything about them.
+ * wrote in (a stranger's one sign-up reply) without storing anything about them.
  */
 export class RecentSenders {
   private readonly seen = new Map<string, number>();
@@ -75,7 +75,8 @@ export interface GatewayOptions {
   enqueueTurn: TurnEnqueuer;
   /** Shared with the adapter's reply-first gate. */
   recentSenders: RecentSenders;
-  waitlistUrl: string;
+  /** Where a stranger signs up (the portal's /start page). */
+  signupUrl: string;
   /** Rift's own number on this shard, to recognise Rift in membership changes. */
   riftNumber: string;
   /** How often to look for outbound messages. */
@@ -234,17 +235,19 @@ export class Gateway {
   }
 
   /**
-   * One waitlist reply per unknown number, then silence (chat-first-onboarding §3); never in groups.
+   * One sign-up reply per unknown number, then silence (chat-first-onboarding §3); never in groups.
+   * Sign-up is open (Adarsh, 2026-10-12): the link starts web sign-up, and the code sent at its
+   * last step binds this number.
    * The sender just wrote to us, so this reply doesn't break reply-first.
    */
   private async replyToStranger(event: InboundEvent): Promise<void> {
     if (event.groupId || this.strangersReplied.has(event.from)) return;
     this.strangersReplied.add(event.from);
-    const text = `Hi! Rift is invite-only for now. Join the waitlist here: ${this.opts.waitlistUrl}`;
+    const text = `Hi! I'm Rift, a family assistant on WhatsApp. Setting up takes about 3 minutes: ${this.opts.signupUrl}`;
     await this.opts.adapter.send(
       { channel: event.channel, shard: this.opts.shard, to: event.from },
       { text },
-      `${event.messageId}:waitlist`,
+      `${event.messageId}:signup`,
     );
   }
 

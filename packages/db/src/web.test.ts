@@ -10,7 +10,9 @@ import {
   claimInvite,
   ensureMyHousehold,
   holdInvite,
+  issueEmailCode,
   issueLinkCode,
+  redeemEmailCode,
   redeemLinkCode,
   resolveAuthIdentity,
   resolveWebSession,
@@ -248,5 +250,46 @@ describe("finishing web sign-up on WhatsApp (ADR-0015 §2a)", () => {
     const [u] = await withUser(db, ravi, (tx) => tx.select().from(users).where(eq(users.id, ravi)));
     expect(u?.status).toBe("onboarding");
     expect(u?.onboardingStep).toBe("plan");
+  });
+});
+
+describe("email sign-in codes", () => {
+  const issue = (emailHash: string, codeHash: string) =>
+    withSystem(db, (tx) =>
+      issueEmailCode(tx, { id: uuidv7(), emailHash, codeHash, ttlSeconds: 600 }),
+    );
+
+  it("work once, and only for their email", async () => {
+    const email = tokenHash();
+    const good = code();
+    expect(await issue(email, good)).toBe(true);
+    expect(await withSystem(db, (tx) => redeemEmailCode(tx, tokenHash(), good))).toBe(false);
+    expect(await withSystem(db, (tx) => redeemEmailCode(tx, email, good))).toBe(true);
+    expect(await withSystem(db, (tx) => redeemEmailCode(tx, email, good))).toBe(false);
+  });
+
+  it("die after five wrong tries", async () => {
+    const email = tokenHash();
+    const good = code();
+    await issue(email, good);
+    for (let i = 0; i < 5; i++)
+      expect(await withSystem(db, (tx) => redeemEmailCode(tx, email, code()))).toBe(false);
+    expect(await withSystem(db, (tx) => redeemEmailCode(tx, email, good))).toBe(false);
+  });
+
+  it("retire the previous code and limit how often one address asks", async () => {
+    const email = tokenHash();
+    const first = code();
+    await issue(email, first);
+    await issue(email, code());
+    expect(await withSystem(db, (tx) => redeemEmailCode(tx, email, first))).toBe(false);
+    for (let i = 0; i < 3; i++) expect(await issue(email, code())).toBe(true);
+    expect(await issue(email, code())).toBe(false);
+  });
+
+  it("are unreadable to the app role", async () => {
+    expect(
+      await pgErrorOf(withSystem(db, (tx) => tx.execute("select * from app.email_codes"))),
+    ).toMatch(/permission denied/);
   });
 });

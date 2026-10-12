@@ -34,7 +34,7 @@ const gateway = new Gateway({
   enqueueTurn: turns.enqueue,
   recentSenders,
   riftNumber: process.env["WA_RIFT_NUMBER"] ?? "+99900000000",
-  waitlistUrl: process.env["WAITLIST_URL"] ?? "https://rift.example.com/waitlist",
+  signupUrl: process.env["SIGNUP_URL"] ?? "https://rift.example.com/start",
   log,
 });
 await gateway.start();

@@ -8,7 +8,9 @@ export {
   claimInvite,
   ensureMyHousehold,
   holdInvite,
+  issueEmailCode,
   issueLinkCode,
+  redeemEmailCode,
   redeemLinkCode,
   resolveAuthIdentity,
   resolveIdentity,
@@ -26,5 +28,4 @@ export {
   type RecordedInbound,
   recordInbound,
 } from "./gateway.js";
-export { migrationsFolder, runMigrations } from "./migrate.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
