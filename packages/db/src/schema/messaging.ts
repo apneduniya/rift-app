@@ -117,6 +117,10 @@ export const outboxMessages = app
       /** `OutboundMessage` from @rift/channels: text plus optional numbered choices. */
       payload: jsonb("payload").notNull(),
       proactive: boolean("proactive").notNull().default(false),
+      /** Send no earlier than this (a brief computed early still arrives on the minute). */
+      deliverAfter: timestamp("deliver_after", { withTimezone: true }),
+      /** The routine run this message delivers, so a "page" reply can find it. */
+      runId: uuid("run_id"),
       status: outboxStatus("status").notNull().default("queued"),
       attempts: integer("attempts").notNull().default(0),
       channelMessageId: text("channel_message_id"),
