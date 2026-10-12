@@ -49,6 +49,11 @@ for (const p of people) {
     household,
     id,
   ]);
+  // The local box runs Claude Code with the developer's own sign-in, so mark a plan connected.
+  await client.query(
+    "insert into app.ai_plans (id, owner_user_id, provider, plan_type, status, signed_in_at) values ($1, $2, 'claude', 'dev', 'connected', now())",
+    [uuidv7(), id],
+  );
   process.stdout.write(`${p.name} (${p.phone}) → user ${id}\n`);
 }
 await client.end();
