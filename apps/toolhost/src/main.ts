@@ -1,5 +1,6 @@
 import { createDatabase } from "@rift/db";
 import { v1Tools } from "@rift/tools";
+import { ComposioApps } from "./composio.js";
 import { createToolhost } from "./server.js";
 
 function required(name: string): string {
@@ -15,6 +16,9 @@ createToolhost({
   turnTokenKey: required("TURN_TOKEN_KEY"),
   tools: v1Tools(),
   ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
+  ...(process.env["COMPOSIO_API_KEY"]
+    ? { apps: new ComposioApps(process.env["COMPOSIO_API_KEY"], db) }
+    : {}),
 }).listen(port, () => {
   process.stdout.write(`toolhost listening on :${port}\n`);
 });

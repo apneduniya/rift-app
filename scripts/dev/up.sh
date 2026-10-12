@@ -36,6 +36,7 @@ add_env RIFT_DEV_EMAIL_CODES 1
 add_env RIFT_WA_SIM_URL http://localhost:4800
 add_env RIFT_WHATSAPP_NUMBER +99900000000
 add_env SIGNUP_URL http://localhost:3000/start
+add_env PAGE_BASE_URL http://localhost:3000
 source .dev/env.sh
 
 docker compose up -d postgres >/dev/null

@@ -11,6 +11,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { type Database, schema, withUser } from "@rift/db";
 import {
   callTool,
+  type AppsClient,
   type RiftTool,
   type TriggerMessage,
   type TurnClaims,
@@ -27,6 +28,8 @@ export interface ToolhostOptions {
   now?: () => Date;
   /** Base URL for page links (updates-and-pages §3.9). */
   pageBaseUrl?: string;
+  /** App connector (Composio); absent = apps unavailable. */
+  apps?: AppsClient;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -156,6 +159,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       triggers,
       receipts: state.receipts(claims.turnId),
       ...(manifest ? { manifest } : {}),
+      ...(opts.apps ? { apps: opts.apps } : {}),
     };
   }
 }
