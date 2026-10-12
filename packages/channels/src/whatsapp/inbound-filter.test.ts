@@ -66,7 +66,7 @@ describe("postFilter (normalised event)", () => {
 
   it("drops unresolved LID senders, which can never match a phone number", () => {
     expect(postFilter(event({ from: "900000000000002@lid", fromKind: "lid" }), ALLOWLIST)).toBe(
-      "sender_not_allowed",
+      "unmapped_lid",
     );
   });
 

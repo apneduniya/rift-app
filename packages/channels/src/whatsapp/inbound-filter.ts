@@ -20,7 +20,9 @@ export type DropReason =
   /** Older than this socket's connect time: history or offline backlog, never processed. */
   | "stale"
   | "group_not_allowed"
-  | "sender_not_allowed";
+  | "sender_not_allowed"
+  /** WhatsApp gave only a LID that Baileys can't map to a phone number yet; can't be allowlisted. */
+  | "unmapped_lid";
 
 /**
  * Checks on the raw message, before it is normalised or anything else happens to it. `notBefore`
@@ -43,13 +45,12 @@ export function preFilter(
 
 /**
  * Checks on the normalised event. In allowlist mode the sender must be listed, in groups too;
- * a sender WhatsApp only identified by an unmapped LID never matches, so it is dropped.
+ * a sender WhatsApp only identified by an unmapped LID can't be matched, so it is dropped.
  */
 export function postFilter(event: InboundEvent, policy: InboundPolicy): DropReason | null {
   if (!policy.allowedSenders) return null;
   if (event.groupId && !policy.allowedGroups.has(event.groupId)) return "group_not_allowed";
-  if (event.fromKind === "lid" || !policy.allowedSenders.has(event.from)) {
-    return "sender_not_allowed";
-  }
+  if (event.fromKind === "lid") return "unmapped_lid";
+  if (!policy.allowedSenders.has(event.from)) return "sender_not_allowed";
   return null;
 }

@@ -87,10 +87,14 @@ const fake = (): ChannelAdapter => ({
   send: () => Promise.resolve({ messageId: "x" }),
 });
 
-const live = (shard: number, makeAdapter: (o: BaileysAdapterOptions) => ChannelAdapter) =>
+const live = (
+  shard: number,
+  makeAdapter: (o: BaileysAdapterOptions) => ChannelAdapter,
+  store = new PgAuthStore(db, shard, keys),
+) =>
   new LiveWhatsAppAdapter({
     shard,
-    store: new PgAuthStore(db, shard, keys),
+    store,
     policy: { allowedSenders: new Set(["+99900000001"]), allowedGroups: new Set() },
     canMessage: () => Promise.resolve({ allowed: true }),
     pacer: new OutboundPacer({ perMinute: 1, burst: 1, jitterMs: [0, 0] }),
@@ -122,6 +126,20 @@ describe("LiveWhatsAppAdapter", () => {
     const opts = makeAdapter.mock.calls[0]?.[0];
     expect(opts?.inboundPolicy?.allowedSenders?.has("+99900000001")).toBe(true);
     expect(opts?.authState.state.creds.account).toBeTruthy();
+    await adapter.stop();
+  });
+
+  it("keeps polling after a failed check", async () => {
+    const makeAdapter = vi.fn((_o: BaileysAdapterOptions) => fake());
+    const store = new PgAuthStore(db, 33, keys);
+    const adapter = live(33, makeAdapter, store);
+    await adapter.start(() => Promise.resolve());
+    vi.spyOn(store, "get").mockRejectedValueOnce(new Error("database hiccup"));
+    await new Promise((r) => setTimeout(r, 60));
+    const s = await createAuthState(new PgAuthStore(db, 33, keys));
+    s.state.creds.account = { details: Buffer.from([1]) };
+    await s.saveCreds();
+    await vi.waitFor(() => expect(makeAdapter).toHaveBeenCalledTimes(1));
     await adapter.stop();
   });
 

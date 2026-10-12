@@ -111,9 +111,7 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
         );
         this.waitingLogged = true;
       }
-      this.timer = setTimeout(() => {
-        this.tryStart(onInbound).catch((e: unknown) => log(`whatsapp: ${String(e)}`));
-      }, this.opts.pollMs ?? 5_000);
+      this.schedule(onInbound);
       return;
     }
     const options: BaileysAdapterOptions = {
@@ -128,6 +126,16 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     };
     this.inner = (this.opts.makeAdapter ?? ((o) => new BaileysAdapter(o)))(options);
     await this.inner.start(onInbound);
+  }
+
+  /** Looks again later; a failed look (database hiccup) is logged and retried, never fatal. */
+  private schedule(onInbound: (event: InboundEvent) => Promise<void>): void {
+    this.timer = setTimeout(() => {
+      this.tryStart(onInbound).catch((e: unknown) => {
+        this.opts.log(`whatsapp: checking for a pairing failed: ${String(e)}`);
+        if (!this.stopped && !this.inner) this.schedule(onInbound);
+      });
+    }, this.opts.pollMs ?? 5_000);
   }
 
   private onState(s: WhatsAppConnectionState): void {

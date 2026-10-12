@@ -10,7 +10,8 @@ During testing, Rift's number is usually the developer's **own personal WhatsApp
 
 - **Every message an allowlisted contact sends you goes to Rift**: it is stored, sent to the model and answered from your number. Allowlist only people who know they are talking to a test bot, and only groups where every member knows it.
 - **WhatsApp may restrict or ban accounts that use unofficial clients** (ADR-0002). A ban hits your personal account. Use a spare number if you can.
-- WhatsApp still sends its normal delivery acknowledgements (grey ticks) for every message the linked device receives. This happens inside the protocol and Rift can't turn it off. Rift never sends read receipts (blue ticks), typing indicators or online presence (`markOnlineOnConnect: false`).
+- WhatsApp still sends its normal delivery acknowledgements (grey ticks) for every message the linked device receives. This happens inside the protocol and Rift can't turn it off. Rift never sends read receipts (blue ticks) or typing indicators, and never marks itself online (`markOnlineOnConnect: false`). Baileys itself sends a name-only `presence` stanza when its stored push name changes. That is upstream behaviour, and its visible effect is unverified.
+- Baileys decrypts **every** incoming message, from anyone, before Rift's filter sees it. Its Signal session and sender-key state in `app.wa_auth` is therefore updated even for contacts who are not allowlisted. Nothing about those messages is stored in Rift's message tables, and nothing is answered.
 - Messages you send from your own phone (`fromMe`) are always ignored, so test from a **second phone** whose number is on the allowlist.
 
 ## Safety rails (always on)
@@ -22,7 +23,7 @@ During testing, Rift's number is usually the developer's **own personal WhatsApp
   - your own messages;
   - history and offline-backlog messages (`append`), and anything older than the moment the socket connected.
 
-  The log shows the reason only, never the sender or the text.
+  The log shows the reason only (`sender_not_allowed`, `group_not_allowed`, `unmapped_lid`, `from_me`, `stale`), never the sender or the text.
 - **Outbound.** Sends still pass the reply-first gate (ADR-0002 §3, ADR-0015), and in allowlist mode the target must also be on the allowlist.
 - **Groups.** Group membership events are not wired for Baileys yet, so Rift never joins, confirms or leaves your groups on its own.
 - **Encrypted session.** Credentials and Signal keys live in Postgres (`app.wa_auth`), each value envelope-encrypted with `@rift/crypto` (ADR-0007). Locally the key is `WA_AUTH_DEV_KEY`; staging and production use `WA_AUTH_KMS_KEY_ID`. Nothing is written to disk, and creds, keys and message bodies are never logged.
@@ -85,6 +86,7 @@ pnpm --filter @rift/gateway wa:unpair
 
 ## Known limits
 
-- Baileys warns that disabling history sync (which Rift does, ADR-0002 §3) can leave LID↔phone mappings unknown. An allowlisted contact whose message arrives with only a LID is then dropped (fail closed). Ask them to message again, or check that the message carries the phone number (`remoteJidAlt`).
+- Baileys warns that disabling history sync (which Rift does, ADR-0002 §3) can leave LID↔phone mappings unknown. An allowlisted contact whose message arrives with only a LID is then dropped (fail closed), and the log says `inbound dropped (unmapped_lid)`. Ask them to message again. The mapping is often learned after the first exchange.
 - There is no single-owner lease yet (ADR-0002 §2). Run one gateway per number.
-- Every key write calls the key provider. That is cheap locally; with KMS, pairing makes a few dozen KMS calls.
+- Every key write calls the key provider. Locally that is cheap. With KMS, roughly every message sent or received (each Signal session update) costs a `GenerateDataKey` call.
+- Don't use the channel-layer harness (`pnpm --filter @rift/channels live`) with a personal number: it has no allowlist, and its demo bot replies to anyone who writes.
