@@ -16,8 +16,7 @@ export RIFT_WHATSAPP_NUMBER=+99900000000   # the dedicated number (the real one 
 
 In open mode Rift behaves like a normal contact:
 
-- **Blue ticks** on messages it handles.
-- **"typing…"** while a turn runs, cleared when the reply arrives.
+- **Read, then typing, then the reply.** For a message it answers with a turn, Rift shows blue ticks after about a second, starts "typing…" about half a second to a second later, keeps it up (refreshed every 8 s) until the reply arrives, and clears it after 2 minutes if no reply comes. A fast reply never waits: the blue ticks are then sent just before it. Messages answered without a turn (the setup script, the link code, the group yes/no) get blue ticks just before the reply and no "typing…". Messages Rift ignores, such as group chatter that doesn't mention it, stay unread. Timings are in `apps/gateway/src/presence.ts`.
 - **Groups:** when someone adds Rift to a group, the group flow from ADR-0002 §7 runs. Rift privately asks the person who added it, and leaves if they say no or have never messaged Rift. In a confirmed group it answers only @mentions.
 
 Two rules still apply to everyone:
@@ -33,7 +32,7 @@ During testing, Rift's number is usually the developer's **own personal WhatsApp
 
 - **Every message an allowlisted contact sends you goes to Rift**: it is stored, sent to the model and answered from your number. Allowlist only people who know they are talking to a test bot, and only groups where every member knows it.
 - **WhatsApp may restrict or ban accounts that use unofficial clients** (ADR-0002). A ban hits your personal account. Use a spare number if you can.
-- WhatsApp still sends its normal delivery acknowledgements (grey ticks) for every message the linked device receives. This happens inside the protocol and Rift can't turn it off. Rift never sends read receipts (blue ticks) or typing indicators, and never marks itself online (`markOnlineOnConnect: false`). Baileys itself sends a name-only `presence` stanza when its stored push name changes. That is upstream behaviour, and its visible effect is unverified.
+- WhatsApp still sends its normal delivery acknowledgements (grey ticks) for every message the linked device receives. This happens inside the protocol and Rift can't turn it off. In allowlist mode Rift never sends read receipts (blue ticks), but it does show "typing…" while it answers an allowlisted contact. It never marks itself online (`markOnlineOnConnect: false`). Baileys itself sends a name-only `presence` stanza when its stored push name changes. That is upstream behaviour, and its visible effect is unverified.
 - Baileys decrypts **every** incoming message, from anyone, before Rift's filter sees it. Its Signal session and sender-key state in `app.wa_auth` is therefore updated even for contacts who are not allowlisted. Nothing about those messages is stored in Rift's message tables, and nothing is answered.
 - Messages you send from your own phone (`fromMe`) are always ignored, so test from a **second phone** whose number is on the allowlist.
 

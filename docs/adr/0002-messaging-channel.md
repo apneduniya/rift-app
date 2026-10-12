@@ -84,8 +84,14 @@ We will **not** use the WhatsApp Cloud API for the general assistant while §4.7
   - `markOnlineOnConnect: false`, no history sync. Protocol delivery acks still happen.
   - Baileys logs pass on only the text of warnings and errors.
 - **Dedicated number** (Adarsh, 2026-10-12: Rift has its own number, so `WA_OPEN=1`):
-  - Blue ticks on handled messages; no read receipts in allowlist mode.
-  - "typing…" (`composing`) after a turn is queued, in both modes. `ChannelAdapter.typing` is also implemented by the simulator.
+  - Blue ticks only on messages Rift answers; no read receipts in allowlist mode (`sendReadReceipts` follows `WA_OPEN=1` and gates `markRead` in the adapter).
+  - **Read → pause → typing → reply** (feat/wa-presence-pacing, 2026-10-12). The gateway (`apps/gateway/src/presence.ts`) paces both, per chat, on timers, so the inbound queue never waits:
+    - A message that starts a turn (private, or a group message addressed to Rift) is marked read after 0.8–1.5 s, then "typing…" (`composing`) starts 0.5–1 s later. It is refreshed every 8 s until the outbox sends the reply to that chat, and after 2 min with no reply Rift sends `paused`.
+    - The reply is never delayed. If it is ready before the paced read, the read goes out immediately before it. A reaction or a failed send ends "typing…" with `paused`, since no message clears it.
+    - Messages answered without a turn (setup script, link code, group yes/no, `page`) are read just before their reply, with no "typing…".
+    - Ignored messages (unaddressed group messages, the setup script over its daily cap, duplicates, reactions, edits, deletes, allowlist drops) get no read receipt.
+    - The pauses are chosen for feel; nobody publishes a read delay. WAHA's anti-blocking guide documents the same order (seen → typing → send) and warns against fixed times. Meta documents a 25 s typing expiry for the Cloud API; the WhatsApp Web expiry is unpublished, and OpenClaw refreshes every 6 s.
+    - `ChannelAdapter` gained `markRead(target, ids)` and `typing(target, "composing" | "paused")`. Baileys builds read keys from its recent-message cache (rebuilt for private chats, skipped for uncached group messages). The simulator implements both too.
   - Group membership: `groups.upsert` (created with Rift) and `group-participants.update` (add/remove) map to `MembershipEvent`. LIDs resolve through Baileys' mapping, and Rift's own LID resolves to its number. Current members come from `groupMetadata`, except when Rift itself was removed. In allowlist mode only listed groups are reported.
   - `leaveGroup` is wired, so the §7 confirm-or-leave flow runs on real WhatsApp.
 - **Reactions, edits and deletes** (feat/wa-reactions-edits, 2026-10-12):
