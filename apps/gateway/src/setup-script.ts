@@ -14,7 +14,6 @@ export type ScriptState =
 
 export interface ScriptLinks {
   setupUrl: string;
-  privacyUrl: string;
   supportEmail: string;
 }
 
@@ -75,7 +74,7 @@ export function scriptReply(
   ) {
     return state.kind === "new"
       ? {
-          text: `Hi, I'm Rift. I help families keep track of everything, right here on WhatsApp.\n\nSetup takes about 3 minutes in your browser: ${links.setupUrl}\n\nPrivacy: ${links.privacyUrl}`,
+          text: `Hi, I'm Rift. I help families keep track of everything, right here on WhatsApp.\n\nSetup takes about 3 minutes in your browser: ${links.setupUrl}`,
           choices: [
             { id: "1", label: "How does it work?" },
             { id: "2", label: "What can you do?" },

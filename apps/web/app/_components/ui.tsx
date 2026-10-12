@@ -97,7 +97,6 @@ export function Screen({
         )}
       </div>
       {dev && <DevStrip className={column}>{dev}</DevStrip>}
-      <Footer className={column} />
     </div>
   );
 }
@@ -343,30 +342,6 @@ function DevStrip({ children, className }: { children: ReactNode; className: str
         {children}
       </div>
     </aside>
-  );
-}
-
-function Footer({ className }: { className: string }) {
-  return (
-    <footer
-      className={`mx-auto w-full ${className} px-5 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]`}
-    >
-      <nav aria-label="Legal" className="flex items-center gap-1 text-[13px] text-muted">
-        <Link
-          className="rounded px-1 py-2 underline-offset-4 hover:text-ink hover:underline"
-          href="/privacy"
-        >
-          Privacy
-        </Link>
-        <span aria-hidden>·</span>
-        <Link
-          className="rounded px-1 py-2 underline-offset-4 hover:text-ink hover:underline"
-          href="/terms"
-        >
-          Terms
-        </Link>
-      </nav>
-    </footer>
   );
 }
 

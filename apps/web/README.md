@@ -14,7 +14,7 @@ Next.js 16.4 (App Router, Cache Components, Partial Prefetching), React 19, Tail
 | Done              | `/onboarding/done`                   | You're all set · Open WhatsApp · how you sign in · link to `/account`                                                                                                                                                                                                                                                       |
 | Account           | `/account`                           | Settings stub: sign-in methods, **Sign out everywhere**, **Download my data** (JSON); no account deletion yet                                                                                                                                                                                                               |
 
-Every step saves `app.users.onboarding_step` (and `onboarding_activity_at`); signing in again resumes there. Accounts that stop get a setup reminder email at 24 h and at 72 h of no setup activity, then nothing (worker, see below). Legal placeholders: `/privacy`, `/terms`. `/email/unsubscribe` is the "Stop reminders" confirm page.
+Every step saves `app.users.onboarding_step` (and `onboarding_activity_at`); signing in again resumes there. Accounts that stop get a setup reminder email at 24 h and at 72 h of no setup activity, then nothing (worker, see below). No privacy or terms pages for now (Adarsh, 2026-10-12); they come back before launch. `/email/unsubscribe` is the "Stop reminders" confirm page.
 
 ## Auth: why not Better Auth
 

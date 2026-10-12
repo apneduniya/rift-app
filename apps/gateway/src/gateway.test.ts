@@ -46,7 +46,6 @@ const gateway = new Gateway({
   codeHashKey: KEY,
   links: {
     setupUrl: "https://rift.example.com/start",
-    privacyUrl: "https://rift.example.com/privacy",
     supportEmail: "help@rift.example.com",
   },
   recentSenders,

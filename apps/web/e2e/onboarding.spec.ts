@@ -90,14 +90,8 @@ test("sign up with email: the code is shown on screen in development", async ({ 
   await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible();
 });
 
-test("signed-out pages: sign in and the legal placeholders", async ({ page }) => {
+test("signed-out pages: sign in", async ({ page }) => {
   await page.goto("/signin");
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
   await shot(page, "13-signin");
-  await page.goto("/privacy");
-  await expect(page.getByRole("heading", { name: "Privacy notice" })).toBeVisible();
-  await shot(page, "14-privacy");
-  await page.goto("/terms");
-  await expect(page.getByRole("heading", { name: "Terms of use" })).toBeVisible();
-  await shot(page, "15-terms");
 });

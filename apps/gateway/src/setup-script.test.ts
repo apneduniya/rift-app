@@ -3,7 +3,6 @@ import { scriptReply } from "./setup-script.js";
 
 const links = {
   setupUrl: "https://rift.example.com/start",
-  privacyUrl: "https://rift.example.com/privacy",
   supportEmail: "help@rift.example.com",
 };
 const say = (text: string, n = 1, hasMedia = false) =>

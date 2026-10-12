@@ -42,7 +42,6 @@ const gateway = new Gateway({
   riftNumber: process.env["WA_RIFT_NUMBER"] ?? "+99900000000",
   links: {
     setupUrl: process.env["SIGNUP_URL"] ?? "http://localhost:3000/start",
-    privacyUrl: process.env["RIFT_PRIVACY_URL"] ?? "http://localhost:3000/privacy",
     supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@rift.example.com",
   },
   hasAiPlan: (userId) => hasConnectedPlan(db, userId),
