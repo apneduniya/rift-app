@@ -5,6 +5,8 @@
 # First run creates .dev/env.sh with random local secrets. Logs: .dev/logs/. Stop: scripts/dev/down.sh
 # The box agent runs Claude Code with RIFT_DEV_CLAUDE_CONFIG_DIR (default ~/.claude): every message
 # uses that sign-in's Claude plan.
+# Real WhatsApp instead of the simulator: set WA_DRIVER=baileys and WA_ALLOWED_SENDERS in .dev/env.sh,
+# then pair once with wa:pair (docs/engineering/whatsapp-live.md).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p .dev/logs .box-dev
@@ -40,7 +42,15 @@ add_env SIGNUP_URL http://localhost:3000/start
 add_env EMAIL_LINK_KEY "$(openssl rand -hex 32)"
 add_env EMAIL_DEV_OUTBOX_DIR "$PWD/.dev/outbox"
 add_env PAGE_BASE_URL http://localhost:3000
+# Encrypts the stored WhatsApp session locally (WA_DRIVER=baileys); KMS in staging/production.
+add_env WA_AUTH_DEV_KEY "$(openssl rand -hex 32)"
 source .dev/env.sh
+
+if [ "${WA_DRIVER:-sim}" = baileys ] && [ -z "${WA_ALLOWED_SENDERS:-}" ] && [ "${WA_OPEN:-}" != 1 ]; then
+  echo "WA_DRIVER=baileys needs WA_ALLOWED_SENDERS in .dev/env.sh (or WA_OPEN=1 for a dedicated number)." >&2
+  echo "See docs/engineering/whatsapp-live.md." >&2
+  exit 1
+fi
 
 docker compose up -d postgres >/dev/null
 until docker compose exec -T postgres pg_isready -U rift >/dev/null 2>&1; do sleep 1; done
@@ -51,7 +61,9 @@ docker compose exec -T postgres psql -qU rift -d rift -c "alter role rift_app lo
 pnpm --filter @rift/gateway seed-dev "Priya:+99910000001" "Arjun:+99910000002" >/dev/null
 
 start() { local name=$1; shift; (env "$@" > ".dev/logs/$name.log" 2>&1 & echo $! > ".dev/$name.pid"); }
-start wa-sim   WA_SIM_PORT=4800 pnpm --filter @rift/wa-sim start
+if [ "${WA_DRIVER:-sim}" = sim ]; then
+  start wa-sim WA_SIM_PORT=4800 pnpm --filter @rift/wa-sim start
+fi
 start toolhost PORT=4700 node apps/toolhost/dist/main.js
 start box      PORT=4900 node apps/box/dist/main.js
 start worker   node apps/worker/dist/main.js
@@ -59,5 +71,11 @@ sleep 3
 start gateway  node apps/gateway/dist/main.js
 # Apps connect through Composio when .dev/env.sh has COMPOSIO_API_KEY; otherwise a dev fake.
 start web      RIFT_DEV_FAKE_APPS="$([ -n "${COMPOSIO_API_KEY:-}" ] && echo 0 || echo 1)" pnpm --filter @rift/web start
-echo "Rift is up. Open http://localhost:4800/?as=Priya and message Rift."
+if [ "${WA_DRIVER:-sim}" = sim ]; then
+  echo "Rift is up. Open http://localhost:4800/?as=Priya and message Rift."
+else
+  echo "Rift is up on real WhatsApp (allowlist in .dev/env.sh). Not paired yet? In another terminal:"
+  echo "  source .dev/env.sh && pnpm --filter @rift/gateway wa:pair -- --qr"
+  echo "Gateway log: .dev/logs/gateway.log"
+fi
 echo "Sign up as someone new: http://localhost:3000/start"

@@ -40,6 +40,11 @@ await store.clear();
 await store.set({ [PAIRING_LOCK_KEY]: String(Date.now()) });
 
 const { promise: done, resolve: finish } = Promise.withResolvers<boolean>();
+// Ctrl-C still cleans up, so a waiting gateway isn't held back by a stale pairing lock.
+process.once("SIGINT", () => {
+  say("Cancelled.");
+  finish(false);
+});
 
 const onState = (s: WhatsAppConnectionState) => {
   if (s.status === "open") finish(true);
