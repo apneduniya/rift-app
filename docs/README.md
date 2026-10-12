@@ -11,6 +11,7 @@ Start here. Each document has one job; the table says which to read for what.
 | [security/threat-model.md](security/threat-model.md) | Assets, trust boundaries, threats, mitigations | Draft |
 | [engineering/conventions.md](engineering/conventions.md) | How we write, test and merge code | Draft |
 | [engineering/cost-model.md](engineering/cost-model.md) | What v1 costs per month at 30 and 100 users, and how to keep it lean | Estimate |
+| [engineering/public-dev-testing.md](engineering/public-dev-testing.md) | Letting a teammate test your local stack through a Cloudflare Tunnel | Current |
 | [open-questions.md](open-questions.md) | Decisions still needed, who owns them, what they block | Live |
 | [glossary.md](glossary.md) | Terms used across the docs | Live |
 | [research/competitors.md](research/competitors.md) | 19 products profiled, positioning, gaps | Current (2026-10-11) |
