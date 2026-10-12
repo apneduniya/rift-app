@@ -51,7 +51,7 @@ async function Done() {
       </p>
       <Title>You&rsquo;re all set{first ? `, ${first}` : ""}</Title>
       <Lead>
-        Carry on in WhatsApp. Rift will send your first summary there
+        Carry on in WhatsApp. Rift is ready to help
         {p.plans[0] ? `, using your ${planLabel(p.plans[0].provider, p.plans[0].planType)}` : ""}.
       </Lead>
       <div className="mt-8 rounded-2xl border border-line bg-white/90 p-4 backdrop-blur-sm">
