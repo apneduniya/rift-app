@@ -31,6 +31,14 @@ Verified 2026-10-11: Next.js 16.4.0 is current stable with React 19.3; Turbopack
 - Positive: follows current official guidance; small client bundles; clear security boundary (DAL + RLS).
 - Negative: Cache Components is new; team must learn its rules. Mitigated by the default-dynamic posture.
 
+
+## As built (feat/onboarding, 2026-10-12)
+
+- `apps/web` is Next.js 16.4 with `cacheComponents` and `partialPrefetching`; every signed-in page reads the session inside `<Suspense>`. `output: "standalone"` only when `NEXT_OUTPUT=standalone` (Docker), so local `next start` works.
+- **Auth is a small own implementation, not Better Auth.** Better Auth wants to own its user, session and account tables through a plain adapter; Rift's `app.users` has forced RLS and no email column, and the portal may look across users only through `SECURITY DEFINER` functions. Built instead: `app.auth_identities` (Google subject or email → user, via `resolve_auth_identity`), `app.web_sessions` (SHA-256 of a random cookie token, server-side revocation, via `resolve_web_session`), and email sign-in codes (`issue_email_code` / `redeem_email_code`). Cookie rules, the server-only DAL (`apps/web/lib/dal.ts`), the optimistic-only `proxy.ts` and zod-validated Server Actions follow this ADR. See `apps/web/README.md`.
+- **Google sign-in is no longer required**: email sign-in (6-digit code) is an equal alternative (Adarsh, 2026-10-12). Google sign-in asks no data scopes (ADR-0009 as built).
+- No email sender exists yet: development shows the code on screen; deployed environments report email sign-in as unavailable until one is chosen (needs an ADR). The WhatsApp magic link is not built yet. No shadcn/`packages/ui` yet: the portal's few components live in `apps/web/app/_components`.
+
 ## References
 
 - [platform-constraints.md §1](../research/platform-constraints.md)

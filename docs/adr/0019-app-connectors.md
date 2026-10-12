@@ -55,6 +55,13 @@ Pipedream's per-credit pricing makes chatty agent workloads expensive unless a B
 - Monthly cost per active user for connectors < $0.50.
 - No Composio key or token in any box, browser VM, log or trace (canary test).
 
+
+## As built (feat/onboarding, 2026-10-12)
+
+- **Composio now also covers Google Calendar and Gmail** for v1 (Adarsh, 2026-10-12); Rift's own Google OAuth is sign-in only (ADR-0009 as built). The portal's step 3 offers Google Calendar, Gmail, Outlook, Notion and Todoist (Apple Calendar "coming soon") from a data-driven catalog (`apps/web/lib/apps.ts`).
+- The portal uses `@composio/core` server-side only: Composio's user id is the Rift user id; `connectedAccounts.link(userId, authConfigId, { callbackUrl })` returns Composio's hosted sign-in URL; the callback trusts only a signed cookie naming the connection it started and reads its status from Composio for that user. `app.connected_accounts` gains provider `composio`, `toolkit` and `external_account_id`; `refresh_token_envelope` stays null for these rows (a check constraint enforces it). Each card shows Composio's live status (connected / needs reconnecting), refreshed when the page loads.
+- **Auth configs per environment:** `COMPOSIO_AUTH_CONFIG_<TOOLKIT>` (e.g. `…_GMAIL`, `…_GOOGLECALENDAR`). **Composio-managed auth is for dev and staging only** — its consent screen shows Composio. Production uses Rift's own OAuth apps (for Google, Rift's verified app) as custom auth configs so the consent screen says "Rift"; with `RIFT_ENV=production` a missing auth config is an error, never a managed fallback. `COMPOSIO_API_KEY` comes from the environment only (in local development, the gitignored `.dev/env.sh`) and is never sent to the browser, printed or committed. Without a key (or with `RIFT_DEV_FAKE_APPS=1`) development records a fake connection.
+
 ## References
 
 - [Composio pricing](https://composio.dev/pricing) · [Composio security](https://docs.composio.dev/docs/security/overview) · [Token custody](https://docs.composio.dev/docs/security/token-custody) · [Multiple accounts](https://docs.composio.dev/docs/authentication/managing-multiple-connected-accounts)

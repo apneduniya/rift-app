@@ -1,0 +1,106 @@
+import "server-only";
+import { z } from "zod";
+
+/**
+ * Portal configuration, read once from the environment. Secrets stay server-side: nothing here
+ * is ever passed to a Client Component except the public values picked out by the pages.
+ */
+const Env = z.object({
+  DATABASE_URL: z.string().min(1),
+  /** HMAC key for invites and WhatsApp link codes (same key as the gateway). */
+  CODE_HASH_KEY: z.string().min(32),
+  /** HMAC key for the portal's short-lived signed cookies (step-1 name, pending email, OAuth state). */
+  WEB_COOKIE_KEY: z.string().min(32),
+  /** The portal's own origin, e.g. https://app.rift.example.com (OAuth redirect URI base). */
+  PUBLIC_URL: z.string().url().default("http://localhost:3000"),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  RIFT_DEV_FAKE_GOOGLE: z.string().optional(),
+  RIFT_DEV_FAKE_PLAN: z.string().optional(),
+  /** Development: email sign-in codes are logged and shown on screen instead of emailed. */
+  RIFT_DEV_EMAIL_CODES: z.string().optional(),
+  /** Composio (ADR-0019), server-side only. Auth configs: COMPOSIO_AUTH_CONFIG_<TOOLKIT>. */
+  COMPOSIO_API_KEY: z.string().optional(),
+  /** Development: connecting an app records it at once, without Composio. */
+  RIFT_DEV_FAKE_APPS: z.string().optional(),
+  /** "production" refuses Composio-managed auth (Rift's own OAuth apps only). */
+  RIFT_ENV: z.string().optional(),
+  BOX_AGENT_URL: z.string().url().optional(),
+  BOX_AGENT_TOKEN: z.string().optional(),
+  RIFT_WHATSAPP_NUMBER: z.string().default("+99900000000"),
+  RIFT_WA_SIM_URL: z.string().url().optional(),
+  NODE_ENV: z.string().optional(),
+});
+
+export interface Config {
+  databaseUrl: string;
+  codeHashKey: string;
+  cookieKey: string;
+  publicUrl: string;
+  secureCookies: boolean;
+  google: { clientId: string; clientSecret: string } | null;
+  fakeGoogle: boolean;
+  fakePlan: boolean;
+  devEmailCodes: boolean;
+  composio: { apiKey: string; authConfigs: Record<string, string>; allowManaged: boolean } | null;
+  fakeApps: boolean;
+  box: { url: string; token: string } | null;
+  whatsappNumber: string;
+  waSimUrl: string | null;
+}
+
+export function parseConfig(source: Record<string, string | undefined>): Config {
+  const env = Env.parse(source);
+  const production = env.NODE_ENV === "production";
+  const google =
+    env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+      ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
+      : null;
+  // Fake Google only when asked for, or in development without a Google client.
+  const fakeGoogle = env.RIFT_DEV_FAKE_GOOGLE === "1" || (!google && !production);
+  const digits = env.RIFT_WHATSAPP_NUMBER.replace(/\D/g, "");
+  if (digits.length < 8) throw new Error("RIFT_WHATSAPP_NUMBER must be a full number");
+  return {
+    databaseUrl: env.DATABASE_URL,
+    codeHashKey: env.CODE_HASH_KEY,
+    cookieKey: env.WEB_COOKIE_KEY,
+    publicUrl: env.PUBLIC_URL.replace(/\/$/, ""),
+    secureCookies: env.PUBLIC_URL.startsWith("https://"),
+    google,
+    fakeGoogle,
+    fakePlan: env.RIFT_DEV_FAKE_PLAN === "1",
+    devEmailCodes:
+      env.RIFT_DEV_EMAIL_CODES === "1" || (!production && env.RIFT_DEV_EMAIL_CODES !== "0"),
+    composio: env.COMPOSIO_API_KEY
+      ? {
+          apiKey: env.COMPOSIO_API_KEY,
+          authConfigs: authConfigsFrom(source),
+          allowManaged: env.RIFT_ENV !== "production",
+        }
+      : null,
+    fakeApps: env.RIFT_DEV_FAKE_APPS === "1" || (!env.COMPOSIO_API_KEY && !production),
+    box:
+      env.BOX_AGENT_URL && env.BOX_AGENT_TOKEN
+        ? { url: env.BOX_AGENT_URL.replace(/\/$/, ""), token: env.BOX_AGENT_TOKEN }
+        : null,
+    whatsappNumber: `+${digits}`,
+    waSimUrl: env.RIFT_WA_SIM_URL?.replace(/\/$/, "") ?? null,
+  };
+}
+
+/** COMPOSIO_AUTH_CONFIG_GMAIL=ac_… → { gmail: "ac_…" } (toolkit slugs are lower case). */
+function authConfigsFrom(source: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(source)) {
+    const m = /^COMPOSIO_AUTH_CONFIG_([A-Z0-9_]+)$/.exec(k);
+    if (m?.[1] && v) out[m[1].toLowerCase()] = v;
+  }
+  return out;
+}
+
+let cached: Config | undefined;
+
+export function config(): Config {
+  cached ??= parseConfig(process.env);
+  return cached;
+}

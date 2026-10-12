@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+/* Rift brand tokens (docs/research/onboarding-research.md §6.1, from the Rift website). */
+@theme inline {
+  --color-ink: #25252d;
+  --color-brand: #1279bb;
+  --color-brand-hover: #0f6399;
+  --color-brand-green: #199362;
+  --color-panel: #292931;
+  --color-surface: #fafafa;
+  --color-sky: #82ceff;
+  --color-muted: #6e7078;
+  --color-mist: #e9e9eb;
+  --color-line: #e4e4e7;
+  --color-danger: #b42318;
+  --color-warn-bg: #fff7e6;
+
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: #ffffff;
+  color: var(--color-ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* Visible focus everywhere (WCAG 2.2 AA, 2.4.7 / 2.4.11). */
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-brand) 60%, transparent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes rift-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.rift-dot {
+  animation: rift-pulse 1.4s var(--ease-out-strong) infinite;
+}

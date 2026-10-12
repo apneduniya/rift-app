@@ -27,6 +27,19 @@ The 30 Sep audit found that signup endpoints let a caller claim any phone number
 - Positive: no number spoofing; no enumeration; no QR trap on phones; users stay reachable and can sign in after a WhatsApp outage.
 - Negative: two identity steps (WhatsApp code + Google). Users without WhatsApp or a Google account cannot onboard (accepted for beta).
 
+
+## As built (feat/onboarding, 2026-10-12)
+
+Open sign-up replaces §2a's order D and §3's allowlist (Adarsh, 2026-10-12):
+
+1. **No invite list.** Anyone can sign up from the website ("Get started", `/start`) or from the one link Rift sends an unknown number on WhatsApp (the gateway's reply now points to `SIGNUP_URL` instead of a waitlist; still one reply, still reply-first). The `invites` table and `check_invite` / `claim_invite` / `hold_invite` stay in the schema, unused by the portal.
+2. **Step 1 — You:** first name, then **Continue with Google** (sign-in only) **or email** (6-digit code). Either creates the account; Google is not required. Identity = a Google account or an email address (`app.auth_identities`), plus the WhatsApp number from step 4.
+3. **Step 2 — Connect your AI:** Anthropic (Claude) and/or OpenAI (ChatGPT), at least one (ADR-0016 §3).
+4. **Step 3 — Connect apps (optional):** through Composio (ADR-0019); "Skip for now".
+5. **Step 4 — WhatsApp:** unchanged reverse OTP (§1–2). Redeeming the code marks an account waiting at this step `active` (`redeem_link_code`), even if the portal tab was closed; the portal polls and shows "You're all set".
+
+§6 changes accordingly: an account is complete with a verified WhatsApp number and **a Google account or an email address**. Progress is saved in `users.onboarding_step` (`plan`, `apps`, `whatsapp`); signing in again resumes there.
+
 ## References
 
 - Notion: Agent Flow Maps (Eight patterns for the Rift portal), RIFT-2 audit finding

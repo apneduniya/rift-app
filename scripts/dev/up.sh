@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Local stack: Postgres (docker), WhatsApp simulator, toolhost, box agent, worker, gateway.
+# Local stack: Postgres (docker), WhatsApp simulator, toolhost, box agent, worker, gateway, and the
+# sign-up portal on http://localhost:3000 (fake Google, email codes shown on screen; apps connect
+# through Composio if COMPOSIO_API_KEY is in .dev/env.sh, else a fake connect).
 # First run creates .dev/env.sh with random local secrets. Logs: .dev/logs/. Stop: scripts/dev/down.sh
 # The box agent runs Claude Code with RIFT_DEV_CLAUDE_CONFIG_DIR (default ~/.claude): every message
 # uses that sign-in's Claude plan.
@@ -24,6 +26,16 @@ export WA_DRIVER=sim
 export CLAUDE_CONFIG_DIR=${RIFT_DEV_CLAUDE_CONFIG_DIR:-$HOME/.claude}
 ENV
 fi
+# Variables added after .dev/env.sh was first written (appended once, never overwritten).
+add_env() { grep -q "^export $1=" .dev/env.sh || echo "export $1=$2" >> .dev/env.sh; }
+add_env WEB_COOKIE_KEY "$(openssl rand -hex 32)"
+add_env PUBLIC_URL http://localhost:3000
+add_env RIFT_DEV_FAKE_GOOGLE 1
+add_env RIFT_DEV_FAKE_PLAN 1
+add_env RIFT_DEV_EMAIL_CODES 1
+add_env RIFT_WA_SIM_URL http://localhost:4800
+add_env RIFT_WHATSAPP_NUMBER +99900000000
+add_env SIGNUP_URL http://localhost:3000/start
 source .dev/env.sh
 
 docker compose up -d postgres >/dev/null
@@ -41,4 +53,6 @@ start box      PORT=4900 node apps/box/dist/main.js
 start worker   node apps/worker/dist/main.js
 sleep 3
 start gateway  node apps/gateway/dist/main.js
+start web      pnpm --filter @rift/web start
 echo "Rift is up. Open http://localhost:4800/?as=Priya and message Rift."
+echo "Sign up as someone new: http://localhost:3000/start"

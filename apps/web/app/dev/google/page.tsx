@@ -1,0 +1,118 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { config } from "@/lib/config";
+import { Loading } from "../../_components/ui";
+
+export const metadata: Metadata = { title: "Fake Google (development)" };
+
+/** Fictional people only (AGENTS.md): example.com addresses, no real names or numbers. */
+const PEOPLE = [
+  { name: "Maya Tan", email: "maya.tan@example.com" },
+  { name: "Wei Lim", email: "wei.lim@example.com" },
+  { name: "Anika Rao", email: "anika.rao@example.com" },
+];
+
+/**
+ * Development stand-in for Google's account picker (sign-in only), so the whole sign-up
+ * runs locally without Google (RIFT_DEV_FAKE_GOOGLE=1, or no GOOGLE_CLIENT_ID). Not available
+ * when real Google is configured.
+ */
+export default function FakeGooglePage({ searchParams }: PageProps<"/dev/google">) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <FakeGoogle searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function FakeGoogle({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  if (!config().fakeGoogle) notFound();
+  const state = typeof sp["state"] === "string" ? sp["state"] : "";
+
+  return (
+    <div className="min-h-dvh bg-[#f0f4f9] px-4 py-8">
+      <div className="mx-auto max-w-md rounded-[28px] bg-white p-6 shadow-sm">
+        <p className="text-sm font-medium text-[#1f1f1f]">
+          <span className="rounded bg-[#fde7e9] px-1.5 py-0.5 text-xs text-[#b3261e]">DEV</span>{" "}
+          Fake Google · no real account is used
+        </p>
+        <>
+          <h1 className="mt-5 text-2xl text-[#1f1f1f]">Choose an account</h1>
+          <p className="mt-1 text-base text-[#444746]">to continue to Rift</p>
+          <ul className="mt-5 divide-y divide-[#e3e3e3] border-y border-[#e3e3e3]">
+            {PEOPLE.map((p) => (
+              <li key={p.email}>
+                <form action="/dev/google/answer" method="post">
+                  <input type="hidden" name="state" value={state} />
+                  <input type="hidden" name="name" value={p.name} />
+                  <input type="hidden" name="email" value={p.email} />
+                  <button
+                    name="decision"
+                    value="allow"
+                    className="flex min-h-16 w-full items-center gap-3 px-1 text-left hover:bg-[#f8fafd]"
+                  >
+                    <span
+                      aria-hidden
+                      className="flex size-9 items-center justify-center rounded-full bg-[#1279bb] text-sm font-medium text-white"
+                    >
+                      {p.name.charAt(0)}
+                    </span>
+                    <span>
+                      <span className="block text-[15px] font-medium text-[#1f1f1f]">{p.name}</span>
+                      <span className="block text-sm text-[#444746]">{p.email}</span>
+                    </span>
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+          <form action="/dev/google/answer" method="post" className="mt-5 space-y-2">
+            <input type="hidden" name="state" value={state} />
+            <p className="text-sm font-medium text-[#1f1f1f]">Use another fictional account</p>
+            <label className="block text-sm text-[#444746]">
+              Name
+              <input
+                name="name"
+                required
+                className="mt-1 block min-h-11 w-full rounded-lg border border-[#c4c7c5] px-3 text-base"
+              />
+            </label>
+            <label className="block text-sm text-[#444746]">
+              Email (must end in @example.com)
+              <input
+                name="email"
+                type="email"
+                required
+                pattern="[A-Za-z0-9._\-]+@example\.com"
+                className="mt-1 block min-h-11 w-full rounded-lg border border-[#c4c7c5] px-3 text-base"
+              />
+            </label>
+            <div className="flex justify-between pt-2">
+              <button
+                name="decision"
+                value="cancel"
+                formNoValidate
+                className="min-h-11 rounded-full px-4 text-sm font-medium text-[#0b57d0]"
+              >
+                Cancel
+              </button>
+              <button
+                name="decision"
+                value="allow"
+                className="min-h-11 rounded-full bg-[#0b57d0] px-5 text-sm font-medium text-white"
+              >
+                Next
+              </button>
+            </div>
+          </form>
+        </>
+      </div>
+    </div>
+  );
+}
