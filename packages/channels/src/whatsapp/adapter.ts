@@ -6,7 +6,14 @@ import { OutboundGate } from "../outbound.js";
 import type { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "../types.js";
-import type { StoredAuthState } from "./auth-store.js";
+import { isPaired, type StoredAuthState } from "./auth-store.js";
+import {
+  type DropReason,
+  type InboundPolicy,
+  OPEN_POLICY,
+  postFilter,
+  preFilter,
+} from "./inbound-filter.js";
 import { type LidResolver, normalizeWAMessage, type SelfIdentity } from "./normalize.js";
 import {
   type BackoffOptions,
@@ -39,6 +46,18 @@ export interface BaileysAdapterOptions {
   /** LID → E.164. Defaults to Baileys' own LID mapping store on the live socket. */
   resolveLid?: LidResolver;
   onConnectionState?: (state: WhatsAppConnectionState) => void;
+  /**
+   * Who may reach Rift (allowlist mode for a personal test number). Dropped messages are not
+   * normalised further, cached, handed to `onInbound` or acknowledged. Open by default.
+   */
+  inboundPolicy?: InboundPolicy;
+  /** Called with the reason only (never the sender or text) for every dropped inbound message. */
+  onInboundDropped?: (reason: DropReason) => void;
+  /**
+   * Pairing QR payload, while the number is not paired. Secret while valid: render it for the
+   * person pairing, never log it.
+   */
+  onQr?: (qr: string) => void;
   /** Send blue ticks for inbound messages. Off by default (ban hygiene). */
   sendReadReceipts?: boolean;
   /** WhatsApp Web version, e.g. from `fetchLatestBaileysVersion()`; Baileys' bundled one if absent. */
@@ -47,6 +66,8 @@ export interface BaileysAdapterOptions {
   /** Test seam; defaults to a real Baileys socket. */
   makeSocket?: SocketFactory;
   random?: () => number;
+  /** Test seam for the connect time that older messages are compared with. */
+  now?: () => number;
 }
 
 const MEDIA_ENTRIES = 500;
@@ -66,6 +87,7 @@ export class BaileysAdapter implements ChannelAdapter {
   private readonly gate: OutboundGate;
   private readonly media = new BoundedMap<string, WAMessage>(MEDIA_ENTRIES);
   private pairingReady: { promise: Promise<void>; resolve: () => void } = Promise.withResolvers();
+  private saving: Promise<void> = Promise.resolve();
 
   constructor(private readonly opts: BaileysAdapterOptions) {
     this.logger = opts.logger ?? silentLogger;
@@ -110,7 +132,7 @@ export class BaileysAdapter implements ChannelAdapter {
    * socket is ready to pair. `phoneE164` is the Rift number itself.
    */
   async requestPairingCode(phoneE164: string): Promise<string> {
-    if (this.opts.authState.state.creds.registered) {
+    if (isPaired(this.opts.authState.state.creds)) {
       throw new Error("This WhatsApp number is already paired; clear the auth state to re-pair");
     }
     const digits = e164ToJid(phoneE164).split("@")[0] ?? "";
@@ -118,6 +140,27 @@ export class BaileysAdapter implements ChannelAdapter {
     const sock = this.sock;
     if (!sock) throw new WhatsAppNotConnected();
     return sock.requestPairingCode(digits);
+  }
+
+  /** Waits for queued creds writes, then writes the current creds once more. */
+  async flushCreds(): Promise<void> {
+    await this.saving;
+    await this.opts.authState.saveCreds();
+  }
+
+  /**
+   * Unlinks this device from the WhatsApp account (it disappears from Linked devices) and stops.
+   * The caller clears the stored auth state afterwards.
+   */
+  async logout(): Promise<void> {
+    const sock = this.sock;
+    if (!sock || !this.open) throw new WhatsAppNotConnected();
+    this.stopped = true;
+    this.open = false;
+    if (this.timer) clearTimeout(this.timer);
+    this.sock = undefined;
+    await sock.logout();
+    this.emit({ status: "stopped" });
   }
 
   /** Downloads media referenced by an inbound `MediaRef.handle` while it is still cached. */
@@ -145,16 +188,21 @@ export class BaileysAdapter implements ChannelAdapter {
       this.opts.version ? { ...init, version: this.opts.version } : init,
     );
     this.sock = sock;
+    // Anything older than this socket is history or offline backlog (seconds, like WhatsApp's).
+    const notBefore = Math.floor((this.opts.now ?? Date.now)() / 1000);
     sock.ev.on("creds.update", () => {
-      this.opts.authState.saveCreds().catch((error: unknown) => {
-        this.logger.error({ err: error }, "whatsapp: failed to persist creds");
-      });
+      this.saving = this.saving
+        .then(() => this.opts.authState.saveCreds())
+        .catch((error: unknown) => {
+          this.logger.error({ err: error }, "whatsapp: failed to persist creds");
+        });
     });
     sock.ev.on("connection.update", (update) => {
       if (sock !== this.sock) return; // stale socket from before a reconnect
-      if (update.qr !== undefined && !this.opts.authState.state.creds.registered) {
+      if (update.qr !== undefined && !isPaired(this.opts.authState.state.creds)) {
         this.emit({ status: "pairing_required" });
         this.pairingReady.resolve();
+        this.opts.onQr?.(update.qr);
       }
       if (update.connection === "open") {
         this.open = true;
@@ -166,7 +214,7 @@ export class BaileysAdapter implements ChannelAdapter {
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       if (sock !== this.sock || type !== "notify") return; // "append" = history / own devices
-      this.inbound = this.inbound.then(() => this.handleInbound(sock, messages));
+      this.inbound = this.inbound.then(() => this.handleInbound(sock, messages, notBefore));
     });
   }
 
@@ -192,15 +240,31 @@ export class BaileysAdapter implements ChannelAdapter {
     this.timer = setTimeout(() => this.connect(), delayMs);
   }
 
-  private async handleInbound(sock: WhatsAppSocket, messages: WAMessage[]): Promise<void> {
+  private async handleInbound(
+    sock: WhatsAppSocket,
+    messages: WAMessage[],
+    notBefore: number,
+  ): Promise<void> {
+    const policy = this.opts.inboundPolicy ?? OPEN_POLICY;
     const self: SelfIdentity = {};
     if (sock.user?.id) self.pn = sock.user.id;
     if (sock.user?.lid) self.lid = sock.user.lid;
     const resolveLid = this.opts.resolveLid ?? (async (lid: string) => this.lookupLid(sock, lid));
     for (const msg of messages) {
       try {
+        // Filter before anything else: a dropped message is never cached, stored or acknowledged.
+        const early = preFilter(msg, notBefore, policy);
+        if (early) {
+          this.opts.onInboundDropped?.(early);
+          continue;
+        }
         const event = await normalizeWAMessage(msg, { shard: this.opts.shard, self, resolveLid });
         if (!event || !this.onInbound) continue;
+        const late = postFilter(event, policy);
+        if (late) {
+          this.opts.onInboundDropped?.(late);
+          continue;
+        }
         for (const m of event.media) this.media.set(m.handle, msg);
         await this.onInbound(event);
         if (this.opts.sendReadReceipts) await sock.readMessages([msg.key]);

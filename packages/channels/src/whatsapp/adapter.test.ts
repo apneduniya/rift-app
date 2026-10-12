@@ -3,14 +3,18 @@ import type { BaileysEventMap, Contact, WAMessage } from "baileys";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
+import type { DropReason, InboundPolicy } from "./inbound-filter.js";
 import type { InboundEvent, SendTarget } from "../types.js";
 import { BaileysAdapter, type WhatsAppConnectionState } from "./adapter.js";
 import { createAuthState, InMemoryKeyValueStore } from "./auth-store.js";
 import { ReplyFirstViolation } from "./errors.js";
 import type { SocketInit, WhatsAppSocket } from "./socket.js";
 
-// Fictional numbers only (AGENTS.md).
+// Fictional numbers only (AGENTS.md): libphonenumber example numbers, because senders must pass
+// normalisation (+999 is not a valid number there); the pure filter tests use +999.
 const TARGET: SendTarget = { channel: "whatsapp", shard: 0, to: "+6581234567" };
+/** Connect time used by every adapter here (Unix seconds); inbound messages are after it. */
+const CONNECTED_AT = 1_790_000_000;
 
 class FakeSocket implements WhatsAppSocket {
   readonly emitter = new EventEmitter();
@@ -29,6 +33,7 @@ class FakeSocket implements WhatsAppSocket {
   );
   readonly readMessages = vi.fn(() => Promise.resolve());
   readonly requestPairingCode = vi.fn(() => Promise.resolve("ABCD1234"));
+  readonly logout = vi.fn(() => Promise.resolve());
   readonly end = vi.fn();
 
   emit<T extends keyof BaileysEventMap>(event: T, arg: BaileysEventMap[T]): void {
@@ -46,7 +51,12 @@ class FakeSocket implements WhatsAppSocket {
 const allow = (): Promise<SendDecision> => Promise.resolve({ allowed: true });
 
 async function setup(
-  overrides: { canMessage?: (t: SendTarget) => Promise<SendDecision>; burst?: number } = {},
+  overrides: {
+    canMessage?: (t: SendTarget) => Promise<SendDecision>;
+    burst?: number;
+    inboundPolicy?: InboundPolicy;
+    sendReadReceipts?: boolean;
+  } = {},
 ) {
   const sockets: FakeSocket[] = [];
   const makeSocket = vi.fn((_init: SocketInit) => {
@@ -56,6 +66,8 @@ async function setup(
   });
   const states: WhatsAppConnectionState[] = [];
   const inbound: InboundEvent[] = [];
+  const dropped: DropReason[] = [];
+  const qrs: string[] = [];
   const adapter = new BaileysAdapter({
     shard: 0,
     authState: await createAuthState(new InMemoryKeyValueStore()),
@@ -70,13 +82,18 @@ async function setup(
     onConnectionState: (s) => states.push(s),
     makeSocket,
     random: () => 1,
+    now: () => CONNECTED_AT * 1000,
+    onInboundDropped: (r) => dropped.push(r),
+    onQr: (qr) => qrs.push(qr),
+    ...(overrides.inboundPolicy ? { inboundPolicy: overrides.inboundPolicy } : {}),
+    ...(overrides.sendReadReceipts ? { sendReadReceipts: true } : {}),
   });
   await adapter.start(async (e) => {
     inbound.push(e);
   });
   const sock = sockets[0]!;
   sock.emit("connection.update", { connection: "open" });
-  return { adapter, sockets, sock, makeSocket, states, inbound };
+  return { adapter, sockets, sock, makeSocket, states, inbound, dropped, qrs };
 }
 
 describe("BaileysAdapter.send", () => {
@@ -169,12 +186,23 @@ describe("BaileysAdapter connection lifecycle", () => {
   });
 
   it("requests a pairing code with digits only once the socket asks to pair", async () => {
-    const { adapter, sock, states } = await setup();
+    const { adapter, sock, states, qrs } = await setup();
     const code = adapter.requestPairingCode("+99912345678");
     sock.emit("connection.update", { qr: "qr-data" });
     await expect(code).resolves.toBe("ABCD1234");
     expect(sock.requestPairingCode).toHaveBeenCalledWith("99912345678");
     expect(states).toContainEqual({ status: "pairing_required" });
+    expect(qrs).toEqual(["qr-data"]);
+  });
+
+  it("logs out (unlinks the device) without reconnecting", async () => {
+    const { adapter, sock, makeSocket, states } = await setup();
+    await adapter.logout();
+    expect(sock.logout).toHaveBeenCalled();
+    sock.close(401);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(makeSocket).toHaveBeenCalledTimes(1);
+    expect(states.at(-1)).toEqual({ status: "stopped" });
   });
 });
 
@@ -183,7 +211,7 @@ describe("BaileysAdapter inbound", () => {
     const { sock, inbound } = await setup();
     const msg: WAMessage = {
       key: { remoteJid: "6581234567@s.whatsapp.net", id: "IN1", fromMe: false },
-      messageTimestamp: 1_790_000_000,
+      messageTimestamp: CONNECTED_AT + 5,
       message: { conversation: "hi" },
     };
     sock.emit("messages.upsert", { messages: [msg], type: "append" });
@@ -191,5 +219,74 @@ describe("BaileysAdapter inbound", () => {
     await vi.waitFor(() => expect(inbound).toHaveLength(1));
     expect(inbound[0]).toMatchObject({ from: "+6581234567", text: "hi", messageId: "IN1" });
     expect(sock.readMessages).not.toHaveBeenCalled();
+  });
+});
+
+const ALLOWED = "6581234567@s.whatsapp.net";
+const OTHER = "6591234567@s.whatsapp.net";
+const GROUP = "120363000000000001@g.us";
+const OTHER_GROUP = "120363000000000009@g.us";
+const ALLOWLIST: InboundPolicy = {
+  allowedSenders: new Set(["+6581234567"]),
+  allowedGroups: new Set([GROUP]),
+};
+
+let seq = 0;
+const live = (
+  chat: string,
+  extra: Partial<WAMessage["key"]> = {},
+  messageTimestamp = CONNECTED_AT + 1,
+): WAMessage => ({
+  key: { remoteJid: chat, id: `IN${++seq}`, fromMe: false, ...extra },
+  messageTimestamp,
+  message: { imageMessage: { mimetype: "image/jpeg", caption: "hello" } },
+});
+
+describe("BaileysAdapter inbound filtering (personal-number safety)", () => {
+  it("drops non-allowlisted senders before caching, handing over or acknowledging", async () => {
+    const { adapter, sock, inbound, dropped } = await setup({
+      inboundPolicy: ALLOWLIST,
+      sendReadReceipts: true,
+    });
+    const msg = live(OTHER);
+    sock.emit("messages.upsert", { messages: [msg], type: "notify" });
+    await vi.waitFor(() => expect(dropped).toEqual(["sender_not_allowed"]));
+    expect(inbound).toEqual([]);
+    expect(sock.readMessages).not.toHaveBeenCalled();
+    await expect(adapter.downloadMedia(`wa-media:${msg.key.id}`)).rejects.toThrow(RangeError);
+  });
+
+  it("lets allowlisted senders through", async () => {
+    const { sock, inbound, dropped } = await setup({ inboundPolicy: ALLOWLIST });
+    sock.emit("messages.upsert", { messages: [live(ALLOWED)], type: "notify" });
+    await vi.waitFor(() => expect(inbound).toHaveLength(1));
+    expect(inbound[0]).toMatchObject({ from: "+6581234567" });
+    expect(dropped).toEqual([]);
+  });
+
+  it("drops groups that are not allowlisted, and unlisted senders in allowed groups", async () => {
+    const { sock, inbound, dropped } = await setup({ inboundPolicy: ALLOWLIST });
+    sock.emit("messages.upsert", {
+      messages: [
+        live(OTHER_GROUP, { participant: ALLOWED }),
+        live(GROUP, { participant: OTHER }),
+        live(GROUP, { participant: ALLOWED }),
+      ],
+      type: "notify",
+    });
+    await vi.waitFor(() => expect(inbound).toHaveLength(1));
+    expect(inbound[0]).toMatchObject({ groupId: GROUP, from: "+6581234567" });
+    expect(dropped).toEqual(["group_not_allowed", "sender_not_allowed"]);
+  });
+
+  it("always ignores own messages, history appends and anything older than the connection", async () => {
+    const { sock, inbound, dropped } = await setup();
+    sock.emit("messages.upsert", { messages: [live(ALLOWED)], type: "append" });
+    sock.emit("messages.upsert", {
+      messages: [live(ALLOWED, { fromMe: true }), live(ALLOWED, {}, CONNECTED_AT - 1)],
+      type: "notify",
+    });
+    await vi.waitFor(() => expect(dropped).toEqual(["from_me", "stale"]));
+    expect(inbound).toEqual([]);
   });
 });

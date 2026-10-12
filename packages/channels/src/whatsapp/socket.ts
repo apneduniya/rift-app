@@ -28,6 +28,8 @@ export interface WhatsAppSocket {
   sendMessage(jid: string, content: { text: string }): Promise<WAMessage | undefined>;
   readMessages(keys: WAMessageKey[]): Promise<void>;
   requestPairingCode(phoneNumber: string): Promise<string>;
+  /** Unlinks this device from the account (Linked devices). Only for unpairing. */
+  logout(msg?: string): Promise<void>;
   end(error: Error | undefined): void;
 }
 
