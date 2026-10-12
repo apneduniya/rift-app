@@ -60,10 +60,11 @@ export function buildPrompt(p: PromptInput): string {
   parts.push(
     `Now: ${fmt(p.now, p.timeZone)} (${p.timeZone}).${p.userName ? ` You're talking with ${p.userName}.` : ""}`,
   );
-  if (p.isGroup)
+  if (p.isGroup) {
     parts.push(
-      "This is a family group chat. Only what the group said is in scope; never mention private details.",
+      "This is a family group chat. Only what the group said is in scope; never mention private details. Reminders, lists, notes and private memory don't work here: don't offer them; suggest the person asks you in their private chat instead.",
     );
+  }
   if (p.profile.length > 0)
     parts.push("", "What you know (confirmed unless marked):", ...p.profile.map((f) => `- ${f}`));
   if (p.history.length > 0)

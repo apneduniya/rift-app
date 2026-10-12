@@ -1,5 +1,6 @@
 import {
   type ChannelAdapter,
+  type MembershipEvent,
   type OutboundPacer,
   type SendDecision,
   type SendTarget,
@@ -14,6 +15,7 @@ export interface AdapterInput {
   canMessage: (target: SendTarget) => Promise<SendDecision>;
   pacer: OutboundPacer;
   log: (line: string) => void;
+  onMembership: (event: MembershipEvent) => void;
 }
 
 /**
@@ -30,6 +32,18 @@ export function createAdapter(input: AdapterInput): ChannelAdapter {
       pacer: input.pacer,
       onConnectionState: (s) => input.log(`simulator: ${s.status}`),
       onInboundError: (e) => input.log(`inbound failed: ${String(e)}`),
+      onMembership: (e) =>
+        input.onMembership({
+          channel: "whatsapp",
+          shard: input.shard,
+          groupId: e.chatId,
+          groupName: e.chatName,
+          action: e.action,
+          actor: e.actor,
+          participants: e.participants,
+          members: e.members,
+          at: new Date(e.timestamp),
+        }),
     });
   }
   throw new Error(`WA_DRIVER=${input.driver} is not wired yet (use "sim" for local development)`);

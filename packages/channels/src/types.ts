@@ -68,4 +68,22 @@ export interface ChannelAdapter {
     idempotencyKey: string,
   ): Promise<{ messageId: string }>;
   stop(): Promise<void>;
+  /** Leave a group (Rift was not confirmed, or was asked to leave). */
+  leaveGroup?(groupId: string): Promise<void>;
+}
+
+/**
+ * A group membership change, normalised across channels (ADR-0002 §7). Numbers are E.164 and
+ * `members` excludes nobody: the gateway removes Rift itself.
+ */
+export interface MembershipEvent {
+  channel: ChannelKind;
+  shard: number;
+  groupId: string;
+  groupName: string | null;
+  action: "created" | "added" | "removed" | "left";
+  actor: string;
+  participants: string[];
+  members: string[];
+  at: Date;
 }

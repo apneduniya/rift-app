@@ -21,6 +21,9 @@ const adapter = createAdapter({
   canMessage: replyFirstGate(db, recentSenders),
   pacer: new OutboundPacer({ perMinute: 20, burst: 5, jitterMs: [100, 400] }),
   log,
+  onMembership: (event) => {
+    gateway.onMembership(event).catch((e: unknown) => log(`membership: ${String(e)}`));
+  },
 });
 const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"));
 const gateway = new Gateway({
@@ -30,6 +33,7 @@ const gateway = new Gateway({
   codeHashKey: required("CODE_HASH_KEY"),
   enqueueTurn: turns.enqueue,
   recentSenders,
+  riftNumber: process.env["WA_RIFT_NUMBER"] ?? "+99900000000",
   waitlistUrl: process.env["WAITLIST_URL"] ?? "https://rift.example.com/waitlist",
   log,
 });

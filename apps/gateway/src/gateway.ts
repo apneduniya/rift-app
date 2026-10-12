@@ -1,6 +1,7 @@
 import {
   type ChannelAdapter,
   type InboundEvent,
+  type MembershipEvent,
   mayMessage,
   type OutboundMessage,
   type SendDecision,
@@ -9,12 +10,17 @@ import {
 import { findLinkCodes, uuidv7 } from "@rift/core";
 import {
   claimOutbox,
+  confirmGroup,
   type Database,
   finishOutbox,
+  groupLeft,
   hasMessagedRift,
   hashCode,
+  pendingGroup,
   recordInbound,
   redeemLinkCode,
+  resolveIdentity,
+  syncGroup,
   withSystem,
 } from "@rift/db";
 
@@ -70,6 +76,8 @@ export interface GatewayOptions {
   /** Shared with the adapter's reply-first gate. */
   recentSenders: RecentSenders;
   waitlistUrl: string;
+  /** Rift's own number on this shard, to recognise Rift in membership changes. */
+  riftNumber: string;
   /** How often to look for outbound messages. */
   outboxPollMs?: number;
   log?: (line: string) => void;
@@ -105,6 +113,7 @@ export class Gateway {
     const { db, shard } = this.opts;
     if (!event.groupId) this.opts.recentSenders.add(event.from);
     if (!event.groupId && (await this.tryLinkCode(event))) return;
+    if (!event.groupId && (await this.tryGroupAnswer(event))) return;
 
     const recorded = await withSystem(db, (tx) =>
       recordInbound(tx, {
@@ -147,6 +156,81 @@ export class Gateway {
       }
     }
     return false;
+  }
+
+  /**
+   * Group membership (ADR-0002 §7). When someone adds Rift, the group is recorded unconfirmed and
+   * the person who added it is asked privately; Rift leaves if it can't ask them (reply-first).
+   */
+  async onMembership(e: MembershipEvent): Promise<void> {
+    const { db, adapter, riftNumber } = this.opts;
+    const members = e.members.filter((m) => m !== riftNumber);
+    const riftInvolved = e.participants.includes(riftNumber);
+    if (riftInvolved && (e.action === "removed" || e.action === "left")) {
+      await withSystem(db, (tx) => groupLeft(tx, e.groupId));
+      return;
+    }
+    const group = await withSystem(db, (tx) =>
+      syncGroup(tx, {
+        externalId: e.groupId,
+        name: e.groupName,
+        actor: e.actor,
+        members,
+        at: e.at,
+      }),
+    );
+    if (!riftInvolved || group.confirmed) return;
+
+    const adderMessagedRift = await withSystem(db, (tx) =>
+      hasMessagedRift(tx, e.channel, e.actor, false),
+    );
+    if (!group.addedByUser || !adderMessagedRift) {
+      await adapter.leaveGroup?.(e.groupId);
+      await withSystem(db, (tx) => groupLeft(tx, e.groupId));
+      return;
+    }
+    const name = e.groupName ? `"${e.groupName}"` : "a group";
+    await adapter.send(
+      { channel: e.channel, shard: e.shard, to: e.actor },
+      {
+        text: `You added me to ${name}. I only stay in groups when the person who added me says yes. In the group I'll answer only when someone @mentions me, and I never share your private things there.`,
+        choices: [
+          { id: "yes", label: "Yes, stay" },
+          { id: "no", label: "No, leave" },
+        ],
+      },
+      `group:${group.groupId}:ask`,
+    );
+  }
+
+  /** The adder's answer to "should I stay in the group?", handled here, not by the agent. */
+  private async tryGroupAnswer(event: InboundEvent): Promise<boolean> {
+    const text = event.text
+      .trim()
+      .toLowerCase()
+      .replace(/[.!]+$/, "");
+    const yes = ["1", "yes", "yes, stay", "stay"].includes(text);
+    const no = ["2", "no", "no, leave", "leave"].includes(text);
+    if (!yes && !no) return false;
+    const { db, adapter } = this.opts;
+    const userId = await withSystem(db, (tx) => resolveIdentity(tx, event.channel, event.from));
+    if (!userId) return false;
+    const pending = await withSystem(db, (tx) => pendingGroup(tx, userId));
+    if (!pending) return false;
+    const name = pending.name ? `"${pending.name}"` : "the group";
+    const to = { channel: event.channel, shard: this.opts.shard, to: event.from };
+    if (yes && (await withSystem(db, (tx) => confirmGroup(tx, pending.groupId, userId)))) {
+      await adapter.send(
+        to,
+        { text: `Thanks! I'll help in ${name} whenever someone @mentions me.` },
+        `${event.messageId}:group-yes`,
+      );
+    } else {
+      await adapter.leaveGroup?.(pending.externalId);
+      await withSystem(db, (tx) => groupLeft(tx, pending.externalId));
+      await adapter.send(to, { text: `Okay, I've left ${name}.` }, `${event.messageId}:group-no`);
+    }
+    return true;
   }
 
   /**

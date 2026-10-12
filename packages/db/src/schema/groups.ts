@@ -10,6 +10,7 @@ export const chatGroups = app
     {
       id: id(),
       externalId: text("external_id").notNull().unique(),
+      name: text("name"),
       addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
       confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
       leftAt: timestamp("left_at", { withTimezone: true }),

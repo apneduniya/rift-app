@@ -2,6 +2,7 @@ import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "
 import { uuidv7 } from "@rift/core";
 import { createDatabase, hashCode, issueLinkCode, schema, withUser } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 
@@ -13,6 +14,10 @@ afterAll(() => pool.end());
 class FakeAdapter implements ChannelAdapter {
   readonly kind = "whatsapp";
   sent: Array<{ target: SendTarget; message: OutboundMessage }> = [];
+  left: string[] = [];
+  async leaveGroup(groupId: string): Promise<void> {
+    this.left.push(groupId);
+  }
   private n = 0;
   constructor(private readonly gate: (t: SendTarget) => Promise<{ allowed: boolean }>) {}
   start = async () => undefined;
@@ -29,6 +34,8 @@ class FakeAdapter implements ChannelAdapter {
 const PRIYA = "+99955550001";
 const STRANGER = "+99955550002";
 const NEWCOMER = "+99955550003";
+const ARJUN = "+99955550004";
+const RIFT = "+99900000000";
 const enqueued: Array<[string, string]> = [];
 const recentSenders = new RecentSenders();
 const adapter = new FakeAdapter(replyFirstGate(db, recentSenders));
@@ -39,6 +46,7 @@ const gateway = new Gateway({
   codeHashKey: KEY,
   waitlistUrl: "https://rift.example.com/waitlist",
   recentSenders,
+  riftNumber: RIFT,
   enqueueTurn: async (c, u) => void enqueued.push([c, u]),
 });
 let priya = "";
@@ -127,5 +135,77 @@ describe("gateway (ADR-0002 §2)", () => {
       true,
     );
     expect(await gateway.drainOutbox()).toBe(0);
+  });
+});
+
+const added = (groupId: string, actor: string, members: string[]) => ({
+  channel: "whatsapp" as const,
+  shard: 3,
+  groupId,
+  groupName: "Family",
+  action: "added" as const,
+  actor,
+  participants: [RIFT],
+  members: [...members, RIFT],
+  at: new Date(),
+});
+
+describe("groups (ADR-0002 §7)", () => {
+  it("asks the person who added Rift, and joins only after they say yes", async () => {
+    await gateway.onMembership(added("g-family", PRIYA, [PRIYA, ARJUN]));
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: expect.stringContaining('You added me to "Family"') },
+    });
+    const before = enqueued.length;
+    await gateway.onInbound({
+      ...event(PRIYA, "g1", "@Rift what's for dinner?"),
+      groupId: "g-family",
+    });
+    expect(enqueued).toHaveLength(before); // not confirmed yet: nothing stored, no turn
+    await gateway.onInbound(event(PRIYA, "c1", "1"));
+    expect(adapter.sent.at(-1)?.message.text).toContain('I\'ll help in "Family"');
+    await gateway.onInbound({
+      ...event(PRIYA, "g2", "@Rift what's for dinner?"),
+      groupId: "g-family",
+    });
+    expect(enqueued).toHaveLength(before + 1);
+    await gateway.onInbound({
+      ...event(PRIYA, "g3", "dinner at 8?"),
+      groupId: "g-family",
+      addressedToRift: false,
+    });
+    expect(enqueued).toHaveLength(before + 1);
+  });
+
+  it("leaves at once when it can't ask the person who added it", async () => {
+    await gateway.onMembership(added("g-strangers", STRANGER, [STRANGER]));
+    expect(adapter.left).toContain("g-strangers");
+  });
+
+  it("leaves when the person who added it says no", async () => {
+    await gateway.onMembership(added("g-school", PRIYA, [PRIYA]));
+    await gateway.onInbound(event(PRIYA, "c2", "2"));
+    expect(adapter.left).toContain("g-school");
+    expect(adapter.sent.at(-1)?.message.text).toContain("I've left");
+  });
+
+  it("records members leaving, and Rift being removed", async () => {
+    await gateway.onMembership({
+      ...added("g-family", ARJUN, [PRIYA]),
+      action: "removed",
+      participants: [ARJUN],
+    });
+    await gateway.onMembership({
+      ...added("g-family", PRIYA, [PRIYA]),
+      action: "removed",
+      participants: [RIFT],
+    });
+    const [family] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.chatGroups).where(eq(schema.chatGroups.externalId, "g-family")),
+    );
+    expect(family?.leftAt).not.toBeNull();
+    const members = await withUser(db, priya, (tx) => tx.select().from(schema.chatGroupMembers));
+    expect(members.find((m) => m.externalId === ARJUN)?.leftAt).not.toBeNull();
   });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE "app"."chat_groups" ADD COLUMN "name" text;

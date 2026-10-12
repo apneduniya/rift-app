@@ -23,3 +23,4 @@ export {
   recordInbound,
 } from "./gateway.js";
 export { migrationsFolder, runMigrations } from "./migrate.js";
+export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";

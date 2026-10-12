@@ -29,6 +29,7 @@ export type {
   Choice,
   DeliveryStatus,
   InboundEvent,
+  MembershipEvent,
   MediaRef,
   OutboundMessage,
   SendTarget,
