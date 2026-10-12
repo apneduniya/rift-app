@@ -50,7 +50,7 @@ test("sign up with Google, connect an AI plan and an app, say hi on WhatsApp", a
   await shot(page, "07-apps-connected");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await expect(page.getByRole("heading", { name: /say hi to Rift on WhatsApp/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /say hi to Rift on WhatsApp/i })).toBeVisible();
   const bubble = page.getByText(/Hi Rift! My code is [0-9A-Z]{4}-[0-9A-Z]{4}/);
   await expect(bubble).toBeVisible();
   await shot(page, "08-whatsapp");
