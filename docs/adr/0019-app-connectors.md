@@ -96,7 +96,7 @@ Locked on 16 Oct (MVP scope, Part 5 decision 4): Google and Microsoft from day o
   - Connecting another account uses Composio's `allowMultiple`. Chat links carry `another: true` in the signed claims, so `/c/<token>` doesn't short-circuit to the connected account and `/done` only accepts a connection Rift doesn't have yet.
   - A **reconnect** is a fresh connection for the same address; once labelled, it retires (deletes at Composio and here) the older connection for that address and app. Composio's `refresh` is deprecated.
 - **Sharing choice** per account: `sharing` = `family_items` | `busy_free`. The default is `busy_free`, the more private choice. It is set for every app on an address, and a new connection for a known address takes that address's choice.
-  - **Not yet enforced:** nothing reads another member's calendar yet. Family Week must apply it when it is built.
+  - **Enforced by Family Week** (ADR-0022, 2026-10-18): a busy/free account's events are stored without title or place, and titles are shown only while the account's current choice is `family_items`.
 - **Read tools** (untrusted output, fenced, taints the run):
   - `calendar_events`: Google and Outlook merged in time order, with `event_id`. Teams meetings are Outlook events flagged `teams_meeting`, because Graph has no "list my Teams meetings": `MICROSOFT_TEAMS_LIST_ONLINE_MEETINGS` needs an id filter.
   - `mail_recent`: Gmail and Outlook, newest first. Graph can't combine `$search` with a date filter, so Outlook searches alone and the window is applied in code.

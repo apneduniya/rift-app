@@ -60,7 +60,7 @@ Option A.
    - `answer_invite_renewal` is the gateway's handler for the parent's answer. It is limited to the latest open request within 7 days in a family they run, and makes the new link.
    - The portal rate-limits asks per IP.
 5. **Plan sharing** (ADR-0005, 2026-10-17): a trigger on `ai_plans` refuses `shared_with_household` unless the owner is the admin or co-admin of that family. A migration unshares any existing plan that breaks the rule. Turns use your own plan first, else one shared by a parent (`box_for_turn`, unchanged).
-6. **Not now:** leaving a family yourself, deleting a family, per-page access lists (the live pages come in Phase 2), moving the admin role.
+6. **Not now:** leaving a family yourself, deleting a family, per-page access lists (live pages: ADR-0022; Family Week is for the whole family), moving the admin role.
 
 ## Consequences
 
