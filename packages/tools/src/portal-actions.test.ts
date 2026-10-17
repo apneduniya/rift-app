@@ -76,10 +76,11 @@ const portalContext = (apps: AppsClient) => async (conversationId: string, taint
 const portal = (apps: AppsClient, id: string, answer: "yes" | "no", userId = priya) =>
   answerFromPortal(db, userId, id, answer, new Date(), portalContext(apps));
 
-const undo = (apps: AppsClient, executionId: string) => {
+/** As the toolhost's /portal does it: a yes it needs becomes a card ("refuse" for callers without). */
+const undo = (apps: AppsClient, executionId: string, onAsk: "card" | "refuse" = "card") => {
   const c = ctx(apps);
   return undoAction(c, executionId, (tool, input) =>
-    callTool(tools, tool, input, c, { record: false, onAsk: "refuse" }),
+    callTool(tools, tool, input, c, { record: false, onAsk }),
   );
 };
 
@@ -107,7 +108,7 @@ const mail = (subject: string) => ({
 });
 
 describe("recent actions and undo", () => {
-  it("records an event added to the user's own calendar, and undo removes it once", async () => {
+  it("records an event added to the user's own calendar; undoing it asks first, then removes it once", async () => {
     const apps = fakeApps(GOOGLE, {
       GOOGLECALENDAR_CREATE_EVENT: () => data({ id: "evt-undo" }),
       GOOGLECALENDAR_EVENTS_GET: () =>
@@ -138,16 +139,39 @@ describe("recent actions and undo", () => {
     });
     const id = row?.id ?? "";
 
-    expect(await undo(apps, id)).toMatchObject({ ok: true });
-    expect(apps.calls.map((c) => c.action)).toEqual([
-      "GOOGLECALENDAR_CREATE_EVENT",
-      "GOOGLECALENDAR_EVENTS_GET",
-      "GOOGLECALENDAR_DELETE_EVENT",
-    ]);
-    // The undo itself isn't listed as a new action, and a second click does nothing.
-    expect((await executions()).filter((e) => e.tool === "calendar_delete_event")).toEqual([]);
-    expect(await undo(apps, id)).toEqual({ ok: false, error: "This was already undone." });
-    expect(apps.calls).toHaveLength(3);
+    // Removing an event always asks (calendar.delete_own): Undo makes the card, deletes nothing.
+    expect(await undo(apps, id)).toEqual({
+      ok: true,
+      data: { undone: false, needs_approval: true },
+    });
+    expect(apps.calls.map((c) => c.action)).not.toContain("GOOGLECALENDAR_DELETE_EVENT");
+    const [asked] = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(schema.approvalRequests)
+        .where(eq(schema.approvalRequests.tool, "calendar_delete_event")),
+    );
+    expect(asked).toMatchObject({ capability: "calendar.delete_own", state: "pending" });
+    expect((await executions()).find((e) => e.id === id)?.undoneAt).toBeNull();
+    // A second click shows the same card again rather than a new one.
+    await undo(apps, id);
+    expect(
+      await withUser(db, priya, (tx) =>
+        tx
+          .select()
+          .from(schema.approvalRequests)
+          .where(eq(schema.approvalRequests.tool, "calendar_delete_event")),
+      ),
+    ).toHaveLength(1);
+
+    // Yes on the Approvals page removes it, once.
+    expect(await portal(apps, asked?.id ?? "", "yes")).toMatchObject({ outcome: "done" });
+    expect(apps.calls.filter((c) => c.action === "GOOGLECALENDAR_DELETE_EVENT")).toHaveLength(1);
+    expect((await executions()).find((e) => e.approvalId === asked?.id)).toMatchObject({
+      status: "succeeded",
+      undo: null,
+      summary: expect.stringContaining("Removed “Dentist”"),
+    });
   });
 
   it("undoes a move by moving the event back to where it was", async () => {
@@ -178,7 +202,11 @@ describe("recent actions and undo", () => {
         end: "2026-10-21T16:45",
       },
     });
-    expect(await undo(apps, row?.id ?? "")).toMatchObject({ ok: true });
+    expect(await undo(apps, row?.id ?? "")).toEqual({ ok: true, data: { undone: true } });
+    expect(await undo(apps, row?.id ?? "")).toEqual({
+      ok: false,
+      error: "This was already undone.",
+    });
     expect(apps.calls.at(-1)?.args).toMatchObject({
       start_time: "2026-10-21T08:00:00.000Z",
       end_time: "2026-10-21T08:45:00.000Z",
@@ -186,41 +214,45 @@ describe("recent actions and undo", () => {
     });
   });
 
-  it("won't undo through the portal once someone else is on the event, and allows a retry", async () => {
+  it("asks before moving back an event someone was added to; without cards it refuses and allows a retry", async () => {
     let guests: Array<Record<string, unknown>> = [];
     const apps = fakeApps(GOOGLE, {
-      GOOGLECALENDAR_CREATE_EVENT: () => data({ id: "evt-g" }),
       GOOGLECALENDAR_EVENTS_GET: () =>
         data({
-          id: "evt-g",
+          id: "g-guests",
           summary: "Pickup",
           start: { dateTime: "2026-10-22T15:00:00+08:00" },
           end: { dateTime: "2026-10-22T16:00:00+08:00" },
           attendees: guests,
         }),
-      GOOGLECALENDAR_DELETE_EVENT: () => data({}),
+      GOOGLECALENDAR_PATCH_EVENT: () => data({ id: "g-guests" }),
     });
     await callTool(
       tools,
-      "calendar_add_event",
-      { title: "Pickup", start: "2026-10-22T15:00" },
+      "calendar_move_event",
+      { event_id: "g-guests", start: "2026-10-22T17:00" },
       ctx(apps),
     );
     const id = (await executions()).find((e) => e.summary?.includes("Pickup"))?.id ?? "";
     guests = [{ email: "arjun@example.com" }];
-    const r = await undo(apps, id);
-    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/needs your OK/) });
-    expect(apps.calls.map((c) => c.action)).not.toContain("GOOGLECALENDAR_DELETE_EVENT");
-    // No card was sent from the portal path.
-    const cards = await withUser(db, priya, (tx) =>
+    const patches = () => apps.calls.filter((c) => c.action === "GOOGLECALENDAR_PATCH_EVENT");
+    expect(await undo(apps, id, "refuse")).toEqual({
+      ok: false,
+      error:
+        "Someone else is on that event now, so undoing it needs your OK. Ask Otie in your chat.",
+    });
+    expect(await undo(apps, id)).toMatchObject({ ok: true, data: { needs_approval: true } });
+    const [asked] = await withUser(db, priya, (tx) =>
       tx
         .select()
         .from(schema.approvalRequests)
-        .where(eq(schema.approvalRequests.tool, "calendar_delete_event")),
+        .where(eq(schema.approvalRequests.tool, "calendar_move_event")),
     );
-    expect(cards).toEqual([]);
+    expect(asked).toMatchObject({ capability: "calendar.invite", state: "pending" });
+    expect(patches()).toHaveLength(1); // only the original move
     guests = [];
-    expect(await undo(apps, id)).toMatchObject({ ok: true });
+    expect(await undo(apps, id)).toEqual({ ok: true, data: { undone: true } });
+    expect(patches()).toHaveLength(2);
   });
 
   it("offers undo for 24 hours only, and never for sent mail", async () => {

@@ -43,6 +43,9 @@ export interface ToolhostOptions {
 
 const MAX_BODY_BYTES = 256 * 1024;
 
+const NEEDS_YES =
+  "Undoing this needs your yes first: it's waiting on the Approvals page and in your chat.";
+
 /**
  * Rift's MCP server for boxes (ADR-0016 §1). Stateless HTTP: every request must carry a valid turn
  * token, and the token alone decides whose data a call can touch.
@@ -142,10 +145,14 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     if (!conversationId) return send(false, "Message Otie first, then try again.");
     // Undo is the person's own click: an untainted, interactive call through the policy.
     const ctx = await contextFor(conversationId, false);
+    // An undo that needs a yes (removing an event always does) becomes a card, like any action.
     const r = await undoAction(ctx, action.executionId, (tool, input) =>
-      callTool(opts.tools, tool, input, ctx, { record: false, onAsk: "refuse" }),
+      callTool(opts.tools, tool, input, ctx, { record: false }),
     );
-    return r.ok ? send(true, "Undone.") : send(false, r.error);
+    if (!r.ok) return send(false, r.error);
+    return (r.data as { needs_approval?: boolean }).needs_approval
+      ? send(true, NEEDS_YES, { needsApproval: true })
+      : send(true, "Undone.");
   }
 
   function mcpServer(claims: TurnClaims): Server {

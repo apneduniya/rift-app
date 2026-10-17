@@ -72,8 +72,10 @@ const AE = schema.actionExecutions;
 
 /**
  * Undoes one recorded action: only the person's own, only within 24 hours, only once, and only
- * if it has an inverse call. The call goes through the policy like any other; if it now needs the
- * user's OK (someone was added to the event since), it is refused here, never run.
+ * if it has an inverse call. The call goes through the policy like any other: if it needs the
+ * user's OK (removing an event always does since 2026-10-18; a move does once guests are on it),
+ * `call` makes that an approval card and nothing is undone until they say yes. A caller that
+ * can't make cards refuses instead.
  */
 export async function undoAction(
   ctx: ToolContext,
@@ -104,8 +106,12 @@ export async function undoAction(
   } catch {
     result = fail("The app didn't respond.");
   }
+  // The policy wants the person's yes first (a delete always asks; guests were added since): the
+  // card is in their chat and on the Approvals page, and nothing has been undone yet.
+  const needsYes =
+    result.ok && (result.data as { needs_approval?: unknown } | null)?.needs_approval === true;
   await withUser(ctx.db, userId, async (tx) => {
-    if (!result.ok) {
+    if (!result.ok || needsYes) {
       // Released, so the person can try again.
       await tx.update(AE).set({ undoneAt: null }).where(eq(AE.id, executionId));
       return;
@@ -118,6 +124,7 @@ export async function undoAction(
       data: { execution_id: executionId, tool: claimed.undo.tool },
     });
   });
+  if (needsYes) return ok({ undone: false, needs_approval: true });
   if (result.ok) return ok({ undone: true });
   // Said to the person on the portal, not the model: never the app's raw error.
   return fail(

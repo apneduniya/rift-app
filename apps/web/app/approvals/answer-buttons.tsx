@@ -57,7 +57,8 @@ export function UndoButton({ id, label }: { id: string; label: string }) {
         onClick={() =>
           start(async () => {
             const r = await undoAction(id);
-            setMessage(r.ok ? null : r.message);
+            // "Undone." shows as the row's chip; anything else (a yes needed first) is said here.
+            setMessage(r.ok && r.message === "Undone." ? null : r.message);
           })
         }
       >
