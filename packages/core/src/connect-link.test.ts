@@ -20,4 +20,10 @@ describe("connect links", () => {
     expect(verifyConnectLink(t, `${KEY}-other`, 0)).toBeNull();
     expect(verifyConnectLink("garbage", KEY, 0)).toBeNull();
   });
+
+  it("carries the add-another-account flag only when set", () => {
+    const t = signConnectLink({ ...claims, another: true }, KEY);
+    expect(verifyConnectLink(t, KEY, 0)).toEqual({ ...claims, another: true });
+    expect(verifyConnectLink(signConnectLink(claims, KEY), KEY, 0)).not.toHaveProperty("another");
+  });
 });
