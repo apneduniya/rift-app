@@ -63,3 +63,32 @@ export class OutboundGate {
     return wire(target, renderWhatsApp(message), message);
   }
 }
+
+/** How long an allowed chat stays allowed for presence without asking `canMessage` again. */
+export const PRESENCE_CHECK_TTL_MS = 10 * 60_000;
+
+/**
+ * Reply-first (and, in allowlist mode, the allowlist) for read receipts and "typing…": they are
+ * visible to the other side, so they follow the same rule as messages. Checked once per chat and
+ * remembered for a while (the typing refresh would otherwise ask every few seconds); a refusal is
+ * not remembered. Never goes through the pacer: presence is not a message.
+ */
+export class PresenceGate {
+  private readonly allowedUntil = new BoundedMap<string, number>(1_000);
+
+  constructor(
+    private readonly canMessage: (target: SendTarget) => Promise<SendDecision>,
+    private readonly now: () => number = Date.now,
+    private readonly ttlMs = PRESENCE_CHECK_TTL_MS,
+  ) {}
+
+  async allows(target: SendTarget): Promise<boolean> {
+    const key = target.groupId ?? target.to;
+    const until = this.allowedUntil.get(key);
+    if (until !== undefined && until > this.now()) return true;
+    const decision = await this.canMessage(target);
+    if (decision.allowed) this.allowedUntil.set(key, this.now() + this.ttlMs);
+    else this.allowedUntil.delete(key);
+    return decision.allowed;
+  }
+}

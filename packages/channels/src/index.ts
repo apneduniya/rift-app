@@ -2,7 +2,13 @@ export { type BackoffOptions, backoffDelay, DEFAULT_BACKOFF } from "./backoff.js
 export { DEMO_MENU, DemoBot, type DemoBotChannel, type DemoBotOptions } from "./demo-bot.js";
 export { isSingleEmoji, reactionText, receivedEmoji, SINGLE_EMOJI } from "./emoji.js";
 export { ReplyFirstViolation, WhatsAppNotConnected } from "./errors.js";
-export { OutboundGate, type OutboundGateOptions, type WireSend } from "./outbound.js";
+export {
+  OutboundGate,
+  type OutboundGateOptions,
+  PRESENCE_CHECK_TTL_MS,
+  PresenceGate,
+  type WireSend,
+} from "./outbound.js";
 export { e164ToJid, jidToE164, timeZoneForNumber, toE164 } from "./phone.js";
 export { OutboundPacer, type PacerOptions, withinProactiveCap } from "./rate-limit.js";
 export { parseChoiceReply, renderWhatsApp } from "./render.js";

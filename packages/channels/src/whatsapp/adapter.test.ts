@@ -509,6 +509,28 @@ describe("BaileysAdapter groups and typing", () => {
     expect(sock.sendPresenceUpdate).toHaveBeenLastCalledWith("paused", GROUP);
   });
 
+  it("sends no read receipt or typing where Rift may not message, checking once per chat", async () => {
+    let allowed = false;
+    const canMessage = vi.fn(() =>
+      Promise.resolve<SendDecision>(
+        allowed ? { allowed: true } : { allowed: false, reason: "never_messaged" },
+      ),
+    );
+    const { adapter, sock } = await setup({ canMessage, sendReadReceipts: true });
+    await adapter.typing(TARGET);
+    await adapter.markRead(TARGET, ["X1"]);
+    expect(sock.sendPresenceUpdate).not.toHaveBeenCalled();
+    expect(sock.readMessages).not.toHaveBeenCalled();
+
+    allowed = true;
+    canMessage.mockClear();
+    await adapter.markRead(TARGET, ["X1"]);
+    for (let i = 0; i < 5; i++) await adapter.typing(TARGET);
+    expect(sock.readMessages).toHaveBeenCalledTimes(1);
+    expect(sock.sendPresenceUpdate).toHaveBeenCalledTimes(5);
+    expect(canMessage).toHaveBeenCalledTimes(1); // remembered for the chat, not asked per refresh
+  });
+
   it("marks read only when asked and only with sendReadReceipts, using the cached keys", async () => {
     const off = await setup();
     const quiet = live(ALLOWED);

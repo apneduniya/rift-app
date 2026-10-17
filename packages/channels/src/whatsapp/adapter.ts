@@ -8,7 +8,7 @@ import {
 import { e164ToJid, jidToE164 } from "../phone.js";
 import { BoundedMap } from "../bounded-map.js";
 import { WhatsAppNotConnected } from "../errors.js";
-import { OutboundGate } from "../outbound.js";
+import { OutboundGate, PresenceGate } from "../outbound.js";
 import type { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type {
@@ -111,6 +111,7 @@ export class BaileysAdapter implements ChannelAdapter {
   private onInbound: ((event: InboundEvent) => Promise<void>) | undefined;
   private inbound: Promise<void> = Promise.resolve();
   private readonly gate: OutboundGate;
+  private readonly presenceGate: PresenceGate;
   private readonly media = new BoundedMap<string, WAMessage>(MEDIA_ENTRIES);
   /** Recently handled inbound messages by id, so a reply can quote them (a quote needs the original). */
   private readonly recent = new BoundedMap<string, WAMessage>(RECENT_ENTRIES);
@@ -121,6 +122,7 @@ export class BaileysAdapter implements ChannelAdapter {
     this.logger = opts.logger ?? silentLogger;
     this.makeSocket = opts.makeSocket ?? makeBaileysSocket;
     this.gate = new OutboundGate({ canMessage: opts.canMessage, pacer: opts.pacer });
+    this.presenceGate = new PresenceGate(opts.canMessage);
   }
 
   start(onInbound: (event: InboundEvent) => Promise<void>): Promise<void> {
@@ -219,7 +221,7 @@ export class BaileysAdapter implements ChannelAdapter {
    */
   async typing(target: SendTarget, state: "composing" | "paused" = "composing"): Promise<void> {
     const sock = this.sock;
-    if (!sock || !this.open) return;
+    if (!sock || !this.open || !(await this.mayShowPresence(target))) return;
     await sock.sendPresenceUpdate(state, this.jidOf(target));
   }
 
@@ -231,6 +233,7 @@ export class BaileysAdapter implements ChannelAdapter {
   async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
     const sock = this.sock;
     if (!this.opts.sendReadReceipts || !sock || !this.open) return;
+    if (!(await this.mayShowPresence(target))) return;
     const jid = this.jidOf(target);
     const keys: WAMessageKey[] = [];
     for (const id of messageIds) {
@@ -239,6 +242,13 @@ export class BaileysAdapter implements ChannelAdapter {
       else if (!isJidGroup(jid)) keys.push({ remoteJid: jid, id, fromMe: false });
     }
     if (keys.length > 0) await sock.readMessages(keys);
+  }
+
+  /** Read receipts and "typing…" only where Rift may message (reply-first, allowlist). */
+  private async mayShowPresence(target: SendTarget): Promise<boolean> {
+    if (await this.presenceGate.allows(target)) return true;
+    this.logger.warn({}, "whatsapp: presence skipped, Rift may not message this chat");
+    return false;
   }
 
   private async wireSend(
