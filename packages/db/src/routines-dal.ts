@@ -3,6 +3,12 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "./dal.js";
 import { pages } from "./schema/index.js";
 
+/** People whose daily summary routine doesn't match their settings (ids only, system role). */
+export async function dailySummariesToSync(tx: Tx, limit: number): Promise<string[]> {
+  const r = await tx.execute(sql`select * from app_private.daily_summaries_to_sync(${limit})`);
+  return r.rows.map((row) => row["user_id"] as string);
+}
+
 /** Active routines due by `until`, across users (ids only); each run happens in its user's RLS. */
 export async function dueRoutines(
   tx: Tx,

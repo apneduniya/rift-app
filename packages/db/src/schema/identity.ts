@@ -119,6 +119,15 @@ export const memberColour = app.enum("member_colour", [
 export const chatStyle = app.enum("chat_style", ["direct", "warm", "playful", "study_buddy"]);
 
 /**
+ * How much the daily summary says (Flow A step 9): `full`, or `less` after the person replied
+ * "less" (only what needs them, shorter, and nothing on quiet days).
+ */
+export const summaryLevel = app.enum("summary_level", ["full", "less"]);
+
+/** Local wall-clock "HH:mm", 00:00–23:59. */
+const HHMM = "'^([01][0-9]|2[0-3]):[0-5][0-9]$'";
+
+/**
  * Family members (ADR-0021). A member with `user_id` signs in and has their own chat; a child
  * profile has none and is managed by the parents. A person belongs to at most one family. Rows
  * change only through `app_private` functions, except a member's own colour, style and summary
@@ -141,8 +150,19 @@ export const householdMembers = app
       /** Optional, for children: age in years and/or school level ("P4", "Sec 2", "K2"). */
       age: smallint("age"),
       schoolLevel: text("school_level"),
-      /** The 6pm summary in this person's chat (on by default; sending it comes later). */
+      /** The daily summary in this person's chat (on by default; ADR-0006 as built). */
       dailySummary: boolean("daily_summary").notNull().default(true),
+      /** When it is sent: local "HH:mm" in the person's time zone (6pm by default). */
+      summaryAt: text("summary_at").notNull().default("18:00"),
+      summaryLevel: summaryLevel("summary_level").notNull().default("full"),
+      /**
+       * Quiet hours, local "HH:mm" (both or neither; may wrap past midnight): routine updates are
+       * not run or sent in them.
+       */
+      quietStart: text("quiet_start"),
+      quietEnd: text("quiet_end"),
+      /** Email as a backup channel (stored only; sending by email comes later). */
+      emailBackup: boolean("email_backup").notNull().default(false),
       joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [
@@ -162,6 +182,13 @@ export const householdMembers = app
       check(
         "household_members_profile_named",
         sql`${t.role} <> 'child_profile' or length(btrim(${t.displayName})) between 1 and 40`,
+      ),
+      check("household_members_summary_at", sql.raw(`summary_at ~ ${HHMM}`)),
+      check(
+        "household_members_quiet_hours",
+        sql.raw(
+          `(quiet_start is null) = (quiet_end is null) and (quiet_start is null or (quiet_start ~ ${HHMM} and quiet_end ~ ${HHMM} and quiet_start <> quiet_end))`,
+        ),
       ),
       check("household_members_age", sql`${t.age} is null or ${t.age} between 0 and 30`),
       check(

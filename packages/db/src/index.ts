@@ -92,7 +92,16 @@ export {
   stopSetupReminders,
   suppressEmail,
 } from "./email.js";
-export { createPage, dueRoutines, viewPage } from "./routines-dal.js";
+export { createPage, dailySummariesToSync, dueRoutines, viewPage } from "./routines-dal.js";
+export {
+  DAILY_SUMMARY,
+  type SummaryLevel,
+  type SummarySettings,
+  inQuietHours,
+  isHhMm,
+  mySummarySettings,
+  setSummarySettings,
+} from "./summary.js";
 export { waAuthClear, waAuthDelete, waAuthGet, waAuthSet } from "./wa-auth.js";
 export {
   type BoxPatch,

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
@@ -136,8 +137,10 @@ export const approvalRequests = app
 export const executionStatus = app.enum("execution_status", ["started", "succeeded", "failed"]);
 
 /**
- * One outward action actually performed. The idempotency key (approval id or grant-use id) is
- * unique, so a retried workflow step can never send twice (ADR-0010 §4).
+ * One action actually performed. The idempotency key (approval id, grant-use id, or the turn and
+ * action hash of an automatic own-data write) is unique, so a retried step can never act twice
+ * (ADR-0010 §4). Automatic writes are recorded only for tools that say what they did and how to
+ * undo it, so Home can list them with Undo for 24 hours (ADR-0010 as built, 2026-10-18).
  */
 export const actionExecutions = app
   .table(
@@ -156,13 +159,21 @@ export const actionExecutions = app
       status: executionStatus("status").notNull().default("started"),
       /** Delivery evidence (provider message id), never content. */
       evidence: jsonb("evidence"),
+      /** Ran without a card or grant: an own-data write the policy allows (ADR-0010 §1 "auto"). */
+      auto: boolean("auto").notNull().default(false),
+      /** What was done, one line rendered by code from the arguments (shown on Home). */
+      summary: text("summary"),
+      /** The inverse call `{ tool, input }` that undoes it; null when there is no undo. */
+      undo: jsonb("undo"),
+      undoneAt: timestamp("undone_at", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [
       uniqueIndex("action_executions_idempotency_uq").on(t.idempotencyKey),
+      index("action_executions_user_created_idx").on(t.userId, t.createdAt),
       check(
         "action_executions_authorised",
-        sql`${t.approvalId} is not null or ${t.grantId} is not null`,
+        sql`${t.approvalId} is not null or ${t.grantId} is not null or ${t.auto}`,
       ),
       pgPolicy("action_executions_owner_read", {
         for: "select",
