@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { signConnectLink } from "./connect-link.js";
+import { PORTAL_ACTION_TTL_MS, signPortalAction, verifyPortalAction } from "./portal-action.js";
+
+const KEY = "k".repeat(32);
+const USER = "0190a000-0000-7000-8000-000000000001";
+const ID = "0190a000-0000-7000-8000-000000000002";
+const NOW = 1_800_000_000_000;
+
+describe("portal action tokens", () => {
+  it("round-trips an approval answer and an undo", () => {
+    const t = signPortalAction(USER, { op: "approval", approvalId: ID, answer: "yes" }, KEY, NOW);
+    expect(verifyPortalAction(t, KEY, NOW)).toEqual({
+      op: "approval",
+      approvalId: ID,
+      answer: "yes",
+      userId: USER,
+      exp: NOW + PORTAL_ACTION_TTL_MS,
+    });
+    const u = signPortalAction(USER, { op: "undo", executionId: ID }, KEY, NOW);
+    expect(verifyPortalAction(u, KEY, NOW)?.op).toBe("undo");
+  });
+
+  it("refuses expired, forged, tampered and other-purpose tokens", () => {
+    const t = signPortalAction(USER, { op: "approval", approvalId: ID, answer: "no" }, KEY, NOW);
+    expect(verifyPortalAction(t, KEY, NOW + PORTAL_ACTION_TTL_MS + 1)).toBeNull();
+    expect(verifyPortalAction(t, "x".repeat(32), NOW)).toBeNull();
+    const [body, sig] = t.split(".");
+    const forged = Buffer.from(
+      JSON.stringify({ op: "approval", approvalId: ID, answer: "yes", userId: USER, exp: NOW + 1 }),
+    ).toString("base64url");
+    expect(verifyPortalAction(`${forged}.${sig}`, KEY, NOW)).toBeNull();
+    expect(verifyPortalAction(`${body}`, KEY, NOW)).toBeNull();
+    // A connect link signed with the same key is not a portal action (domain separation).
+    const link = signConnectLink(
+      { userId: USER, app: "gmail", conversationId: ID, exp: NOW + 1000 },
+      KEY,
+    );
+    expect(verifyPortalAction(link, KEY, NOW)).toBeNull();
+  });
+
+  it("refuses a short key", () => {
+    expect(() => signPortalAction(USER, { op: "undo", executionId: ID }, "short", NOW)).toThrow();
+  });
+});

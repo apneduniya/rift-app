@@ -27,6 +27,13 @@ export {
   verifyConnectLink,
 } from "./connect-link.js";
 export {
+  PORTAL_ACTION_TTL_MS,
+  type PortalAction,
+  type PortalActionClaims,
+  signPortalAction,
+  verifyPortalAction,
+} from "./portal-action.js";
+export {
   accountLabel,
   APP_TOOLKIT_VERSIONS,
   APP_TOOLKITS,
