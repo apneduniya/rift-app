@@ -194,7 +194,7 @@ export function FamilyManager({
       {canManage && (
         <section aria-labelledby="add" className="space-y-3">
           <h2 id="add" className="text-[15px] font-medium">
-            Bring in your family
+            Add someone
           </h2>
           {myRole === "admin" && !hasCoAdmin && (
             <InviteForm
