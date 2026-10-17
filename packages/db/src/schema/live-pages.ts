@@ -234,7 +234,19 @@ export const weekHandovers = app
       approvalId: uuid("approval_id").references(() => approvalRequests.id, {
         onDelete: "set null",
       }),
-      /** The event the approval covers removing, captured at the ask (only the asker's own). */
+      /**
+       * "I'll take it": the current owner's "Give it" (or a short yes to the ask), recorded as an
+       * approval answered in chat when the event is on their own calendar. The ask told them it
+       * comes off their calendar, so it covers removing exactly that event (`remove*`, captured
+       * at the answer), once (ADR-0022 as built, Adarsh 2026-10-18).
+       */
+      answerApprovalId: uuid("answer_approval_id").references(() => approvalRequests.id, {
+        onDelete: "set null",
+      }),
+      /**
+       * The event the approval covers removing: the asker's own, captured at the ask, or, for
+       * "I'll take it", the answering owner's own, captured at their yes.
+       */
       removeSourceUserId: uuid("remove_source_user_id").references(() => users.id, {
         onDelete: "cascade",
       }),

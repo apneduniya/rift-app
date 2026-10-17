@@ -540,8 +540,9 @@ export interface Covered {
 }
 
 /**
- * Runs a follow-up the person already said yes to on an earlier card (a handover's removal of
- * their own event once the other person accepts) without a second card, through the policy: the
+ * Runs a follow-up the person already said yes to (a handover's removal of their own event once
+ * the other person accepts: their card or click for an ask they made, or their "Give it" to an
+ * "I'll take it", recorded as an approval answered in chat) without a second card, through the policy: the
  * approval must be theirs, for `approvedTool`, and carried out; the prepared follow-up must be
  * exactly what was covered and reach nobody else; then `decide` gets a once grant derived from
  * the approval for this exact action (`coveredByApproval`). Claimed and recorded before it runs,

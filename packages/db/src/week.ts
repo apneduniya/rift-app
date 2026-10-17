@@ -324,7 +324,12 @@ export interface HandoverSyncInfo {
   askedBy: string | null;
   /** The asker's approval of the ask. */
   approvalId: string | null;
-  /** The event that approval covers removing from the asker's own calendar, as at the ask. */
+  /** "I'll take it": the owner's yes, recorded as their approval when it covers the removal. */
+  answerApprovalId: string | null;
+  /**
+   * The event an approval covers removing: from the asker's own calendar as at the ask, or, for
+   * "I'll take it", from the answering owner's own calendar as at their yes.
+   */
   remove: { userId: string; toolkit: string; account: string; externalId: string } | null;
 }
 
@@ -356,6 +361,7 @@ export async function handoverSyncInfo(
     oldTimeZone: row["old_time_zone"] as string,
     askedBy: (row["asked_by"] as string | null) ?? null,
     approvalId: (row["approval_id"] as string | null) ?? null,
+    answerApprovalId: (row["answer_approval_id"] as string | null) ?? null,
     remove: row["remove_source_user_id"]
       ? {
           userId: row["remove_source_user_id"] as string,

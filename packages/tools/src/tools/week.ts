@@ -153,6 +153,11 @@ interface HandoverArgs {
   ask_name: string;
   /** "I'll take it": the asker asks the current owner for it. */
   take: boolean;
+  /**
+   * "I'll take it" for an event on the owner's own calendar: the ask tells them it moves off
+   * theirs, and their "Give it" covers that removal (ADR-0022 as built, Adarsh 2026-10-18).
+   */
+  moves_off_owner: boolean;
   /** A child profile (no chat) is involved: a parent changes it directly, nobody is messaged. */
   direct: boolean;
   /**
@@ -226,6 +231,7 @@ export const familyWeekAskHandover = riftTool({
           take,
           direct,
           moves_off_mine: !take && !direct && item.mine,
+          moves_off_owner: take && !direct && item.sourceMemberId === owner.id,
           reachable: direct || (await weekMemberReachable(tx, ask.id)),
         },
       };
@@ -261,7 +267,7 @@ export const familyWeekAskHandover = riftTool({
         toMemberId: a.to_member_id,
         outboxId: uuidv7(),
         payload: a.take
-          ? handoverTakeMessage(askerName, a.title, a.when)
+          ? handoverTakeMessage(askerName, a.title, a.when, a.moves_off_owner)
           : handoverAskMessage(askerName, a.owner_name, a.title, a.when),
         // The yes being acted on (a card in chat, or a click on Family Week), if any.
         approvalId: ctx.approvalId ?? null,

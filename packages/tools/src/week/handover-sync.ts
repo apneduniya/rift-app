@@ -17,9 +17,11 @@ import type { TurnClaims } from "../turn-token.js";
  * Writes an accepted handover through to the calendars (ADR-0022): the event is added to the new
  * owner's calendar, then removed from the old one, each through `callTool` as that person in
  * their own private chat, so the action policy decides as it would for a chat turn: adding to
- * your own calendar is done. Removing an event asks its owner on a card, unless the owner is the
- * person who asked for the handover: their yes to the ask covered exactly this removal (one yes,
- * Adarsh 2026-10-18), so it runs as `covered` (see `runCovered`). No model is involved.
+ * your own calendar is done. Removing an event asks its owner on a card, unless the calendar's
+ * owner already said yes to exactly this removal (Adarsh 2026-10-18), so it runs as `covered`
+ * (see `runCovered`): they asked for the handover (their yes to the ask), or someone asked to
+ * take it and they answered "Give it" (their answer, recorded as an approval). No model is
+ * involved.
  */
 export type RunTool = (
   claims: TurnClaims,
@@ -40,12 +42,16 @@ const claimsFor = (userId: string, conversationId: string, turnId: string): Turn
 });
 
 /**
- * The removal the asker's yes covered: only when the asker is the calendar's owner, the approval
- * is recorded on the handover, and the event is still exactly the one captured at the ask.
+ * The removal the calendar owner's own yes covered, if any. Two disjoint cases, each needing the
+ * event to be still exactly the one captured with that yes:
+ * - a give: the asker is the calendar's owner, and their approval of the ask covers it;
+ * - "I'll take it": the owner who answered "Give it" is the calendar's owner (not the asker), and
+ *   their recorded answer (`answerApprovalId`) covers it.
+ * Anyone else's yes (a parent handing over an event on someone else's calendar) covers nothing.
  */
 function coveredRemoval(info: HandoverSyncInfo, handoverId: string): Covered | undefined {
   const r = info.remove;
-  if (!info.approvalId || !r || info.askedBy !== info.sourceUserId) return undefined;
+  if (!r) return undefined;
   if (
     r.userId !== info.sourceUserId ||
     r.toolkit !== info.toolkit ||
@@ -53,9 +59,16 @@ function coveredRemoval(info: HandoverSyncInfo, handoverId: string): Covered | u
     r.externalId !== info.externalId
   )
     return undefined;
+  const byAsker = info.askedBy === info.sourceUserId;
+  const source = byAsker
+    ? info.approvalId && { approvalId: info.approvalId, approvedTool: "family_week_ask_handover" }
+    : info.answerApprovalId && {
+        approvalId: info.answerApprovalId,
+        approvedTool: "family_week_answer_handover",
+      };
+  if (!source) return undefined;
   return {
-    approvalId: info.approvalId,
-    approvedTool: "family_week_ask_handover",
+    ...source,
     key: `handover-remove:${handoverId}`,
     expect: { event_id: info.externalId, account: info.account },
   };

@@ -345,12 +345,33 @@ describe("Family Week (ADR-0022)", () => {
     expect(await answer(kid)).toBe(false);
     expect(await answer(f.maya)).toBe(true);
     expect((await read(f.maya))[0]?.ownerMemberId).toBe(await memberId(kid));
-    // It moves from Maya's calendar to Aarav's: queued for the toolhost, with nothing covered (the
-    // asker's approval can't cover Maya's calendar; her own yes there is a card).
+    // It moves from Maya's calendar to Aarav's: queued for the toolhost. The asker's approval
+    // can't cover Maya's calendar, but her own yes ("Give it") does: recorded as her approval
+    // answered in chat, with the event as it was at her answer (Adarsh, 2026-10-18).
     expect(await withSystem(db, (tx) => dueHandoverSyncs(tx, 10))).toContain(handoverId);
     await withSystem(db, (tx) => beginHandoverSync(tx, handoverId));
     const info = await withSystem(db, (tx) => handoverSyncInfo(tx, handoverId));
-    expect(info).toMatchObject({ newUserId: kid, sourceUserId: f.maya, remove: null });
+    expect(info).toMatchObject({
+      newUserId: kid,
+      sourceUserId: f.maya,
+      approvalId: null,
+      answerApprovalId: expect.any(String),
+      remove: { userId: f.maya, toolkit: "googlecalendar", account: f.mayaMail, externalId: "m1" },
+    });
+    expect(
+      await query(
+        "select user_id, tool, capability, state, decided_via from app.approval_requests where id = $1",
+        [info?.answerApprovalId],
+      ),
+    ).toEqual([
+      {
+        user_id: f.maya,
+        tool: "family_week_answer_handover",
+        capability: "calendar.delete_own",
+        state: "executed",
+        decided_via: "chat",
+      },
+    ]);
   });
 
   it("gives an ask's title only while the account is shared", async () => {

@@ -823,5 +823,81 @@ describe("Family Week handovers (ADR-0022)", () => {
     });
     const [back] = await withUser(db, priya, (tx) => weekItems(tx, ...window));
     expect(back?.ownerMemberId).toBe(priyaMember);
+    // It's on Priya's calendar, not Dev's: his "Give it" recorded no approval for removing it.
+    const devAnswers = () =>
+      withUser(db, dev, (tx) =>
+        tx
+          .select({
+            state: schema.approvalRequests.state,
+            decidedVia: schema.approvalRequests.decidedVia,
+            capability: schema.approvalRequests.capability,
+            preview: schema.approvalRequests.preview,
+          })
+          .from(schema.approvalRequests)
+          .where(eq(schema.approvalRequests.tool, "family_week_answer_handover")),
+      );
+    expect(await devAnswers()).toEqual([]);
+
+    // "I'll take it" for an event on Dev's own calendar: the ask says it comes off his calendar,
+    // and his answer (a short "yes" right after it counts like "Give it") is recorded as his
+    // approval for removing exactly that event, answered in chat.
+    await seed(adminUrl, [
+      [
+        `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+         values ($1, $2, 'composio', 'ca_week_dev', 'dev.week@example.com', 'googlecalendar', 'ca_week_dev', 'family_items', '{}')`,
+        [uuidv7(), dev],
+      ],
+    ]);
+    await withUser(db, dev, (tx) =>
+      storeWeekAccount(tx, {
+        toolkit: "googlecalendar",
+        account: "dev.week@example.com",
+        from: window[0],
+        to: window[1],
+        ok: true,
+        events: [
+          {
+            id: "dev-practice",
+            title: "Football practice",
+            location: null,
+            startsAt: start,
+            endsAt: new Date(start.getTime() + 3_600_000),
+            allDay: false,
+          },
+        ],
+      }),
+    );
+    const practice = (await withUser(db, priya, (tx) => weekItems(tx, ...window))).find(
+      (i) => i.title === "Football practice",
+    );
+    expect(practice).toMatchObject({ ownerMemberId: devMember, sourceMemberId: devMember });
+    expect(
+      await withUser(db, priya, (tx) =>
+        askWeekHandover(tx, {
+          id: uuidv7(),
+          itemId: practice?.id ?? "",
+          toMemberId: priyaMember,
+          outboxId: uuidv7(),
+          payload: handoverTakeMessage("Priya", "Football practice", "Thu, 4pm", true),
+        }),
+      ),
+    ).toBe("asked");
+    await gateway.drainOutbox();
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: DEV },
+      message: { text: expect.stringContaining("it moves from your calendar to theirs") },
+    });
+    await gateway.onInbound(event(DEV, "hand-6", "yes"));
+    expect(adapter.sent.at(-1)?.message.text).toMatch(/^Done\. “Football practice” is Priya's now/);
+    expect(await devAnswers()).toEqual([
+      {
+        state: "executed",
+        decidedVia: "chat",
+        capability: "calendar.delete_own",
+        preview: expect.objectContaining({
+          card: "🔁 Give “Football practice” to Priya? It moves to their calendar and comes off yours.",
+        }),
+      },
+    ]);
   });
 });

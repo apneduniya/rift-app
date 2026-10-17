@@ -19,6 +19,7 @@ const handover = {
   take: false,
   direct: false,
   moves_off_mine: true,
+  moves_off_owner: false,
   reachable: true,
 };
 

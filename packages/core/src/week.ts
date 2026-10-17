@@ -163,9 +163,14 @@ export function handoverAskMessage(asker: string, owner: string, title: string, 
 /** "I'll take it": the ask in the current owner's chat. Its text marks a short "yes" as for it. */
 export const HANDOVER_TAKE_ASK = "Can they have it?";
 
-export function handoverTakeMessage(asker: string, title: string, when: string) {
+/**
+ * "I'll take it". `offYours`: the event is on the owner's own calendar, so the ask says it moves
+ * off it: their yes ("Give it") is then their consent for that removal too (ADR-0022 as built).
+ */
+export function handoverTakeMessage(asker: string, title: string, when: string, offYours = false) {
+  const move = offYours ? " If you say yes, it moves from your calendar to theirs." : "";
   return {
-    text: `${asker} would like to take “${title}”, ${when}, from you. ${HANDOVER_TAKE_ASK}`,
+    text: `${asker} would like to take “${title}”, ${when}, from you.${move} ${HANDOVER_TAKE_ASK}`,
     choices: [
       { id: "give", label: "Give it" },
       { id: "keep", label: "Keep it" },

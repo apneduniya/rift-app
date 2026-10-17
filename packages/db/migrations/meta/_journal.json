@@ -372,6 +372,20 @@
       "when": 1792268291930,
       "tag": "0052_week_handover_binding_security",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1792270421048,
+      "tag": "0053_week_give_it_covers",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1792270421760,
+      "tag": "0054_week_give_it_covers_security",
+      "breakpoints": true
     }
   ]
 }

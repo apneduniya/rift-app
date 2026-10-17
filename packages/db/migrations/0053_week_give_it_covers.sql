@@ -1,0 +1,2 @@
+ALTER TABLE "app"."week_handovers" ADD COLUMN "answer_approval_id" uuid;--> statement-breakpoint
+ALTER TABLE "app"."week_handovers" ADD CONSTRAINT "week_handovers_answer_approval_id_approval_requests_id_fk" FOREIGN KEY ("answer_approval_id") REFERENCES "app"."approval_requests"("id") ON DELETE set null ON UPDATE no action;
