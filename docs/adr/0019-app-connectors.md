@@ -89,6 +89,7 @@ Locked on 16 Oct (MVP scope, Part 5 decision 4): Google and Microsoft from day o
   - One account is an address; it has one `connected_accounts` row per toolkit (Gmail and Google Calendar; Outlook and Teams).
   - The existing `email` column is the account's **label**. It is filled once from the app's own read-only profile action and never silently replaced. Microsoft profiles are asked only for `mail` and `userPrincipalName`, because they otherwise return birthday, phone and street address.
   - Until the address is known, the label is a stand-in such as "Outlook account 1a2b".
+  - The toolhost fills a missing label when it lists accounts. The portal also runs the same read-only profile action when a connection is made, so the confirmation and the Connections page show the address. This is a narrow exception to decision 3 (only the toolhost runs actions): only the address is read from the result, and nothing is logged.
   - The model sees labels only, from `app_accounts` or any read result. Tools take an optional `account`; the toolhost maps label to Composio connection, newest first. Composio ids and tokens never reach the model.
   - **Reads** cover every account and name each item's `account`. One failing account doesn't fail the read; it is listed under `not_read`.
   - **Writes** use the named account, or the only one. With several and none named, the tool asks the model to pick the account the item came from, or to ask the user.
@@ -121,6 +122,7 @@ Locked on 16 Oct (MVP scope, Part 5 decision 4): Google and Microsoft from day o
     - the answer is the verified user's own words, not a reaction, a forward or an edit;
     - it is an explicit yes: "yes", "1", "go ahead", "send it"… ("ok" and 👍 are not);
     - the card is the newest open card in that chat, and wasn't sent this same turn;
+    - the card is the last thing Rift asked in the chat. Reactions, and plain words sent in the card's own turn, don't count. If Rift asked anything since (say, a numbered "which day?"), a "1" or "yes" may be about that, so `approval_answer` shows the card again and waits;
     - the action, prepared again, still has the card's hash (if the event's guests changed, a fresh card is needed).
   - Then the policy runs again with a once-grant for that hash: `settle_approval`, then an `action_executions` row keyed `approval:<id>` before calling the app, the call itself, then the evidence (the provider's id only) and `finish_approval`. A second yes or a retry can't act twice. "No" declines the card.
   - Cards live 24 h (§2 "once"). Never in groups or routine runs: those keep the old "needs the user's OK" message, and routine drafts stay a follow-up.

@@ -85,7 +85,7 @@ Your answer only counts if it comes from **your** number (or your signed-in port
 
 - Only your own reply in words in a later message: "yes", "1", "go ahead", "send it".
 - "OK", 👍 and forwards don't count.
-- A bare yes answers only the newest card in the chat.
+- A bare yes answers only the newest card in the chat, and only if Rift hasn't asked anything else since. Otherwise Rift shows the card again.
 - If what the card showed has changed (say, someone was added to the event), you get a new card.
 
 Not built yet:

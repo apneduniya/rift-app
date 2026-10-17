@@ -334,6 +334,47 @@ describe("mail writes", () => {
     expect(apps.calls.map((c) => c.args["subject"])).toEqual(["Newer"]);
   });
 
+  it("doesn't take a '1' meant for a later question as a yes to the card", async () => {
+    const apps = fakeApps(GOOGLE, { GMAIL_SEND_EMAIL: () => data({ id: "s" }) });
+    const first = ctx(apps);
+    const id = approvalId(
+      await callTool(tools, "mail_send", { ...mail, subject: "Ambiguous" }, first),
+    );
+    // Plain words in the card's own turn don't get in the way.
+    await callTool(tools, "send_to_user", { text: "Here's the email for you to check." }, first);
+    expect(
+      await callTool(
+        tools,
+        "approval_answer",
+        { approval_id: id, answer: "yes" },
+        ctx(apps, [said("ok")]),
+      ),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("clear yes") });
+    // A later turn: Rift asks something else with numbered choices.
+    await callTool(
+      tools,
+      "send_to_user",
+      { text: "Which day for swim?", choices: ["Sat", "Sun"] },
+      ctx(apps, [said("also, swim this weekend?")]),
+    );
+    const one = ctx(apps, [said("1")]);
+    expect(
+      await callTool(tools, "approval_answer", { approval_id: id, answer: "yes" }, one),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("sent to them again") });
+    expect(apps.calls).toEqual([]);
+    expect(await outbox(`approval:${id}:${one.claims.turnId}`)).toHaveLength(1);
+    // Now the card is the last thing asked: a yes in the next message counts.
+    expect(
+      await callTool(
+        tools,
+        "approval_answer",
+        { approval_id: id, answer: "yes" },
+        ctx(apps, [said("yes")]),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(apps.calls).toHaveLength(1);
+  });
+
   it("needs a fresh card when what the card showed has changed", async () => {
     let guests = [{ email: "arjun@example.com" }];
     const apps = fakeApps(GOOGLE, {

@@ -84,7 +84,12 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
         ),
       )
       .limit(1);
-    if (open) return open.id;
+    if (open) {
+      // Rift has said something since: show the same card again, so a yes is about it.
+      if (!(await cardIsLatest(tx, conversationId, open.id, turnId)))
+        await queueCard(tx, ctx, `approval:${open.id}:${turnId}`, req.card);
+      return open.id;
+    }
     const created = uuidv7();
     const preview: Preview = { card: req.card, input: req.input, conversationId };
     await tx.insert(schema.approvalRequests).values({
@@ -97,22 +102,7 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
       turnId,
       expiresAt: new Date(ctx.now.getTime() + APPROVAL_TTL_MS),
     });
-    await tx
-      .insert(schema.outboxMessages)
-      .values({
-        id: uuidv7(),
-        userId,
-        conversationId,
-        idempotencyKey: `approval:${created}`,
-        payload: {
-          text: `${req.card}\n\nShall I go ahead? Reply *yes* or *no*.`,
-          choices: [
-            { id: "1", label: "Yes" },
-            { id: "2", label: "No" },
-          ],
-        },
-      })
-      .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+    await queueCard(tx, ctx, `approval:${created}`, req.card);
     return created;
   });
   return ok({
@@ -121,6 +111,70 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
     card_sent: true,
     next: "The user now has a card with exactly what will happen and Yes/No. Don't repeat it or do it another way. When they answer in a later message, call approval_answer with this approval_id.",
   });
+}
+
+async function queueCard(tx: Tx, ctx: ToolContext, key: string, card: string): Promise<void> {
+  await tx
+    .insert(schema.outboxMessages)
+    .values({
+      id: uuidv7(),
+      userId: ctx.claims.userId,
+      conversationId: ctx.claims.conversationId,
+      idempotencyKey: key,
+      payload: {
+        text: `${card}\n\nShall I go ahead? Reply *yes* or *no*.`,
+        choices: [
+          { id: "1", label: "Yes" },
+          { id: "2", label: "No" },
+        ],
+      },
+    })
+    .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+}
+
+/**
+ * Whether the card (its latest showing) is the last thing Rift asked in this chat before this
+ * turn, so a bare "yes" or "1" can only be about it, not a later question. Not counted:
+ * reactions, this turn's own messages, and plain words sent in the same turn as the card (like
+ * "I've sent you the details") — but a numbered question in that turn does count.
+ */
+async function cardIsLatest(
+  tx: Tx,
+  conversationId: string,
+  approvalId: string,
+  turnId: string,
+): Promise<boolean> {
+  const o = schema.outboxMessages;
+  const card = `approval:${approvalId}`;
+  const [shown] = await tx
+    .select({ key: o.idempotencyKey, at: o.createdAt })
+    .from(o)
+    .where(
+      and(
+        eq(o.conversationId, conversationId),
+        sql`(${o.idempotencyKey} = ${card} or ${o.idempotencyKey} like ${`${card}:%`})`,
+      ),
+    )
+    .orderBy(desc(o.createdAt))
+    .limit(1);
+  if (!shown) return false;
+  const [request] = await tx
+    .select({ turnId: schema.approvalRequests.turnId })
+    .from(schema.approvalRequests)
+    .where(eq(schema.approvalRequests.id, approvalId));
+  const shownIn = shown.key === card ? request?.turnId : shown.key.slice(card.length + 1);
+  const r = await tx.execute(sql`
+    select exists (
+      select 1 from ${o}
+      where ${o.conversationId} = ${conversationId}
+        and ${o.createdAt} > ${shown.at}
+        and ${o.idempotencyKey} <> ${card}
+        and ${o.idempotencyKey} not like ${`${card}:%`}
+        and ${o.idempotencyKey} not like ${`${turnId}:%`}
+        and ${o.payload}->'reaction' is null
+        and not (${o.idempotencyKey} like ${`${shownIn ?? "-"}:%`} and ${o.payload}->'choices' is null)
+    ) as later`);
+  return r.rows[0]?.["later"] === false;
 }
 
 type Row = typeof schema.approvalRequests.$inferSelect;
@@ -194,11 +248,31 @@ export async function answerApproval(
     return fail(
       'That isn\'t a clear yes. Ask them to reply "yes" to go ahead (a 👍 or "ok" doesn\'t count for this).',
     );
-  const newest = await withUser(ctx.db, userId, (tx) => newestOpen(tx, conversationId, ctx.now));
+  const { newest, latest, shownNow } = await withUser(ctx.db, userId, async (tx) => ({
+    newest: await newestOpen(tx, conversationId, ctx.now),
+    latest: await cardIsLatest(tx, conversationId, approvalId, turnId),
+    shownNow:
+      (
+        await tx
+          .select({ id: schema.outboxMessages.id })
+          .from(schema.outboxMessages)
+          .where(eq(schema.outboxMessages.idempotencyKey, `approval:${approvalId}:${turnId}`))
+      ).length > 0,
+  }));
   if (newest !== approvalId)
     return fail(
       "A newer card is waiting in this chat, so a bare yes answers that one. Ask which they meant.",
     );
+  if (shownNow)
+    return fail("The card was only just shown again. Wait for their reply in a new message.");
+  if (!latest) {
+    await withUser(ctx.db, userId, (tx) =>
+      queueCard(tx, ctx, `approval:${approvalId}:${turnId}`, preview.card),
+    );
+    return fail(
+      "You've said other things since the card, so their reply may be about something else. The card was sent to them again: don't add anything, wait for their answer to it.",
+    );
+  }
 
   const tool = ctx.tools?.get(card.tool);
   if (!tool) return fail("That action isn't available any more.");
