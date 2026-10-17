@@ -1,6 +1,7 @@
 import { createDatabase } from "@rift/db";
 import { v1Tools } from "@rift/tools";
 import { ComposioApps } from "./composio.js";
+import { DevFakeApps } from "./dev-apps.js";
 import { createToolhost } from "./server.js";
 
 function required(name: string): string {
@@ -10,6 +11,9 @@ function required(name: string): string {
 }
 
 const { db } = createDatabase(required("DATABASE_URL"));
+// Development only: actions on the portal's fake-connected accounts succeed without sending.
+const devFakeApps =
+  process.env["TOOLHOST_DEV_FAKE_APPS"] === "1" && process.env["RIFT_ENV"] !== "production";
 const port = Number(process.env["PORT"] ?? 4700);
 createToolhost({
   db,
@@ -29,7 +33,9 @@ createToolhost({
     : {}),
   ...(process.env["COMPOSIO_API_KEY"]
     ? { apps: ComposioApps.withKey(process.env["COMPOSIO_API_KEY"], db) }
-    : {}),
+    : devFakeApps
+      ? { apps: new DevFakeApps(db) }
+      : {}),
 }).listen(port, () => {
   process.stdout.write(`toolhost listening on :${port}\n`);
 });

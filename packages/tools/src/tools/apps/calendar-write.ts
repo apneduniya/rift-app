@@ -136,7 +136,7 @@ export const calendarAddEvent = riftTool({
     `📅 Add “${a.title}” on ${describeTime(a)} to ${a.account}'s calendar and invite ${a.others.join(", ")}?`,
   record: {
     summary: (a) =>
-      `Added “${a.title}” on ${describeTime(a)} to ${a.account}${a.others.length > 0 ? `, invited ${a.others.join(", ")}` : ""}`,
+      `Added “${a.title}” to ${a.account}: ${describeTime(a)}${a.others.length > 0 ? `, invited ${a.others.join(", ")}` : ""}`,
     // Undo removes it again, only for an event on the person's own calendar with nobody else on it.
     undo: (a, data) => {
       const id = (data as { id?: unknown } | null)?.id;
