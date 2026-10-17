@@ -2,6 +2,12 @@ import { uuidv7 } from "@rift/core";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
+import {
+  appAccounts,
+  deleteAppAccounts,
+  setAccountEmail,
+  setAccountSharing,
+} from "./app-accounts.js";
 import { withUser } from "./dal.js";
 import { aiPlans, connectedAccounts } from "./schema/index.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
@@ -113,6 +119,53 @@ describe("apps connected through Composio (ADR-0019)", () => {
         ),
       ),
     ).toMatch(/connected_accounts_composio_shape/);
+  });
+});
+
+describe("several accounts, labels and sharing (ADR-0019 as built)", () => {
+  it("label a connection once, default to busy/free and share the choice across an address", async () => {
+    const mail = composio(ravi, { toolkit: "gmail" });
+    const cal = composio(ravi, { toolkit: "googlecalendar" });
+    await withUser(db, ravi, (tx) => tx.insert(connectedAccounts).values([mail, cal]));
+    await withUser(db, ravi, (tx) => setAccountEmail(tx, mail.id, " Ravi@Example.com "));
+    // A label is only filled once, never silently replaced.
+    await withUser(db, ravi, (tx) => setAccountEmail(tx, mail.id, "other@example.com"));
+    expect(
+      await withUser(db, ravi, (tx) => setAccountSharing(tx, "ravi@example.com", "family_items")),
+    ).toBe(1);
+    await withUser(db, ravi, (tx) => setAccountEmail(tx, cal.id, "ravi@example.com"));
+    const rows = await withUser(db, ravi, (tx) => appAccounts(tx, ["gmail", "googlecalendar"]));
+    expect(rows.map((r) => [r.toolkit, r.email, r.sharing])).toEqual([
+      ["gmail", "ravi@example.com", "family_items"],
+      ["googlecalendar", "ravi@example.com", "family_items"],
+    ]);
+  });
+
+  it("keep labels, sharing and removal to the owner", async () => {
+    const row = composio(priya, { toolkit: "outlook", email: "priya@example.com" });
+    await withUser(db, priya, (tx) => tx.insert(connectedAccounts).values(row));
+    const [fresh] = await withUser(db, priya, (tx) =>
+      tx.select().from(connectedAccounts).where(eq(connectedAccounts.id, row.id)),
+    );
+    expect(fresh?.sharing).toBe("busy_free");
+    expect(
+      await withUser(db, arjun, (tx) => setAccountSharing(tx, "priya@example.com", "family_items")),
+    ).toBe(0);
+    expect(await withUser(db, arjun, (tx) => deleteAppAccounts(tx, [row.id]))).toBe(0);
+    expect(await withUser(db, arjun, (tx) => appAccounts(tx))).toEqual([]);
+    expect(await withUser(db, priya, (tx) => deleteAppAccounts(tx, [row.id]))).toBe(1);
+  });
+
+  it("refuse an unknown sharing choice", async () => {
+    expect(
+      await pgErrorOf(
+        withUser(db, priya, (tx) =>
+          tx
+            .insert(connectedAccounts)
+            .values(composio(priya, { sharing: "everything" as "busy_free" })),
+        ),
+      ),
+    ).toMatch(/account_sharing|invalid input value/);
   });
 });
 

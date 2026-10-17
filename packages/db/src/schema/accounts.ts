@@ -15,6 +15,11 @@ import { households, users } from "./identity.js";
 export const accountProvider = app.enum("account_provider", ["google", "composio"]);
 export const accountLabel = app.enum("account_label", ["personal", "work", "other"]);
 export const accountStatus = app.enum("account_status", ["ok", "needs_reauth", "revoked"]);
+/**
+ * What the family sees from an account (per account, chosen by its owner): items relevant to the
+ * family, or only when the person is busy or free. Defaults to the more private choice.
+ */
+export const accountSharing = app.enum("account_sharing", ["family_items", "busy_free"]);
 
 /**
  * A connected app account. `google`: Rift's own Google OAuth (ADR-0009); the refresh token is
@@ -32,13 +37,17 @@ export const connectedAccounts = app
         .references(() => users.id, { onDelete: "cascade" }),
       provider: accountProvider("provider").notNull(),
       providerAccountId: text("provider_account_id").notNull(),
-      /** The account's address where known (Google); Composio rows may not have one. */
+      /**
+       * The account's address: the label the person and the agent use to tell accounts apart
+       * ("priya@example.com"). Composio rows get it from the app's own profile; null until known.
+       */
       email: text("email"),
       /** Composio toolkit slug, e.g. "googlecalendar", "gmail", "outlook" (composio rows). */
       toolkit: text("toolkit"),
       /** Composio's connected account id (composio rows). */
       externalAccountId: text("external_account_id"),
       label: accountLabel("label").notNull().default("personal"),
+      sharing: accountSharing("sharing").notNull().default("busy_free"),
       scopes: text("scopes").array().notNull(),
       refreshTokenEnvelope: text("refresh_token_envelope"),
       status: accountStatus("status").notNull().default("ok"),

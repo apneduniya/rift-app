@@ -1,0 +1,2 @@
+CREATE TYPE "app"."account_sharing" AS ENUM('family_items', 'busy_free');--> statement-breakpoint
+ALTER TABLE "app"."connected_accounts" ADD COLUMN "sharing" "app"."account_sharing" DEFAULT 'busy_free' NOT NULL;
