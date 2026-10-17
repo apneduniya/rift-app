@@ -6,18 +6,19 @@ no I/O, no database, no clock (the caller passes `now`). The toolhost calls it; 
 
 ## API
 
-| Export                                                                          | Purpose                                                                                                                                          |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CAPABILITIES`, `capabilitySpec()`, `isNever()`, `grantKindAllowed()`           | §0 vocabulary (v1) with effect, §1 default, allowed grant kinds, scope target, draftable                                                         |
-| `renderMatrixMarkdown()`                                                        | Generates the §1 matrix from the vocabulary (snapshot-tested)                                                                                    |
-| `defineTool()`, `PolicyDescriptorSchema`                                        | Refuses any tool without a valid descriptor (rule 1)                                                                                             |
-| `unmappedThirdPartyDescriptor()`                                                | `apps.write` · outward · ask each · no grants · untrusted output                                                                                 |
-| `tightenWithVendorHints()`                                                      | MCP/Composio hints; can only make a descriptor stricter                                                                                          |
-| `GrantSchema`, `findMatchingGrant()`, `grantMismatch()`, `defaultGrantExpiry()` | §2 grants, keyed on capability + scope, never tool names                                                                                         |
-| `decide(descriptor, args, context)`                                             | `{ outcome: auto \| auto_notify \| ask \| draft \| deny, reason, grantId?, offer, needsOk, unattended, draftable, reviewRequired, notifyOwner }` |
-| `applyAutoReview(decision, "ok" \| "flag")`                                     | §4 auto-review; can only downgrade                                                                                                               |
-| `learningOffer()`                                                               | §5 "Always OK?" offer after 3 unedited approvals in 30 days                                                                                      |
-| `actAccess()`, `dataAccess()`                                                   | §5a people tiers                                                                                                                                 |
+| Export                                                                          | Purpose                                                                                                                                                     |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CAPABILITIES`, `capabilitySpec()`, `isNever()`, `grantKindAllowed()`           | §0 vocabulary (v1) with effect, §1 default, allowed grant kinds, scope target, draftable                                                                    |
+| `renderMatrixMarkdown()`                                                        | Generates the §1 matrix from the vocabulary (snapshot-tested)                                                                                               |
+| `defineTool()`, `PolicyDescriptorSchema`                                        | Refuses any tool without a valid descriptor (rule 1)                                                                                                        |
+| `unmappedThirdPartyDescriptor()`                                                | `apps.write` · outward · ask each · no grants · untrusted output                                                                                            |
+| `tightenWithVendorHints()`                                                      | MCP/Composio hints; can only make a descriptor stricter                                                                                                     |
+| `GrantSchema`, `findMatchingGrant()`, `grantMismatch()`, `defaultGrantExpiry()` | §2 grants, keyed on capability + scope, never tool names                                                                                                    |
+| `coveredByApproval()`                                                           | "Covered by approval X" (as built 2026-10-18): a once grant derived from an approval for one follow-up's exact hash and account, decided by "approved once" |
+| `decide(descriptor, args, context)`                                             | `{ outcome: auto \| auto_notify \| ask \| draft \| deny, reason, grantId?, offer, needsOk, unattended, draftable, reviewRequired, notifyOwner }`            |
+| `applyAutoReview(decision, "ok" \| "flag")`                                     | §4 auto-review; can only downgrade                                                                                                                          |
+| `learningOffer()`                                                               | §5 "Always OK?" offer after 3 unedited approvals in 30 days                                                                                                 |
+| `actAccess()`, `dataAccess()`                                                   | §5a people tiers                                                                                                                                            |
 
 `decide` runs named rules in order (`RULES` in `decide.ts`), and the first verdict wins:
 

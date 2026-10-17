@@ -141,6 +141,8 @@ Locked on 16 Oct (MVP scope, Part 5 decision 4): Google and Microsoft from day o
   - Outlook: `OUTLOOK_GET_CALENDAR_VIEW`, `_GET_EVENT`, `_CALENDAR_CREATE_EVENT`, `_UPDATE_CALENDAR_EVENT`, `_DELETE_CALENDAR_EVENT`, `_LIST_MESSAGES`, `_CREATE_DRAFT`, `_SEND_EMAIL`, `_GET_PROFILE`.
   - Teams: `MICROSOFT_TEAMS_CHATS_GET_ALL_CHATS`, `_GET_CHAT`, `_TEAMS_POST_CHAT_MESSAGE`, `_GET_MY_PROFILE`.
 
+  Checked the same way on 2026-10-18 for owner colours (ADR-0022): `GOOGLECALENDAR_COLORS_GET` (no arguments; `event` palette), `GOOGLECALENDAR_PATCH_EVENT` with `color_id` and `send_updates`; `OUTLOOK_GET_MASTER_CATEGORIES`, `OUTLOOK_CREATE_MASTER_CATEGORY` (`display_name`, `color` preset0–24), `OUTLOOK_UPDATE_MASTER_CATEGORY` (`category_id`, `color`), `OUTLOOK_GET_EVENT` and `OUTLOOK_UPDATE_CALENDAR_EVENT` with `categories` (replaces the list). Not run live.
+
   Read-only live runs passed for the Google profile and event reads. No Microsoft account was connected to the dev key, so the Outlook and Teams actions are schema-checked only.
 - **Connections page data** (`apps/web/lib/connections.ts`; no UI in this change):
   - accounts by address, with apps, worst status and sharing;

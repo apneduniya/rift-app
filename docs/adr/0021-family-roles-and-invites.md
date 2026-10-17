@@ -39,6 +39,7 @@ Option A.
      - the study buddy style is for children only.
    - Members of a family can read its rows (RLS).
    - A member may update only their own `colour`, `style` and `daily_summary` (column grants plus an RLS policy).
+   - As built 2026-10-18 (migration 0050): the daily summary is on by default for the admin and co-admin and off for children and child profiles (a trigger on insert and when a row becomes a child's; a child can turn it on in Settings). Existing children were switched off once; an earlier explicit "on" couldn't be told apart from the old default.
    - Everything else changes through functions:
      - `save_child_profile` and `remove_household_member`: admin or co-admin; nobody removes themself or the admin; the co-admin is the admin's to remove;
      - `set_household_name`;

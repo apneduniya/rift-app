@@ -38,21 +38,22 @@ Option A.
 
 1. **Routes.** Live pages have fixed segments on the portal. They are signed in, with the portal's own CSP and headers, plus `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`. The page title names no one, because chat apps build link previews. Token pages keep `/p/<token>`, their own stricter headers and no session. A static segment wins over the dynamic one, and a token is 32–64 random characters, so the two can't collide. The proxy matches exactly `/p/week`, never `/p/:path*`.
 2. **Access.**
-   - Signed out: sign-in, then back to the page. The return target is an allowlisted name (`?next=week`), sealed in the OAuth state cookie, so it can't become an open redirect.
+   - Signed out: sign-in, then back to the page. The return target is an allowlisted name (`?next=week`), sealed in the OAuth state cookie (Google, Microsoft) or carried as a form field and checked again (email code, 2026-10-18), so it can't become an open redirect.
    - Signed in: `/p/week` is always the viewer's own family's week. One family per person (ADR-0021), so a forwarded link can't show anyone else's.
    - Someone in no family sees "This page is private to its family."
-   - Every read runs `app_private.week_items`, which checks the caller's membership. It returns only items on the calendars of people still in that family. It shows a title or place only while the account's current `sharing` is `family_items`; anything else comes back as `busy`. It shows an account's address only to its owner.
-3. **Data model** (migrations 0046–0047). All tables are system-only: RLS forced, no policies, no grants.
+   - Every read runs `app_private.week_items`, which checks the caller's membership. It returns only items on the calendars of people still in that family. It shows a title or place only while the account's current `sharing` is `family_items`, or to the account's own owner (like Google or Outlook, 2026-10-18); anything else comes back as `busy`. Each item says whether it is `shared` with the family. It shows an account's address only to its owner.
+3. **Data model** (migrations 0046–0047; 0050–0052 as built 2026-10-18). All tables are system-only: RLS forced, no policies, no grants.
    - `live_pages (household_id, kind)`: `revision` (bumped on every visible change), `refreshed_at`, `refresh_requested_at`, `refresh_claimed_at`. `kind` is `week` for now; the School and Trip pages add kinds.
    - `week_sources`: one row per member account, with `last_ok_at` and `last_error_at`. A source whose last read failed is stale, and its items are the last snapshot.
    - `week_items`: a normalised event with `starts_at`, `ends_at`, `all_day`, and its source (user, toolkit, account label, event id).
      - **Owner:** `owner_member_id`, null meaning the account owner. Also `previous_owner_member_id` and `owner_changed_at`, which drive "was Maya's" for 24 hours.
      - **Otie's mark:** `otie_source` ("Maya's voice note").
      - **Timing:** `first_seen_at`, `changed_at` (title, place, time, owner, or removal), `seen_at` (per-item freshness) and `removed_at`.
-     - A busy/free account's events are stored without title or place.
+     - A busy/free account's titles and places are stored (since 2026-10-18, so its owner sees them) and returned to nobody else; a title change there doesn't move `changed_at`.
+     - **Calendar colour:** `calendar_colour` and `calendar_colour_note`, the owner colour last written to the event (or skipped, and why).
    - `week_views`: when each member last opened the page, for the strip. Views within 10 minutes of each other keep the earlier comparison.
    - `week_otie_events`: events `calendar_add_event` created, with source and owner.
-   - `week_handovers` and `week_suppressed`.
+   - `week_handovers` (with whose yes it waits for, `answer_member_id`, and the asker's `approval_id` with the event it covers removing: `remove_source_user_id`, `remove_toolkit`, `remove_account`, `remove_external_id`) and `week_suppressed`.
 4. **Refresh.** The worker's `week-sweep` (DBOS, every minute) claims families due a refresh and accepted handovers due a calendar move.
    - A family is due when someone asked (the page's Refresh, or a page or model read older than 15 minutes), or every 15 minutes while anyone in it has messaged Otie or opened the page in the last 24 hours.
    - Each job goes to the toolhost's `POST /jobs` with a short-lived service token (HS256, audience `rift-toolhost-jobs`). A turn token is refused there, and a service token can't call MCP.
@@ -64,16 +65,17 @@ Option A.
    - A **pickup gap** is a clash where one of the items is a pickup or drop-off (by title), or a pickup owned by a child.
    - "Free" means a parent with nothing overlapping.
 6. **Handover.**
-   - `family_week_ask_handover` uses `whatsapp.send` with the member as recipient, so the asker approves on a card.
+   - `family_week_ask_handover` uses `whatsapp.send` with the member asked as recipient, so the asker approves on a card. With the asker's own name it is "I'll take it": the current owner is asked instead ("Give it" / "Keep it"). Asking the same person again while the ask is open sends nothing new.
    - Code checks that the member has messaged Otie (`week_member_reachable`), then passes that to the policy as a fact.
    - The ask goes to the member's own chat through the outbox, with the "Take it" / "Not now" choices, and the reply-first gate still applies.
    - The gateway takes the answer by code, as in Flow E6. The labels always count; "yes", "1", "no" and "2" count only right after the ask; "ok" and 👍 never do.
    - On a yes the owner changes and both people are told.
-   - A child profile has no chat, so parents give it items directly. Admins, co-admins and the item's owner can also change the owner from the page. Busy blocks have no owner to change.
+   - A child profile has no chat, so parents give it items (or take its items) directly. Busy blocks, and the owner's own busy/free items, have no owner to change.
+   - From the page (2026-10-18), "Give to …" and "I'll take it" are the same handover: a signed portal action (`week_handover`) that the toolhost runs with `approveByClick`, so the click is the asker's yes, recorded as an approval answered on the portal. Admins, co-admins and the item's owner can give; anyone in the family can ask to take. The old direct `week_set_owner` is gone.
 7. **Calendar write-through.**
-   - An accepted handover of an event on someone else's calendar is moved by a toolhost job, through `callTool`, as each person in their own private chat. The event is added to the new owner's calendar (their family-shared one first), which is `calendar.write_own`, done. It is then removed from the old owner's calendar. Deleting always asks first, so the old owner gets a card.
+   - An accepted handover of an event on someone else's calendar is moved by a toolhost job, through `callTool`, as each person in their own private chat. The event is added to the new owner's calendar (their family-shared one first), which is `calendar.write_own`, done. It is then removed from the old owner's calendar. Deleting always asks first, so the old owner gets a card, unless the old owner is the person who asked: their one yes to the ask covered exactly that removal (see "As built: follow-ups").
    - The item follows the new event at once, and the old copy is suppressed, so a refresh can't make a second item.
-   - Changing an owner from the page changes only the owner and colour, not calendars.
+   - A change made from the page moves calendars the same way (it is the same handover).
 8. **Model.** `family_week_summary` reads the stored week for the asking member, in private chats only. Its output is untrusted (other members' titles), it returns the page link (`PUBLIC_URL/p/week`), and it asks for a refresh when the data is stale. `calendar_add_event` takes an optional `source` and `for_member`, and every event it adds is marked as Otie's. The prompt gains two lines.
 
 ## Consequences
@@ -81,22 +83,31 @@ Option A.
 - Positive: forwarding the link shares nothing; busy/free is enforced in SQL; the page and the model see the same stored week; a broken account shows as stale instead of emptying the page; zero model tokens to keep it current.
 - Positive: the engine (`live_pages`, sources, revision, views) is ready for the School and Trip pages.
 - Negative:
-  - Calendar data of family-shared accounts is now stored in Postgres, not only read on demand. It is deleted with the account (cascade), and items over two weeks old are dropped at each refresh.
+  - Calendar data of connected accounts is now stored in Postgres, not only read on demand: family-shared accounts' titles, and since 2026-10-18 busy/free accounts' titles too (shown only to their owner). It is deleted as soon as the calendar connection is removed, and items over two weeks old are dropped at each refresh.
   - Freshness is at best about a minute after a request, and 15 minutes in the background.
   - A handover's calendar move uses synthetic "interactive" claims for code-driven runs. It is never tainted, because no model reads anything.
 - Follow-ups:
-  - Owner colour on the shared family calendar (Google event colour, Outlook category).
   - Paging, and calendars other than the primary.
-  - Email sign-in (`/signin/email`) doesn't carry `?next=week` yet.
   - The 6pm summary reads the same week.
-  - A "deletes what it read" sweep when an account is removed (ADR-0019 E7) must also clear its week items and sources.
+  - Done 2026-10-18: owner colours on the calendars, `?next=week` for email sign-in, clearing an account's items when it is removed (see "As built: follow-ups").
+
+## As built: follow-ups (feat/phase1-followups, 2026-10-18)
+
+Adarsh's decisions of 2026-10-18, built in migrations 0050–0052. **Needs review by Harshith:** storing busy/free titles is a data-model and security-boundary change (§2–3 above).
+
+- **One yes for a handover.** The asker's approval of `family_week_ask_handover` (their card, or their click on the page) is stored on the handover (`approval_id`). When the event is on the asker's own calendar and goes to someone else, the card says "it moves to their calendar and comes off yours", and the event at that moment is stored with it (`remove_*`). After the other person's yes, the toolhost adds the event to the new owner's calendar and then removes the old copy through `runCovered` (ADR-0010 as built, "covered by approval"): the approval must be the asker's, for this tool and carried out; the prepared delete must be exactly the stored event and account and reach nobody (no guests); `decide()` then gets a once grant derived from the approval for that exact action. The removal is claimed and recorded as `covered:handover-remove:<handover>` against the approval, so it runs at most once. In every other case the calendar's owner still gets a card: "I'll take it" (the yes was the taker's, not the owner's), a parent handing over an event on someone else's calendar, an event with guests, or a stored event that no longer matches.
+- **The page = the chat.** "Give to …" and "I'll take it" send the `week_handover` portal action; the toolhost runs the tool with `approveByClick` (the click is the yes, recorded as an approval answered on the portal) and answers in plain words. Hidden when the portal can't reach the toolhost (`PORTAL_ACTION_KEY` unset).
+- **Busy/free for the owner.** Titles are stored for every account; `week_items` shows them to everyone only while the account is shared as family items, and always to its owner. `shared` on each item gates handovers; `week_open_handover` and `week_handover_sync_info` show a title only while shared.
+- **Owner colours on the calendars.** Items with an explicit owner (a handover, the page, Otie's "for") on an account shared as family items get the owner's colour on their event, once per owner or colour change, during the family's refresh and after it is recorded (at most 10 per refresh, as the calendar's owner through `callTool`). Google: `color_id` nearest to the member colour in the calendar's own palette (`GOOGLECALENDAR_COLORS_GET`), `send_updates: none`. Outlook: a category "Otie · <first name>" (created with a preset mapped by name, since Graph publishes no RGB values; recoloured if the member changes colour) replacing only Otie's categories on the event. Never for events with guests: skipped and noted (`calendar_colour_note = has_guests`). A failed write is noted too and not retried until the owner or colour changes. `calendar_set_event_colour` is a job-only tool (`JOB_TOOLS`), never offered to the model; `calendar.write_own`. Events implicitly owned (on their own person's calendar) are left as they are.
+- **Removing an account** clears its Family Week items, sources and marks as soon as its calendar connection is gone (even if another app on the address couldn't be removed yet), and bumps the page.
 
 ## Validation
 
 Tests that must keep passing:
-- `packages/db/src/week.test.ts`: cross-family denial, busy/free redaction and switching, stale sources, owners, the handover round trip, suppression after a move, Otie marks, the strip and refresh claims.
-- `packages/tools/src/week.test.ts`: the refresh with fake apps, the summary, card → yes → answer → calendar move → refresh still shows one item "was Maya's".
-- The gateway's handover answers, the toolhost's `/jobs` refusing turn tokens, the portal's page data, and `apps/web/e2e/week.spec.ts`.
+- `packages/db/src/week.test.ts`: cross-family denial, busy/free redaction and switching (owner sees own titles), stale sources, owners only through handovers, give and take, the approval binding, idempotent re-asks, titles of asks only while shared, owner colours due, the handover round trip, suppression after a move, Otie marks, the strip and refresh claims.
+- `packages/tools/src/week.test.ts`: the refresh with fake apps, the summary, card → yes → answer → calendar move with the covered removal (no second card, recorded once, not reusable for this or another event) → refresh still shows one item "was Maya's"; a handover from the page; "I'll take it" (the owner's card); owner colours (Google, Outlook, guests skipped); the colour mapping.
+- `packages/policy/src/decide.covered.test.ts`, `packages/tools/src/week-policy.test.ts` (cards and policy table).
+- The gateway's handover answers (give and take), the toolhost's `/jobs` refusing turn tokens and `/portal` `week_handover`, the portal's page data, and `apps/web/e2e/week.spec.ts` (needs `TOOLHOST_URL` and `PORTAL_ACTION_KEY` for the handover step).
 
 Revisit if Composio cost per family exceeds the ADR-0019 budget, or if families ask for live pages shared outside the family. Those stay token pages.
 
@@ -104,4 +115,4 @@ Revisit if Composio cost per family exceeds the ADR-0019 budget, or if families 
 
 - [updates-and-pages research](../research/updates-and-pages.md) §3.9–3.12
 - Founder frontend README, "Living pages" and "Access"
-- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`; `packages/db/src/week.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
+- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`, `0050`–`0052`; `packages/db/src/week.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
