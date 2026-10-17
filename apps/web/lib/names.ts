@@ -7,6 +7,8 @@ export const SESSION_COOKIE = "rift_session";
 export const SECURE_SESSION_COOKIE = "__Host-rift_session";
 /** An invite the person accepted before signing in (the token, signed, 30 minutes). */
 export const JOIN_COOKIE = "rift_join";
+/** The address a sign-in code was emailed to, between "send" and "check" (sealed). */
+export const EMAIL_COOKIE = "rift_email";
 export const OAUTH_COOKIE = "rift_oauth";
 export const APPS_COOKIE = "rift_apps";
 

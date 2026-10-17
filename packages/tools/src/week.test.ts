@@ -311,7 +311,8 @@ describe("Family Week refresh and tools", () => {
     );
     expect((await read(maya)).find((i) => i.id === swim.id)?.ownerMemberId).toBe(arjunMember);
 
-    // The worker's job: added to Arjun's family calendar, removed from Maya's (no guests: no card).
+    // The worker's job: added to Arjun's family calendar; removing it from Maya's always asks
+    // her first (ADR-0010), so she gets a card in her own chat.
     const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
     const outcome = await syncHandover(
       {
@@ -329,8 +330,14 @@ describe("Family Week refresh and tools", () => {
     expect(apps.calls.map((c) => `${c.action} ${c.account}`)).toEqual([
       `GOOGLECALENDAR_CREATE_EVENT ${ARJUN_HOME}`,
       `GOOGLECALENDAR_EVENTS_GET ${MAYA_CAL}`,
-      `GOOGLECALENDAR_DELETE_EVENT ${MAYA_CAL}`,
     ]);
+    const [card] = await query(
+      "select payload from app.outbox_messages where conversation_id = $1 and idempotency_key like 'approval:%' order by created_at desc limit 1",
+      [mayaChat],
+    );
+    expect((card?.["payload"] as { text?: string } | undefined)?.text).toMatch(
+      /Remove “Swim pickup, Ethan”/,
+    );
 
     // The next refresh: one item, on Arjun's calendar, still "was Maya's".
     const after = familyApps();

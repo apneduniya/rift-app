@@ -1,3 +1,4 @@
+import { Mail } from "lucide-react";
 import { buttonClass } from "./ui";
 import { GoogleMark } from "./google-button";
 
@@ -16,16 +17,18 @@ export function MicrosoftMark() {
 }
 
 /**
- * "Continue with Google" and "Continue with Microsoft" (sign-in only). Each is a plain link to its
- * OAuth start route (a full navigation, no prefetch), shown only when configured.
+ * "Continue with Google", "Continue with Microsoft" and "Continue with email" (sign-in only). Each
+ * is a plain link (a full navigation, no prefetch), shown only when it can work here.
  */
 export function SignInButtons({
   google,
   microsoft,
+  email = false,
   next = null,
 }: {
   google: boolean;
   microsoft: boolean;
+  email?: boolean;
   /** A page to return to after sign-in (`RETURN_PAGES`). */
   next?: string | null;
 }) {
@@ -44,7 +47,16 @@ export function SignInButtons({
           Continue with Microsoft
         </a>
       )}
-      {!google && !microsoft && (
+      {email && (
+        <a
+          href="/signin/email"
+          className={google || microsoft ? buttonClass.quiet + " w-full" : buttonClass.primary}
+        >
+          <Mail aria-hidden className="size-4" />
+          Continue with email
+        </a>
+      )}
+      {!google && !microsoft && !email && (
         <p role="alert" className="text-center text-[15px] text-muted">
           Sign-in isn&rsquo;t set up here yet.
         </p>

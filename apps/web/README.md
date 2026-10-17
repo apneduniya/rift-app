@@ -134,3 +134,7 @@ Docker images build with `NEXT_OUTPUT=standalone`.
 ## Gaps
 
 No "Tell me when it's ready" for coming-soon apps. Composio's connected account status is refreshed when the apps page loads, not by webhook. See **Security → Listed, not done yet**.
+
+## Email sign-in (kept for now)
+
+"Continue with email" at `/signin/email` sits next to Google and Microsoft until their app registrations exist (Adarsh, 2026-10-18). A 6-digit code (10 minutes, single use, only hashes stored) is sent through Resend, or the dev outbox in development, where the code is also shown on screen. A checked code is a verified address, so it signs in through the same `finishSignIn` path as Google and Microsoft: one account per verified address, invites, and a family for someone starting out. Limits: 10 sends per IP per 15 minutes, plus the database's per-address cap; 30 checks per IP per 15 minutes and 15 per address per hour. The option only shows where an email can actually be sent.

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { config, googleSignIn, microsoftSignIn } from "@/lib/config";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { emailSignIn } from "@/lib/email-signin";
 import { RETURN_PAGES, returnPage } from "@/lib/names";
 import { getProgress, pathFor } from "@/lib/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
@@ -45,7 +46,12 @@ async function SignIn({
   return (
     <Screen
       actions={
-        <SignInButtons google={googleSignIn(c)} microsoft={microsoftSignIn(c)} next={next} />
+        <SignInButtons
+          google={googleSignIn(c)}
+          microsoft={microsoftSignIn(c)}
+          email={emailSignIn()}
+          next={next}
+        />
       }
     >
       <Title>Welcome back</Title>

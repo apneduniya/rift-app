@@ -8,9 +8,8 @@ import type { TurnClaims } from "../turn-token.js";
 /**
  * Writes an accepted handover through to the calendars (ADR-0022): the event is added to the new
  * owner's calendar, then removed from the old one, each through `callTool` as that person in
- * their own private chat, so the action policy decides as it would for a chat turn: on your own
- * calendar with nobody else on the event it is done; if guests would be told, the old owner gets
- * an approval card. No model is involved.
+ * their own private chat, so the action policy decides as it would for a chat turn: adding to
+ * your own calendar is done; removing an event asks its owner on a card. No model is involved.
  */
 export type RunTool = (claims: TurnClaims, tool: string, args: unknown) => Promise<ToolResult>;
 
@@ -71,8 +70,9 @@ export async function syncHandover(
     await done(false);
     return "failed";
   }
-  // The old copy: removed as its owner (a card in their chat if guests would be told). The item
-  // already follows the new event, so whatever happens here can't make a second one.
+  // The old copy: removed as its owner, who approves on a card in their own chat (deleting an
+  // event always asks first). The item already follows the new event, so whatever happens here
+  // can't make a second one.
   await done(true, { toolkit: target.toolkit, account: target.label, externalId: id });
   if (info.oldConversationId)
     await run(

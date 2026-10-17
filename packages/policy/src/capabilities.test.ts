@@ -13,8 +13,8 @@ describe("capability vocabulary (ADR-0010 §0)", () => {
     expect(capabilitySpecs().map((s) => s.capability)).toEqual([...CAPABILITIES]);
   });
 
-  it("has the 26 v1 capabilities", () => {
-    expect(CAPABILITIES).toHaveLength(26);
+  it("has the 27 v1 capabilities", () => {
+    expect(CAPABILITIES).toHaveLength(27);
   });
 
   it("marks exactly the last four as never in v1", () => {

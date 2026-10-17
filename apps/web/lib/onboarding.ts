@@ -47,7 +47,7 @@ export function normalizeEmail(input: string): string | null {
   return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
 }
 
-export type SignInProvider = "google" | "microsoft";
+export type SignInProvider = "google" | "microsoft" | "email";
 
 /**
  * A finished Google or Microsoft sign-in. `emailVerified` only where the provider vouches for the
@@ -102,6 +102,11 @@ export async function knownAccount(
  * family sharing one IP, tight enough to stop abuse. `inviteAsk`: "Ask for a new invitation".
  */
 export const RATE_LIMITS = {
+  /** Email sign-in codes sent per IP (the database also limits codes per address). */
+  codeSendIp: { windowSeconds: 15 * 60, max: 10 },
+  /** Code checks per IP and per address (each code also dies after 5 wrong tries). */
+  codeVerifyIp: { windowSeconds: 15 * 60, max: 30 },
+  codeVerifyEmail: { windowSeconds: 60 * 60, max: 15 },
   /** Google or Microsoft sign-in completions per IP. */
   oauthIp: { windowSeconds: 15 * 60, max: 30 },
   /** Opening invite links and asking for new ones, per IP. */
