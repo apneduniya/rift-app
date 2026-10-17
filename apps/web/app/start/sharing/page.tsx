@@ -1,7 +1,11 @@
 import { BookOpen, Lock, Users } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { APP_CATALOG } from "@/lib/apps";
+import { type Connection, listConnections } from "@/lib/connections";
+import { connector } from "@/lib/connector";
 import { requireStep } from "@/lib/dal";
+import { db } from "@/lib/db";
 import { stepNumber } from "@/lib/steps";
 import {
   actionsClass,
@@ -14,6 +18,7 @@ import {
   Title,
 } from "../../_components/ui";
 import { finishSharing } from "../actions";
+import { AccountRow } from "../accounts/account-row";
 
 export const metadata: Metadata = { title: "What the family sees" };
 
@@ -37,8 +42,8 @@ const ROWS = [
 
 /**
  * Flow B step 8 (the second parent, reusing the demo's "boundaries" screen): what the family sees
- * from their accounts. Per-account choices ("family items" or "busy or free only") come with the
- * connectors work; this step records that they reviewed the defaults.
+ * from each of their accounts ("family items" or "busy or free only", busy or free by default),
+ * using the Connections data, after reviewing what is shared and what stays private.
  */
 export default function SharingPage({ searchParams }: PageProps<"/start/sharing">) {
   return (
@@ -55,6 +60,12 @@ async function Sharing({
 }) {
   const p = await requireStep("sharing");
   const error = (await searchParams)["error"] === "review";
+  let connections: Connection[] = [];
+  try {
+    connections = await listConnections(db(), connector(), p.userId);
+  } catch {
+    // Composio unreachable: the choices can be made later in Connections.
+  }
   return (
     <Screen step={stepNumber(p.role, "sharing")}>
       <Title>Together doesn&rsquo;t mean everything is shared</Title>
@@ -73,6 +84,27 @@ async function Sharing({
           </li>
         ))}
       </Group>
+      {connections.length > 0 && (
+        <>
+          <h2 className="mt-8 text-[15px] font-medium">What the family sees from your accounts</h2>
+          <Group as="ul" className="mt-3">
+            {connections.map((c) => (
+              <AccountRow
+                key={c.account}
+                account={c.account}
+                apps={c.apps.map((a) => a.name).join(" · ")}
+                status={c.status}
+                sharing={c.sharing}
+                reconnect={
+                  APP_CATALOG.find(
+                    (x) => x.toolkit === c.apps.find((a) => a.status !== "ok")?.toolkit,
+                  )?.id ?? null
+                }
+              />
+            ))}
+          </Group>
+        </>
+      )}
       <form action={finishSharing} className="mt-6 flex flex-1 flex-col">
         <label className="flex cursor-pointer items-start gap-3 text-[15px]">
           <input

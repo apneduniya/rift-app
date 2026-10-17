@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { z } from "zod";
 import { config } from "@/lib/config";
+import { setConnectionSharing } from "@/lib/connections";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import {
@@ -139,6 +140,15 @@ export async function finishFamily(formData: FormData): Promise<void> {
   const name = FamilyName.safeParse(formData.get("familyName") ?? "");
   await finishFamilyStep(db(), userId, name.success && name.data ? name.data : null);
   await next(userId);
+}
+
+/** What the family sees from one of your accounts (Connections data, ADR-0019 as built). */
+export async function shareAccount(account: unknown, sharing: unknown): Promise<boolean> {
+  const userId = await currentUserId();
+  const a = z.string().trim().min(1).max(320).safeParse(account);
+  const s = z.enum(["family_items", "busy_free"]).safeParse(sharing);
+  if (!userId || !a.success || !s.success) return false;
+  return setConnectionSharing(db(), userId, a.data, s.data);
 }
 
 /** The 6pm summary toggle on the last screen (and later in Settings). */

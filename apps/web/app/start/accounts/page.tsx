@@ -1,17 +1,13 @@
-import { CalendarDays, Check, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { Suspense } from "react";
-import { APP_CATALOG, appsFor, type CatalogApp, CONNECTABLE_TOOLKITS } from "@/lib/apps";
+import { APP_CATALOG, CONNECTABLE_TOOLKITS } from "@/lib/apps";
+import { type Connection, listConnections } from "@/lib/connections";
 import { connector } from "@/lib/connector";
 import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
-import {
-  type AppRowStatus,
-  getProgress,
-  MAIL_CALENDAR_TOOLKITS,
-  syncAppStatuses,
-} from "@/lib/onboarding";
+import { syncAppStatuses } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
 import {
   actionsClass,
@@ -22,18 +18,26 @@ import {
   LogoTile,
   Notice,
   Screen,
-  StatusChip,
   Title,
 } from "../../_components/ui";
 import { finishAccounts } from "../actions";
+import { AccountRow } from "./account-row";
 
 export const metadata: Metadata = { title: "Connect your mail and calendars" };
 
+/** The ways to add an account here: Google (Gmail + Calendar) and Microsoft (Outlook). */
+const ADD = [
+  { app: "gmail", label: "Gmail", provider: "Google" },
+  { app: "google-calendar", label: "Google Calendar", provider: "Google" },
+  { app: "outlook", label: "Outlook mail and calendar", provider: "Microsoft" },
+] as const;
+
 /**
  * Flow A step 3: the mail and calendar accounts Otie reads and writes, through Composio
- * (ADR-0019). Google and Microsoft, as many accounts as the person uses; at least one to continue.
- * Multi-account rows, per-account sharing and linking your own WhatsApp come with the connectors
- * work (feat/connectors-rw); this screen only uses the existing connect flow.
+ * (ADR-0019), using the Connections data (lib/connections.ts): one row per address with its
+ * apps, status and what the family sees ("family items" or "busy or free only"). Google and
+ * Microsoft, as many accounts as the person uses; at least one to continue. Linking your own
+ * WhatsApp and picking groups comes later.
  */
 export default function AccountsPage({ searchParams }: PageProps<"/start/accounts">) {
   return (
@@ -48,19 +52,20 @@ async function Accounts({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const first = await requireStep("accounts");
+  const p = await requireStep("accounts");
   // Show Composio's current view (connected / needs reconnecting); best effort.
+  let connections: Connection[] = [];
   try {
     await syncAppStatuses(
       db(),
-      first.userId,
-      await connector().statuses(first.userId),
+      p.userId,
+      await connector().statuses(p.userId),
       CONNECTABLE_TOOLKITS,
     );
+    connections = await listConnections(db(), connector(), p.userId);
   } catch {
     // Composio unreachable: show what we last knew.
   }
-  const progress = (await getProgress(db(), first.userId)) ?? first;
   const sp = await searchParams;
   const failedApp = APP_CATALOG.find((a) => a.id === sp["app"])?.name ?? "That account";
   const notice =
@@ -71,27 +76,59 @@ async function Accounts({
         : sp["error"] === "none"
           ? "Connect at least one mail or calendar account to continue."
           : null;
-  const apps = appsFor(progress.email).filter(
-    (a) => a.toolkit && MAIL_CALENDAR_TOOLKITS.has(a.toolkit),
-  );
-  const anyConnected = apps.some((a) => a.toolkit && progress.apps[a.toolkit] === "ok");
+  const anyConnected = connections.some((c) => c.status === "ok");
 
   return (
-    <Screen step={stepNumber(progress.role, "accounts")}>
+    <Screen step={stepNumber(p.role, "accounts")}>
       <Title>Connect your mail and calendars</Title>
       <Lead>
         Google and Microsoft, as many accounts as you use. Otie finds school dates, bills and
         bookings, and keeps the family&rsquo;s week up to date.
       </Lead>
       {notice && <Notice className="mt-6">{notice}</Notice>}
-      <Group as="ul" className="mt-8">
-        {apps.map((app) => (
-          <AppRow
-            key={app.id}
-            app={app}
-            status={app.toolkit ? (progress.apps[app.toolkit] ?? null) : null}
-          />
-        ))}
+      {connections.length > 0 && (
+        <Group as="ul" className="mt-8">
+          {connections.map((c) => (
+            <AccountRow
+              key={c.account}
+              account={c.account}
+              apps={c.apps.map((a) => a.name).join(" · ")}
+              status={c.status}
+              sharing={c.sharing}
+              reconnect={
+                APP_CATALOG.find(
+                  (x) => x.toolkit === c.apps.find((a) => a.status !== "ok")?.toolkit,
+                )?.id ?? null
+              }
+            />
+          ))}
+        </Group>
+      )}
+      <h2 className="mt-8 text-[15px] font-medium">
+        {connections.length > 0 ? "Add another account" : "Add an account"}
+      </h2>
+      <Group as="ul" className="mt-3">
+        {ADD.map((a) => {
+          const app = APP_CATALOG.find((x) => x.id === a.app);
+          return (
+            <li key={a.app} className="flex items-center gap-3 p-4">
+              <LogoTile>
+                {app?.logo && <Image src={app.logo} alt="" width={24} height={24} />}
+              </LogoTile>
+              <div className="min-w-0 flex-1">
+                <p className="text-base leading-snug font-medium">{a.label}</p>
+                <p className="text-[14px] text-muted">{a.provider}</p>
+              </div>
+              <a
+                href={`/api/apps/connect?app=${a.app}${connections.length > 0 ? "&another=1" : ""}`}
+                className={buttonClass.small}
+                aria-label={`Add ${a.label}`}
+              >
+                Add
+              </a>
+            </li>
+          );
+        })}
       </Group>
       <p className="mt-4 flex items-start gap-2 text-[14px] leading-relaxed text-muted">
         <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -111,44 +148,5 @@ async function Accounts({
         </div>
       </form>
     </Screen>
-  );
-}
-
-function AppRow({ app, status }: { app: CatalogApp; status: AppRowStatus | null }) {
-  const connected = status === "ok";
-  return (
-    <li className="flex items-center gap-3 p-4">
-      <LogoTile>
-        {app.logo ? (
-          <Image src={app.logo} alt="" width={24} height={24} />
-        ) : (
-          <CalendarDays className="size-5 text-muted" strokeWidth={1.75} />
-        )}
-      </LogoTile>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-base leading-snug font-medium">{app.name}</h2>
-        <p className="text-[14px] leading-snug text-pretty text-muted">
-          {status === "needs_reauth" ? (
-            <span className="font-medium text-danger">Needs reconnecting</span>
-          ) : (
-            app.oneLine
-          )}
-        </p>
-      </div>
-      {connected ? (
-        <StatusChip>
-          <Check aria-hidden className="size-3.5" strokeWidth={2.5} />
-          Connected
-        </StatusChip>
-      ) : (
-        <a
-          href={`/api/apps/connect?app=${app.id}`}
-          className={buttonClass.small}
-          aria-label={`${status === "needs_reauth" ? "Reconnect" : "Connect"} ${app.name}`}
-        >
-          {status === "needs_reauth" ? "Reconnect" : "Connect"}
-        </a>
-      )}
-    </li>
   );
 }
