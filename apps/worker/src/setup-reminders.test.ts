@@ -56,7 +56,7 @@ describe("setup reminder emails", () => {
 
     const [mail] = sentTo(maya.email);
     expect(sentTo(maya.email)).toHaveLength(1);
-    expect(mail?.subject).toBe("Finish setting up Rift");
+    expect(mail?.subject).toBe("Finish setting up Otie");
     expect(mail?.text).toContain("Hi Maya,");
     expect(mail?.text).toContain("https://app.example.com/signin");
     expect(mail?.idempotencyKey).toBe(`setup_reminder_1/${maya.userId}`);

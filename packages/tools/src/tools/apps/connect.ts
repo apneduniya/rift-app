@@ -17,7 +17,7 @@ const CONNECTABLE = {
 export const appConnectLink = riftTool({
   name: "app_connect_link",
   description:
-    "A one-tap link that connects one of the user's apps (Google Calendar, Gmail, Outlook mail and calendar, Teams, Notion, Todoist) to Rift. Set another when they want to add a second account of an app they already connected. Send the url with send_to_user in one short line; it works for 30 minutes. Rift tells them in this chat once it's connected.",
+    "A one-tap link that connects one of the user's apps (Google Calendar, Gmail, Outlook mail and calendar, Teams, Notion, Todoist) to Otie. Set another when they want to add a second account of an app they already connected. Send the url with send_to_user in one short line; it works for 30 minutes. Rift tells them in this chat once it's connected.",
   input: z.strictObject({
     app: z.enum(Object.keys(CONNECTABLE) as [keyof typeof CONNECTABLE]),
     another: z

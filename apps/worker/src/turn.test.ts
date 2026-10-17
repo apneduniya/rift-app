@@ -499,7 +499,7 @@ describe("quoted replies", () => {
 });
 
 describe("reactions, edits and deletes", () => {
-  it("shows a reaction on Rift's message and an edit against the original", async () => {
+  it("shows a reaction on Otie's message and an edit against the original", async () => {
     const asked = await inbound("ra0", "set a reminder for swim");
     const conversationId = asked?.conversationId ?? "";
     await seed(inject("adminUrl"), [
@@ -542,7 +542,7 @@ describe("reactions, edits and deletes", () => {
     );
     await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
     const prompt = String(received.at(-1)?.["prompt"]);
-    expect(prompt).toContain('User: (replying to Rift: "Shall I set it for 6pm?") [reacted 👍]');
+    expect(prompt).toContain('User: (replying to Otie: "Shall I set it for 6pm?") [reacted 👍]');
     expect(prompt).toContain(
       'User: (replying to User: "set a reminder for swim") [edited: "set a reminder for tennis"]',
     );

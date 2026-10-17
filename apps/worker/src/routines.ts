@@ -119,7 +119,7 @@ async function prepare(
       hour12: true,
     }).format(scheduledFor);
     const prompt = [
-      `You are Rift, running the user's routine "${r.name}" for ${user?.displayName ?? "the user"}. It is ${local} (${r.timeZone}).`,
+      `You are Otie, running the user's routine "${r.name}" for ${user?.displayName ?? "the user"}. It is ${local} (${r.timeZone}).`,
       t.instructions,
       `Sections, in order (key: title, max items): ${t.output.sections.map((s) => `${s.key}: ${s.title}, ${s.maxItems}${s.required ? ", required" : ""}`).join("; ")}.`,
       r.instructions

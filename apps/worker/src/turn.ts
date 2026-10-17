@@ -164,7 +164,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
         return [
           q.channelMessageId,
           {
-            who: q.direction === "outbound" ? "Rift" : mine ? "User" : "Group member",
+            who: q.direction === "outbound" ? "Otie" : mine ? "User" : "Group member",
             text: q.text,
             untrusted: q.direction === "inbound" && (!mine || q.forwarded),
             ...(q.deletedAt ? { deleted: true } : {}),
@@ -189,8 +189,13 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
         ? { sender: "Group member" }
         : {}),
     });
+    const [member] = await tx
+      .select({ style: schema.householdMembers.style })
+      .from(schema.householdMembers)
+      .where(eq(schema.householdMembers.userId, userId));
     const prompt = buildPrompt({
       userName: user?.displayName ?? null,
+      style: member?.style ?? null,
       timeZone: user?.timeZone ?? "Asia/Singapore",
       now: new Date(),
       isGroup: Boolean(conv.groupId),

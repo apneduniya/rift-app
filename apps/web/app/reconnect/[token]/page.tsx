@@ -46,7 +46,7 @@ const PROVIDERS: Array<{
 ];
 
 /**
- * "Reconnect your AI" from a link Rift sent in chat after it was signed out (ADR-0019 chat links).
+ * "Reconnect your AI" from a link Otie sent in chat after it was signed out (ADR-0019 chat links).
  * The signed link stands in for a session; the sign-in itself is the onboarding one.
  */
 export default function ReconnectPage(props: PageProps<"/reconnect/[token]">) {
@@ -90,7 +90,7 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
           <Check className="size-6" strokeWidth={2.5} />
         </span>
         <Title>You&rsquo;re reconnected</Title>
-        <Lead>Rift has messaged you on WhatsApp and is answering anything you sent meanwhile.</Lead>
+        <Lead>Otie has messaged you on WhatsApp and is answering anything you sent meanwhile.</Lead>
       </Screen>
     );
   }
@@ -99,10 +99,10 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
   return (
     <Screen>
       <Title>Reconnect your AI</Title>
-      <Lead>Rift was signed out of your AI account. Sign in again to carry on.</Lead>
+      <Lead>Otie was signed out of your AI account. Sign in again to carry on.</Lead>
       {ineligible && (
         <Notice role="alert" className="mt-6">
-          That account is on a free plan. Rift needs a paid Claude or ChatGPT plan.
+          That account is on a free plan. Otie needs a paid Claude or ChatGPT plan.
         </Notice>
       )}
       <Group className="mt-8">

@@ -28,7 +28,7 @@ export interface EmailSender {
 
 export class EmailSendError extends Error {}
 
-/** Resend, through the official SDK. `from` is e.g. "Rift <hello@rift.example.com>". */
+/** Resend, through the official SDK. `from` is e.g. "Otie <hello@otie.example.com>". */
 export class ResendSender implements EmailSender {
   readonly kind = "resend";
   readonly #client: Resend;

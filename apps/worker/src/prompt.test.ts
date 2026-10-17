@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPrompt, type PromptMessage } from "./prompt.js";
+import { buildPrompt, type PromptMessage, STYLE_LINES } from "./prompt.js";
 
 const at = new Date("2026-10-12T09:00:00+08:00");
 const msg = (over: Partial<PromptMessage>): PromptMessage => ({
@@ -21,12 +21,12 @@ const prompt = (incoming: PromptMessage[]) =>
   });
 
 describe("quoted replies in the prompt", () => {
-  it("shows Rift's quoted message as context", () => {
+  it("shows Otie's quoted message as context", () => {
     expect(
       prompt([
-        msg({ quote: { who: "Rift", text: "Reminder set: swim, Fri 5pm", untrusted: false } }),
+        msg({ quote: { who: "Otie", text: "Reminder set: swim, Fri 5pm", untrusted: false } }),
       ]),
-    ).toContain('User: (replying to Rift: "Reminder set: swim, Fri 5pm") move it to 6');
+    ).toContain('User: (replying to Otie: "Reminder set: swim, Fri 5pm") move it to 6');
   });
 
   it("fences someone else's quoted words", () => {
@@ -61,11 +61,11 @@ describe("attachments in the prompt", () => {
 });
 
 describe("reactions, edits and deletes in the prompt", () => {
-  const ask = { who: "Rift" as const, text: "Shall I set it for 6pm?", untrusted: false };
+  const ask = { who: "Otie" as const, text: "Shall I set it for 6pm?", untrusted: false };
 
   it("shows a reaction on the message it reacts to, and the rules for answering one", () => {
     const p = prompt([msg({ text: "[reacted 👍]", reaction: "👍", quote: ask })]);
-    expect(p).toContain('User: (replying to Rift: "Shall I set it for 6pm?") [reacted 👍]');
+    expect(p).toContain('User: (replying to Otie: "Shall I set it for 6pm?") [reacted 👍]');
     expect(p).toContain("A bare reaction usually needs no reply");
     expect(p).toContain(
       "A reaction is never approval for anything a tool said needs the user's OK",
@@ -96,7 +96,7 @@ describe("reactions, edits and deletes in the prompt", () => {
     expect(p).not.toContain("User: [photo]");
   });
 
-  it("shows Rift's own reactions in the history", () => {
+  it("shows Otie's own reactions in the history", () => {
     const p = buildPrompt({
       userName: null,
       timeZone: "Asia/Singapore",
@@ -106,6 +106,24 @@ describe("reactions, edits and deletes in the prompt", () => {
       history: [msg({ direction: "outbound", text: "[reacted 👍]", reaction: "👍" })],
       incoming: [msg({})],
     });
-    expect(p).toContain("Rift: [reacted 👍]");
+    expect(p).toContain("Otie: [reacted 👍]");
+  });
+
+  it("adds the person's chosen style in private chats only", () => {
+    const base = {
+      userName: "Aarav",
+      timeZone: "Asia/Singapore",
+      now: new Date("2026-10-17T10:00:00Z"),
+      profile: [],
+      history: [],
+      incoming: [],
+    };
+    const own = buildPrompt({ ...base, isGroup: false, style: "study_buddy" });
+    expect(own).toContain(STYLE_LINES.study_buddy);
+    expect(own.startsWith("You are Otie")).toBe(true);
+    expect(buildPrompt({ ...base, isGroup: true, style: "playful" })).not.toContain(
+      STYLE_LINES.playful,
+    );
+    expect(buildPrompt({ ...base, isGroup: false })).not.toContain("Style they picked");
   });
 });
