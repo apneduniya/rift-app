@@ -154,6 +154,16 @@ describe("CodexDriver.turn", () => {
     expect(events.at(-1)).toMatchObject({ type: "result", subtype: "success" });
   });
 
+  it("passes photos as localImage input after the prompt (ADR-0014)", async () => {
+    const { driver, handles } = setup({ fixture: success });
+    await collect(driver.turn(request("t1", { images: ["/w/members/u1/inbox/m.jpg"] })));
+    const start = handles[0]?.requests.find((r) => r.method === "turn/start");
+    expect((start?.params as { input?: unknown[] } | undefined)?.input).toEqual([
+      expect.objectContaining({ type: "text" }),
+      { type: "localImage", path: "/w/members/u1/inbox/m.jpg" },
+    ]);
+  });
+
   it("an app-server crash mid-turn ends the stream with a fatal error (fix 3)", async () => {
     const { driver } = setup({
       fixture: success,

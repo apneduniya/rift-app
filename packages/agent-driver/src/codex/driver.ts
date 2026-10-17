@@ -322,7 +322,10 @@ export class CodexDriver implements AgentDriver {
 
       const turn = await client.request<TurnStartResponse>("turn/start", {
         threadId,
-        input: [{ type: "text", text: request.prompt, text_elements: [] }],
+        input: [
+          { type: "text", text: request.prompt, text_elements: [] },
+          ...(request.images ?? []).map((path) => ({ type: "localImage" as const, path })),
+        ],
         ...(request.model ? { model: request.model } : {}),
       });
       learnTurnId(turn.turn.id);

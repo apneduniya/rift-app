@@ -58,6 +58,8 @@ const TurnBody = z.strictObject({
     .min(1_000)
     .max(15 * 60_000),
   model: z.string().min(1).optional(),
+  /** Photos for Codex's image input; each must be inside the turn's own folder. */
+  images: z.array(z.string().min(1).max(1_000)).max(10).optional(),
 });
 const MAX_BODY = 512 * 1024;
 const MediaBody = z.strictObject({ folder: z.string().min(1).max(200), name: z.string().max(80) });
@@ -206,6 +208,11 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
           error: "cwd must be a member's or group's folder inside the workspace",
         });
       const { provider: _provider, account: _account, ...rest } = t.data;
+      const outside = (rest.images ?? []).some((p) => {
+        const rel = relative(own, resolve(p));
+        return !isAbsolute(p) || rel === "" || rel.startsWith("..") || isAbsolute(rel);
+      });
+      if (outside) return json(res, 400, { error: "images must be inside the turn's folder" });
       const request = { ...rest, denyPaths: await denyFor(own) };
       await mkdir(request.cwd, { recursive: true, mode: 0o700 });
       // NDJSON: one event per line; the stream always ends with one `result` or `error`.

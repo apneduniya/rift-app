@@ -18,6 +18,8 @@ export interface BoxTurnRequest {
   maxTurns: number;
   wallClockMs: number;
   model?: string;
+  /** Codex only: absolute paths of photos inside `cwd`, passed as image input. */
+  images?: string[];
 }
 
 /** What the worker keeps from a turn's event stream: never the content, only the outcome. */

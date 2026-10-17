@@ -72,9 +72,15 @@ export interface UserInputText {
   text_elements: [];
 }
 
+/** A file on disk the model sees as an image (`localImage` in the app-server protocol). */
+export interface UserInputLocalImage {
+  type: "localImage";
+  path: string;
+}
+
 export interface TurnStartParams {
   threadId: string;
-  input: UserInputText[];
+  input: Array<UserInputText | UserInputLocalImage>;
   model?: string | null;
 }
 

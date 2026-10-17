@@ -55,6 +55,8 @@ export interface OpenedTurn {
   resumable?: boolean;
   prompt: string;
   tainted: boolean;
+  /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
+  images?: string[];
 }
 
 /**
@@ -75,15 +77,48 @@ export const conversationTurn = DBOS.registerWorkflow(conversationTurnImpl, {
   name: "conversationTurn",
 });
 
-/** Stored attachment refs (channel MediaRef JSON) → just what the prompt needs. */
-function mediaOf(raw: unknown): Pick<PromptMessage, "media"> {
+/**
+ * How long an attachment may stay `pending` (the gateway downloading, handing it to the box or
+ * transcribing) before turns stop waiting for it: a 10-minute note on a cold box takes minutes;
+ * longer means the gateway lost it (e.g. restarted), and the turn shows it as not opened.
+ */
+export const MEDIA_PENDING_MS = 20 * 60_000;
+
+type PromptMedia = NonNullable<PromptMessage["media"]>[number];
+
+/** Stored attachments (`StoredMedia` JSON, ADR-0014 as built) → what the prompt shows. */
+function mediaOf(raw: unknown, sentAt: Date, now = Date.now()): Pick<PromptMessage, "media"> {
   if (!Array.isArray(raw) || raw.length === 0) return {};
+  const stale = now - sentAt.getTime() > MEDIA_PENDING_MS;
   return {
-    media: raw.map((r: { kind?: unknown; voice?: unknown }) => ({
-      kind: typeof r.kind === "string" ? r.kind : "attachment",
-      ...(r.voice === true ? { voice: true } : {}),
-    })),
+    media: raw.map((r: Partial<Record<keyof PromptMedia, unknown>>): PromptMedia => {
+      const state = r.state === "pending" && stale ? "failed" : r.state;
+      return {
+        kind: typeof r.kind === "string" ? r.kind : "attachment",
+        ...(r.voice === true ? { voice: true } : {}),
+        ...(state === "saved" || state === "rejected" || state === "failed" || state === "pending"
+          ? { state }
+          : {}),
+        ...(typeof r.path === "string" && /^inbox\/[\w.-]+$/.test(r.path) ? { path: r.path } : {}),
+        ...(typeof r.seconds === "number" ? { seconds: r.seconds } : {}),
+        ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+      };
+    }),
   };
+}
+
+/** Still being handed to the box: turns wait for it rather than answer without it. */
+const awaitingMedia = (x: { media: unknown; sentAt: Date }): boolean =>
+  mediaOf(x.media, x.sentAt).media?.some((a) => a.state === "pending") === true;
+
+/** Photos this turn's messages carry, relative to the turn folder (Codex image input). */
+function imagesOf(messages: ReadonlyArray<{ media: unknown; sentAt: Date }>): string[] {
+  return messages.flatMap(
+    (x) =>
+      mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
+        a.kind === "image" && a.state === "saved" && a.path ? [a.path] : [],
+      ) ?? [],
+  );
 }
 
 async function openTurn(conversationId: string, userId: string): Promise<OpenedTurn | null> {
@@ -109,6 +144,10 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       )
       .orderBy(asc(m.sentAt))
       .limit(BATCH);
+    // Stop before a message whose attachment the gateway is still handing over (ADR-0014): its
+    // own turn follows once it settles, so later messages wait rather than overtake it.
+    const cut = pending.findIndex(awaitingMedia);
+    if (cut >= 0) pending.splice(cut);
     if (pending.length === 0) return null;
 
     const [plan] = await tx
@@ -179,7 +218,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
     const toPrompt = (x: typeof m.$inferSelect): PromptMessage => ({
       direction: x.direction,
       text: x.text,
-      ...mediaOf(x.media),
+      ...mediaOf(x.media, x.sentAt),
       forwarded: x.forwarded,
       sentAt: x.sentAt,
       ...(x.reaction ? { reaction: x.reaction } : {}),
@@ -205,8 +244,14 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       history: history.toReversed().map(toPrompt),
       incoming: pending.map((p) => ({ ...toPrompt(p), ...quoteOf(p) })),
     });
+    // A photo or PDF may carry anyone's words (a circular, a screenshot), so it taints the turn.
+    const images = imagesOf(pending);
+    const files = pending.some((p) =>
+      mediaOf(p.media, p.sentAt).media?.some((a) => a.state === "saved" && a.kind !== "audio"),
+    );
     const tainted =
       Boolean(conv.groupId) ||
+      files ||
       pending.some((p) => p.forwarded) ||
       [...quotes.values()].some((q) => q.untrusted);
     return {
@@ -219,6 +264,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       resumable: true,
       prompt,
       tainted,
+      ...(images.length > 0 ? { images } : {}),
     };
   });
 }
@@ -293,6 +339,10 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       maxTurns: c.maxTurns,
       wallClockMs: c.wallClockMs,
       ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
+      // Claude opens photos with its Read tool from the prompt's path; Codex takes image input.
+      ...(turn.provider === "codex" && turn.images?.length
+        ? { images: turn.images.map((p) => join(target.endpoint.workspaceRoot, folder, p)) }
+        : {}),
     });
     return { ...outcome, session: { scope, resumedFrom: resumeId } };
   } finally {

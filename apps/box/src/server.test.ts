@@ -101,6 +101,20 @@ describe("box agent (ADR-0016 §2)", () => {
     }
   });
 
+  it("accepts photos for Codex only from the turn's own folder (ADR-0014)", async () => {
+    const ok = turn({ images: [`${tmpRoot}/members/u1/inbox/m.jpg`] });
+    expect((await call("/turn", { method: "POST", body: JSON.stringify(ok) })).status).toBe(200);
+    expect(seen.at(-1)?.images).toEqual([`${tmpRoot}/members/u1/inbox/m.jpg`]);
+    for (const p of [
+      `${tmpRoot}/members/u2/inbox/m.jpg`,
+      `${tmpRoot}/members/u1/../u2/x.jpg`,
+      "inbox/m.jpg",
+    ]) {
+      const bad = turn({ images: [p] });
+      expect((await call("/turn", { method: "POST", body: JSON.stringify(bad) })).status).toBe(400);
+    }
+  });
+
   it("rejects malformed turns and unknown providers", async () => {
     expect(
       (await call("/turn", { method: "POST", body: JSON.stringify(turn({ maxTurns: 500 })) }))

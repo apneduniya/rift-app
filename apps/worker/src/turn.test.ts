@@ -9,6 +9,7 @@ import {
   createDatabase,
   recordEdit,
   recordInbound,
+  setMessageMedia,
   redactInbound,
   saveBox,
   schema,
@@ -591,5 +592,43 @@ describe("signed out of the AI plan", () => {
     );
     const plans = await withUser(db, priya, (tx) => tx.select().from(schema.aiPlans));
     expect(plans.map((p) => p.status)).toContain("signed_out");
+  });
+});
+
+describe("attachments (ADR-0014 as built)", () => {
+  it("waits for a voice note still being transcribed, then answers it with its transcript", async () => {
+    const voice = { kind: "audio", mimeType: "audio/ogg", voice: true, state: "pending" };
+    const note = await withSystem(db, (tx) =>
+      recordInbound(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: PHONE,
+        channelMessageId: "vn1",
+        text: "",
+        media: [voice],
+        forwarded: false,
+        addressedToRift: true,
+        sentAt: new Date(Date.now() - 1_000),
+      }),
+    );
+    await inbound("vn2", "add these please");
+    const conversationId = note?.conversationId ?? "";
+    const before = received.length;
+    // The note comes first and is still pending: no turn yet, and the later text waits too.
+    await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
+    expect(received).toHaveLength(before);
+
+    const saved = [{ ...voice, state: "saved", path: `inbox/${note?.messageId}.ogg`, seconds: 42 }];
+    await withSystem(db, (tx) =>
+      setMessageMedia(tx, {
+        messageId: note?.messageId ?? "",
+        media: saved,
+        text: "Aarav has swim Tue and Thu at 4",
+      }),
+    );
+    await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
+    const prompt = String(received.at(-1)?.["prompt"]);
+    expect(prompt).toContain("User: [voice note, 0:42] Aarav has swim Tue and Thu at 4");
+    expect(prompt.indexOf("[voice note, 0:42]")).toBeLessThan(prompt.indexOf("add these please"));
   });
 });

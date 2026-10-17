@@ -35,6 +35,11 @@ export interface TurnRequest {
    * driver's own deny list.
    */
   denyPaths?: readonly string[] | undefined;
+  /**
+   * Absolute paths of photos sent with this turn's messages, inside `cwd` (ADR-0014 as built).
+   * Codex gets them as image input; Claude opens them itself with its Read tool, so ignores this.
+   */
+  images?: readonly string[] | undefined;
 }
 
 export type HealthStatus =
