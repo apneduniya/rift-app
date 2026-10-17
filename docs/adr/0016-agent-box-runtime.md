@@ -104,6 +104,8 @@ flowchart LR
 | `GET /auth/status` | run `claude auth status` / `codex login status`; returns signed-in yes/no and plan type, **never tokens** |
 | `POST /turn {turnId, prompt, mode: queue/steer}` | run one headless CLI turn (Claude Code print mode with streamed JSON output and session resume; `codex app-server` turns with resume) with Rift's system prompt, MCP config and tool allowlist; stream events. Exact flags verified in the spike |
 | `POST /cancel {turnId}` | stop the running turn |
+| `POST /media/upload?folder&name` (raw body) | added 2026-10-17 (ADR-0014 as built): store a known user's attachment in a turn folder's inbox, from the gateway only |
+| `POST /media/transcribe {folder, name}` | added 2026-10-17: transcribe a stored voice note with whisper.cpp, one at a time per box; NDJSON with keep-alives |
 
 The box agent never reads, logs or returns provider credential files.
 
@@ -348,9 +350,18 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 - People without a household box (seeded simulator users, "Dev: I'm already connected") fall back to the shared box on :4900. `BOX_MODE=shared` puts everyone on that box again.
 - `apps/box/Dockerfile` builds the same box image for container runs.
 
+**Media (2026-10-17, ADR-0014 as built).** The box image (Dockerfile and Boat bootstrap) adds:
+- whisper.cpp v1.9.5, built from source, with the `small` and `base` models pinned by SHA-256 (about 610 MB);
+- ffmpeg;
+- poppler-utils, for Claude Code's paged PDF reads.
+
+Attachments land in the turn folder's `inbox/`, so the §1a deny rules keep them away from other members' and groups' turns.
+
+The gateway is now a box client too: it starts the household box to hand over an attachment. It therefore needs the same `BOX_*` settings and box secret key as the worker.
+
 ### Box size (decided 2026-10-17)
 
-Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, about $0.036 an hour, nothing while stopped. Boat has no GPUs. The peak load is the CLIs during a turn plus Whisper `small` (about 0.85 GB, ADR-0014); `small` (4 GB) is too tight for that. The browser is **not** in this box; it runs in its own per-task VM (ADR-0018, accepted 2026-10-17). The CLI and Chromium RAM figures still have to be measured in the Boat spike.
+Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, about $0.036 an hour, nothing while stopped. Boat has no GPUs. The peak load is the CLIs during a turn plus Whisper `small` (0.8–1.0 GB peak measured on an M2, ADR-0014 as built); `small` (4 GB) is too tight for that. The browser is **not** in this box; it runs in its own per-task VM (ADR-0018, accepted 2026-10-17). The CLI and Chromium RAM figures still have to be measured in the Boat spike.
 
 ## Consequences
 

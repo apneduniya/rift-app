@@ -27,7 +27,7 @@ Only this package imports Baileys. The version is pinned exactly because v7 is s
   - **Inbound:** only `messages.upsert` events of type `notify` are processed, one at a time, in order.
   - **Disconnects:** reconnects with exponential backoff and jitter. A restart (515) after pairing reconnects at once. `loggedOut` (401), `connectionReplaced` (440, another owner holds the number) and `forbidden` (403, possible ban) emit a terminal state and stop; re-pairing or investigation is a runbook step. `stop()` calls `end`, never `logout`, which would unlink the device.
   - **Pairing:** `requestPairingCode("+65…")` uses the pairing-code flow for headless servers. It waits until the socket asks to pair (the first `qr` in `connection.update`), then sends digits only.
-  - **Media:** `downloadMedia(handle)` downloads a cached inbound message's media for the gateway's media step (ADR-0014 §1).
+  - **Media:** `downloadMedia(handle)` (on `ChannelAdapter`) downloads a cached inbound message's media for the gateway's media step (ADR-0014 as built). `MediaRef` also carries the sender's `bytes`, `seconds`, `pages` and `fileName`, so limits are checked before downloading.
   - **Testing and version:** `makeSocket` is a test seam. The gateway should pass `version` from `fetchLatestBaileysVersion()`.
 
 ## Simulator adapter (`src/simulator/`, dev and test only)

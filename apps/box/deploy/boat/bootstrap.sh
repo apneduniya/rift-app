@@ -9,7 +9,9 @@
 # - /home/user/workspace (Boat snapshots keep /home/user), owned by rift, 0700;
 # - systemd: rift-firewall (root, every boot and every 10 min; Boat snapshots don't keep firewall
 #   rules) and rift-box (the agent; starts once /etc/rift/box.env holds its token);
-# - /opt/rift/bin/rift-install-token: root helper the box provider calls once per box.
+# - /opt/rift/bin/rift-install-token: root helper the box provider calls once per box;
+# - voice notes (ADR-0014): whisper.cpp built from its pinned tag, the `small` and `base` models
+#   (SHA-256 checked), ffmpeg, and poppler-utils for Claude Code's paged PDF reads.
 # Boat facts used: https://docs.boat.dev/hosting/firewall.md (never block `user`: Boat's agent on
 # TCP 8911 and its WireGuard tunnel), https://docs.boat.dev/long-running-tasks/always-on-services.md
 # (enabled systemd units come back after stop/resume/fork), https://docs.boat.dev/snapshots/whats-saved.md.
@@ -18,6 +20,9 @@ set -euo pipefail
 NODE_VERSION="${NODE_VERSION:-24.19.0}"
 CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-2.1.296}"
 CODEX_VERSION="${CODEX_VERSION:-0.162.1}"
+WHISPER_CPP_VERSION="${WHISPER_CPP_VERSION:-v1.9.5}"
+WHISPER_SMALL_SHA256=1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b
+WHISPER_BASE_SHA256=60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
 BUNDLE="${BUNDLE:-/tmp/rift-box.tgz}"
 WORKSPACE=/home/user/workspace
 
@@ -38,6 +43,27 @@ sudo tar -xJf "$tmp/node.tar.xz" -C /opt/rift/node --strip-components=1
 rm -rf "$tmp"
 sudo /opt/rift/node/bin/npm install --global --prefix /opt/rift/cli \
   "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}"
+
+# 2a. Voice notes: ffmpeg, pdftoppm, and whisper.cpp built for any x86-64 host with AVX2 (Boat may
+#     resume the template on another host, so no -march=native). Build tools are removed after.
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 build-essential cmake git
+tmp=$(mktemp -d)
+git clone --depth 1 --branch "$WHISPER_CPP_VERSION" https://github.com/ggml-org/whisper.cpp "$tmp/whisper"
+cmake -S "$tmp/whisper" -B "$tmp/whisper/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+  -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
+  -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+cmake --build "$tmp/whisper/build" -j"$(nproc)" --target whisper-cli
+sudo install -D -m 755 "$tmp/whisper/build/bin/whisper-cli" /opt/rift/whisper/bin/whisper-cli
+sudo install -D -m 644 "$tmp/whisper/LICENSE" /opt/rift/whisper/LICENSE.whisper.cpp
+for m in small base; do
+  curl -fL --retry 3 -o "$tmp/ggml-$m.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$m.bin"
+done
+echo "$WHISPER_SMALL_SHA256  $tmp/ggml-small.bin" | sha256sum -c -
+echo "$WHISPER_BASE_SHA256  $tmp/ggml-base.bin" | sha256sum -c -
+sudo install -m 644 "$tmp/ggml-small.bin" "$tmp/ggml-base.bin" /opt/rift/whisper/
+rm -rf "$tmp"
+sudo apt-get purge -y build-essential cmake git && sudo apt-get autoremove -y
 
 # 3. The box agent bundle (pnpm deploy output), owned by root.
 sudo rm -rf /opt/rift/box && sudo mkdir -p /opt/rift/box
@@ -147,6 +173,7 @@ Group=rift
 EnvironmentFile=/etc/rift/box.env
 Environment=WORKSPACE_ROOT=${WORKSPACE} PORT=4900 BOX_AGENT_HOST=127.0.0.1 NODE_ENV=production
 Environment=HOME=/var/lib/rift PATH=/opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin
+Environment=WHISPER_BIN=/opt/rift/whisper/bin/whisper-cli WHISPER_MODEL=/opt/rift/whisper/ggml-small.bin WHISPER_FALLBACK_MODEL=/opt/rift/whisper/ggml-base.bin
 ExecStart=/opt/rift/node/bin/node /opt/rift/box/dist/main.js
 Restart=always
 RestartSec=2

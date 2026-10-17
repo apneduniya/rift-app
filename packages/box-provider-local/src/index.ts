@@ -32,7 +32,18 @@ interface AgentFile {
   port: number;
 }
 
-const DEFAULT_INHERIT = ["PATH", "LANG", "TZ", "TMPDIR"];
+/** Plus voice-note transcription (ADR-0014): whisper.cpp and ffmpeg paths, model files. */
+const DEFAULT_INHERIT = [
+  "PATH",
+  "LANG",
+  "TZ",
+  "TMPDIR",
+  "WHISPER_BIN",
+  "WHISPER_MODEL",
+  "WHISPER_FALLBACK_MODEL",
+  "WHISPER_THREADS",
+  "FFMPEG_BIN",
+];
 
 export class LocalBoxProvider implements BoxProvider {
   readonly driver = "local";

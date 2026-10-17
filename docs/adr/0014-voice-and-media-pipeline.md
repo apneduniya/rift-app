@@ -1,7 +1,7 @@
 # ADR-0014: Process voice notes, photos and PDFs in a media sub-workflow behind provider interfaces
 
-- **Status:** Proposed — STT vendor to be chosen by evaluation
-- **Date:** 2026-10-11
+- **Status:** Accepted for voice notes, photos and PDFs as built (2026-10-17): whisper.cpp in the household box (decision record below). §1, §2, §3 and §5 of the original decision are superseded by "As built"; §4 and §4a still apply
+- **Date:** 2026-10-11 (as built 2026-10-17)
 - **Deciders:** Adarsh
 - **Related:** RIFT-4 (no spoofed transcription headers), RIFT-36 (forwarded documents), RIFT-41 (voice notes in), PRD IN-1, FT-1
 
@@ -11,6 +11,73 @@ Adarsh confirmed speech-to-text for voice notes:
 - **Engine:** whisper.cpp (MIT), the multilingual **`small`** model (466 MiB disk, about 0.85 GB RAM). It runs in the household box on CPU, so it costs Otie nothing per note and audio never leaves the family's box.
 - **Why not smaller:** the scope needs English, Mandarin, Malay, Tamil and Hindi, which the tiny and base models handle poorly.
 - **Worst case:** one Whisper process per box, with notes queued one at a time (RAM stays at about 0.85 GB however many arrive). "typing…" shows while a note waits. Notes over 10 minutes are declined with "can you split it?". The `base` model is a fallback when memory is tight. Transcription is slower, but still correct, on Boat's fallback hosts.
+
+## As built (2026-10-17)
+
+**Boundary: the gateway downloads and hands over; the box stores and transcribes; the worker only reads.**
+- Only the gateway can download. It holds the channel's media handles: Baileys keeps recent messages in memory and WhatsApp's media links expire within minutes. DBOS workflow arguments live in Postgres, so they can't carry the bytes to the worker either.
+- So the gateway downloads and uploads the file straight into the household box over the box agent API. The box has no database access, so the transcript comes back to the gateway in the HTTP response, and the gateway writes it.
+- **Accepted cost (security boundary):** the gateway now resolves and starts boxes like the worker. It needs the same `BOX_*` settings: the box secret key (KMS in production) and Boat access (ADR-0016 §8). Audio and files never go to S3 or Postgres. They stay in the family's box, as decided.
+
+**Flow.**
+1. **Known users' messages to Otie only.** That means private messages from a linked user, and group messages that @-mention Otie from a member who is a user. Group chatter is never downloaded. View-once media is never opened (the channel adapter already drops it).
+2. **Recording.** The gateway records each attachment in `messages.media` as `pending`, or as `rejected` when the sender's metadata already breaks a limit. Turns stop before a `pending` message, so a text sent right after a voice note waits for it.
+3. **Hand-off.** A detached step does the rest, because a cold box start or a long note must never hold up the shard's inbound queue. "typing…" shows meanwhile. The step:
+   - downloads the file and checks its real size;
+   - uploads it to `POST /media/upload` into the turn folder's inbox: `members/<user id>/inbox/<message id>.<ext>`, or `groups/<group id>/inbox/…` for a group;
+   - for audio, calls `POST /media/transcribe`.
+4. **Writing back.** `gw_set_message_media` (migration 0044) records the state and box path, and puts the transcript in the message text. Media bytes are never stored in Postgres.
+5. **What happens next.** Either:
+   - **a fixed reply,** when the message has nothing else to answer (zero Otie tokens, never silent). The note is over 10 minutes ("can you split it?"), Otie couldn't make it out, the file is too big, or it couldn't be opened. `addressed_to_rift` is then cleared, so no turn runs. Locally, a missing whisper.cpp gets a dev-only hint instead;
+   - **a turn of its own,** with a keyed DBOS dedup id so it can't merge into a turn that is just finishing.
+6. **Turns** see:
+   - `[voice note, 0:42] <transcript>`;
+   - `[photo: inbox/<id>.jpg]` and `[document: inbox/<id>.pdf]`, with a rule to open them with the file-reading tool;
+   - markers for anything not opened.
+
+   Text from forwarded and group messages stays fenced, transcripts included. Saved photos and PDFs taint the turn (ADR-0010), since a circular or screenshot can carry anyone's words.
+
+**Limits** (`@rift/core` `MEDIA_LIMITS`):
+
+| Type | Limits | Formats |
+|---|---|---|
+| Audio | 10 minutes and 16 MB | ogg/opus, webm, m4a, mp3, aac, amr, wav |
+| Images | 10 MB | jpg, png, webp, gif |
+| PDFs | 20 MB and 50 pages | |
+
+- Video and stickers stay markers.
+- The gateway checks limits on the sender's metadata before downloading, then on the real file.
+- The box checks size again, sniffs the file signature for images and PDFs, and measures a note's length on the decoded audio.
+
+**Box agent.**
+- **Upload:** file names are Rift's message UUID plus an extension from a fixed list, so nothing the sender chose reaches a path. Folders must be `members/<uuid>` or `groups/<uuid>`, and symlinked inboxes are refused. Files are size-capped while streaming, written 0600 to a temp file, then renamed.
+- **Transcription:** ffmpeg converts the note to 16 kHz mono WAV, cut just past 10 minutes. Then `whisper-cli -l auto` runs on the `small` model, or `base` when free memory is under 1.5 GB.
+  - One note at a time per box, in a queue of at most 20, with one process per note, so memory stays at one model and is freed between notes.
+  - Timeout: 60 s plus twice the note's length.
+  - Non-speech tags (`[BLANK_AUDIO]`) are dropped.
+  - The response is NDJSON, with keep-alive lines every 15 s.
+- **Image:** whisper.cpp v1.9.5 is built from source (portable CPU build). Both models are pinned by SHA-256. The image adds ffmpeg, plus poppler-utils so Claude Code can read PDFs over 10 pages in page ranges. It is the same in `apps/box/Dockerfile` and `deploy/boat/bootstrap.sh`.
+  - **Licences:** whisper.cpp and the models are MIT. Debian's ffmpeg and poppler-utils are GPL builds. They run as separate programs and are never linked or copied into Rift's code, the same "separate program" footing as ADR-0020. `pnpm check:licences` covers npm only, so this note is the record.
+
+**Models.**
+- **Claude Code** reads images and PDFs with its own Read tool. Inside the turn's working folder this needs no permission (Claude Code permissions docs: read-only tools are allowed in the working directory). Checked with a real CLI run on a relative `inbox/…jpg` path. Other members' folders stay denied (ADR-0016 §1a).
+- **Codex** gets photos as `localImage` input on `turn/start`. The box agent only accepts paths inside the turn's folder.
+- **Gap:** Codex has no way to read PDFs here (its shell is off), so a PDF is just a path for Codex turns.
+
+**Measured** on an M2 Mac with synthetic notes (macOS `say`; no real audio), CPU only, 4 threads, `small`:
+- A 64 s note took 25.6 s, about 0.4× real time.
+- 5–11 s notes took 9–16 s each: Whisper always processes a 30 s window, and Hindi and Tamil were the slowest.
+- Peak memory was 0.79–1.04 GB.
+- Language detection was right for English, Mandarin, Malay, Hindi and Tamil.
+- Boat's x86 vCPUs are still to be measured (runbook spike items).
+
+**Not built / follow-ups:**
+- Inbox retention: files stay until the box is destroyed. §5's 30-day deletion now needs a sweep in the box.
+- §4a's per-user daily voice cap: there is only a per-box queue cap.
+- PDF page count is checked on the sender's metadata only.
+- A group member in another household mentioning Otie runs in their own box, where the uploader's file isn't.
+- After a gateway restart mid-hand-off, the note stays `pending` until turns treat it as not opened (20 minutes).
+- "typing…" stops after 2 minutes even if a long note is still being transcribed.
 
 ## Context
 

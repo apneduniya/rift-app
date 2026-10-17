@@ -30,6 +30,17 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOAT_MACHINE_TYPE` | boat | `small` (default), `default`, `large`, `xlarge` |
 | `BOAT_ORG`, `BOAT_API_BASE` | boat | Optional: bill to an organization; API base (default `https://boat.dev/api/v1`) |
 
+Voice notes (ADR-0014 as built), read by the box agent:
+
+| Variable | What |
+|---|---|
+| `WHISPER_MODEL` | The multilingual `small` model (`ggml-small.bin`). Unset or missing: every voice note answers `unavailable` (locally, a dev-only reply says how to set it up) |
+| `WHISPER_FALLBACK_MODEL` | The `base` model, used instead when free memory is under 1.5 GB |
+| `WHISPER_BIN`, `FFMPEG_BIN` | Default `whisper-cli` and `ffmpeg` on `PATH` |
+| `WHISPER_THREADS` | Default 4 (Boat `default` has 4 vCPU) |
+
+The box image sets these (`/opt/whisper` in the Docker image, `/opt/rift/whisper` on Boat). The gateway reads the same `BOX_*` settings as the worker: it hands attachments to the household box, starting it if needed.
+
 `scripts/dev/up.sh` adds the `local` settings to `.dev/env.sh` once. It never overwrites settings that are already there.
 
 ## Building the Boat template
@@ -51,6 +62,15 @@ Existing boxes keep their old image. To move a household to a new template, run 
 - **Cold start:** a turn for a stopped box waits for the start, up to 90 s. Measured locally: 0.15–0.5 s. On Boat, "a few seconds" (docs), not yet measured.
 - **Stopped too long:** Boat deletes a stopped sandbox's disk after 14 days. The sweep wakes signed-in boxes after 12 days, at most 2 per sweep. Each wake counts as a Boat start (12/min, 60/h, 200/day on the $20 plan).
 
+## Voice notes, photos and PDFs (ADR-0014 as built)
+
+- **Where files go:** the gateway uploads each attachment of a known user's message to Otie into the turn folder's inbox in the household box: `members/<user id>/inbox/<message id>.<ext>`, or `groups/<group id>/inbox/…` for a group mention. Postgres keeps only the state and that path (`messages.media`). Nothing removes inbox files yet (retention is a follow-up).
+- **Set up transcription locally:** `scripts/dev/whisper.sh` (downloads `ggml-small.bin`, 466 MiB, and checks its SHA-256; `scripts/dev/whisper.sh base` for the fallback) and `brew install whisper-cpp ffmpeg`. `scripts/dev/up.sh` then adds `WHISPER_MODEL` to `.dev/env.sh`; box agents started after that pick it up (local boxes inherit it). Without it, a voice note gets the dev-only "(dev) Voice notes aren't set up on this machine" reply.
+- **Try it in the simulator:** in http://localhost:4800 click the microphone, speak, then click stop to send a voice note (it arrives as `audio/webm`), or attach a photo or PDF. Typing shows while the note is transcribed; the turn sees `[voice note, 0:12] <what you said>`.
+- **One at a time:** each box transcribes one note at a time (a queue of up to 20), one `whisper-cli` process per note, so memory stays at one model.
+- **Measured on an M2 Mac (CPU only, 4 threads, `small`, 2026-10-17, synthetic clips):** a 64 s note took 25.6 s (about 0.4× real time); short notes cost 9–16 s each, because Whisper always works on a 30-second window; peak memory 0.79–1.04 GB. All five scope languages were detected correctly (en, zh, ms, hi, ta). With Metal (the Mac default) the same short notes take 2–4 s. Boat figures are a spike item.
+- **Delete a family's files:** they live in the box workspace; destroying the box (above) removes them.
+
 ## Spike checklist (Boat, needs the account)
 
 1. Bootstrap a template and create a box through the manager.
@@ -61,3 +81,6 @@ Existing boxes keep their old image. To move a household to a new template, run 
 6. Measure resume → `/health`, and Singapore ↔ EU round trips.
 7. Confirm the egress allowlist blocks everything else and Boat health stays `ok`.
 8. Confirm monitoring off keeps no command history.
+9. Time `whisper-cli` (`small`, 4 threads) on a 1-minute and a 10-minute synthetic note on the `default` machine, with a turn running at the same time; check peak memory stays under 8 GB.
+10. Stream a 10-minute `/media/transcribe` (keep-alive lines every 15 s) through the hosted route.
+11. Upload a 20 MB PDF through the hosted route.
