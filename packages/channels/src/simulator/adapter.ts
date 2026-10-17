@@ -122,6 +122,10 @@ export class SimulatorAdapter implements ChannelAdapter {
     return Promise.resolve();
   }
 
+  isConnected(): boolean {
+    return this.self !== undefined && !this.stopped;
+  }
+
   send(
     target: SendTarget,
     message: OutboundMessage,

@@ -176,8 +176,10 @@ describe("BaileysAdapter connection lifecycle", () => {
   afterEach(() => vi.useRealTimers());
 
   it("reconnects with backoff after an ordinary disconnect", async () => {
-    const { sock, makeSocket, states } = await setup();
+    const { adapter, sock, makeSocket, states } = await setup();
+    expect(adapter.isConnected()).toBe(true);
     sock.close(428);
+    expect(adapter.isConnected()).toBe(false);
     expect(states.at(-1)).toEqual({ status: "reconnecting", delayMs: 1_000, code: 428 });
     await vi.advanceTimersByTimeAsync(999);
     expect(makeSocket).toHaveBeenCalledTimes(1);

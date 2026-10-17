@@ -7,6 +7,7 @@ import {
   type SendDecision,
   type SendTarget,
   timeZoneForNumber,
+  WhatsAppNotConnected,
 } from "@rift/channels";
 import { connectLinkUrl, findLinkCodes, uuidv7 } from "@rift/core";
 import {
@@ -388,10 +389,21 @@ export class Gateway {
     }, delay);
   }
 
+  /** Whether the adapter can send now (adapters without the method are always connected). */
+  private connected(): boolean {
+    return this.opts.adapter.isConnected?.() ?? true;
+  }
+
+  /**
+   * Sends queued messages, only while the adapter is connected: unpaired, reconnecting or standing
+   * by, rows stay `queued`. If the connection drops mid-batch, the rest of the batch goes back to
+   * `queued` too, never `failed`.
+   */
   async drainOutbox(): Promise<number> {
     const { db, shard } = this.opts;
+    if (!this.connected()) return 0;
     const batch = await withSystem(db, (tx) => claimOutbox(tx, shard, 10));
-    for (const item of batch) {
+    for (const [i, item] of batch.entries()) {
       const target: SendTarget = item.groupExternalId
         ? { channel: item.channel, shard, to: item.groupExternalId, groupId: item.groupExternalId }
         : { channel: item.channel, shard, to: item.to ?? "" };
@@ -405,6 +417,14 @@ export class Gateway {
           finishOutbox(tx, item.id, { status: "sent", channelMessageId: messageId }),
         );
       } catch (error: unknown) {
+        if (error instanceof WhatsAppNotConnected && !this.connected()) {
+          for (const rest of batch.slice(i)) {
+            await withSystem(db, (tx) =>
+              finishOutbox(tx, rest.id, { status: "queued", error: "not_connected" }),
+            );
+          }
+          return i;
+        }
         const blocked = error instanceof Error && error.name === "ReplyFirstViolation";
         await withSystem(db, (tx) =>
           finishOutbox(tx, item.id, {

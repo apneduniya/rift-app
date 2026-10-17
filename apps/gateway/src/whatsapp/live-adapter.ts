@@ -71,6 +71,10 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     await inner?.stop();
   }
 
+  isConnected(): boolean {
+    return this.inner?.isConnected?.() ?? false;
+  }
+
   send(
     target: SendTarget,
     message: OutboundMessage,

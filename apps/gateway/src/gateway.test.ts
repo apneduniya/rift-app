@@ -1,8 +1,14 @@
-import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "@rift/channels";
+import {
+  type ChannelAdapter,
+  type InboundEvent,
+  type OutboundMessage,
+  type SendTarget,
+  WhatsAppNotConnected,
+} from "@rift/channels";
 import { uuidv7 } from "@rift/core";
 import { createDatabase, hashCode, issueLinkCode, schema, withUser } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 
@@ -25,7 +31,16 @@ class FakeAdapter implements ChannelAdapter {
   constructor(private readonly gate: (t: SendTarget) => Promise<{ allowed: boolean }>) {}
   start = async () => undefined;
   stop = async () => undefined;
+  /** Off = unpaired or reconnecting. `dropOnSend` = the connection drops during the next send. */
+  connected = true;
+  dropOnSend = false;
+  isConnected = () => this.connected;
   async send(target: SendTarget, message: OutboundMessage): Promise<{ messageId: string }> {
+    if (this.dropOnSend) {
+      this.dropOnSend = false;
+      this.connected = false;
+      throw new WhatsAppNotConnected();
+    }
     if (!(await this.gate(target)).allowed)
       throw Object.assign(new Error("blocked"), { name: "ReplyFirstViolation" });
     this.sent.push({ target, message });
@@ -185,6 +200,41 @@ describe("gateway (ADR-0002 §2)", () => {
       true,
     );
     expect(await gateway.drainOutbox()).toBe(0);
+  });
+
+  it("leaves the outbox queued while the adapter is not connected, then sends", async () => {
+    const conversationId = enqueued.at(-1)?.[0] ?? "";
+    const ids = [uuidv7(), uuidv7()];
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values(
+        ids.map((id, i) => ({
+          id,
+          userId: priya,
+          conversationId,
+          idempotencyKey: id,
+          payload: { text: `queued ${i}` },
+        })),
+      ),
+    );
+    const status = async () => {
+      const r = await withUser(db, priya, (tx) =>
+        tx.select().from(schema.outboxMessages).where(inArray(schema.outboxMessages.id, ids)),
+      );
+      return r.map((o) => o.status).toSorted();
+    };
+    adapter.connected = false;
+    expect(await gateway.drainOutbox()).toBe(0);
+    expect(await status()).toEqual(["queued", "queued"]);
+
+    // Connected, but the link drops on the first send: both rows go back to the queue.
+    adapter.connected = true;
+    adapter.dropOnSend = true;
+    expect(await gateway.drainOutbox()).toBe(0);
+    expect(await status()).toEqual(["queued", "queued"]);
+
+    adapter.connected = true;
+    expect(await gateway.drainOutbox()).toBe(2);
+    expect(await status()).toEqual(["sent", "sent"]);
   });
 });
 

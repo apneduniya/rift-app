@@ -145,6 +145,10 @@ export class BaileysAdapter implements ChannelAdapter {
     return Promise.resolve();
   }
 
+  isConnected(): boolean {
+    return this.open && !this.stopped;
+  }
+
   send(
     target: SendTarget,
     message: OutboundMessage,
