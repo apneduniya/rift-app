@@ -5,6 +5,7 @@ export {
   COLD_START_TIMEOUT_MS,
   IDLE_STOP_MS,
   STALE_WAKE_MS,
+  STALE_WAKES_PER_SWEEP,
 } from "./manager.js";
 export {
   type BoxAccess,

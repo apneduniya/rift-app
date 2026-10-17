@@ -99,12 +99,34 @@ describe("BoxManager (ADR-0016 §1a, §4)", () => {
     const again = await manager.forSignIn("asha");
     expect(again.boxId).toBe(first.boxId);
     expect(provider.ops()).toEqual(["create", "create"]);
+    // A re-creation names the lost machine, so the provider uses a fresh idempotency key.
+    expect(provider.specs.map((s) => s.replaces)).toEqual([undefined, "fake-1"]);
 
     const sick = setup({ healthy: async () => false });
     sick.store.household("home-x", "x");
     const err = await sick.manager.forSignIn("x").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BoxUnavailable);
     expect((err as BoxUnavailable).reason).toBe("unhealthy");
+  });
+
+  it("records a box the substrate already stopped, and caps stale wakes per sweep", async () => {
+    const { provider, store, manager } = setup();
+    for (const u of ["a", "b", "c", "d"]) {
+      store.household(`home-${u}`, u);
+      await manager.forSignIn(u);
+      store.plan(u, "claude");
+    }
+    provider.failStop = true;
+    for (const [id] of provider.state) provider.state.set(id, "stopped"); // stopped on its own
+    for (const b of store.boxes.values()) b.lastUsedAt = new Date(Date.now() - 20 * 60_000);
+    const first = await manager.sweep();
+    expect(first.stopped).toBe(4);
+    expect([...store.boxes.values()].every((b) => b.status === "stopped")).toBe(true);
+
+    provider.failStop = false;
+    for (const b of store.boxes.values()) b.lastUsedAt = new Date(0);
+    const second = await manager.sweep();
+    expect(second.woken).toBe(2);
   });
 
   it("brings a box up once when sign-in and a turn race", async () => {

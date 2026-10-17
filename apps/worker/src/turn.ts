@@ -46,7 +46,13 @@ export interface OpenedTurn {
   scope: Scope;
   scopeKey: string;
   provider: "claude" | "codex";
+  /** A session to continue; null starts fresh. Chat turns set `resumable` instead. */
   resumeId: string | null;
+  /**
+   * Continue this scope's CLI session in whichever box and sign-in the turn lands on. Sessions
+   * live in a sign-in's config folder, so they are keyed by box and account too (`sessionScope`).
+   */
+  resumable?: boolean;
   prompt: string;
   tainted: boolean;
 }
@@ -138,16 +144,6 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
           .from(schema.memoryFacts)
           .orderBy(desc(schema.memoryFacts.lastSeenAt))
           .limit(30);
-    const [session] = await tx
-      .select({ resumeId: schema.cliSessions.resumeId })
-      .from(schema.cliSessions)
-      .where(
-        and(
-          eq(schema.cliSessions.provider, provider),
-          eq(schema.cliSessions.scope, scopeKey),
-          isNull(schema.cliSessions.retiredAt),
-        ),
-      );
 
     // WhatsApp replies: the quoted message, looked up in this conversation only.
     const replyIds = [
@@ -214,7 +210,8 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       scope,
       scopeKey,
       provider,
-      resumeId: session?.resumeId ?? null,
+      resumeId: null,
+      resumable: true,
       prompt,
       tainted,
     };
@@ -266,21 +263,33 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
   if (!target) return { status: "error", errorCode: "no_plan", toolCalls: [], timings: {} };
   const folder =
     turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId);
+  const scope = sessionScope(turn.scopeKey, target.endpoint.boxId, target.account);
+  const resumeId = turn.resumable
+    ? await withUser(c.db, userId, async (tx) => {
+        const s = schema.cliSessions;
+        const [row] = await tx
+          .select({ resumeId: s.resumeId })
+          .from(s)
+          .where(and(eq(s.provider, turn.provider), eq(s.scope, scope), isNull(s.retiredAt)));
+        return row?.resumeId ?? null;
+      })
+    : turn.resumeId;
   try {
-    return await runBoxTurn(target.endpoint, {
+    const outcome = await runBoxTurn(target.endpoint, {
       provider: turn.provider,
       account: target.account,
       turnId: turn.turnId,
       prompt: turn.prompt,
       mode: "queue",
       cwd: join(target.endpoint.workspaceRoot, folder),
-      ...(turn.resumeId ? { resumeId: turn.resumeId } : {}),
+      ...(resumeId ? { resumeId } : {}),
       mcp: { url: c.toolhostUrl, turnToken },
       allowedTools: MCP_TOOLS,
       maxTurns: c.maxTurns,
       wallClockMs: c.wallClockMs,
       ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
     });
+    return { ...outcome, session: { scope, resumedFrom: resumeId } };
   } finally {
     await c.boxes.release(target.endpoint).catch(() => undefined);
   }
@@ -305,19 +314,19 @@ async function finishTurn(
         .update(schema.turns)
         .set({ status, outcome: { ...outcome } })
         .where(eq(schema.turns.id, turn.turnId));
-      if (outcome.sessionId && outcome.sessionId !== turn.resumeId) {
+      const scope = outcome.session?.scope ?? turn.scopeKey;
+      const resumedFrom = outcome.session ? outcome.session.resumedFrom : turn.resumeId;
+      if (outcome.sessionId && outcome.sessionId !== resumedFrom) {
         const s = schema.cliSessions;
         await tx
           .update(s)
           .set({ retiredAt: new Date() })
-          .where(
-            and(eq(s.provider, turn.provider), eq(s.scope, turn.scopeKey), isNull(s.retiredAt)),
-          );
+          .where(and(eq(s.provider, turn.provider), eq(s.scope, scope), isNull(s.retiredAt)));
         await tx.insert(s).values({
           id: uuidv7(),
           userId,
           provider: turn.provider,
-          scope: turn.scopeKey,
+          scope,
           resumeId: outcome.sessionId,
         });
       }
@@ -352,6 +361,15 @@ async function finishTurn(
         ),
     );
   }
+}
+
+/**
+ * The CLI session key: the conversation scope plus the box and sign-in, because a session lives in
+ * that sign-in's config folder. A member who moves from the household plan to their own, or a box
+ * rebuilt after its disk was lost, starts a fresh session instead of resuming one that isn't there.
+ */
+export function sessionScope(scopeKey: string, boxId: string | null, account: string): string {
+  return `${scopeKey}|${boxId ?? "shared"}|${account}`;
 }
 
 /** A link to reconnect the AI plan, for the person's own chat only. */

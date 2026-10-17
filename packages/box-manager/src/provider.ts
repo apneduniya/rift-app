@@ -9,6 +9,8 @@ export type BoxState = "running" | "starting" | "stopped" | "missing" | "error";
 export interface BoxSpec {
   boxId: string;
   agentToken: string;
+  /** Set when re-creating a box the substrate lost: the old machine id (fresh idempotency). */
+  replaces?: string | undefined;
 }
 
 export interface BoxHandle {

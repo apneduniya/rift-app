@@ -22,7 +22,7 @@ import { eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 import { routineRun } from "./routines.js";
-import { callBox, cfg, configureWorker, conversationTurn } from "./turn.js";
+import { callBox, cfg, configureWorker, conversationTurn, sessionScope } from "./turn.js";
 
 const KEY = "test-only-turn-token-key-0123456789";
 const BOX_TOKEN = "test-only-box-agent-token-0123";
@@ -219,6 +219,7 @@ async function dispatchedTurn(userId: string) {
     resumeId: null,
     prompt: "hello",
     tainted: false,
+    resumable: true,
   });
 }
 
@@ -295,6 +296,26 @@ describe("household boxes (ADR-0016 §1a, ADR-0005 plan scope)", () => {
     expect(byUser(kavya)?.token).toBe(homeBox.token);
     expect(byUser(zoe)?.token).toBe(zoeBox.token);
     expect(homeBox.token).not.toBe(zoeBox.token);
+
+    // CLI sessions belong to a sign-in in a box: Dev continues his session on Kavya's sign-in…
+    await seed(adminUrl, [
+      [
+        "insert into app.cli_sessions (id, user_id, provider, scope, resume_id) values ($1, $2, 'claude', $3, 'sess-shared')",
+        [uuidv7(), dev, sessionScope("me", homeBox.boxId, kavya)],
+      ],
+    ]);
+    await dispatchedTurn(dev);
+    expect(hits.at(-1)?.body).toMatchObject({ account: kavya, resumeId: "sess-shared" });
+    // …and starts fresh once he connects his own plan (that session isn't in his sign-in).
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, signed_in_at) values ($1, $2, $3, 'claude', 'connected', now())",
+        [uuidv7(), dev, home],
+      ],
+    ]);
+    await dispatchedTurn(dev);
+    expect(hits.at(-1)?.body["account"]).toBe(dev);
+    expect(hits.at(-1)?.body["resumeId"]).toBeUndefined();
   });
 
   it("wakes a stopped box when a turn arrives", async () => {

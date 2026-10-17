@@ -78,6 +78,17 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(JSON.stringify(cmd?.body)).not.toContain(TOKEN);
   });
 
+  it("re-creates a lost box under a fresh idempotency key", async () => {
+    const { p, calls } = provider({
+      "POST /sandboxes": [[202, sandbox("provisioning")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
+    });
+    await p.create({ boxId: "box-1", agentToken: TOKEN, replaces: "bx_oldoldol" });
+    expect(calls[0]?.headers.get("idempotency-key")).toBe("box-1:bx_oldoldol");
+  });
+
   it("maps sandbox states and treats 404 as missing", async () => {
     for (const [state, want] of [
       ["idle", "running"],

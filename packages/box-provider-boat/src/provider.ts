@@ -72,7 +72,8 @@ export class BoatBoxProvider implements BoxProvider {
           noEnv: true,
           monitoring: false,
         },
-        spec.boxId,
+        // Same key, same body → Boat returns the same sandbox; a re-creation needs a new key.
+        spec.replaces ? `${spec.boxId}:${spec.replaces}` : spec.boxId,
       ),
     );
     await this.waitUp(sandbox.id);

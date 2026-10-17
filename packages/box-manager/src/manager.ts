@@ -12,6 +12,11 @@ export const IDLE_STOP_MS = 10 * 60_000;
 export const STALE_WAKE_MS = 12 * 24 * 60 * 60_000;
 /** How long a cold start may take before the turn gives up (Boat resume: "a few seconds"). */
 export const COLD_START_TIMEOUT_MS = 90_000;
+/**
+ * At most this many stale wakes per sweep: each is a substrate start, and user turns need the
+ * start budget (Boat $20 plan: 12 starts a minute, https://docs.boat.dev/limits.md).
+ */
+export const STALE_WAKES_PER_SWEEP = 2;
 
 export interface BoxManagerOptions {
   provider: BoxProvider;
@@ -80,15 +85,22 @@ export class BoxManager implements Boxes {
     const now = this.now().getTime();
     for (const box of await this.opts.store.idle(new Date(now - this.idleMs))) {
       if (box.driver !== this.opts.provider.driver || !box.externalId) continue;
+      const h = handle(box, box.externalId);
       try {
-        await this.opts.provider.stop(handle(box, box.externalId));
+        await this.opts.provider.stop(h);
         await this.opts.store.save(box.id, { status: "stopped" });
         result.stopped++;
       } catch {
-        result.failed++;
+        // Already down (e.g. the substrate's own auto-stop)? Record it, so the stale wake sees it.
+        const state = await this.opts.provider.status(h).catch(() => null);
+        if (state === "stopped" || state === "missing") {
+          await this.opts.store.save(box.id, { status: "stopped" });
+          result.stopped++;
+        } else result.failed++;
       }
     }
-    for (const box of await this.opts.store.stale(new Date(now - this.staleMs))) {
+    const stale = await this.opts.store.stale(new Date(now - this.staleMs));
+    for (const box of stale.slice(0, STALE_WAKES_PER_SWEEP)) {
       if (box.driver !== this.opts.provider.driver) continue;
       try {
         await this.ready(box); // touches it; the next sweeps stop it again after the idle window
@@ -140,10 +152,12 @@ export class BoxManager implements Boxes {
         await store.save(record.id, { externalId, status: "running" });
       } else {
         const state = await provider.status(handle(record, externalId));
-        if (state === "stopped") await provider.start(handle(record, externalId), spec);
+        // `starting`: another process is waking it; start() waits until it is up.
+        if (state === "stopped" || state === "starting")
+          await provider.start(handle(record, externalId), spec);
         else if (state === "missing") {
           // The substrate lost it (e.g. a stopped disk past retention): members sign in again.
-          externalId = (await provider.create(spec)).externalId;
+          externalId = (await provider.create({ ...spec, replaces: externalId })).externalId;
           await store.save(record.id, { externalId, status: "running" });
         } else if (state === "error") {
           await store.save(record.id, { status: "error" });

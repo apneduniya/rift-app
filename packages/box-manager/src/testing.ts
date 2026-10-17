@@ -10,12 +10,16 @@ export class FakeBoxProvider implements BoxProvider {
   readonly calls: Array<{ op: string; boxId: string }> = [];
   readonly state = new Map<string, BoxState>();
   readonly tokens = new Map<string, string>();
+  readonly specs: BoxSpec[] = [];
+  /** Make `stop` throw (e.g. the substrate already stopped it on its own). */
+  failStop = false;
   private next = 1;
 
   constructor(private readonly urlFor: (boxId: string) => string = (id) => `http://box-${id}`) {}
 
   async create(spec: BoxSpec): Promise<{ externalId: string }> {
     this.calls.push({ op: "create", boxId: spec.boxId });
+    this.specs.push(spec);
     const externalId = `fake-${this.next++}`;
     this.state.set(externalId, "running");
     this.tokens.set(externalId, spec.agentToken);
@@ -28,6 +32,7 @@ export class FakeBoxProvider implements BoxProvider {
   }
   async stop(box: BoxHandle): Promise<void> {
     this.calls.push({ op: "stop", boxId: box.boxId });
+    if (this.failStop) throw new Error("conflict");
     this.state.set(box.externalId, "stopped");
   }
   async destroy(box: BoxHandle): Promise<void> {
