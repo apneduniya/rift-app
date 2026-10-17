@@ -1,0 +1,135 @@
+import type { BoxAccess, BoxHandle, BoxProvider, BoxSpec, BoxState } from "./provider.js";
+import type { BoxRecord, BoxRecordPatch, BoxSecrets, BoxStore } from "./store.js";
+
+/**
+ * Test doubles: an in-memory provider whose boxes are whatever URLs the test maps them to, and an
+ * in-memory store with households and plans. Never used by the services.
+ */
+export class FakeBoxProvider implements BoxProvider {
+  readonly driver = "fake";
+  readonly calls: Array<{ op: string; boxId: string }> = [];
+  readonly state = new Map<string, BoxState>();
+  readonly tokens = new Map<string, string>();
+  private next = 1;
+
+  constructor(private readonly urlFor: (boxId: string) => string = (id) => `http://box-${id}`) {}
+
+  async create(spec: BoxSpec): Promise<{ externalId: string }> {
+    this.calls.push({ op: "create", boxId: spec.boxId });
+    const externalId = `fake-${this.next++}`;
+    this.state.set(externalId, "running");
+    this.tokens.set(externalId, spec.agentToken);
+    return { externalId };
+  }
+  async start(box: BoxHandle, spec: BoxSpec): Promise<void> {
+    this.calls.push({ op: "start", boxId: box.boxId });
+    this.state.set(box.externalId, "running");
+    this.tokens.set(box.externalId, spec.agentToken);
+  }
+  async stop(box: BoxHandle): Promise<void> {
+    this.calls.push({ op: "stop", boxId: box.boxId });
+    this.state.set(box.externalId, "stopped");
+  }
+  async destroy(box: BoxHandle): Promise<void> {
+    this.calls.push({ op: "destroy", boxId: box.boxId });
+    this.state.delete(box.externalId);
+  }
+  async status(box: BoxHandle): Promise<BoxState> {
+    return this.state.get(box.externalId) ?? "missing";
+  }
+  async endpoint(box: BoxHandle): Promise<BoxAccess> {
+    return { url: this.urlFor(box.boxId), workspaceRoot: `/workspace-${box.boxId}` };
+  }
+  ops(): string[] {
+    return this.calls.map((c) => c.op);
+  }
+}
+
+interface Plan {
+  owner: string;
+  provider: "claude" | "codex";
+  householdId: string;
+  shared: boolean;
+}
+
+export class MemoryBoxStore implements BoxStore {
+  readonly boxes = new Map<string, BoxRecord & { householdId: string }>();
+  /** user → households, first is their own. */
+  readonly households = new Map<string, string[]>();
+  readonly plans: Plan[] = [];
+  private next = 1;
+
+  household(id: string, ...members: string[]): void {
+    for (const m of members) this.households.set(m, [...(this.households.get(m) ?? []), id]);
+  }
+  plan(owner: string, provider: "claude" | "codex", shared = false): void {
+    const householdId = this.homeOf(owner);
+    this.plans.push({ owner, provider, householdId, shared });
+  }
+
+  async ensureMine(userId: string, driver: string, newSecrets: () => BoxSecrets) {
+    const householdId = this.homeOf(userId);
+    const existing = this.liveBox(householdId);
+    if (existing) return existing;
+    const box = {
+      id: `box-${this.next++}`,
+      householdId,
+      driver,
+      externalId: null,
+      status: "new" as const,
+      endpoint: null,
+      workspaceRoot: null,
+      secrets: newSecrets(),
+      lastUsedAt: new Date(0),
+    };
+    this.boxes.set(box.id, box);
+    return box;
+  }
+  async forTurn(userId: string, provider: "claude" | "codex") {
+    const mine = this.households.get(userId) ?? [];
+    const plan =
+      this.plans.find((p) => p.owner === userId && p.provider === provider) ??
+      this.plans.find((p) => p.provider === provider && p.shared && mine.includes(p.householdId));
+    if (!plan) return null;
+    const householdId = plan.owner === userId ? this.homeOf(userId) : plan.householdId;
+    return { account: plan.owner, box: this.liveBox(householdId) ?? null };
+  }
+  async get(id: string) {
+    return this.boxes.get(id) ?? null;
+  }
+  async save(id: string, patch: BoxRecordPatch): Promise<void> {
+    const box = this.boxes.get(id);
+    if (box) this.boxes.set(id, { ...box, ...patch });
+  }
+  async touch(id: string): Promise<void> {
+    const box = this.boxes.get(id);
+    if (box) this.boxes.set(id, { ...box, lastUsedAt: new Date() });
+  }
+  async idle(before: Date) {
+    return [...this.boxes.values()].filter((b) => b.status === "running" && b.lastUsedAt < before);
+  }
+  async stale(before: Date) {
+    const out: BoxRecord[] = [];
+    for (const b of this.boxes.values())
+      if (b.status === "stopped" && b.lastUsedAt < before && (await this.signedIn(b.id)))
+        out.push(b);
+    return out;
+  }
+  async signedIn(id: string): Promise<boolean> {
+    const box = this.boxes.get(id);
+    return Boolean(box && this.plans.some((p) => this.homeOf(p.owner) === box.householdId));
+  }
+
+  private homeOf(userId: string): string {
+    const first = this.households.get(userId)?.[0];
+    if (first) return first;
+    const own = `home-${userId}`;
+    this.households.set(userId, [own]);
+    return own;
+  }
+  private liveBox(householdId: string) {
+    return [...this.boxes.values()].find(
+      (b) => b.householdId === householdId && b.status !== "destroyed",
+    );
+  }
+}

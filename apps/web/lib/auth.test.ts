@@ -163,30 +163,36 @@ describe("box agent client (ADR-0016 §2)", () => {
         String(url).includes("status") ? { signedIn: true, planType: "max" } : { ok: true },
       );
     });
-    const box = new BoxClient("http://box.local", "box-secret-token-1234567890", f);
+    const endpoint = {
+      boxId: "b1",
+      url: "http://box.local",
+      token: "box-secret-token-1234567890",
+      workspaceRoot: "/w",
+    };
+    const box = new BoxClient(endpoint, "01a12c9a-3c49-7125-be96-9a19350e0001", f);
     expect(await box.status("claude")).toEqual({ signedIn: true, planType: "max" });
     await box.code("pasted-code");
-    expect(calls[0]?.[0]).toBe("http://box.local/auth/status?provider=claude");
+    expect(calls[0]?.[0]).toBe(
+      "http://box.local/auth/status?provider=claude&account=01a12c9a-3c49-7125-be96-9a19350e0001",
+    );
     expect(new Headers(calls[0]?.[1]?.headers).get("authorization")).toBe(
       "Bearer box-secret-token-1234567890",
     );
     expect(calls[1]?.[0]).toBe("http://box.local/auth/code");
     expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual({
       provider: "claude",
+      account: "01a12c9a-3c49-7125-be96-9a19350e0001",
       code: "pasted-code",
     });
   });
 
   it("reports an unreachable or failing box as unavailable", async () => {
-    const down = new BoxClient("http://box.local", "t", async () => {
+    const endpoint = { boxId: null, url: "http://box.local", token: "t", workspaceRoot: "/w" };
+    const down = new BoxClient(endpoint, "u1", async () => {
       throw new TypeError("fetch failed");
     });
     await expect(down.status("codex")).rejects.toBeInstanceOf(BoxUnavailable);
-    const failing = new BoxClient(
-      "http://box.local",
-      "t",
-      async () => new Response("", { status: 500 }),
-    );
+    const failing = new BoxClient(endpoint, "u1", async () => new Response("", { status: 500 }));
     await expect(failing.start("claude")).rejects.toBeInstanceOf(BoxUnavailable);
   });
 

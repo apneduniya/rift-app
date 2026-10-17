@@ -14,6 +14,8 @@
   "dependencies": {
     "@composio/core": "^0.22.0",
     "@dbos-inc/dbos-sdk": "^5.2.11",
+    "@rift/box-manager": "workspace:*",
+    "@rift/box-runtime": "workspace:*",
     "@rift/core": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/email": "workspace:*",

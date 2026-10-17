@@ -1,0 +1,137 @@
+import { isAbsolute } from "node:path";
+import { z } from "zod";
+
+/**
+ * Box configuration from the environment. `BOX_MODE` picks the driver:
+ * - `shared`: the developer's single box agent (BOX_AGENT_URL) on their own sign-in, for quick
+ *   local testing. Never in production.
+ * - `local`: one box agent process per household on this machine (development default).
+ * - `boat`: Boat sandboxes (ADR-0016 §6a). The only mode allowed in production for now.
+ * Credentials (BOAT_API_KEY, keys) are read here, server-side, and never logged.
+ */
+const Mode = z.enum(["shared", "local", "boat"]);
+const abs = z.string().refine(isAbsolute, "must be an absolute path");
+const Ports = z
+  .string()
+  .regex(/^\d{2,5}-\d{2,5}$/)
+  .transform((s) => {
+    const [from, to] = s.split("-").map(Number) as [number, number];
+    return { from, to };
+  });
+
+const Env = z.object({
+  BOX_MODE: Mode.optional(),
+  RIFT_ENV: z.string().optional(),
+  BOX_AGENT_URL: z.string().url().optional(),
+  BOX_AGENT_TOKEN: z.string().min(24).optional(),
+  BOX_WORKSPACE_ROOT: abs.optional(),
+  BOX_LOCAL_ROOT: abs.optional(),
+  BOX_AGENT_ENTRY: abs.optional(),
+  BOX_LOCAL_PORTS: Ports.default({ from: 4910, to: 4999 }),
+  /** `0` turns the shared-box fallback for box-less turns off in local mode. */
+  BOX_DEV_FALLBACK: z.enum(["0", "1"]).default("1"),
+  BOAT_API_KEY: z.string().min(1).optional(),
+  BOAT_API_BASE: z.string().url().optional(),
+  BOAT_TEMPLATE: z.string().min(1).optional(),
+  BOAT_MACHINE_TYPE: z.enum(["small", "default", "large", "xlarge"]).default("small"),
+  BOAT_ORG: z.string().min(1).optional(),
+  BOX_SECRET_KMS_KEY_ID: z.string().min(1).optional(),
+  BOX_SECRET_DEV_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/i, "must be 64 hex characters (openssl rand -hex 32)")
+    .optional(),
+});
+
+export interface SharedEndpointConfig {
+  url: string;
+  token: string;
+  workspaceRoot: string;
+}
+
+export type BoxConfig =
+  | { mode: "shared"; shared: SharedEndpointConfig }
+  | {
+      mode: "local";
+      root: string;
+      agentEntry: string;
+      ports: { from: number; to: number };
+      fallback: SharedEndpointConfig | null;
+      keys: KeyConfig;
+    }
+  | {
+      mode: "boat";
+      apiKey: string;
+      apiBase: string | undefined;
+      template: string;
+      machineType: "small" | "default" | "large" | "xlarge";
+      org: string | undefined;
+      keys: KeyConfig;
+    };
+
+export type KeyConfig = { kmsKeyId: string } | { devKey: string };
+
+export class BoxConfigError extends Error {
+  override name = "BoxConfigError";
+}
+
+export function parseBoxConfig(source: Readonly<Record<string, string | undefined>>): BoxConfig {
+  const parsed = Env.safeParse(source);
+  if (!parsed.success)
+    throw new BoxConfigError(
+      `box configuration: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`,
+    );
+  const env = parsed.data;
+  const production = env.RIFT_ENV === "production";
+  const mode = env.BOX_MODE ?? (env.BOX_AGENT_URL ? "shared" : "local");
+  const shared =
+    env.BOX_AGENT_URL && env.BOX_AGENT_TOKEN && env.BOX_WORKSPACE_ROOT
+      ? {
+          url: env.BOX_AGENT_URL.replace(/\/$/, ""),
+          token: env.BOX_AGENT_TOKEN,
+          workspaceRoot: env.BOX_WORKSPACE_ROOT,
+        }
+      : null;
+
+  if (production && mode !== "boat")
+    throw new BoxConfigError("production runs boxes on Boat: set BOX_MODE=boat");
+  const keys = (): KeyConfig => {
+    if (env.BOX_SECRET_KMS_KEY_ID) return { kmsKeyId: env.BOX_SECRET_KMS_KEY_ID };
+    if (production) throw new BoxConfigError("BOX_SECRET_KMS_KEY_ID is required in production");
+    if (!env.BOX_SECRET_DEV_KEY)
+      throw new BoxConfigError(
+        "set BOX_SECRET_DEV_KEY (openssl rand -hex 32) or BOX_SECRET_KMS_KEY_ID",
+      );
+    return { devKey: env.BOX_SECRET_DEV_KEY };
+  };
+
+  if (mode === "shared") {
+    if (!shared)
+      throw new BoxConfigError(
+        "BOX_MODE=shared needs BOX_AGENT_URL, BOX_AGENT_TOKEN and BOX_WORKSPACE_ROOT",
+      );
+    return { mode, shared };
+  }
+  if (mode === "local") {
+    if (!env.BOX_LOCAL_ROOT || !env.BOX_AGENT_ENTRY)
+      throw new BoxConfigError("BOX_MODE=local needs BOX_LOCAL_ROOT and BOX_AGENT_ENTRY");
+    return {
+      mode,
+      root: env.BOX_LOCAL_ROOT,
+      agentEntry: env.BOX_AGENT_ENTRY,
+      ports: env.BOX_LOCAL_PORTS,
+      fallback: env.BOX_DEV_FALLBACK === "1" ? shared : null,
+      keys: keys(),
+    };
+  }
+  if (!env.BOAT_API_KEY || !env.BOAT_TEMPLATE)
+    throw new BoxConfigError("BOX_MODE=boat needs BOAT_API_KEY and BOAT_TEMPLATE");
+  return {
+    mode,
+    apiKey: env.BOAT_API_KEY,
+    apiBase: env.BOAT_API_BASE,
+    template: env.BOAT_TEMPLATE,
+    machineType: env.BOAT_MACHINE_TYPE,
+    org: env.BOAT_ORG,
+    keys: keys(),
+  };
+}

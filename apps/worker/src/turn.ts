@@ -4,7 +4,8 @@ import { connectLinkUrl, uuidv7 } from "@rift/core";
 import { type Database, schema, type Scope, withUser } from "@rift/db";
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
-import { type BoxEndpoint, type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
+import { type Boxes, BoxUnavailable } from "@rift/box-manager";
+import { type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
 
 export interface WorkerConfig {
@@ -12,9 +13,8 @@ export interface WorkerConfig {
   turnTokenKey: string;
   /** The toolhost's MCP URL as the box reaches it. */
   toolhostUrl: string;
-  /** Local development: one box agent. Production: resolved per user by the box manager. */
-  box: BoxEndpoint;
-  workspaceRoot: string;
+  /** Resolves the household box and sign-in for each turn (ADR-0016 §1a; BOX_MODE). */
+  boxes: Boxes;
   /** Used when a user has no connected plan row yet (local development only). */
   devProvider?: "claude" | "codex";
   maxTurns: number;
@@ -254,21 +254,36 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
     },
     c.turnTokenKey,
   );
+  // The household box, started on demand (a cold start can add seconds, ADR-0016 §6a), and the
+  // sign-in this turn runs on: the user's own plan, else the household-shared one (ADR-0005).
+  let target: Awaited<ReturnType<Boxes["forTurn"]>>;
+  try {
+    target = await c.boxes.forTurn(userId, turn.provider);
+  } catch (error) {
+    if (!(error instanceof BoxUnavailable)) throw error;
+    return { status: "error", errorCode: `box_${error.reason}`, toolCalls: [], timings: {} };
+  }
+  if (!target) return { status: "error", errorCode: "no_plan", toolCalls: [], timings: {} };
   const folder =
     turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId);
-  return runBoxTurn(c.box, {
-    provider: turn.provider,
-    turnId: turn.turnId,
-    prompt: turn.prompt,
-    mode: "queue",
-    cwd: join(c.workspaceRoot, folder),
-    ...(turn.resumeId ? { resumeId: turn.resumeId } : {}),
-    mcp: { url: c.toolhostUrl, turnToken },
-    allowedTools: MCP_TOOLS,
-    maxTurns: c.maxTurns,
-    wallClockMs: c.wallClockMs,
-    ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
-  });
+  try {
+    return await runBoxTurn(target.endpoint, {
+      provider: turn.provider,
+      account: target.account,
+      turnId: turn.turnId,
+      prompt: turn.prompt,
+      mode: "queue",
+      cwd: join(target.endpoint.workspaceRoot, folder),
+      ...(turn.resumeId ? { resumeId: turn.resumeId } : {}),
+      mcp: { url: c.toolhostUrl, turnToken },
+      allowedTools: MCP_TOOLS,
+      maxTurns: c.maxTurns,
+      wallClockMs: c.wallClockMs,
+      ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
+    });
+  } finally {
+    await c.boxes.release(target.endpoint).catch(() => undefined);
+  }
 }
 
 async function finishTurn(

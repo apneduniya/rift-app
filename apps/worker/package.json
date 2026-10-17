@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@dbos-inc/dbos-sdk": "^5.2.11",
+    "@rift/box-manager": "workspace:*",
+    "@rift/box-runtime": "workspace:*",
     "@rift/core": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/email": "workspace:*",
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "@rift/config": "workspace:*",
+    "@rift/crypto": "workspace:*",
     "@testcontainers/postgresql": "^12.2.0",
     "tsx": "^4.23.15"
   }

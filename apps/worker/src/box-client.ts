@@ -1,14 +1,13 @@
-/**
- * Talks to a box agent (ADR-0016 §2). In local development that is one box agent on this
- * machine; in production the box manager resolves the user's Boat machine first (§6a).
- */
-export interface BoxEndpoint {
-  url: string;
-  token: string;
-}
+import { type BoxEndpoint, boxHeaders, boxUrl } from "@rift/box-manager";
 
+/**
+ * Talks to a household box's agent (ADR-0016 §2). The box manager resolves which box and whose
+ * sign-in (`account`) a turn uses; this only runs the turn and keeps its outcome.
+ */
 export interface BoxTurnRequest {
   provider: "claude" | "codex";
+  /** The sign-in (plan owner's user id) inside the household box. */
+  account: string;
   turnId: string;
   prompt: string;
   mode: "queue" | "steer";
@@ -47,11 +46,16 @@ export async function runBoxTurn(
   fetchImpl: typeof fetch = fetch,
 ): Promise<BoxTurnOutcome> {
   const started = Date.now();
-  const res = await fetchImpl(`${box.url}/turn`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${box.token}`, "content-type": "application/json" },
-    body: JSON.stringify(request),
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(boxUrl(box, "/turn"), {
+      method: "POST",
+      headers: { ...boxHeaders(box), "content-type": "application/json" },
+      body: JSON.stringify(request),
+    });
+  } catch {
+    return { status: "error", errorCode: "box_unreachable", toolCalls: [], timings: {} };
+  }
   if (!res.ok || !res.body)
     return { status: "error", errorCode: `http_${res.status}`, toolCalls: [], timings: {} };
 
