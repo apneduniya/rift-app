@@ -18,7 +18,10 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/c/[token]/done"
   if (!link.ok) return result(`state=${link.reason}`);
   const { claims, app } = link;
   try {
-    const account = await activeAccount(claims.userId, app.toolkit, 6);
+    // Another account: only a connection Rift doesn't have yet counts as the new one.
+    const account = await activeAccount(db(), claims.userId, app.toolkit, 6, {
+      onlyNew: claims.another === true,
+    });
     if (!account) return result(`state=cancelled&app=${app.id}`);
     await finishChatConnect(db(), claims, app, account);
     return result(`state=ok&app=${app.id}`);

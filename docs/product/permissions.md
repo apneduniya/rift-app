@@ -81,6 +81,19 @@ What a scope can also limit (optional): the message template or topic, the maxim
 
 Your answer only counts if it comes from **your** number (or your signed-in portal), answers **one** open card, and arrives before it expires. Rift's AI never decides that you said yes — code does.
 
+**As built (2026-10-17, ADR-0019 "accounts, Microsoft and writes"):** the chat card is live for mail, calendar and Teams. It lists exactly what will happen (which account, to whom, the text, or the event and its guests) with *1 Yes · 2 No*, and waits 24 h. What counts as a yes:
+
+- Only your own reply in words in a later message: "yes", "1", "go ahead", "send it".
+- "OK", 👍 and forwards don't count.
+- A bare yes answers only the newest card in the chat, and only if Rift hasn't asked anything else since. Otherwise Rift shows the card again.
+- If what the card showed has changed (say, someone was added to the event), you get a new card.
+
+Not built yet:
+
+- "Always OK" offers on the card. Grants exist in the database but aren't offered or applied yet.
+- The dictated-email shortcut (Table 1, row 6). Until the "known recipient" check exists, every email Rift sends asks first, even to family.
+- Removing an event from your own calendar with nobody else on it counts as *your own calendar*. It is done, then you're told; it is not treated as "delete something outside Rift". With other people on the event, Rift asks first. *Decision to confirm.*
+
 ## Table 4 — When a standing permission does NOT apply (Rift asks anyway)
 
 | Situation | Why |

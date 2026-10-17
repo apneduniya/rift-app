@@ -25,7 +25,7 @@ createToolhost({
       }
     : {}),
   ...(process.env["COMPOSIO_API_KEY"]
-    ? { apps: new ComposioApps(process.env["COMPOSIO_API_KEY"], db) }
+    ? { apps: ComposioApps.withKey(process.env["COMPOSIO_API_KEY"], db) }
     : {}),
 }).listen(port, () => {
   process.stdout.write(`toolhost listening on :${port}\n`);

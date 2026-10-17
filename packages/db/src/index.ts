@@ -43,6 +43,14 @@ export {
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export { hasConnectedPlan } from "./accounts-dal.js";
 export {
+  type AccountSharing,
+  type AppAccountRow,
+  appAccounts,
+  deleteAppAccounts,
+  setAccountEmail,
+  setAccountSharing,
+} from "./app-accounts.js";
+export {
   claimEmailSend,
   type DueSetupReminder,
   dueSetupReminders,

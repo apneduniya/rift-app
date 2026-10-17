@@ -13,6 +13,8 @@ export interface ConnectLinkClaims {
   conversationId: string;
   /** Expiry, Unix ms. */
   exp: number;
+  /** Connect another account of this app, even if one is already connected. */
+  another?: true;
 }
 
 export const CONNECT_LINK_TTL_MS = 30 * 60_000;
@@ -44,11 +46,11 @@ export function verifyConnectLink(
   } catch {
     return null;
   }
-  const { userId, app, conversationId, exp } = claims;
+  const { userId, app, conversationId, exp, another } = claims;
   if (typeof userId !== "string" || typeof app !== "string") return null;
   if (typeof conversationId !== "string" || typeof exp !== "number") return null;
   if (now > exp + graceMs) return null;
-  return { userId, app, conversationId, exp };
+  return { userId, app, conversationId, exp, ...(another === true ? { another } : {}) };
 }
 
 /**

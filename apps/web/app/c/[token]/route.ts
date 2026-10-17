@@ -27,7 +27,8 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/c/[token]">) {
   if (!link.ok) return result(`state=${link.reason}`);
   const { claims, app } = link;
   try {
-    const existing = await activeAccount(claims.userId, app.toolkit);
+    // Asked for another account: always go to sign-in, never reuse the one already connected.
+    const existing = claims.another ? null : await activeAccount(db(), claims.userId, app.toolkit);
     if (existing) {
       await finishChatConnect(db(), claims, app, existing);
       return result(`state=ok&app=${app.id}`);
@@ -36,6 +37,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/c/[token]">) {
       claims.userId,
       app.toolkit,
       `${c.publicUrl}/c/${token}/done`,
+      { another: claims.another === true },
     );
     if (started.kind === "connected") {
       await finishChatConnect(db(), claims, app, started.externalAccountId);
