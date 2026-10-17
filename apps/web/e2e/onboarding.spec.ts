@@ -94,7 +94,7 @@ test("Flow A, then Flow C: a parent starts the family and a child joins", async 
   await expect(kid.getByRole("heading", { name: "You belong here, Aarav." })).toBeVisible();
   await expect(kid.getByText(/invited you to The Tans as a child member/)).toBeVisible();
   await shot(kid, "c01-invite");
-  await kid.getByRole("link", { name: "Accept with Microsoft" }).click();
+  await kid.getByRole("button", { name: "Accept with Microsoft" }).click();
   await fakeSignIn(kid, { name: "Aarav Tan", email: `aarav.${run}@example.com` });
   await expect(kid.getByRole("heading", { name: "Send Otie one message" })).toBeVisible();
   await expect(kid.getByText("2 of 4")).toBeVisible();

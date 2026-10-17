@@ -21,6 +21,7 @@ import {
   guessTimeZone,
   hasMessagedRift,
   hashCode,
+  lastPrivateOutbound,
   linkWhatsApp,
   pendingGroup,
   recordEdit,
@@ -120,6 +121,9 @@ export const LINK_REPLIES = {
   unknown:
     'That code didn\'t work. Check the code on the setup page, or tap "New code" and send the new message.',
 } as const;
+
+/** Flow E6: the question the portal queues ("Arjun tried an invite that expired. …"). */
+const RENEWAL_ASK = "tried an invite that expired";
 
 /** Flow E6: how long a re-sent invite link lasts. */
 const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -326,8 +330,13 @@ export class Gateway {
       if (r.outcome !== "unknown") failure ??= r.outcome;
     }
     if (failure) return this.answerLink(event, failure);
-    if (looksLikeLinkMessage(event.text)) return this.answerLink(event, "unknown");
-    return false;
+    // "That code didn't work" only for numbers not linked yet: a linked person's message goes on
+    // to Otie as usual, even if it looks like a link message.
+    if (!looksLikeLinkMessage(event.text)) return false;
+    const known = await withSystem(this.opts.db, (tx) =>
+      resolveIdentity(tx, event.channel, event.from),
+    );
+    return known ? false : this.answerLink(event, "unknown");
   }
 
   private async answerLink(event: InboundEvent, outcome: keyof typeof LINK_REPLIES): Promise<true> {
@@ -349,12 +358,21 @@ export class Gateway {
       .trim()
       .toLowerCase()
       .replace(/[.!]+$/, "");
-    const yes = ["1", "send", "send new link", "send a new link", "yes"].includes(text);
-    const no = ["2", "not now", "not-now", "no"].includes(text);
-    if (!yes && !no) return false;
+    // The button labels always count; "1", "yes" and the like only right after the question,
+    // so a later "yes" to something else still reaches Otie.
+    const yesLabel = ["send new link", "send a new link"].includes(text);
+    const noLabel = text === "not now";
+    const yesShort = ["1", "send", "yes"].includes(text);
+    const noShort = ["2", "no"].includes(text);
+    if (!yesLabel && !noLabel && !yesShort && !noShort) return false;
     const { db } = this.opts;
     const userId = await withSystem(db, (tx) => resolveIdentity(tx, event.channel, event.from));
     if (!userId) return false;
+    if (!yesLabel && !noLabel) {
+      const last = await lastPrivateOutbound(db, userId);
+      if (!last?.includes(RENEWAL_ASK)) return false;
+    }
+    const yes = yesLabel || yesShort;
     const token = randomBytes(32).toString("base64url");
     const answered = await withSystem(db, (tx) =>
       answerInviteRenewal(tx, {

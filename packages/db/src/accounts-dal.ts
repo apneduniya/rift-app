@@ -1,7 +1,7 @@
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { withUser } from "./dal.js";
-import { aiPlans, users } from "./schema/index.js";
+import { aiPlans, conversations, messages, users } from "./schema/index.js";
 
 /** True if the user has a connected AI plan: their own, or one shared by their household. */
 export async function hasConnectedPlan(db: Database, userId: string): Promise<boolean> {
@@ -21,4 +21,24 @@ export async function isSettingUp(db: Database, userId: string): Promise<boolean
     tx.select({ status: users.status }).from(users).where(eq(users.id, userId)),
   );
   return u?.status === "onboarding";
+}
+
+/** The text of the last message Otie sent in this user's private chat (null if none). */
+export async function lastPrivateOutbound(db: Database, userId: string): Promise<string | null> {
+  const rows = await withUser(db, userId, (tx) =>
+    tx
+      .select({ text: messages.text })
+      .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .where(
+        and(
+          eq(conversations.userId, userId),
+          isNull(conversations.groupId),
+          eq(messages.direction, "outbound"),
+        ),
+      )
+      .orderBy(desc(messages.sentAt))
+      .limit(1),
+  );
+  return rows[0]?.text ?? null;
 }

@@ -21,8 +21,12 @@ export async function finishSignIn(
   await clearSignupCookies();
   if (join) {
     const outcome = await acceptInvite(db(), result.userId, join);
-    if (outcome !== "joined" && outcome !== "already_member")
+    if (outcome !== "joined" && outcome !== "already_member") {
+      // Never leave an account without a family: a family of their own, which a fresh invite
+      // still replaces later (redeem moves people who are alone in theirs).
+      await startMyFamily(db(), result.userId);
       return `/join/${join}?error=${outcome}`;
+    }
   } else {
     await startMyFamily(db(), result.userId);
   }

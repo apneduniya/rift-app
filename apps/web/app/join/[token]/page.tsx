@@ -22,7 +22,7 @@ import {
 import { accept } from "../../family/actions";
 import { AskAgain } from "./ask-again";
 
-export const metadata: Metadata = { title: "Your family invited you", referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Your family invited you" };
 
 const ERRORS: Record<string, string> = {
   in_other_family:
@@ -80,16 +80,22 @@ async function Join({
           ) : (
             <>
               {googleSignIn(c) && (
-                <a href={`/join/${token}/accept?via=google`} className={buttonClass.primary}>
-                  <GoogleMark />
-                  Accept with Google
-                </a>
+                <form method="post" action={`/join/${token}/accept`}>
+                  <input type="hidden" name="via" value="google" />
+                  <button className={buttonClass.primary}>
+                    <GoogleMark />
+                    Accept with Google
+                  </button>
+                </form>
               )}
               {microsoftSignIn(c) && (
-                <a href={`/join/${token}/accept?via=microsoft`} className={buttonClass.secondary}>
-                  <MicrosoftMark />
-                  Accept with Microsoft
-                </a>
+                <form method="post" action={`/join/${token}/accept`}>
+                  <input type="hidden" name="via" value="microsoft" />
+                  <button className={buttonClass.secondary}>
+                    <MicrosoftMark />
+                    Accept with Microsoft
+                  </button>
+                </form>
               )}
             </>
           )}

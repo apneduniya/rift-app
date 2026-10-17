@@ -333,6 +333,19 @@ describe("Flows B and C: joining through an invite", () => {
     });
   });
 
+  it("someone whose invite failed gets a family of their own, and a fresh invite still works", async () => {
+    const maya = await founder();
+    const late = await inviteMember(db, maya, { role: "co_admin", name: "Arjun" });
+    await revokeInvite(db, maya, late.id);
+    const arjun = (await signIn(db, person(), "Arjun"))!.userId;
+    expect(await acceptInvite(db, arjun, late.token)).toBe("revoked");
+    await startMyFamily(db, arjun); // what the sign-in callback does next
+    expect((await getProgress(db, arjun))?.role).toBe("admin");
+    const fresh = await inviteMember(db, maya, { role: "co_admin", name: "Arjun" });
+    expect(await acceptInvite(db, arjun, fresh.token)).toBe("joined");
+    expect((await getProgress(db, arjun))?.role).toBe("co_admin");
+  });
+
   it("shows the family to its members, invites to the parents only", async () => {
     const maya = await founder();
     await saveProfile(db, maya, { name: "Ethan", age: 5, schoolLevel: "K2", colour: "teal" });

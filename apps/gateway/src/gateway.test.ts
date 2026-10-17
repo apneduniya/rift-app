@@ -591,4 +591,53 @@ describe("an expired invite (Flow E6)", () => {
     await gateway.onInbound(event(PRIYA, "e6-2", "Send new link"));
     expect(enqueued).toHaveLength(before + 1);
   });
+
+  it("leaves a later short answer to Otie when something else was said after the question", async () => {
+    const adminUrl = inject("adminUrl");
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const inviteId = uuidv7();
+    await withUser(db, priya, (tx) =>
+      createHouseholdInvite(tx, {
+        id: inviteId,
+        tokenHash,
+        role: "child",
+        inviteeName: "Mia",
+        memberId: null,
+        ttlSeconds: 7 * 24 * 3600,
+      }),
+    );
+    await seed(adminUrl, [
+      [
+        "update app.household_invites set created_at = now() - interval '8 days', expires_at = now() - interval '1 day' where id = $1",
+        [inviteId],
+      ],
+    ]);
+    await withSystem(db, (tx) =>
+      askInviteRenewal(tx, {
+        tokenHash,
+        outboxId: uuidv7(),
+        payload: { text: "Mia tried an invite that expired. Send a new link?" },
+      }),
+    );
+    await gateway.drainOutbox();
+    const conversationId = enqueued.find(([, u]) => u === priya)?.[0] ?? "";
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values({
+        id: uuidv7(),
+        userId: priya,
+        conversationId,
+        idempotencyKey: uuidv7(),
+        payload: { text: "Shall I set it for 6pm?" },
+      }),
+    );
+    await gateway.drainOutbox();
+    const before = enqueued.length;
+    // ("send" rather than "yes": an earlier test left Priya a pending group question.)
+    await gateway.onInbound(event(PRIYA, "e6-short", "send"));
+    expect(enqueued).toHaveLength(before + 1);
+    expect((await withSystem(db, (tx) => householdInvitePreview(tx, tokenHash)))?.status).toBe(
+      "expired",
+    );
+  });
 });

@@ -67,7 +67,7 @@ export {
   redactInbound,
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
-export { hasConnectedPlan, isSettingUp } from "./accounts-dal.js";
+export { hasConnectedPlan, isSettingUp, lastPrivateOutbound } from "./accounts-dal.js";
 export {
   type AccountSharing,
   type AppAccountRow,
