@@ -92,7 +92,7 @@ export class ComposioApps implements AppsClient {
       const email = r.ok ? profileEmail(r.data) : null;
       if (!email) continue;
       await withUser(this.db, userId, (tx) => setAccountEmail(tx, row.id, email));
-      row.email = email;
+      row.email = email.trim().toLowerCase();
     }
     return rows;
   }

@@ -1,7 +1,8 @@
 import { type ConnectLinkClaims, uuidv7, verifyConnectLink } from "@rift/core";
-import { type Database, noteAppConnected, schema, withUser } from "@rift/db";
+import { appAccounts, type Database, noteAppConnected, schema, withUser } from "@rift/db";
 import { connectableApp } from "./apps";
 import { config } from "./config";
+import { settleNewConnection } from "./connections";
 import { connector } from "./connector";
 import { recordAppConnection } from "./onboarding";
 import { enqueueTurn } from "./turns";
@@ -22,24 +23,36 @@ export function readConnectLink(token: string, returning = false): ChatConnect {
   if (!key) return { ok: false, reason: "unavailable" };
   const claims = verifyConnectLink(token, key, Date.now(), returning ? RETURN_GRACE_MS : 0);
   if (!claims) return { ok: false, reason: "expired" };
-  const app = connectableApp(claims.app);
+  const app = connectableApp(claims.app, { fromChat: true });
   return app ? { ok: true, claims, app } : { ok: false, reason: "unavailable" };
 }
 
 /**
- * The user's live Composio account for this toolkit. `tries` > 1 waits a second between looks:
- * a connection can finish a moment after Composio redirects back.
+ * The user's live Composio account for this toolkit: one Rift hasn't recorded yet if there is
+ * one (a just-added second account or a reconnect), else the newest. `tries` > 1 waits a second
+ * between looks: a connection can finish a moment after Composio redirects back. With
+ * `onlyNew`, an account Rift already has doesn't count.
  */
 export async function activeAccount(
+  db: Database,
   userId: string,
   toolkit: string,
   tries = 1,
+  opts: { onlyNew?: boolean } = {},
 ): Promise<string | null> {
+  const known = new Set(
+    (await withUser(db, userId, (tx) => appAccounts(tx, [toolkit]))).map(
+      (r) => r.externalAccountId,
+    ),
+  );
   for (let i = 0; i < tries; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, 1000));
-    const statuses = await connector().statuses(userId);
-    const live = [...statuses].find(([, s]) => s.toolkit === toolkit && s.status === "ok");
-    if (live) return live[0];
+    const live = [...(await connector().statuses(userId))]
+      .filter(([, s]) => s.toolkit === toolkit && s.status === "ok")
+      .toSorted(([, a], [, b]) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    const fresh = live.find(([id]) => !known.has(id));
+    if (fresh) return fresh[0];
+    if (!opts.onlyNew && live[0]) return live[0][0];
   }
   return null;
 }
@@ -59,6 +72,14 @@ export async function finishChatConnect(
     externalAccountId,
     status: "ok",
   });
+  // Its address becomes the account's label; a reconnect retires the connection it replaces.
+  const address = await settleNewConnection(
+    db,
+    connector(),
+    claims.userId,
+    app.toolkit,
+    externalAccountId,
+  ).catch(() => null);
   await withUser(db, claims.userId, (tx) =>
     tx
       .insert(schema.outboxMessages)
@@ -67,7 +88,7 @@ export async function finishChatConnect(
         userId: claims.userId,
         conversationId: claims.conversationId,
         idempotencyKey: `connect:${externalAccountId}`,
-        payload: { text: `✅ ${app.name} is connected.` },
+        payload: { text: `✅ ${app.name} is connected${address ? ` (${address})` : ""}.` },
       })
       .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey }),
   );
