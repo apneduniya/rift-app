@@ -14,7 +14,14 @@ Adopted 2026-10-12 (Adarsh) from [naming.md](research/naming.md). Use these in a
 | **What I know about you** | `memory`, `fact`, `procedure` | The facts Rift remembers, each with its source |
 | **Asks you first** · **Always OK for …** | `approval_request`, `grant` | Rift checks before anything reaches other people |
 | **Do it** · **Draft for me** · **Just tell me** | `mode` | How much a routine may do without you |
-| **Household** | `household` | The adults who share kids, schedules and to-dos |
+| **Otie** | (internal packages stay `@rift/*`) | The product's name since 2026-10-17 (heyotie.com); was Rift |
+| **Family** · **Family and access** | `household`, `household_members` | Everyone in one Otie space: one admin, at most one co-admin, children (ADR-0021) |
+| **Admin** · **Co-admin** | `member_role` `admin`, `co_admin` | The parent who started the family, and the second parent. Only they invite, remove and share an AI plan |
+| **Child** · **Child profile** | `member_role` `child`, `child_profile` | A child with a phone (their own chat) · a young child without one, managed by the parents (no sign-in) |
+| **Invite** / invite link | `household_invites` | A single-use link (7 days) into a family as co-admin or child; resend makes a new one, revoke ends it |
+| **Your colour** | `member_colour` | Each member's colour on Family Week and the family calendar; no two members share one |
+| **How Otie talks to you** | `chat_style` | Short and direct, warm, playful, or friendly study buddy (children) |
+| **Household** | `household` | Engineering name for a family |
 | **Relatives** | tier `relative` | Family outside the household (grandparents, cousins) |
 | **Connections** / apps | `connector`, `connected_account` | Accounts and apps Rift can read or use |
 | **Your AI plan** | `ai_plan` | The Claude (Anthropic) or ChatGPT (OpenAI) account Rift runs on |

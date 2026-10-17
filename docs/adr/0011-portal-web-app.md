@@ -40,6 +40,16 @@ Verified 2026-10-11: Next.js 16.4.0 is current stable with React 19.3; Turbopack
 - **Email provider = Resend** (decided by the tech lead, 2026-10-12): `packages/email` (official `resend` SDK behind a small `EmailSender` interface) sends sign-in codes and setup reminders; development without a key uses a dev outbox and shows the code on screen. Resend is a new sub-processor (docs/security/threat-model.md). The WhatsApp magic link is not built yet.
 - **Auth hardening (feat/auth-hardening, 2026-10-12):** one account per person (a verified address belongs to one user; Google and email sign-in link through `sign_in_identity`), session rotation on sign-in, 7-day absolute and 24-hour idle session limits, sign out everywhere, Postgres rate limits, Origin checks on state-changing route handlers, security headers. CSP is **not** nonce-based: nonces need every page rendered per request, which conflicts with Cache Components and Partial Prefetching above; `script-src` keeps `'unsafe-inline'` for Next.js's inline scripts. Audit and open items: `apps/web/README.md` → Security. No shadcn/`packages/ui` yet: the portal's few components live in `apps/web/app/_components`.
 
+## As built (feat/otie-foundation, 2026-10-17)
+
+- **Otie.** The portal is rebranded (Espresso/Cinnamon/Cream/Sage/Paper/Coral tokens in `globals.css`, assets from heyotie.com/brand in `public/brand`). Primary buttons and text are Espresso; Cinnamon is an accent colour only, since white on Cinnamon is below AA. Geist stays: the demo's Manrope is OFL, which is outside the licence allowlist.
+- **Sign-in is Google or Microsoft** (OpenID Connect, ADR-0015 as built 2026-10-17); the email-code UI and its routes are removed. Each button shows only when its client id or dev fake is configured (`MICROSOFT_CLIENT_ID`/`MICROSOFT_CLIENT_SECRET`, redirect URI `${PUBLIC_URL}/api/oauth/microsoft/callback`).
+- **Routes:**
+  - sign-up moved from `/onboarding/*` to role-aware `/start/*` steps (old paths redirect to `/signin`);
+  - `/join/:token` (public) and `/family` (Family and access) are new;
+  - `proxy.ts` gates `/start/:path+`, `/family` and `/account` optimistically. `/start` and `/join` stay public.
+- **Authorisation** for families and invites lives in database functions (ADR-0021). Server Actions only re-check the session and validate input.
+
 ## References
 
 - [platform-constraints.md §1](../research/platform-constraints.md)
