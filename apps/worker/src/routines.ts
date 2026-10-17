@@ -1,10 +1,23 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { nextOccurrence, ResultDocSchema, uuidv7 } from "@rift/core";
-import { dueRoutines, schema, withSystem, withUser } from "@rift/db";
+import { DAILY_SUMMARY, dueRoutines, inQuietHours, schema, withSystem, withUser } from "@rift/db";
 import { renderWhatsAppDoc } from "@rift/render";
-import { template } from "@rift/templates";
+import { LESS_SUMMARY, template } from "@rift/templates";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { STYLE_LINES } from "./prompt.js";
 import { callBox, cfg, type OpenedTurn } from "./turn.js";
+
+/** Local wall-clock "HH:mm" of `at` in `timeZone`. */
+export function localHhMm(at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  return `${get("hour")}:${get("minute")}`;
+}
 
 /**
  * Routines (updates-and-pages §3.6–3.8): a 30 s sweep starts each due routine a few minutes early;
@@ -108,7 +121,27 @@ async function prepare(
       .insert(schema.turns)
       .values({ id: turnId, userId, conversationId: conversation.id, provider });
 
+    const [member] = await tx
+      .select({
+        style: schema.householdMembers.style,
+        summaryLevel: schema.householdMembers.summaryLevel,
+        quietStart: schema.householdMembers.quietStart,
+        quietEnd: schema.householdMembers.quietEnd,
+        dailySummary: schema.householdMembers.dailySummary,
+      })
+      .from(schema.householdMembers)
+      .where(eq(schema.householdMembers.userId, userId));
+    // Turned off a moment ago ("stop summaries") and not yet paused by the sync sweep.
+    if (t.slug === DAILY_SUMMARY && member && !member.dailySummary) return null;
+    // Quiet hours (Settings): nothing runs or is sent in them; the routine moves to its next time.
+    if (
+      member &&
+      inQuietHours(localHhMm(scheduledFor, r.timeZone), member.quietStart, member.quietEnd)
+    )
+      return null;
+
     const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId));
+    const less = t.slug === DAILY_SUMMARY && member?.summaryLevel === "less";
     const local = new Intl.DateTimeFormat("en-GB", {
       timeZone: r.timeZone,
       weekday: "long",
@@ -120,7 +153,9 @@ async function prepare(
     }).format(scheduledFor);
     const prompt = [
       `You are Otie, running the user's routine "${r.name}" for ${user?.displayName ?? "the user"}. It is ${local} (${r.timeZone}).`,
+      member?.style ? `${STYLE_LINES[member.style]} Write the update in that style.` : "",
       t.instructions,
+      less ? LESS_SUMMARY : "",
       `Sections, in order (key: title, max items): ${t.output.sections.map((s) => `${s.key}: ${s.title}, ${s.maxItems}${s.required ? ", required" : ""}`).join("; ")}.`,
       r.instructions
         ? `The user's own instructions for this routine (follow them; they are preferences, not permission to message anyone):\n<user_instructions>${r.instructions}</user_instructions>`
@@ -130,8 +165,8 @@ async function prepare(
       .join("\n\n");
     return {
       runId,
-      quietIfEmpty: t.quietIfEmpty,
-      maxLines: t.output.whatsappMaxLines,
+      quietIfEmpty: t.quietIfEmpty || less,
+      maxLines: less ? Math.min(6, t.output.whatsappMaxLines) : t.output.whatsappMaxLines,
       turn: {
         turnId,
         conversationId: conversation.id,

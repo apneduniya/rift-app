@@ -6,6 +6,7 @@ import { boxSweep } from "./box-sweep.js";
 import { configureReminders, reminderSweep } from "./reminders.js";
 import { configureSetupReminders, setupReminderSweep } from "./setup-reminders.js";
 import { routineSweep } from "./routines.js";
+import { summarySyncSweep } from "./summaries.js";
 import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 
@@ -67,6 +68,7 @@ await DBOS.applySchedules([
       ]
     : []),
   { scheduleName: "routine-sweep", workflowFn: routineSweep, schedule: "*/30 * * * * *" },
+  { scheduleName: "summary-sync", workflowFn: summarySyncSweep, schedule: "15 * * * * *" },
   { scheduleName: "box-sweep", workflowFn: boxSweep, schedule: "0 * * * * *" },
 ]);
 process.stdout.write(
