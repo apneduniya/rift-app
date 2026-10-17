@@ -89,6 +89,11 @@ export interface BaileysAdapterOptions {
 }
 
 const MEDIA_ENTRIES = 500;
+/**
+ * The backoff attempt counter is reset only after a connection has stayed open this long. A link
+ * that opens and then drops again (408/428) keeps backing off instead of retrying every second.
+ */
+export const STABLE_CONNECTION_MS = 60_000;
 const RECENT_ENTRIES = 1_000;
 
 /** WhatsApp channel over Baileys. One instance owns one number's socket (single-owner lease). */
@@ -101,6 +106,8 @@ export class BaileysAdapter implements ChannelAdapter {
   private stopped = true;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Resets `attempt` once the connection has been open for `STABLE_CONNECTION_MS`. */
+  private stableTimer: ReturnType<typeof setTimeout> | undefined;
   private onInbound: ((event: InboundEvent) => Promise<void>) | undefined;
   private inbound: Promise<void> = Promise.resolve();
   private readonly gate: OutboundGate;
@@ -129,6 +136,7 @@ export class BaileysAdapter implements ChannelAdapter {
     this.open = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    this.clearStable();
     const sock = this.sock;
     this.sock = undefined;
     // `end`, never `logout`: logout would unlink the Rift number's device.
@@ -181,6 +189,7 @@ export class BaileysAdapter implements ChannelAdapter {
     this.stopped = true;
     this.open = false;
     if (this.timer) clearTimeout(this.timer);
+    this.clearStable();
     this.sock = undefined;
     await sock.logout();
     this.emit({ status: "stopped" });
@@ -298,7 +307,11 @@ export class BaileysAdapter implements ChannelAdapter {
       }
       if (update.connection === "open") {
         this.open = true;
-        this.attempt = 0;
+        this.clearStable();
+        this.stableTimer = setTimeout(() => {
+          this.stableTimer = undefined;
+          this.attempt = 0;
+        }, STABLE_CONNECTION_MS);
         this.emit({ status: "open" });
       } else if (update.connection === "close") {
         this.onClose(disconnectCode(update.lastDisconnect?.error));
@@ -316,6 +329,7 @@ export class BaileysAdapter implements ChannelAdapter {
 
   private onClose(code: number | undefined): void {
     this.open = false;
+    this.clearStable();
     if (this.stopped) return;
     const action = classifyClose(code);
     const withCode = code === undefined ? {} : { code };
@@ -415,6 +429,11 @@ export class BaileysAdapter implements ChannelAdapter {
   private async lookupLid(sock: WhatsAppSocket, lid: string): Promise<string | null> {
     const pn = await sock.signalRepository?.lidMapping.getPNForLID(lid);
     return pn ? jidToE164(pn) : null;
+  }
+
+  private clearStable(): void {
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = undefined;
   }
 
   private emit(state: WhatsAppConnectionState): void {
