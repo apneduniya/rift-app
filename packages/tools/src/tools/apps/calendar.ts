@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AppAccount, ToolContext } from "../../context.js";
+import type { AppAccount, AppsClient, ToolContext } from "../../context.js";
 import { fail, ok } from "../../context.js";
 import { riftTool } from "../../registry.js";
 import { formatLocal, toUtc } from "../../time.js";
@@ -85,44 +85,153 @@ export interface CalendarItem {
   at: number;
 }
 
+/**
+ * One event, normalised from Google or Outlook: instants for timed events; for all-day events the
+ * start of the day (and of the day after its last) in the user's time zone. Shared by
+ * `calendar_events` and the Family Week refresh, so both read calendars the same way.
+ */
+export interface CalendarEvent {
+  id: string | null;
+  title: string;
+  location: string | null;
+  start: Date | null;
+  end: Date | null;
+  allDay: boolean;
+  /** For all-day events, the first day as the calendar gives it (YYYY-MM-DD). */
+  day: string | null;
+  withPeople: number;
+  teams: boolean;
+  updated: string | null;
+}
+
 const title = (t: string | undefined) => (t ?? "(no title)").slice(0, 200);
 
-function fromGoogle(e: GoogleEvent, account: AppAccount, timeZone: string): CalendarItem {
+function safeUtc(local: string, timeZone: string): Date | null {
+  try {
+    return toUtc(local, timeZone);
+  } catch {
+    return null;
+  }
+}
+
+function fromGoogle(e: GoogleEvent, timeZone: string): CalendarEvent {
   const allDay = Boolean(e.start?.date && !e.start.dateTime);
-  const start = e.start?.dateTime ? new Date(e.start.dateTime) : null;
+  const day = allDay ? (e.start?.date ?? null) : null;
   return {
-    account: account.label,
-    app: toolkitName(account.toolkit),
-    event_id: e.id ?? null,
+    id: e.id ?? null,
     title: title(e.summary),
-    when: allDay ? `${e.start?.date ?? ""} (all day)` : start ? formatLocal(start, timeZone) : "",
-    ends: e.end?.dateTime ? formatLocal(new Date(e.end.dateTime), timeZone) : null,
     location: e.location?.slice(0, 120) ?? null,
-    with_people: Array.isArray(e.attendees) ? e.attendees.length : 0,
+    start: allDay
+      ? safeUtc(`${e.start?.date}T00:00`, timeZone)
+      : e.start?.dateTime
+        ? new Date(e.start.dateTime)
+        : null,
+    end: allDay
+      ? e.end?.date
+        ? safeUtc(`${e.end.date}T00:00`, timeZone)
+        : null
+      : e.end?.dateTime
+        ? new Date(e.end.dateTime)
+        : null,
+    allDay,
+    day,
+    withPeople: Array.isArray(e.attendees) ? e.attendees.length : 0,
+    teams: false,
     updated: e.updated ?? null,
-    at: allDay
-      ? (toUtc(`${e.start?.date}T00:00`, timeZone)?.getTime() ?? 0)
-      : (start?.getTime() ?? 0),
   };
 }
 
-function fromOutlook(e: OutlookEvent, account: AppAccount, timeZone: string): CalendarItem {
-  const start = graphInstant(e.start);
-  const end = graphInstant(e.end);
-  const day = e.start?.dateTime?.slice(0, 10) ?? "";
-  const teams = e.isOnlineMeeting === true && e.onlineMeetingProvider === "teamsForBusiness";
+function fromOutlook(e: OutlookEvent, timeZone: string): CalendarEvent {
+  const allDay = e.isAllDay === true;
+  const day = allDay ? (e.start?.dateTime?.slice(0, 10) ?? null) : null;
+  const endDay = allDay ? (e.end?.dateTime?.slice(0, 10) ?? null) : null;
+  return {
+    id: e.id ?? null,
+    title: title(e.subject),
+    location: e.location?.displayName?.slice(0, 120) || null,
+    start: allDay ? (day ? safeUtc(`${day}T00:00`, timeZone) : null) : graphInstant(e.start),
+    end: allDay ? (endDay ? safeUtc(`${endDay}T00:00`, timeZone) : null) : graphInstant(e.end),
+    allDay,
+    day,
+    withPeople: Array.isArray(e.attendees) ? e.attendees.length : 0,
+    teams: e.isOnlineMeeting === true && e.onlineMeetingProvider === "teamsForBusiness",
+    updated: e.lastModifiedDateTime ?? null,
+  };
+}
+
+/**
+ * One account's events between two instants (primary calendar, at most 100; no paging yet).
+ * Cancelled events are left out. `userId` is whose connection it is.
+ */
+export async function readCalendarEvents(
+  apps: AppsClient,
+  userId: string,
+  account: AppAccount,
+  start: Date,
+  end: Date,
+  timeZone: string,
+): Promise<
+  { ok: true; events: CalendarEvent[] } | { ok: false; error: string; notConnected?: boolean }
+> {
+  if (account.toolkit === "outlook") {
+    const r = await apps.execute(
+      userId,
+      "OUTLOOK_GET_CALENDAR_VIEW",
+      {
+        user_id: "me",
+        start_datetime: start.toISOString(),
+        end_datetime: end.toISOString(),
+        timezone: "UTC",
+        top: 100,
+      },
+      account.label,
+    );
+    if (!r.ok)
+      return { ok: false, error: r.error, ...(r.notConnected ? { notConnected: true } : {}) };
+    return {
+      ok: true,
+      events: itemsOf<OutlookEvent>(r.data, "value")
+        .filter((e) => !e.isCancelled)
+        .map((e) => fromOutlook(e, timeZone)),
+    };
+  }
+  const r = await apps.execute(
+    userId,
+    "GOOGLECALENDAR_EVENTS_LIST",
+    {
+      calendarId: "primary",
+      timeMin: start.toISOString(),
+      timeMax: end.toISOString(),
+      singleEvents: true,
+      orderBy: "startTime",
+      maxResults: 100,
+      timeZone,
+    },
+    account.label,
+  );
+  if (!r.ok)
+    return { ok: false, error: r.error, ...(r.notConnected ? { notConnected: true } : {}) };
+  return {
+    ok: true,
+    events: itemsOf<GoogleEvent>(r.data, "items")
+      .filter((e) => e.status !== "cancelled")
+      .map((e) => fromGoogle(e, timeZone)),
+  };
+}
+
+function toItem(e: CalendarEvent, account: AppAccount, timeZone: string): CalendarItem {
   return {
     account: account.label,
     app: toolkitName(account.toolkit),
-    event_id: e.id ?? null,
-    title: title(e.subject),
-    when: e.isAllDay ? `${day} (all day)` : start ? formatLocal(start, timeZone) : "",
-    ends: !e.isAllDay && end ? formatLocal(end, timeZone) : null,
-    location: e.location?.displayName?.slice(0, 120) || null,
-    with_people: Array.isArray(e.attendees) ? e.attendees.length : 0,
-    ...(teams ? { teams_meeting: true as const } : {}),
-    updated: e.lastModifiedDateTime ?? null,
-    at: e.isAllDay ? (toUtc(`${day}T00:00`, timeZone)?.getTime() ?? 0) : (start?.getTime() ?? 0),
+    event_id: e.id,
+    title: e.title,
+    when: e.allDay ? `${e.day ?? ""} (all day)` : e.start ? formatLocal(e.start, timeZone) : "",
+    ends: !e.allDay && e.end ? formatLocal(e.end, timeZone) : null,
+    location: e.location,
+    with_people: e.withPeople,
+    ...(e.teams ? { teams_meeting: true as const } : {}),
+    updated: e.updated,
+    at: e.start?.getTime() ?? 0,
   };
 }
 
@@ -134,44 +243,9 @@ async function readCalendar(
 ): Promise<{ ok: true; items: CalendarItem[] } | { ok: false; error: object }> {
   const apps = ctx.apps;
   if (!apps) return { ok: false, error: accountError(account, "not connected", true) };
-  if (account.toolkit === "outlook") {
-    const r = await apps.execute(
-      ctx.claims.userId,
-      "OUTLOOK_GET_CALENDAR_VIEW",
-      {
-        user_id: "me",
-        start_datetime: start.toISOString(),
-        end_datetime: end.toISOString(),
-        timezone: "UTC",
-        top: 100,
-      },
-      account.label,
-    );
-    if (!r.ok) return { ok: false, error: accountError(account, r.error, r.notConnected) };
-    const items = itemsOf<OutlookEvent>(r.data, "value")
-      .filter((e) => !e.isCancelled)
-      .map((e) => fromOutlook(e, account, ctx.timeZone));
-    return { ok: true, items };
-  }
-  const r = await apps.execute(
-    ctx.claims.userId,
-    "GOOGLECALENDAR_EVENTS_LIST",
-    {
-      calendarId: "primary",
-      timeMin: start.toISOString(),
-      timeMax: end.toISOString(),
-      singleEvents: true,
-      orderBy: "startTime",
-      maxResults: 100,
-      timeZone: ctx.timeZone,
-    },
-    account.label,
-  );
+  const r = await readCalendarEvents(apps, ctx.claims.userId, account, start, end, ctx.timeZone);
   if (!r.ok) return { ok: false, error: accountError(account, r.error, r.notConnected) };
-  const items = itemsOf<GoogleEvent>(r.data, "items")
-    .filter((e) => e.status !== "cancelled")
-    .map((e) => fromGoogle(e, account, ctx.timeZone));
-  return { ok: true, items };
+  return { ok: true, items: r.events.map((e) => toItem(e, account, ctx.timeZone)) };
 }
 
 export const calendarEvents = riftTool({

@@ -324,7 +324,10 @@ export async function executeApproval(
     createdVia: via,
     revoked: false,
   };
-  const decision = decide(descriptor, prepared.args, decisionContext(ctx, hash, [once]));
+  const decision = decide(descriptor, prepared.args, {
+    ...decisionContext(ctx, hash, [once]),
+    ...tool.facts?.(prepared.args),
+  });
   if (decision.outcome !== "auto" && decision.outcome !== "auto_notify")
     return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
 

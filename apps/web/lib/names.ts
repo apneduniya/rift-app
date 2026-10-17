@@ -12,6 +12,16 @@ export const EMAIL_COOKIE = "rift_email";
 export const OAUTH_COOKIE = "rift_oauth";
 export const APPS_COOKIE = "rift_apps";
 
+/**
+ * Pages sign-in returns to (`/signin?next=week`). An allowlisted name, never a URL, so it can't
+ * become an open redirect.
+ */
+export const RETURN_PAGES = { week: "/p/week" } as const;
+export type ReturnPage = keyof typeof RETURN_PAGES;
+
+export const returnPage = (next: unknown): ReturnPage | null =>
+  typeof next === "string" && Object.hasOwn(RETURN_PAGES, next) ? (next as ReturnPage) : null;
+
 export const sessionCookieName = (secure: boolean): string =>
   secure ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
 

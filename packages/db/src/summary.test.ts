@@ -1,5 +1,6 @@
 import { uuidv7 } from "@rift/core";
 import { eq } from "drizzle-orm";
+import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
@@ -8,6 +9,41 @@ import { dailySummariesToSync } from "./routines-dal.js";
 import { actionExecutions, householdMembers, routines } from "./schema/index.js";
 import { inQuietHours, mySummarySettings, setSummarySettings } from "./summary.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+import { accountItemCount, forgetAccountData } from "./account-data.js";
+
+describe("removing an account (flow E7)", () => {
+  it("deletes only that person's Family Week items from that account", async () => {
+    const maya = await member("Maya");
+    const arjun = await member("Arjun");
+    const household = await withUser(db, maya, (tx) => ensureMyHousehold(tx));
+    const item = (user: string, account: string, ext: string) =>
+      [
+        "insert into app.week_items (id, household_id, source_user_id, toolkit, account, external_id, title, starts_at, ends_at) values ($1, $2, $3, 'googlecalendar', $4, $5, 'Swim', now(), now() + interval '1 hour')",
+        [uuidv7(), household, user, account, ext],
+      ] as [string, unknown[]];
+    await seed(adminUrl, [
+      item(maya, "maya@bank.example.com", "e1"),
+      item(maya, "maya@bank.example.com", "e2"),
+      item(maya, "maya@example.com", "e3"),
+      item(arjun, "maya@bank.example.com", "e4"),
+    ]);
+    expect(await withUser(db, maya, (tx) => accountItemCount(tx, "Maya@Bank.example.com"))).toBe(2);
+    expect(await withUser(db, maya, (tx) => forgetAccountData(tx, "maya@bank.example.com"))).toBe(
+      2,
+    );
+    expect(await withUser(db, maya, (tx) => accountItemCount(tx, "maya@bank.example.com"))).toBe(0);
+    expect(await withUser(db, maya, (tx) => accountItemCount(tx, "maya@example.com"))).toBe(1);
+    // Someone else's item from an address that looks the same is untouched.
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    const r = await admin.query(
+      "select count(*)::int as n from app.week_items where source_user_id = $1",
+      [arjun],
+    );
+    await admin.end();
+    expect(r.rows[0]?.n).toBe(1);
+  });
+});
 
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));

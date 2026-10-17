@@ -1,0 +1,257 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { app, id } from "./common.js";
+import { householdMembers, households, users } from "./identity.js";
+
+/**
+ * Live pages (ADR-0022): one stored page model per family and kind, with a stable URL (`/p/week`),
+ * a revision, and the refresh state the worker drives. The page renders from stored rows; nothing
+ * is recomputed per request and no model is involved.
+ *
+ * Every table here is system-only: RLS forced, no policies, no grants. Members read and change
+ * them only through `app_private` functions, which check membership and per-item visibility on
+ * every call (a forwarded URL grants nothing).
+ */
+export const livePageKind = app.enum("live_page_kind", ["week"]);
+
+export const livePages = app
+  .table(
+    "live_pages",
+    {
+      householdId: uuid("household_id")
+        .notNull()
+        .references(() => households.id, { onDelete: "cascade" }),
+      kind: livePageKind("kind").notNull(),
+      /** Bumped by every change a member could see (refresh with changes, owner change). */
+      revision: bigint("revision", { mode: "number" }).notNull().default(0),
+      /** The last refresh that finished (some sources may still have failed: see week_sources). */
+      refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
+      /** Someone asked for fresh data (Refresh button, a stale read by the model). */
+      refreshRequestedAt: timestamp("refresh_requested_at", { withTimezone: true }),
+      /** A worker took this refresh; another sweep leaves it alone for a few minutes. */
+      refreshClaimedAt: timestamp("refresh_claimed_at", { withTimezone: true }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [primaryKey({ columns: [t.householdId, t.kind] })],
+  )
+  .enableRLS();
+
+/**
+ * One connected calendar account of one member, as a source of Family Week: when it last read
+ * fine and when it last failed. A failed read keeps that source's last snapshot, shown as stale.
+ */
+export const weekSources = app
+  .table(
+    "week_sources",
+    {
+      id: id(),
+      householdId: uuid("household_id")
+        .notNull()
+        .references(() => households.id, { onDelete: "cascade" }),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "cascade" }),
+      toolkit: text("toolkit").notNull(),
+      /** The account's label (its address), as in `connected_accounts.email`. */
+      account: text("account").notNull(),
+      lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+      lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+    },
+    (t) => [uniqueIndex("week_sources_uq").on(t.householdId, t.userId, t.toolkit, t.account)],
+  )
+  .enableRLS();
+
+/**
+ * An item on Family Week: a calendar event of a member's account, normalised. Every item has one
+ * owner (a member, child profiles included); it starts as the account's owner and changes by a
+ * handover or from the page. Items from a busy/free account are stored without title or place.
+ */
+export const weekItems = app
+  .table(
+    "week_items",
+    {
+      id: id(),
+      householdId: uuid("household_id")
+        .notNull()
+        .references(() => households.id, { onDelete: "cascade" }),
+      /** Whose account the event is on. */
+      sourceUserId: uuid("source_user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "cascade" }),
+      toolkit: text("toolkit").notNull(),
+      account: text("account").notNull(),
+      /** The calendar's event id (never shown to people). */
+      externalId: text("external_id").notNull(),
+      /** Null when the account shares only busy/free. */
+      title: text("title"),
+      location: text("location"),
+      startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+      endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+      allDay: boolean("all_day").notNull().default(false),
+      /** Null = the account owner's own membership. */
+      ownerMemberId: uuid("owner_member_id").references(() => householdMembers.id, {
+        onDelete: "set null",
+      }),
+      previousOwnerMemberId: uuid("previous_owner_member_id").references(
+        () => householdMembers.id,
+        { onDelete: "set null" },
+      ),
+      ownerChangedAt: timestamp("owner_changed_at", { withTimezone: true }),
+      /** Otie added it ("Maya's voice note", "school email", "chat"). */
+      otieSource: text("otie_source"),
+      firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+      /** Title, time, place or owner changed (or new, or removed): the "changed" strip. */
+      changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+      /** The last read of its source that still had it. */
+      seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+      removedAt: timestamp("removed_at", { withTimezone: true }),
+    },
+    (t) => [
+      uniqueIndex("week_items_source_uq").on(
+        t.householdId,
+        t.sourceUserId,
+        t.toolkit,
+        t.account,
+        t.externalId,
+      ),
+      index("week_items_household_time_idx").on(t.householdId, t.startsAt),
+      check("week_items_time", sql`${t.endsAt} >= ${t.startsAt}`),
+    ],
+  )
+  .enableRLS();
+
+/** When each member last opened Family Week: the "changed since you last looked" strip. */
+export const weekViews = app
+  .table("week_views", {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+    /** The view before this one: what the strip compares against while the page is open. */
+    previousSeenAt: timestamp("previous_seen_at", { withTimezone: true }),
+  })
+  .enableRLS();
+
+/**
+ * Events Otie put on a calendar (`calendar_add_event`), so Family Week can mark them with their
+ * source and owner. Keyed like week_items' source.
+ */
+export const weekOtieEvents = app
+  .table(
+    "week_otie_events",
+    {
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "cascade" }),
+      toolkit: text("toolkit").notNull(),
+      account: text("account").notNull(),
+      externalId: text("external_id").notNull(),
+      source: text("source").notNull(),
+      ownerMemberId: uuid("owner_member_id").references(() => householdMembers.id, {
+        onDelete: "set null",
+      }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      primaryKey({ columns: [t.userId, t.toolkit, t.account, t.externalId] }),
+      check("week_otie_events_source", sql`length(${t.source}) between 1 and 80`),
+    ],
+  )
+  .enableRLS();
+
+export const handoverStatus = app.enum("week_handover_status", [
+  "asked",
+  "accepted",
+  "declined",
+  "expired",
+]);
+/**
+ * The calendar move of an accepted handover: `pending` until a job takes it, `moving` while one
+ * runs (taken at most once: a move that dies there becomes `failed`, never a second event).
+ */
+export const handoverSync = app.enum("week_handover_sync", [
+  "none",
+  "pending",
+  "moving",
+  "done",
+  "failed",
+]);
+
+/**
+ * "Ask someone to take a slot" (MVP scope Part 6 D): the request goes to the other member's own
+ * chat; their explicit yes changes the owner. An accepted handover of a calendar event is then
+ * written through to the calendars (`sync`), by the toolhost, through the action policy.
+ */
+export const weekHandovers = app
+  .table(
+    "week_handovers",
+    {
+      id: id(),
+      householdId: uuid("household_id")
+        .notNull()
+        .references(() => households.id, { onDelete: "cascade" }),
+      itemId: uuid("item_id")
+        .notNull()
+        .references(() => weekItems.id, { onDelete: "cascade" }),
+      fromMemberId: uuid("from_member_id").references(() => householdMembers.id, {
+        onDelete: "set null",
+      }),
+      toMemberId: uuid("to_member_id")
+        .notNull()
+        .references(() => householdMembers.id, { onDelete: "cascade" }),
+      askedBy: uuid("asked_by").references(() => users.id, { onDelete: "set null" }),
+      status: handoverStatus("status").notNull().default("asked"),
+      sync: handoverSync("sync").notNull().default("none"),
+      syncClaimedAt: timestamp("sync_claimed_at", { withTimezone: true }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+      answeredAt: timestamp("answered_at", { withTimezone: true }),
+    },
+    (t) => [
+      index("week_handovers_to_idx").on(t.toMemberId, t.status, t.createdAt),
+      uniqueIndex("week_handovers_one_open_uq")
+        .on(t.itemId)
+        .where(sql`${t.status} = 'asked'`),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * An event that moved to another member's calendar in a handover: the old copy may still be on
+ * the first calendar (its removal can wait for an approval), and refreshes must not bring it back
+ * as a second item.
+ */
+export const weekSuppressed = app
+  .table(
+    "week_suppressed",
+    {
+      householdId: uuid("household_id")
+        .notNull()
+        .references(() => households.id, { onDelete: "cascade" }),
+      sourceUserId: uuid("source_user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "cascade" }),
+      toolkit: text("toolkit").notNull(),
+      account: text("account").notNull(),
+      externalId: text("external_id").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      primaryKey({
+        columns: [t.householdId, t.sourceUserId, t.toolkit, t.account, t.externalId],
+      }),
+    ],
+  )
+  .enableRLS();

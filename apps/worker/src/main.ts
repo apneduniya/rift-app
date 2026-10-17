@@ -9,6 +9,7 @@ import { routineSweep } from "./routines.js";
 import { summarySyncSweep } from "./summaries.js";
 import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
+import { configureWeekSweep, jobsUrlFrom, weekSweep } from "./week-sweep.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -34,6 +35,12 @@ configureWorker({
     : {}),
 });
 configureReminders(db);
+// Family Week refreshes and handover moves run as toolhost jobs (ADR-0022).
+configureWeekSweep({
+  db,
+  jobsUrl: jobsUrlFrom(required("TOOLHOST_MCP_URL")),
+  key: required("TURN_TOKEN_KEY"),
+});
 
 // Setup reminder emails (optional): need the portal's address, the unsubscribe link key and a
 // sender — Resend with RESEND_API_KEY, else the dev outbox outside production.
@@ -70,6 +77,7 @@ await DBOS.applySchedules([
   { scheduleName: "routine-sweep", workflowFn: routineSweep, schedule: "*/30 * * * * *" },
   { scheduleName: "summary-sync", workflowFn: summarySyncSweep, schedule: "15 * * * * *" },
   { scheduleName: "box-sweep", workflowFn: boxSweep, schedule: "0 * * * * *" },
+  { scheduleName: "week-sweep", workflowFn: weekSweep, schedule: "15 * * * * *" },
 ]);
 process.stdout.write(
   `worker running${setupReminders ? "" : " (setup reminder emails off: set PUBLIC_URL, EMAIL_LINK_KEY and RESEND_API_KEY)"}\n`,

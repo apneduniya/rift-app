@@ -20,6 +20,7 @@ import { routineReport } from "./tools/report.js";
 import { routineControl, routineList, routineUpsert } from "./tools/routines.js";
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
 import { sendToUser } from "./tools/send.js";
+import { familyWeekAskHandover, familyWeekSummary } from "./tools/week.js";
 
 export {
   type AppAccount,
@@ -49,6 +50,14 @@ export {
 export { UNDO_WINDOW_MS, undoAction } from "./actions.js";
 export type { CallOptions, UndoCall } from "./registry.js";
 export { formatLocal, toUtc } from "./time.js";
+export {
+  type ServiceJob,
+  ServiceJobSchema,
+  signServiceToken,
+  verifyServiceToken,
+} from "./service-token.js";
+export { refreshFamilyWeek, type RefreshResult, refreshWindow } from "./week/refresh.js";
+export { type RunTool, type SyncOutcome, syncHandover } from "./week/handover-sync.js";
 export {
   signTurnToken,
   TURN_TOKEN_TTL_SECONDS,
@@ -91,6 +100,8 @@ export const V1_TOOLS: readonly RiftTool[] = [
   teamsSendMessage,
   approvalAnswer,
   setTimeZone,
+  familyWeekSummary,
+  familyWeekAskHandover,
 ] as readonly RiftTool[];
 
 export const v1Tools = () => toolMap(V1_TOOLS);

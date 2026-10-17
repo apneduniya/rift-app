@@ -1,4 +1,5 @@
 import {
+  type DecisionContext,
   decide,
   defineTool,
   effectRank,
@@ -48,6 +49,11 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
     summary(args: P): string;
     undo?(args: P, data: unknown): UndoCall | null;
   };
+  /**
+   * Facts the policy needs, established by code in `prepare` (never by the model): e.g. that
+   * every WhatsApp recipient has messaged Otie first (ADR-0002).
+   */
+  facts?(args: P): Pick<DecisionContext, "recipientsHaveMessagedRift">;
   run(ctx: ToolContext, args: P): Promise<ToolResult>;
 }
 
@@ -138,7 +144,10 @@ export async function callTool(
   const args = prepared.args;
   const descriptor = descriptorFor(tool, args);
   const hash = actionHash(name, args);
-  const decision = decide(descriptor, args, decisionContext(ctx, hash));
+  const decision = decide(descriptor, args, {
+    ...decisionContext(ctx, hash),
+    ...tool.facts?.(args),
+  });
   if (decision.outcome === "deny")
     return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
   if (decision.outcome === "ask" && opts.onAsk === "refuse")

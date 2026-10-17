@@ -1,3 +1,4 @@
+import type { ReturnPage } from "./names";
 import { pkceChallenge, randomToken, safeEqual } from "./seal";
 
 /**
@@ -15,10 +16,17 @@ export interface OAuthState {
   state: string;
   verifier: string;
   nonce: string;
+  /** Where to go after sign-in (an allowlisted page name, `RETURN_PAGES`). */
+  next?: ReturnPage;
 }
 
-export function newOAuthState(): OAuthState {
-  return { state: randomToken(24), verifier: randomToken(48), nonce: randomToken(16) };
+export function newOAuthState(next: ReturnPage | null = null): OAuthState {
+  return {
+    state: randomToken(24),
+    verifier: randomToken(48),
+    nonce: randomToken(16),
+    ...(next ? { next } : {}),
+  };
 }
 
 export function googleAuthorizeUrl(input: {

@@ -2,10 +2,12 @@ import "server-only";
 import { accountLabel, APP_TOOLKITS, uuidv7 } from "@rift/core";
 import {
   type AccountSharing,
+  accountItemCount,
   type AppAccountRow,
   appAccounts,
   type Database,
   deleteAppAccounts,
+  forgetAccountData,
   schema,
   setAccountEmail,
   setAccountSharing,
@@ -141,14 +143,14 @@ export async function removeConnection(
 }
 
 /**
- * Deletes what Otie stored from a removed account (flow E7: "deletes what it read within 24
- * hours"). Today nothing is stored per account: mail and calendars are read live through the
- * connector and never cached, and memory facts keep their source message, not the account.
- * TODO(feat/family-week): when the calendar items cache for live pages lands, delete that
- * account's items here (in this transaction), or queue a job that finishes within 24 hours.
- * See ADR-0019 "Removing an account" (as built 2026-10-18).
+ * How many items Otie stored from this account (the confirm screen says so). Today that's its
+ * Family Week items (ADR-0022); mail and calendars are otherwise read live, and memory facts keep
+ * their source message, not the account. Anything new stored per account must be counted here
+ * and deleted by `app_private.week_forget_account` (or its successor).
  */
-export async function forgetAccountData(_tx: Tx, _account: string): Promise<void> {}
+export async function storedItemCount(db: Database, userId: string, account: string) {
+  return withUser(db, userId, (tx) => accountItemCount(tx, account));
+}
 
 /** Flow E7 step 3: "Removed maya@bank.com.sg. I deleted what I read from it." Once per account. */
 async function confirmInChat(tx: Tx, userId: string, account: string): Promise<void> {

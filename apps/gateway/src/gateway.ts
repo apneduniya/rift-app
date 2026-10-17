@@ -14,12 +14,15 @@ import type { BoxEndpoint } from "@rift/box-manager";
 import {
   connectLinkUrl,
   findLinkCodes,
+  HANDOVER_ASK,
   looksLikeLinkMessage,
   type StoredMedia,
   uuidv7,
+  whenText,
 } from "@rift/core";
 import {
   answerInviteRenewal,
+  answerWeekHandover,
   claimOutbox,
   confirmGroup,
   type Database,
@@ -31,6 +34,7 @@ import {
   hashCode,
   lastPrivateOutbound,
   linkWhatsApp,
+  openWeekHandover,
   pendingGroup,
   recordEdit,
   recordInbound,
@@ -160,6 +164,10 @@ export const LINK_REPLIES = {
 /** Flow E6: the question the portal queues ("Arjun tried an invite that expired. …"). */
 const RENEWAL_ASK = "tried an invite that expired";
 
+/** A first name for a message, or a stand-in. */
+const firstName = (name: string | null, fallback: string): string =>
+  name?.trim().split(/\s+/)[0] || fallback;
+
 /** Flow E6: how long a re-sent invite link lasts. */
 const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
 
@@ -221,6 +229,7 @@ export class Gateway {
     if (!event.groupId && plain && (await this.tryLinkCode(event))) return;
     if (!event.groupId && plain && (await this.tryGroupAnswer(event))) return;
     if (!event.groupId && plain && (await this.tryInviteRenewalAnswer(event))) return;
+    if (!event.groupId && plain && (await this.tryHandoverAnswer(event))) return;
 
     // Attachments of messages to Otie start `pending` (or `rejected` over a limit), so a turn
     // that runs meanwhile stops before this message instead of answering without it.
@@ -607,6 +616,59 @@ export class Gateway {
       ? `Done. Here is ${answered.inviteeName}'s new link, valid 7 days. Forward it to them.\n${this.portalUrl(`/join/${token}`)}`
       : `Okay. The old link stays blocked. You can send ${answered.inviteeName} a new one from Family and access any time.`;
     await this.reply(this.privateTo(event), { text: answer }, `${event.messageId}:invite-renewal`);
+    return true;
+  }
+
+  /**
+   * Family Week (ADR-0022): someone answers "Take it" or "Not now" to "Maya asks: … Can you take
+   * it?". Code decides, never the model: the button labels always count; "yes", "1", "no" and "2"
+   * only right after the ask, so a later "yes" to something else still reaches Otie. "ok" and 👍
+   * never count. Both people are told, each in their own chat.
+   */
+  private async tryHandoverAnswer(event: InboundEvent): Promise<boolean> {
+    const text = event.text
+      .trim()
+      .toLowerCase()
+      .replace(/[.!]+$/, "");
+    const yesLabel = ["take it", "i'll take it", "i will take it"].includes(text);
+    const noLabel = text === "not now";
+    const yesShort = ["1", "yes", "yes please"].includes(text);
+    const noShort = ["2", "no"].includes(text);
+    if (!yesLabel && !noLabel && !yesShort && !noShort) return false;
+    const { db } = this.opts;
+    const userId = await withSystem(db, (tx) => resolveIdentity(tx, event.channel, event.from));
+    if (!userId) return false;
+    const open = await withSystem(db, (tx) => openWeekHandover(tx, userId));
+    if (!open) return false;
+    if (!yesLabel && !noLabel) {
+      const last = await lastPrivateOutbound(db, userId);
+      if (!last?.includes(HANDOVER_ASK)) return false;
+    }
+    const yes = yesLabel || yesShort;
+    const to = firstName(open.toName, "They");
+    const asker = firstName(open.askerName, "them");
+    const owner = firstName(open.fromName, asker);
+    const title = open.title ?? "it";
+    const when = whenText(open, open.timeZone);
+    const answered = await withSystem(db, (tx) =>
+      answerWeekHandover(tx, {
+        userId,
+        handoverId: open.id,
+        yes,
+        outboxId: uuidv7(),
+        payload: {
+          text: yes
+            ? `${to} took “${title}” (${when}). It's in ${to}'s colour on Family Week now.`
+            : `${to} can't take “${title}” (${when}). It stays with ${owner}.`,
+        },
+      }),
+    );
+    if (!answered) return false;
+    this.acknowledge(event, false);
+    const reply = yes
+      ? `Done. “${title}” is yours now, in your colour on Family Week. I told ${asker}.\n${this.portalUrl("/p/week")}`
+      : `Okay. I told ${asker} you can't take it.`;
+    await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:week-handover`);
     return true;
   }
 

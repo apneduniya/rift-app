@@ -5,7 +5,7 @@ import {
   type SendTarget,
   WhatsAppNotConnected,
 } from "@rift/channels";
-import { uuidv7 } from "@rift/core";
+import { handoverAskMessage, uuidv7 } from "@rift/core";
 import { createHash, randomBytes } from "node:crypto";
 import {
   createDatabase,
@@ -17,7 +17,10 @@ import {
   withSystem,
   withUser,
   askInviteRenewal,
+  askWeekHandover,
   householdInvitePreview,
+  storeWeekAccount,
+  weekItems,
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { eq, inArray } from "drizzle-orm";
@@ -656,5 +659,88 @@ describe("summary replies", () => {
         .where(eq(schema.messages.channelMessageId, "sum-stop-1")),
     );
     expect(row).toEqual({ addressed: false, turnId: null });
+  });
+});
+
+describe("Family Week handovers (ADR-0022)", () => {
+  it("takes a slot on an explicit answer, tells both, and ignores 'ok'", async () => {
+    const adminUrl = inject("adminUrl");
+    const DEV = "+99955550010";
+    const dev = await seedUser(adminUrl, "Dev Kumar");
+    const household = await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const devMember = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), dev, DEV],
+      ],
+      [
+        "insert into app.household_members (id, household_id, user_id, role) values ($1, $2, $3, 'child')",
+        [devMember, household, dev],
+      ],
+      [
+        `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+         values ($1, $2, 'composio', 'ca_week', 'priya.week@example.com', 'googlecalendar', 'ca_week', 'family_items', '{}')`,
+        [uuidv7(), priya],
+      ],
+    ]);
+    await gateway.onInbound(event(DEV, "hand-0", "hi")); // Dev has messaged Otie
+    const window = [new Date(Date.now() - 864e5), new Date(Date.now() + 8 * 864e5)] as const;
+    const start = new Date(Date.now() + 2 * 864e5);
+    await withUser(db, priya, (tx) =>
+      storeWeekAccount(tx, {
+        toolkit: "googlecalendar",
+        account: "priya.week@example.com",
+        from: window[0],
+        to: window[1],
+        ok: true,
+        events: [
+          {
+            id: "pickup",
+            title: "Swim pickup",
+            location: null,
+            startsAt: start,
+            endsAt: new Date(start.getTime() + 1_800_000),
+            allDay: false,
+          },
+        ],
+      }),
+    );
+    const [item] = await withUser(db, priya, (tx) => weekItems(tx, ...window));
+    expect(
+      await withUser(db, priya, (tx) =>
+        askWeekHandover(tx, {
+          id: uuidv7(),
+          itemId: item?.id ?? "",
+          toMemberId: devMember,
+          outboxId: uuidv7(),
+          payload: handoverAskMessage("Priya", "Priya", "Swim pickup", "Thu, 4pm"),
+        }),
+      ),
+    ).toBe("asked");
+    await gateway.drainOutbox();
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: DEV },
+      message: { text: expect.stringContaining("Can you take it?") },
+    });
+
+    // "ok" is not an answer: it goes to Otie as a message.
+    const before = enqueued.length;
+    await gateway.onInbound(event(DEV, "hand-1", "ok"));
+    expect(enqueued).toHaveLength(before + 1);
+    // The button's label always counts.
+    await gateway.onInbound(event(DEV, "hand-2", "Take it"));
+    expect(adapter.sent.at(-1)?.message.text).toMatch(/^Done\. “Swim pickup” is yours now/);
+    await gateway.drainOutbox();
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: expect.stringMatching(/^Dev took “Swim pickup”/) },
+    });
+    const [after] = await withUser(db, priya, (tx) => weekItems(tx, ...window));
+    expect(after?.ownerMemberId).toBe(devMember);
+    // Answered: "Take it" again is just a message for Otie.
+    const n = enqueued.length;
+    await gateway.onInbound(event(DEV, "hand-3", "Take it"));
+    expect(enqueued).toHaveLength(n + 1);
   });
 });

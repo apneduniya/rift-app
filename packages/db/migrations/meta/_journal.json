@@ -327,15 +327,29 @@
     {
       "idx": 46,
       "version": "7",
-      "when": 1792264109795,
-      "tag": "0046_settings_and_actions",
+      "when": 1792266352125,
+      "tag": "0046_live_pages",
       "breakpoints": true
     },
     {
       "idx": 47,
       "version": "7",
-      "when": 1792264117692,
-      "tag": "0047_settings_and_actions_security",
+      "when": 1792266353710,
+      "tag": "0047_live_pages_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1792266821883,
+      "tag": "0048_settings_and_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1792266822503,
+      "tag": "0049_settings_and_actions_security",
       "breakpoints": true
     }
   ]

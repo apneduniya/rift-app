@@ -10,7 +10,7 @@ import {
   MICROSOFT_CALLBACK_PATH,
   type MicrosoftProfile,
 } from "@/lib/microsoft";
-import { cookieName, expiredCookie, OAUTH_COOKIE } from "@/lib/names";
+import { cookieName, expiredCookie, OAUTH_COOKIE, returnPage } from "@/lib/names";
 import { allowAttempt } from "@/lib/onboarding";
 import { safeEqual, unseal } from "@/lib/seal";
 import { finishSignIn } from "@/lib/signin";
@@ -67,6 +67,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       emailVerified: profile.emailVerified,
     },
     profile.name?.split(" ")[0] ?? null,
+    returnPage(oauth.next),
   );
   return next ? to(next) : fail("failed");
 }

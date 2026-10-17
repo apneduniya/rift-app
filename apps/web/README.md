@@ -140,9 +140,15 @@ Docker images build with `NEXT_OUTPUT=standalone`.
 - Mobile first (390 px), one 440 px column on desktop; the home and WhatsApp screens use a second column on wide screens (chat preview, QR code).
 - Logos are files in `public/logos/`, never loaded from third parties at render time: the Anthropic symbol and OpenAI Blossom from their press kits (unaltered, with "Claude by Anthropic" / "ChatGPT by OpenAI" in words and no partner wording), and app logos from each Composio toolkit. Refresh app logos after changing the catalog: `COMPOSIO_API_KEY=… node apps/web/scripts/fetch-app-logos.ts`, then point `logo` in `lib/apps.ts` at the file. Apple Calendar shows a neutral calendar glyph (Apple's icon isn't licensable for this).
 
+## Live pages (ADR-0022)
+
+`/p/week` is Family Week: signed in only, always the viewer's own family's week, read through `app_private.week_items` (membership and per-item visibility in the database). Signed out goes to `/signin?next=week` and back after Google or Microsoft sign-in (`RETURN_PAGES` in `lib/names.ts`, sealed in the OAuth state). Someone in no family sees "This page is private to its family." Opening it records the view for the "changed since you last looked" strip and asks the worker for fresh data when it is over 15 minutes old; Refresh asks at once. Phones get a day list, wider screens a seven-day grid by person; admins, co-admins and an item's owner can give it to someone else. Token pages (`/p/<token>`) are a separate Route Handler with their own headers and no session.
+
+E2E against a portal of your own: `RIFT_WEB_URL=… RIFT_E2E_DATABASE_URL=… pnpm --filter @rift/web e2e -- e2e/week.spec.ts` (the spec seeds week data through the same database functions the toolhost uses).
+
 ## Gaps
 
-AI plan usage (flow E4) isn't shown yet: nothing stores the CLIs' rate-limit numbers. Removing an account has nothing stored to delete yet (`forgetAccountData` is the hook for the calendar cache). Email backup is stored, not sent. Signed-in people still land on `/start/done`, which links to Home. No "Tell me when it's ready" for coming-soon apps. Composio's connected account status is refreshed when the apps page loads, not by webhook. See **Security → Listed, not done yet**.
+AI plan usage (flow E4) isn't shown yet: nothing stores the CLIs' rate-limit numbers. Removing an account deletes its Family Week items at once (the only copy kept). Email backup is stored, not sent. Signed-in people still land on `/start/done`, which links to Home. No "Tell me when it's ready" for coming-soon apps. Composio's connected account status is refreshed when the apps page loads, not by webhook. See **Security → Listed, not done yet**.
 
 ## Email sign-in (kept for now)
 

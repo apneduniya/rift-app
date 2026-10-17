@@ -24,21 +24,25 @@ export function SignInButtons({
   google,
   microsoft,
   email = false,
+  next = null,
 }: {
   google: boolean;
   microsoft: boolean;
   email?: boolean;
+  /** A page to return to after sign-in (`RETURN_PAGES`). */
+  next?: string | null;
 }) {
+  const query = next ? `?next=${encodeURIComponent(next)}` : "";
   return (
     <div className="space-y-2.5">
       {google && (
-        <a href="/api/oauth/google/start" className={buttonClass.primary}>
+        <a href={`/api/oauth/google/start${query}`} className={buttonClass.primary}>
           <GoogleMark />
           Continue with Google
         </a>
       )}
       {microsoft && (
-        <a href="/api/oauth/microsoft/start" className={buttonClass.secondary}>
+        <a href={`/api/oauth/microsoft/start${query}`} className={buttonClass.secondary}>
           <MicrosoftMark />
           Continue with Microsoft
         </a>

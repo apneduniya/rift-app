@@ -1,0 +1,86 @@
+import { addDays, localDate, toUtc } from "@rift/core";
+import {
+  type Database,
+  storeWeekAccount,
+  type WeekEventInput,
+  weekRefreshed,
+  weekRefreshMembers,
+  withSystem,
+  withUser,
+} from "@rift/db";
+import type { AppsClient } from "../context.js";
+import { type CalendarEvent, readCalendarEvents } from "../tools/apps/calendar.js";
+import { CALENDAR_TOOLKITS } from "../tools/apps/shared.js";
+
+/**
+ * Refreshes one family's week (ADR-0022): every connected calendar of every member, read through
+ * the same reader as `calendar_events`, stored as each account's owner. No model is involved. A
+ * failed account read is recorded as a failure and keeps its last snapshot; one broken account
+ * doesn't stop the rest. Runs in the toolhost, the only service that calls Composio (ADR-0019 §3).
+ */
+export interface RefreshResult {
+  accounts: number;
+  failed: number;
+  changed: number;
+}
+
+/** The window stored: from yesterday to nine days ahead in the family's time zone (admin's). */
+export function refreshWindow(now: Date, timeZone: string): { from: Date; to: Date } {
+  const today = localDate(now, timeZone);
+  const at = (date: string) => toUtc(`${date}T00:00`, timeZone) ?? new Date(`${date}T00:00:00Z`);
+  return { from: at(addDays(today, -1)), to: at(addDays(today, 9)) };
+}
+
+function toInput(e: CalendarEvent): WeekEventInput | null {
+  if (!e.id || !e.start || !e.end) return null;
+  return {
+    id: e.id,
+    title: e.title,
+    location: e.location,
+    startsAt: e.start,
+    endsAt: e.end < e.start ? e.start : e.end,
+    allDay: e.allDay,
+  };
+}
+
+export async function refreshFamilyWeek(
+  db: Database,
+  apps: AppsClient,
+  householdId: string,
+  now: Date,
+): Promise<RefreshResult> {
+  const members = await withSystem(db, (tx) => weekRefreshMembers(tx, householdId));
+  const zone = members[0]?.timeZone ?? "Asia/Singapore";
+  const { from, to } = refreshWindow(now, zone);
+  const result: RefreshResult = { accounts: 0, failed: 0, changed: 0 };
+  for (const member of members) {
+    let accounts;
+    try {
+      accounts = await apps.accounts(member.userId, CALENDAR_TOOLKITS);
+    } catch {
+      continue; // their accounts couldn't be listed: their sources keep their last snapshots
+    }
+    await Promise.all(
+      accounts.map(async (account) => {
+        result.accounts += 1;
+        const read = await readCalendarEvents(apps, member.userId, account, from, to, zone).catch(
+          () => ({ ok: false as const, error: "request failed" }),
+        );
+        const events = read.ok ? read.events.flatMap((e) => toInput(e) ?? []) : [];
+        if (!read.ok) result.failed += 1;
+        result.changed += await withUser(db, member.userId, (tx) =>
+          storeWeekAccount(tx, {
+            toolkit: account.toolkit,
+            account: account.label,
+            from,
+            to,
+            ok: read.ok,
+            events,
+          }),
+        );
+      }),
+    );
+  }
+  await withSystem(db, (tx) => weekRefreshed(tx, householdId));
+  return result;
+}

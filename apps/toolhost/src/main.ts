@@ -20,6 +20,7 @@ createToolhost({
   turnTokenKey: required("TURN_TOKEN_KEY"),
   tools: v1Tools(),
   ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
+  ...(process.env["PUBLIC_URL"] ? { portalUrl: process.env["PUBLIC_URL"] } : {}),
   ...(process.env["CONNECT_LINK_KEY"] && process.env["PAGE_BASE_URL"]
     ? {
         connectLinks: {

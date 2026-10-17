@@ -11,6 +11,9 @@ Adopted 2026-10-12 (Adarsh) from [naming.md](research/naming.md). Use these in a
 | **List** · **Note** | `list`, `list_item` · `note` | Something you add to and tick off · something you asked Rift to keep and find later |
 | **Update** (names may say *brief*, e.g. "Morning brief") | result document (`ResultDoc`) | What a routine sends you: short bullets, sources, anything needing your OK |
 | **Page** | `page` | A private web page Rift makes from a chat or an update; the link expires |
+| **Live page** · **Family Week** | `live_pages`, `week_items` | A page with a fixed address (`/p/week`) that only signed-in family members open, kept up to date from everyone's calendars; each item has one owner in their colour (ADR-0022) |
+| **Busy** | sharing `busy_free` | What the family sees of an account its owner shares as busy/free: the time, never what it is |
+| **Ask someone to take it** · **was Maya's** | `week_handovers` | A handover: the other person is asked in their own chat; their yes makes it theirs, shown as "was Maya's" for a day |
 | **What I know about you** | `memory`, `fact`, `procedure` | The facts Rift remembers, each with its source |
 | **Asks you first** · **Always OK for …** | `approval_request`, `grant` | Rift checks before anything reaches other people |
 | **Do it** · **Draft for me** · **Just tell me** | `mode` | How much a routine may do without you |

@@ -1,6 +1,6 @@
 {
-  "id": "637c7123-6a31-4021-b808-ecd010bba055",
-  "prevId": "4e1ce887-a7f2-450e-ba00-45f51737d614",
+  "id": "7b20dec0-baaa-41fa-a197-4e8331766899",
+  "prevId": "19828e0c-b8a7-4d9e-8c2f-d0dac3f50216",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -536,40 +536,6 @@
           "notNull": true,
           "default": true
         },
-        "summary_at": {
-          "name": "summary_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'18:00'"
-        },
-        "summary_level": {
-          "name": "summary_level",
-          "type": "summary_level",
-          "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'full'"
-        },
-        "quiet_start": {
-          "name": "quiet_start",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quiet_end": {
-          "name": "quiet_end",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_backup": {
-          "name": "email_backup",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "joined_at": {
           "name": "joined_at",
           "type": "timestamp with time zone",
@@ -724,14 +690,6 @@
         "household_members_profile_named": {
           "name": "household_members_profile_named",
           "value": "\"app\".\"household_members\".\"role\" <> 'child_profile' or length(btrim(\"app\".\"household_members\".\"display_name\")) between 1 and 40"
-        },
-        "household_members_summary_at": {
-          "name": "household_members_summary_at",
-          "value": "summary_at ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'"
-        },
-        "household_members_quiet_hours": {
-          "name": "household_members_quiet_hours",
-          "value": "(quiet_start is null) = (quiet_end is null) and (quiet_start is null or (quiet_start ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and quiet_end ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and quiet_start <> quiet_end))"
         },
         "household_members_age": {
           "name": "household_members_age",
@@ -2183,31 +2141,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "auto": {
-          "name": "auto",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "summary": {
-          "name": "summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "undo": {
-          "name": "undo",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "undone_at": {
-          "name": "undone_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2235,27 +2168,6 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "action_executions_user_created_idx": {
-          "name": "action_executions_user_created_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "with": {},
           "method": "btree",
           "concurrently": false
@@ -2340,7 +2252,7 @@
       "checkConstraints": {
         "action_executions_authorised": {
           "name": "action_executions_authorised",
-          "value": "\"app\".\"action_executions\".\"approval_id\" is not null or \"app\".\"action_executions\".\"grant_id\" is not null or \"app\".\"action_executions\".\"auto\""
+          "value": "\"app\".\"action_executions\".\"approval_id\" is not null or \"app\".\"action_executions\".\"grant_id\" is not null"
         }
       },
       "isRLSEnabled": true
@@ -6672,6 +6584,914 @@
         }
       },
       "isRLSEnabled": true
+    },
+    "app.live_pages": {
+      "name": "live_pages",
+      "schema": "app",
+      "columns": {
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "live_page_kind",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "refreshed_at": {
+          "name": "refreshed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_requested_at": {
+          "name": "refresh_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_claimed_at": {
+          "name": "refresh_claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "live_pages_household_id_households_id_fk": {
+          "name": "live_pages_household_id_households_id_fk",
+          "tableFrom": "live_pages",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "live_pages_household_id_kind_pk": {
+          "name": "live_pages_household_id_kind_pk",
+          "columns": [
+            "household_id",
+            "kind"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.week_handovers": {
+      "name": "week_handovers",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_member_id": {
+          "name": "from_member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_member_id": {
+          "name": "to_member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asked_by": {
+          "name": "asked_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "week_handover_status",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'asked'"
+        },
+        "sync": {
+          "name": "sync",
+          "type": "week_handover_sync",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'none'"
+        },
+        "sync_claimed_at": {
+          "name": "sync_claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "answered_at": {
+          "name": "answered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "week_handovers_to_idx": {
+          "name": "week_handovers_to_idx",
+          "columns": [
+            {
+              "expression": "to_member_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "week_handovers_one_open_uq": {
+          "name": "week_handovers_one_open_uq",
+          "columns": [
+            {
+              "expression": "item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"app\".\"week_handovers\".\"status\" = 'asked'",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "week_handovers_household_id_households_id_fk": {
+          "name": "week_handovers_household_id_households_id_fk",
+          "tableFrom": "week_handovers",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_handovers_item_id_week_items_id_fk": {
+          "name": "week_handovers_item_id_week_items_id_fk",
+          "tableFrom": "week_handovers",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "tableTo": "week_items",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_handovers_from_member_id_household_members_id_fk": {
+          "name": "week_handovers_from_member_id_household_members_id_fk",
+          "tableFrom": "week_handovers",
+          "columnsFrom": [
+            "from_member_id"
+          ],
+          "tableTo": "household_members",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "week_handovers_to_member_id_household_members_id_fk": {
+          "name": "week_handovers_to_member_id_household_members_id_fk",
+          "tableFrom": "week_handovers",
+          "columnsFrom": [
+            "to_member_id"
+          ],
+          "tableTo": "household_members",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_handovers_asked_by_users_id_fk": {
+          "name": "week_handovers_asked_by_users_id_fk",
+          "tableFrom": "week_handovers",
+          "columnsFrom": [
+            "asked_by"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.week_items": {
+      "name": "week_items",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_user_id": {
+          "name": "source_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "toolkit": {
+          "name": "toolkit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account": {
+          "name": "account",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location": {
+          "name": "location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "all_day": {
+          "name": "all_day",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "owner_member_id": {
+          "name": "owner_member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_owner_member_id": {
+          "name": "previous_owner_member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_changed_at": {
+          "name": "owner_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "otie_source": {
+          "name": "otie_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_seen_at": {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "week_items_source_uq": {
+          "name": "week_items_source_uq",
+          "columns": [
+            {
+              "expression": "household_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "toolkit",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "week_items_household_time_idx": {
+          "name": "week_items_household_time_idx",
+          "columns": [
+            {
+              "expression": "household_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "starts_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "week_items_household_id_households_id_fk": {
+          "name": "week_items_household_id_households_id_fk",
+          "tableFrom": "week_items",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_items_source_user_id_users_id_fk": {
+          "name": "week_items_source_user_id_users_id_fk",
+          "tableFrom": "week_items",
+          "columnsFrom": [
+            "source_user_id"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_items_owner_member_id_household_members_id_fk": {
+          "name": "week_items_owner_member_id_household_members_id_fk",
+          "tableFrom": "week_items",
+          "columnsFrom": [
+            "owner_member_id"
+          ],
+          "tableTo": "household_members",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "week_items_previous_owner_member_id_household_members_id_fk": {
+          "name": "week_items_previous_owner_member_id_household_members_id_fk",
+          "tableFrom": "week_items",
+          "columnsFrom": [
+            "previous_owner_member_id"
+          ],
+          "tableTo": "household_members",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "week_items_time": {
+          "name": "week_items_time",
+          "value": "\"app\".\"week_items\".\"ends_at\" >= \"app\".\"week_items\".\"starts_at\""
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "app.week_otie_events": {
+      "name": "week_otie_events",
+      "schema": "app",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "toolkit": {
+          "name": "toolkit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account": {
+          "name": "account",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_member_id": {
+          "name": "owner_member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "week_otie_events_user_id_users_id_fk": {
+          "name": "week_otie_events_user_id_users_id_fk",
+          "tableFrom": "week_otie_events",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_otie_events_owner_member_id_household_members_id_fk": {
+          "name": "week_otie_events_owner_member_id_household_members_id_fk",
+          "tableFrom": "week_otie_events",
+          "columnsFrom": [
+            "owner_member_id"
+          ],
+          "tableTo": "household_members",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {
+        "week_otie_events_user_id_toolkit_account_external_id_pk": {
+          "name": "week_otie_events_user_id_toolkit_account_external_id_pk",
+          "columns": [
+            "user_id",
+            "toolkit",
+            "account",
+            "external_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "week_otie_events_source": {
+          "name": "week_otie_events_source",
+          "value": "length(\"app\".\"week_otie_events\".\"source\") between 1 and 80"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "app.week_sources": {
+      "name": "week_sources",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "toolkit": {
+          "name": "toolkit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account": {
+          "name": "account",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_ok_at": {
+          "name": "last_ok_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_at": {
+          "name": "last_error_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "week_sources_uq": {
+          "name": "week_sources_uq",
+          "columns": [
+            {
+              "expression": "household_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "toolkit",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "week_sources_household_id_households_id_fk": {
+          "name": "week_sources_household_id_households_id_fk",
+          "tableFrom": "week_sources",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_sources_user_id_users_id_fk": {
+          "name": "week_sources_user_id_users_id_fk",
+          "tableFrom": "week_sources",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.week_suppressed": {
+      "name": "week_suppressed",
+      "schema": "app",
+      "columns": {
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_user_id": {
+          "name": "source_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "toolkit": {
+          "name": "toolkit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account": {
+          "name": "account",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "week_suppressed_household_id_households_id_fk": {
+          "name": "week_suppressed_household_id_households_id_fk",
+          "tableFrom": "week_suppressed",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_suppressed_source_user_id_users_id_fk": {
+          "name": "week_suppressed_source_user_id_users_id_fk",
+          "tableFrom": "week_suppressed",
+          "columnsFrom": [
+            "source_user_id"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "week_suppressed_household_id_source_user_id_toolkit_account_external_id_pk": {
+          "name": "week_suppressed_household_id_source_user_id_toolkit_account_external_id_pk",
+          "columns": [
+            "household_id",
+            "source_user_id",
+            "toolkit",
+            "account",
+            "external_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.week_views": {
+      "name": "week_views",
+      "schema": "app",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_seen_at": {
+          "name": "previous_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "week_views_user_id_users_id_fk": {
+          "name": "week_views_user_id_users_id_fk",
+          "tableFrom": "week_views",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "week_views_household_id_households_id_fk": {
+          "name": "week_views_household_id_households_id_fk",
+          "tableFrom": "week_views",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "tableTo": "households",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
     }
   },
   "enums": {
@@ -6765,14 +7585,6 @@
         "sharing",
         "family",
         "school"
-      ]
-    },
-    "app.summary_level": {
-      "name": "summary_level",
-      "schema": "app",
-      "values": [
-        "full",
-        "less"
       ]
     },
     "app.time_zone_source": {
@@ -7143,6 +7955,34 @@
         "stopped",
         "error",
         "destroyed"
+      ]
+    },
+    "app.week_handover_status": {
+      "name": "week_handover_status",
+      "schema": "app",
+      "values": [
+        "asked",
+        "accepted",
+        "declined",
+        "expired"
+      ]
+    },
+    "app.week_handover_sync": {
+      "name": "week_handover_sync",
+      "schema": "app",
+      "values": [
+        "none",
+        "pending",
+        "moving",
+        "done",
+        "failed"
+      ]
+    },
+    "app.live_page_kind": {
+      "name": "live_page_kind",
+      "schema": "app",
+      "values": [
+        "week"
       ]
     }
   },
