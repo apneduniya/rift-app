@@ -12,6 +12,7 @@ import {
   weekFlags,
   whenText,
   handoverAskMessage,
+  handoverTakeMessage,
 } from "@rift/core";
 import {
   askWeekHandover,
@@ -134,6 +135,8 @@ function itemOut(i: WeekItemRow, who: (id: string | null) => string, timeZone: s
     ...(i.otieSource ? { added_by_otie: i.otieSource } : {}),
     calendar: `${who(i.sourceMemberId)}'s ${APP_TOOLKITS[i.toolkit]?.name ?? "calendar"}`,
     ...(i.stale ? { not_updated: true } : {}),
+    // Their own busy/free calendar: the family sees only "busy".
+    ...(!i.shared && !i.busy ? { only_you_see_the_title: true } : {}),
   };
 }
 
@@ -141,22 +144,39 @@ interface HandoverArgs {
   item_id: string;
   title: string;
   when: string;
+  /** Who will own it (the asker themselves for "I'll take it"). */
   to_member_id: string;
   to_name: string;
   owner_name: string;
-  /** A child profile (no chat) or the asker: given directly, nobody is messaged. */
+  /** The person whose yes it waits for: the new owner, or the current owner for a take. */
+  ask_member_id: string;
+  ask_name: string;
+  /** "I'll take it": the asker asks the current owner for it. */
+  take: boolean;
+  /** A child profile (no chat) is involved: a parent changes it directly, nobody is messaged. */
   direct: boolean;
-  /** They have messaged Otie in their own chat (checked by code). */
+  /**
+   * It's on the asker's own calendar and goes to someone else's: the card says it comes off
+   * theirs, and this yes covers that removal once the other person accepts (ADR-0010 as built).
+   */
+  moves_off_mine: boolean;
+  /** The person asked has messaged Otie in their own chat (checked by code). */
   reachable: boolean;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const familyWeekAskHandover = riftTool({
   name: "family_week_ask_handover",
   description:
-    "Ask a family member to take an item on Family Week (a pickup, a slot). They get the request in their own chat and become its owner when they say yes; if it's on a calendar it moves to theirs. For a child without a phone, parents give it directly. The user approves on a card first, so call it straight away instead of asking in words.",
+    "Ask a family member to take an item on Family Week (a pickup, a slot), or, with the user's own name, ask the item's owner to give it to the user. The person asked gets the request in their own chat; on their yes the owner and colour change and, if it's on a calendar, it moves to the new owner's. For a child without a phone, parents change it directly. The user approves on a card first, so call it straight away instead of asking in words.",
   input: z.strictObject({
     item_id: z.string().uuid().describe("item_id from family_week_summary"),
-    to: z.string().min(1).max(40).describe("The family member's first name"),
+    to: z
+      .string()
+      .min(1)
+      .max(40)
+      .describe("The family member's first name (the user's own name to take it themselves)"),
   }),
   async prepare(ctx, args): Promise<Prepared<HandoverArgs>> {
     if (isGroupTurn(ctx)) return { ok: false, error: PRIVATE_ONLY };
@@ -169,21 +189,29 @@ export const familyWeekAskHandover = riftTool({
       const item = items.find((i) => i.id === args.item_id);
       if (!item)
         return { ok: false, error: "No such item on Family Week. Use family_week_summary." };
-      if (item.busy || !item.title)
+      if (item.busy || !item.shared || !item.title)
         return {
           ok: false,
           error: "That's a busy block from a private calendar; it can't be handed over.",
         };
+      // The portal names the member by id (two people can share a first name); the model by name.
       const wanted = firstName(args.to).toLowerCase();
-      const matches = family.filter((m) => firstName(m.name).toLowerCase() === wanted);
+      const matches = UUID.test(args.to)
+        ? family.filter((m) => m.id === args.to.toLowerCase())
+        : family.filter((m) => firstName(m.name).toLowerCase() === wanted);
       const to = matches[0];
       if (!to || matches.length > 1)
         return {
           ok: false,
           error: `Who? The family is: ${family.map((m) => firstName(m.name)).join(", ")}.`,
         };
+      const me = family.find((m) => m.userId === ctx.claims.userId);
       const owner = family.find((m) => m.id === item.ownerMemberId);
-      const direct = to.role === "child_profile" || to.userId === ctx.claims.userId;
+      if (!me || !owner) return { ok: false, error: "You're not in this family on Otie." };
+      if (to.id === owner.id) return { ok: false, error: `It's already ${firstName(to.name)}'s.` };
+      const take = to.id === me.id;
+      const ask = take ? owner : to;
+      const direct = ask.role === "child_profile" || !ask.userId;
       return {
         ok: true,
         args: {
@@ -192,22 +220,35 @@ export const familyWeekAskHandover = riftTool({
           when: whenText(item, ctx.timeZone),
           to_member_id: to.id,
           to_name: firstName(to.name),
-          owner_name: owner ? firstName(owner.name) : "someone",
+          owner_name: firstName(owner.name),
+          ask_member_id: ask.id,
+          ask_name: firstName(ask.name),
+          take,
           direct,
-          reachable: direct || (await weekMemberReachable(tx, to.id)),
+          moves_off_mine: !take && !direct && item.mine,
+          reachable: direct || (await weekMemberReachable(tx, ask.id)),
         },
       };
     });
   },
   policy: outward<HandoverArgs>("whatsapp.send", (a) => ({
-    recipients: [`member:${a.to_member_id}`],
+    recipients: [`member:${a.ask_member_id}`],
   })),
   // Nobody is messaged for a direct change; otherwise only someone who has messaged Otie.
   facts: (a) => ({ recipientsHaveMessagedRift: a.reachable }),
-  card: (a) =>
-    a.direct
-      ? `🔁 Give “${a.title}” (${a.when}) to ${a.to_name} on Family Week?`
-      : `🔁 Ask ${a.to_name} in their own chat to take “${a.title}” (${a.when}) from ${a.owner_name}?`,
+  card: (a) => {
+    if (a.direct)
+      return a.take
+        ? `🔁 Take “${a.title}” (${a.when}) from ${a.owner_name} on Family Week?`
+        : `🔁 Give “${a.title}” (${a.when}) to ${a.to_name} on Family Week?`;
+    if (a.take)
+      return `🔁 Ask ${a.ask_name} in their own chat to give you “${a.title}” (${a.when})?`;
+    const from = a.moves_off_mine ? "you" : a.owner_name;
+    const move = a.moves_off_mine
+      ? `\nIf they say yes, it moves to their calendar and comes off yours.`
+      : "";
+    return `🔁 Ask ${a.to_name} in their own chat to take “${a.title}” (${a.when}) from ${from}?${move}`;
+  },
   async run(ctx, a) {
     const asker = await withUser(ctx.db, ctx.claims.userId, async (tx) =>
       (await myFamily(tx)).find((m) => m.userId === ctx.claims.userId),
@@ -219,14 +260,18 @@ export const familyWeekAskHandover = riftTool({
         itemId: a.item_id,
         toMemberId: a.to_member_id,
         outboxId: uuidv7(),
-        payload: handoverAskMessage(askerName, a.owner_name, a.title, a.when),
+        payload: a.take
+          ? handoverTakeMessage(askerName, a.title, a.when)
+          : handoverAskMessage(askerName, a.owner_name, a.title, a.when),
+        // The yes being acted on (a card in chat, or a click on Family Week), if any.
+        approvalId: ctx.approvalId ?? null,
       }),
     );
     switch (outcome) {
       case "asked":
         return ok({
-          asked: a.to_name,
-          tell_user: `Say you asked ${a.to_name} in their chat and you'll tell them when they answer.`,
+          asked: a.ask_name,
+          tell_user: `Say you asked ${a.ask_name} in their chat and you'll tell them when they answer.`,
         });
       case "assigned":
         return ok({
@@ -236,12 +281,16 @@ export const familyWeekAskHandover = riftTool({
         });
       case "no_chat":
         return fail(
-          `${a.to_name} hasn't messaged Otie yet, so I can't ask them. They need to send Otie a message first.`,
+          `${a.ask_name} hasn't messaged Otie yet, so I can't ask them. They need to send Otie a message first.`,
         );
       case "same_owner":
         return fail(`It's already ${a.to_name}'s.`);
       case "not_allowed":
-        return fail("Only the item's owner or a parent who runs the family can hand it over.");
+        return fail(
+          a.take
+            ? "Only a parent who runs the family can take a child's item."
+            : "Only the item's owner or a parent who runs the family can hand it over.",
+        );
       default:
         return fail("That item or person isn't on Family Week any more. Use family_week_summary.");
     }

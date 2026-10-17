@@ -21,6 +21,29 @@ describe("portal action tokens", () => {
     expect(verifyPortalAction(u, KEY, NOW)?.op).toBe("undo");
   });
 
+  it("round-trips a Family Week handover, with ids only", () => {
+    const w = signPortalAction(
+      USER,
+      { op: "week_handover", itemId: ID, toMemberId: USER },
+      KEY,
+      NOW,
+    );
+    expect(verifyPortalAction(w, KEY, NOW)).toEqual({
+      op: "week_handover",
+      itemId: ID,
+      toMemberId: USER,
+      userId: USER,
+      exp: NOW + PORTAL_ACTION_TTL_MS,
+    });
+    const bad = signPortalAction(
+      USER,
+      { op: "week_handover", itemId: ID, toMemberId: "Arjun" },
+      KEY,
+      NOW,
+    );
+    expect(verifyPortalAction(bad, KEY, NOW)).toBeNull();
+  });
+
   it("refuses expired, forged, tampered and other-purpose tokens", () => {
     const t = signPortalAction(USER, { op: "approval", approvalId: ID, answer: "no" }, KEY, NOW);
     expect(verifyPortalAction(t, KEY, NOW + PORTAL_ACTION_TTL_MS + 1)).toBeNull();

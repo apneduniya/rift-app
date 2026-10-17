@@ -4,7 +4,14 @@ import { seed, seedUser } from "@rift/db/testing";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { AppsClient, ToolContext, ToolResult, TriggerMessage } from "./context.js";
-import { answerFromPortal, callTool, toolMap, undoAction, V1_TOOLS } from "./index.js";
+import {
+  answerFromPortal,
+  approveByClick,
+  callTool,
+  toolMap,
+  undoAction,
+  V1_TOOLS,
+} from "./index.js";
 import { data, fakeApps, GOOGLE } from "./test/fake-apps.js";
 
 /**
@@ -76,11 +83,16 @@ const portalContext = (apps: AppsClient) => async (conversationId: string, taint
 const portal = (apps: AppsClient, id: string, answer: "yes" | "no", userId = priya) =>
   answerFromPortal(db, userId, id, answer, new Date(), portalContext(apps));
 
-/** As the toolhost's /portal does it: a yes it needs becomes a card ("refuse" for callers without). */
+/**
+ * As the toolhost's /portal does it: the Undo click is the yes (an approval answered on the
+ * portal), unless the undo now reaches someone, which gets a card. "refuse": a caller without cards.
+ */
 const undo = (apps: AppsClient, executionId: string, onAsk: "card" | "refuse" = "card") => {
   const c = ctx(apps);
   return undoAction(c, executionId, (tool, input) =>
-    callTool(tools, tool, input, c, { record: false, onAsk }),
+    onAsk === "refuse"
+      ? callTool(tools, tool, input, c, { record: false, onAsk })
+      : approveByClick(tools, tool, input, c, { onlyIfReachesNoOne: true, record: false }),
   );
 };
 
@@ -139,39 +151,40 @@ describe("recent actions and undo", () => {
     });
     const id = row?.id ?? "";
 
-    // Removing an event always asks (calendar.delete_own): Undo makes the card, deletes nothing.
-    expect(await undo(apps, id)).toEqual({
-      ok: true,
-      data: { undone: false, needs_approval: true },
-    });
-    expect(apps.calls.map((c) => c.action)).not.toContain("GOOGLECALENDAR_DELETE_EVENT");
-    const [asked] = await withUser(db, priya, (tx) =>
+    // Removing an event always asks (calendar.delete_own), and the Undo click is that yes: it
+    // runs in one click, recorded as an approval answered on the portal (Adarsh, 2026-10-18).
+    expect(await undo(apps, id)).toEqual({ ok: true, data: { undone: true } });
+    const deletes = () => apps.calls.filter((c) => c.action === "GOOGLECALENDAR_DELETE_EVENT");
+    expect(deletes()).toHaveLength(1);
+    expect(deletes()[0]?.args).toMatchObject({ event_id: "evt-undo", send_updates: "none" });
+    const asked = await withUser(db, priya, (tx) =>
       tx
         .select()
         .from(schema.approvalRequests)
         .where(eq(schema.approvalRequests.tool, "calendar_delete_event")),
     );
-    expect(asked).toMatchObject({ capability: "calendar.delete_own", state: "pending" });
-    expect((await executions()).find((e) => e.id === id)?.undoneAt).toBeNull();
-    // A second click shows the same card again rather than a new one.
-    await undo(apps, id);
-    expect(
-      await withUser(db, priya, (tx) =>
-        tx
-          .select()
-          .from(schema.approvalRequests)
-          .where(eq(schema.approvalRequests.tool, "calendar_delete_event")),
-      ),
-    ).toHaveLength(1);
-
-    // Yes on the Approvals page removes it, once.
-    expect(await portal(apps, asked?.id ?? "", "yes")).toMatchObject({ outcome: "done" });
-    expect(apps.calls.filter((c) => c.action === "GOOGLECALENDAR_DELETE_EVENT")).toHaveLength(1);
-    expect((await executions()).find((e) => e.approvalId === asked?.id)).toMatchObject({
+    expect(asked).toEqual([
+      expect.objectContaining({
+        capability: "calendar.delete_own",
+        state: "executed",
+        decidedVia: "portal",
+      }),
+    ]);
+    expect((await executions()).find((e) => e.approvalId === asked[0]?.id)).toMatchObject({
       status: "succeeded",
       undo: null,
       summary: expect.stringContaining("Removed “Dentist”"),
     });
+    // No card was sent for it, and a second click (or a retry) does nothing.
+    expect(await undo(apps, id)).toEqual({ ok: false, error: "This was already undone." });
+    expect(deletes()).toHaveLength(1);
+    const cards = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(schema.outboxMessages)
+        .where(eq(schema.outboxMessages.idempotencyKey, `approval:${asked[0]?.id}`)),
+    );
+    expect(cards).toEqual([]);
   });
 
   it("undoes a move by moving the event back to where it was", async () => {

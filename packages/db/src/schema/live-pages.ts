@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { app, id } from "./common.js";
 import { householdMembers, households, users } from "./identity.js";
+import { approvalRequests } from "./permissions.js";
 
 /**
  * Live pages (ADR-0022): one stored page model per family and kind, with a stable URL (`/p/week`),
@@ -115,6 +116,13 @@ export const weekItems = app
       /** The last read of its source that still had it. */
       seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
       removedAt: timestamp("removed_at", { withTimezone: true }),
+      /**
+       * The owner's palette colour last written to the event on its calendar (Google event colour,
+       * Outlook category), so each owner change is written once. Set also when the write was
+       * skipped; `calendarColourNote` says why (e.g. `has_guests`: never for events with guests).
+       */
+      calendarColour: text("calendar_colour"),
+      calendarColourNote: text("calendar_colour_note"),
     },
     (t) => [
       uniqueIndex("week_items_source_uq").on(
@@ -213,6 +221,26 @@ export const weekHandovers = app
         .notNull()
         .references(() => householdMembers.id, { onDelete: "cascade" }),
       askedBy: uuid("asked_by").references(() => users.id, { onDelete: "set null" }),
+      /** Whose yes it waits for: the new owner (a "give"), or the current owner when someone asks
+       * to take it themselves. Null on rows from before 2026-10-18 = `to_member_id`. */
+      answerMemberId: uuid("answer_member_id").references(() => householdMembers.id, {
+        onDelete: "cascade",
+      }),
+      /**
+       * The asker's approval of this ask (a card in chat, or their click on Family Week). With the
+       * `remove*` columns it also authorises removing exactly that event from the asker's own
+       * calendar once the other person says yes (ADR-0010 as built, "covered by approval").
+       */
+      approvalId: uuid("approval_id").references(() => approvalRequests.id, {
+        onDelete: "set null",
+      }),
+      /** The event the approval covers removing, captured at the ask (only the asker's own). */
+      removeSourceUserId: uuid("remove_source_user_id").references(() => users.id, {
+        onDelete: "cascade",
+      }),
+      removeToolkit: text("remove_toolkit"),
+      removeAccount: text("remove_account"),
+      removeExternalId: text("remove_external_id"),
       status: handoverStatus("status").notNull().default("asked"),
       sync: handoverSync("sync").notNull().default("none"),
       syncClaimedAt: timestamp("sync_claimed_at", { withTimezone: true }),
@@ -221,6 +249,7 @@ export const weekHandovers = app
     },
     (t) => [
       index("week_handovers_to_idx").on(t.toMemberId, t.status, t.createdAt),
+      index("week_handovers_answer_idx").on(t.answerMemberId, t.status, t.createdAt),
       uniqueIndex("week_handovers_one_open_uq")
         .on(t.itemId)
         .where(sql`${t.status} = 'asked'`),

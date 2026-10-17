@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { loadFamilyWeek } from "@/lib/week";
-import { Eyebrow, Lead, Loading, Notice, Screen, Title } from "../../_components/ui";
+import { Eyebrow, Lead, Loading, Screen, Title } from "../../_components/ui";
 import { WeekBoard } from "./_components/week-board";
 
 // No names in the title or previews: chat apps show link previews (ADR-0022).
@@ -22,35 +22,24 @@ export const metadata: Metadata = {
  * and someone in no family sees "This page is private to its family." Token links (/p/<token>)
  * are a different route and keep working without a session.
  */
-export default function FamilyWeekPage({ searchParams }: PageProps<"/p/week">) {
+export default function FamilyWeekPage() {
   return (
     <Suspense fallback={<Loading />}>
-      <FamilyWeek searchParams={searchParams} />
+      <FamilyWeek />
     </Suspense>
   );
 }
 
-async function FamilyWeek({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+async function FamilyWeek() {
   const userId = await currentUserId();
   if (!userId) redirect("/signin?next=week");
   await connection();
   const week = await loadFamilyWeek(db(), userId, new Date());
   if (!week) return <Private />;
-  const error = (await searchParams)["error"] === "owner";
   return (
     <Screen wide>
       <Eyebrow>{week.familyName ?? "Your family"} · Family Week</Eyebrow>
       <Title>Who does what this week</Title>
-      {error && (
-        <Notice className="mt-6" role="alert">
-          That didn&rsquo;t change. Only a parent or the item&rsquo;s owner can give it to someone
-          else.
-        </Notice>
-      )}
       <WeekBoard week={week} />
     </Screen>
   );

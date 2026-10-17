@@ -15,6 +15,7 @@ import {
   connectLinkUrl,
   findLinkCodes,
   HANDOVER_ASK,
+  HANDOVER_TAKE_ASK,
   looksLikeLinkMessage,
   type StoredMedia,
   uuidv7,
@@ -637,19 +638,25 @@ export class Gateway {
       .trim()
       .toLowerCase()
       .replace(/[.!]+$/, "");
-    const yesLabel = ["take it", "i'll take it", "i will take it"].includes(text);
-    const noLabel = text === "not now";
+    const takeLabels = { yes: ["take it", "i'll take it", "i will take it"], no: ["not now"] };
+    // "I'll take it" from someone else: the owner answers "Give it" / "Keep it".
+    const giveLabels = { yes: ["give it", "give it to them"], no: ["keep it"] };
     const yesShort = ["1", "yes", "yes please"].includes(text);
     const noShort = ["2", "no"].includes(text);
-    if (!yesLabel && !noLabel && !yesShort && !noShort) return false;
+    const anyLabel = [takeLabels, giveLabels].some((l) => [...l.yes, ...l.no].includes(text));
+    if (!anyLabel && !yesShort && !noShort) return false;
     const { db } = this.opts;
     const userId = await withSystem(db, (tx) => resolveIdentity(tx, event.channel, event.from));
     if (!userId) return false;
     const open = await withSystem(db, (tx) => openWeekHandover(tx, userId));
     if (!open) return false;
+    const labels = open.take ? giveLabels : takeLabels;
+    const yesLabel = labels.yes.includes(text);
+    const noLabel = labels.no.includes(text);
+    if (anyLabel && !yesLabel && !noLabel) return false; // the other kind of ask's button
     if (!yesLabel && !noLabel) {
       const last = await lastPrivateOutbound(db, userId);
-      if (!last?.includes(HANDOVER_ASK)) return false;
+      if (!last?.includes(open.take ? HANDOVER_TAKE_ASK : HANDOVER_ASK)) return false;
     }
     const yes = yesLabel || yesShort;
     const to = firstName(open.toName, "They");
@@ -657,24 +664,31 @@ export class Gateway {
     const owner = firstName(open.fromName, asker);
     const title = open.title ?? "it";
     const when = whenText(open, open.timeZone);
+    const told = open.take
+      ? yes
+        ? `${owner} gave you “${title}” (${when}). It's in your colour on Family Week now.`
+        : `${owner} is keeping “${title}” (${when}).`
+      : yes
+        ? `${to} took “${title}” (${when}). It's in ${to}'s colour on Family Week now.`
+        : `${to} can't take “${title}” (${when}). It stays with ${owner}.`;
     const answered = await withSystem(db, (tx) =>
       answerWeekHandover(tx, {
         userId,
         handoverId: open.id,
         yes,
         outboxId: uuidv7(),
-        payload: {
-          text: yes
-            ? `${to} took “${title}” (${when}). It's in ${to}'s colour on Family Week now.`
-            : `${to} can't take “${title}” (${when}). It stays with ${owner}.`,
-        },
+        payload: { text: told },
       }),
     );
     if (!answered) return false;
     this.acknowledge(event, false);
-    const reply = yes
-      ? `Done. “${title}” is yours now, in your colour on Family Week. I told ${asker}.\n${this.portalUrl("/p/week")}`
-      : `Okay. I told ${asker} you can't take it.`;
+    const reply = open.take
+      ? yes
+        ? `Done. “${title}” is ${to}'s now, in ${to}'s colour on Family Week. I told ${to}.\n${this.portalUrl("/p/week")}`
+        : `Okay, it stays yours. I told ${to}.`
+      : yes
+        ? `Done. “${title}” is yours now, in your colour on Family Week. I told ${asker}.\n${this.portalUrl("/p/week")}`
+        : `Okay. I told ${asker} you can't take it.`;
     await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:week-handover`);
     return true;
   }

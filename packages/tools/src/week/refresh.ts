@@ -1,4 +1,4 @@
-import { addDays, localDate, toUtc } from "@rift/core";
+import { addDays, localDate, toUtc, uuidv7 } from "@rift/core";
 import {
   type Database,
   storeWeekAccount,
@@ -11,6 +11,8 @@ import {
 import type { AppsClient } from "../context.js";
 import { type CalendarEvent, readCalendarEvents } from "../tools/apps/calendar.js";
 import { CALENDAR_TOOLKITS } from "../tools/apps/shared.js";
+import { paintOwnerColours } from "./colours.js";
+import type { RunTool } from "./handover-sync.js";
 
 /**
  * Refreshes one family's week (ADR-0022): every connected calendar of every member, read through
@@ -22,6 +24,8 @@ export interface RefreshResult {
   accounts: number;
   failed: number;
   changed: number;
+  /** Owner colours written to calendars, skipped (guests) or failed (ADR-0022 as built). */
+  colours?: { coloured: number; skipped: number; failed: number };
 }
 
 /** The window stored: from yesterday to nine days ahead in the family's time zone (admin's). */
@@ -48,6 +52,8 @@ export async function refreshFamilyWeek(
   apps: AppsClient,
   householdId: string,
   now: Date,
+  /** Runs a tool as a member (through the policy); with it, owner colours reach the calendars. */
+  run?: RunTool,
 ): Promise<RefreshResult> {
   const members = await withSystem(db, (tx) => weekRefreshMembers(tx, householdId));
   const zone = members[0]?.timeZone ?? "Asia/Singapore";
@@ -80,6 +86,13 @@ export async function refreshFamilyWeek(
         );
       }),
     );
+  }
+  if (run) {
+    result.colours = await paintOwnerColours(db, run, householdId, uuidv7()).catch(() => ({
+      coloured: 0,
+      skipped: 0,
+      failed: 0,
+    }));
   }
   await withSystem(db, (tx) => weekRefreshed(tx, householdId));
   return result;

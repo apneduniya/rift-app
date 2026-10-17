@@ -1,13 +1,14 @@
-import { AlertTriangle, ArrowLeftRight, RefreshCw, Sparkles } from "lucide-react";
+import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
 import type { WeekCard, WeekPerson, WeekView } from "@/lib/week";
 import { buttonClass, memberColourClass, Notice } from "../../../_components/ui";
-import { giveItem, refreshWeek } from "../actions";
+import { refreshWeek } from "../actions";
+import { Handover } from "./handover";
 
 /**
  * The page body: the "updated" line and Refresh, what changed since you last looked, what needs
  * a hand (clashes, pickups), then the week. Phones get one day after another; wider screens get
  * the seven-day grid by person (the demo's Week screen). Every item shows its one owner in their
- * colour. Server-rendered; the forms work without JavaScript.
+ * colour. Server-rendered; Refresh works without JavaScript, handovers need it (they show the answer).
  */
 const BAR: Record<string, string> = {
   cinnamon: "before:bg-member-cinnamon",
@@ -176,41 +177,8 @@ function Item({
           {card.source} · {card.stale ? "not updated" : card.checked}
         </p>
       )}
-      {!compact && card.canChangeOwner && <GiveTo card={card} people={people} />}
+      {!compact && (card.canGive || card.canTake) && <Handover card={card} people={people} />}
     </article>
-  );
-}
-
-function GiveTo({ card, people }: { card: WeekCard; people: WeekPerson[] }) {
-  const others = people.filter((p) => p.id !== card.owner.id);
-  if (others.length === 0) return null;
-  return (
-    <details className="mt-2 text-[14px]">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-medium text-ink">
-        <ArrowLeftRight aria-hidden className="size-4" />
-        Give to someone else
-      </summary>
-      <form action={giveItem} className="mt-1 flex flex-wrap items-center gap-2">
-        <input type="hidden" name="item" value={card.id} />
-        <label className="sr-only" htmlFor={`to-${card.id}`}>
-          Who takes {card.title}
-        </label>
-        <select
-          id={`to-${card.id}`}
-          name="member"
-          className="min-h-11 rounded-lg border border-line-strong bg-white px-3 text-[15px]"
-        >
-          {others.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <button type="submit" className={buttonClass.small}>
-          Give it
-        </button>
-      </form>
-    </details>
   );
 }
 

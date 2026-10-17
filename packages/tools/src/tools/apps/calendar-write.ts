@@ -246,7 +246,7 @@ const EventRef = {
     .describe("The account the event came from (from calendar_events)"),
 };
 
-interface Found extends Others {
+export interface Found extends Others {
   account: string;
   toolkit: string;
   event_id: string;
@@ -255,7 +255,7 @@ interface Found extends Others {
   end: Date | null;
 }
 
-async function findEvent(
+export async function findEvent(
   ctx: ToolContext,
   args: { event_id: string; account?: string | undefined },
 ): Promise<Prepared<Found>> {

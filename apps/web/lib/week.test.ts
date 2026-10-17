@@ -1,8 +1,15 @@
-import { uuidv7 } from "@rift/core";
-import { createDatabase, ensureMyHousehold, storeWeekAccount, withUser } from "@rift/db";
+import { readFileSync } from "node:fs";
+import { MEMBER_COLOUR_HEX, uuidv7 } from "@rift/core";
+import {
+  askWeekHandover,
+  createDatabase,
+  ensureMyHousehold,
+  storeWeekAccount,
+  withUser,
+} from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { changeOwner, loadFamilyWeek } from "./week";
+import { loadFamilyWeek } from "./week";
 
 /** The Family Week page's data (ADR-0022): who sees what, the strip, flags. Fictional people. */
 const adminUrl = inject("adminUrl");
@@ -94,13 +101,23 @@ describe("Family Week page data", () => {
       ["Arjun", "sky", true],
       ["Ethan", "gold", false],
     ]);
-    const cards = week?.days.flatMap((d) => d.cards) ?? [];
-    expect(cards.find((c) => c.busy)).toMatchObject({
+    // His own busy/free calendar: he sees the title; it can't be handed over.
+    const mine = week?.days.flatMap((d) => d.cards) ?? [];
+    expect(mine.find((c) => c.title === "Board with Acme")).toMatchObject({
+      busy: false,
+      owner: { name: "Arjun" },
+      canGive: false,
+      canTake: false,
+    });
+    // Everyone else sees "Busy".
+    const hers = await loadFamilyWeek(db, maya, new Date());
+    expect(hers?.days.flatMap((d) => d.cards).find((c) => c.busy)).toMatchObject({
       title: "Busy",
       owner: { name: "Arjun" },
-      canChangeOwner: false,
+      canGive: false,
+      canTake: false,
     });
-    expect(JSON.stringify(week)).not.toMatch(/Acme|HQ/);
+    expect(JSON.stringify(hers)).not.toMatch(/Acme|HQ/);
     expect(week?.flags).toEqual([expect.objectContaining({ kind: "pickup_gap", free: ["Arjun"] })]);
     expect(week?.refreshing).toBe(true); // never refreshed: the page asked for it
   });
@@ -108,11 +125,27 @@ describe("Family Week page data", () => {
   it("gives an item to a child profile and shows it in the strip", async () => {
     const first = await loadFamilyWeek(db, maya, new Date());
     const swim = first?.days.flatMap((d) => d.cards).find((c) => c.title.startsWith("Swim"));
-    expect(swim?.canChangeOwner).toBe(true);
+    expect(swim).toMatchObject({ canGive: true, canTake: false });
+    // Arjun (a parent) may give it on or take it himself.
+    const his = (await loadFamilyWeek(db, arjun, new Date()))?.days
+      .flatMap((d) => d.cards)
+      .find((c) => c.id === swim?.id);
+    expect(his).toMatchObject({ canGive: true, canTake: true });
     await seed(adminUrl, [
       ["update app.week_views set seen_at = now() - interval '1 hour' where user_id = $1", [arjun]],
     ]);
-    expect(await changeOwner(db, maya, swim?.id ?? "", ethan)).toBe(true);
+    // What "Give to Ethan" does for a child profile (through the toolhost): given directly.
+    expect(
+      await withUser(db, maya, (tx) =>
+        askWeekHandover(tx, {
+          id: uuidv7(),
+          itemId: swim?.id ?? "",
+          toMemberId: ethan,
+          outboxId: uuidv7(),
+          payload: {},
+        }),
+      ),
+    ).toBe("assigned");
     const later = await loadFamilyWeek(db, arjun, new Date());
     const moved = later?.days.flatMap((d) => d.cards).find((c) => c.id === swim?.id);
     expect(moved).toMatchObject({ owner: { name: "Ethan" }, was: { name: "Maya" } });
@@ -121,5 +154,13 @@ describe("Family Week page data", () => {
     );
     // A child profile can't do a pickup.
     expect(later?.flags.some((f) => f.text.includes("needs a grown-up"))).toBe(true);
+  });
+});
+
+describe("member colours", () => {
+  it("match the portal's palette, which the calendar colours are picked from", () => {
+    const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+    for (const [name, hex] of Object.entries(MEMBER_COLOUR_HEX))
+      expect(css).toContain(`--color-member-${name}: ${hex};`);
   });
 });

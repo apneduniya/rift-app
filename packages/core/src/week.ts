@@ -159,3 +159,32 @@ export function handoverAskMessage(asker: string, owner: string, title: string, 
     ],
   };
 }
+
+/** "I'll take it": the ask in the current owner's chat. Its text marks a short "yes" as for it. */
+export const HANDOVER_TAKE_ASK = "Can they have it?";
+
+export function handoverTakeMessage(asker: string, title: string, when: string) {
+  return {
+    text: `${asker} would like to take “${title}”, ${when}, from you. ${HANDOVER_TAKE_ASK}`,
+    choices: [
+      { id: "give", label: "Give it" },
+      { id: "keep", label: "Keep it" },
+    ],
+  };
+}
+
+/**
+ * The family member colours (ADR-0021), as the portal shows them (`--color-member-*` in
+ * apps/web/app/globals.css, checked by a test there). Used to pick the nearest calendar colour.
+ */
+export const MEMBER_COLOUR_HEX = {
+  cinnamon: "#9a5f35",
+  sage: "#5d6b45",
+  coral: "#b8513a",
+  plum: "#6d4a7a",
+  sky: "#2f6690",
+  teal: "#23706b",
+  gold: "#8a6a12",
+  rose: "#a3415f",
+} as const;
+export type MemberColourName = keyof typeof MEMBER_COLOUR_HEX;

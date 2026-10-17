@@ -1,6 +1,15 @@
 import type { AddressInfo } from "node:net";
 import { signPortalAction, uuidv7 } from "@rift/core";
-import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
+import {
+  createDatabase,
+  ensureMyHousehold,
+  recordInbound,
+  schema,
+  storeWeekAccount,
+  weekItems,
+  withSystem,
+  withUser,
+} from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { type AppsClient, callTool, v1Tools } from "@rift/tools";
 import { eq } from "drizzle-orm";
@@ -146,6 +155,75 @@ describe("toolhost /portal", () => {
     expect(await post(base, token).then((x) => x.json())).toMatchObject({
       ok: true,
       outcome: "declined",
+    });
+  });
+
+  it("gives a Family Week item from the page: the click is the yes, recorded on the portal", async () => {
+    const adminUrl = inject("adminUrl");
+    const household = await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const ethan = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, role, display_name, colour) values ($1, $2, 'child_profile', 'Ethan', 'gold')",
+        [ethan, household],
+      ],
+      [
+        `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+         values ($1, $2, 'composio', 'ca_pt_cal', 'priya.cal@example.com', 'googlecalendar', 'ca_pt_cal', 'family_items', '{}')`,
+        [uuidv7(), priya],
+      ],
+    ]);
+    const start = new Date(Date.now() + 2 * 864e5);
+    await withUser(db, priya, (tx) =>
+      storeWeekAccount(tx, {
+        toolkit: "googlecalendar",
+        account: "priya.cal@example.com",
+        from: new Date(Date.now() - 864e5),
+        to: new Date(Date.now() + 8 * 864e5),
+        ok: true,
+        events: [
+          {
+            id: "pt-swim",
+            title: "Swim class",
+            location: null,
+            startsAt: start,
+            endsAt: new Date(start.getTime() + 3_600_000),
+            allDay: false,
+          },
+        ],
+      }),
+    );
+    const [item] = await withUser(db, priya, (tx) =>
+      weekItems(tx, new Date(Date.now() - 864e5), new Date(Date.now() + 8 * 864e5)),
+    );
+    const token = signPortalAction(
+      priya,
+      { op: "week_handover", itemId: item?.id ?? "", toMemberId: ethan },
+      KEY,
+      Date.now(),
+    );
+    expect(await post(base, token).then((x) => x.json())).toEqual({ ok: true, message: "Done." });
+    const [after] = await withUser(db, priya, (tx) =>
+      weekItems(tx, new Date(Date.now() - 864e5), new Date(Date.now() + 8 * 864e5)),
+    );
+    expect(after?.ownerMemberId).toBe(ethan);
+    const [card] = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(schema.approvalRequests)
+        .where(eq(schema.approvalRequests.tool, "family_week_ask_handover")),
+    );
+    expect(card).toMatchObject({ state: "executed", decidedVia: "portal" });
+    // Someone not in the family, or a busy block: refused in plain words.
+    const stranger = signPortalAction(
+      priya,
+      { op: "week_handover", itemId: uuidv7(), toMemberId: ethan },
+      KEY,
+      Date.now(),
+    );
+    expect(await post(base, stranger).then((x) => x.json())).toEqual({
+      ok: false,
+      message: "No such item on Family Week.",
     });
   });
 

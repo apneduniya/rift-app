@@ -21,6 +21,7 @@ import { routineControl, routineList, routineUpsert } from "./tools/routines.js"
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
 import { sendToUser } from "./tools/send.js";
 import { familyWeekAskHandover, familyWeekSummary } from "./tools/week.js";
+import { calendarSetEventColour } from "./week/colours.js";
 
 export {
   type AppAccount,
@@ -44,8 +45,11 @@ export {
 export {
   answerFromPortal,
   APPROVAL_TTL_MS,
+  approveByClick,
+  type Covered,
   isExplicitYes,
   type PortalAnswer,
+  runCovered,
 } from "./approvals.js";
 export { UNDO_WINDOW_MS, undoAction } from "./actions.js";
 export type { CallOptions, UndoCall } from "./registry.js";
@@ -58,6 +62,14 @@ export {
 } from "./service-token.js";
 export { refreshFamilyWeek, type RefreshResult, refreshWindow } from "./week/refresh.js";
 export { type RunTool, type SyncOutcome, syncHandover } from "./week/handover-sync.js";
+export {
+  calendarSetEventColour,
+  COLOURS_PER_REFRESH,
+  nearestGoogleColour,
+  OUTLOOK_CATEGORY_PREFIX,
+  OUTLOOK_PRESET,
+  paintOwnerColours,
+} from "./week/colours.js";
 export {
   signTurnToken,
   TURN_TOKEN_TTL_SECONDS,
@@ -105,3 +117,9 @@ export const V1_TOOLS: readonly RiftTool[] = [
 ] as readonly RiftTool[];
 
 export const v1Tools = () => toolMap(V1_TOOLS);
+
+/**
+ * Tools only code-driven jobs run (the toolhost's /jobs), never offered to the model: owner
+ * colours on calendars (ADR-0022 as built). They still go through `callTool` and the policy.
+ */
+export const JOB_TOOLS: readonly RiftTool[] = [calendarSetEventColour] as readonly RiftTool[];

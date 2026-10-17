@@ -132,7 +132,9 @@ export async function callTool(
 ): Promise<ToolResult> {
   const tool = tools.get(name);
   if (!tool) return fail(`Unknown tool "${name}".`);
-  const ctx: ToolContext = { ...context, tools };
+  // An approval id is only ever set by `executeApproval` for the action it approved.
+  const { approvalId: _approval, ...base } = context;
+  const ctx: ToolContext = { ...base, tools };
   // Routine runs speak only through routine_report and the notification gate (updates-and-pages §3.4).
   const automation = ctx.claims.run.kind === "automation";
   if (automation && CHAT_ONLY.has(name))

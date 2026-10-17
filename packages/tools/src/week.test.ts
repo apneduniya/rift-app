@@ -1,4 +1,4 @@
-import { uuidv7 } from "@rift/core";
+import { MEMBER_COLOUR_HEX, uuidv7 } from "@rift/core";
 import {
   answerWeekHandover,
   createDatabase,
@@ -15,8 +15,15 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { AppAccount, AppResult, AppsClient, ToolContext, TriggerMessage } from "./context.js";
 import {
+  approveByClick,
   callTool,
+  JOB_TOOLS,
+  nearestGoogleColour,
+  OUTLOOK_PRESET,
+  paintOwnerColours,
   refreshFamilyWeek,
+  type RunTool,
+  runCovered,
   signServiceToken,
   signTurnToken,
   syncHandover,
@@ -66,7 +73,25 @@ async function query(text: string, values: unknown[]) {
 }
 
 /** Calendars per person: Maya's Google (family items), Arjun's Outlook (busy/free, failing later). */
-function familyApps(state: { outlookDown?: boolean } = {}, calls: AppCall[] = []) {
+/** Google's event colours as `colors.get` returns them (the classic palette). */
+const PALETTE = {
+  "1": { background: "#a4bdfc" },
+  "2": { background: "#7ae7bf" },
+  "3": { background: "#dbadff" },
+  "4": { background: "#ff887c" },
+  "5": { background: "#fbd75b" },
+  "6": { background: "#ffb878" },
+  "7": { background: "#46d6db" },
+  "8": { background: "#e1e1e1" },
+  "9": { background: "#5484ed" },
+  "10": { background: "#51b749" },
+  "11": { background: "#dc2127" },
+};
+
+function familyApps(
+  state: { outlookDown?: boolean; guests?: Record<string, string[]> } = {},
+  calls: AppCall[] = [],
+) {
   const accounts: Record<string, AppAccount[]> = {
     [maya]: [
       { label: MAYA_CAL, provider: "google", toolkit: "googlecalendar", sharing: "family_items" },
@@ -121,10 +146,29 @@ function familyApps(state: { outlookDown?: boolean } = {}, calls: AppCall[] = []
                 ],
               },
             };
-      if (action === "GOOGLECALENDAR_CREATE_EVENT") return { ok: true, data: { id: "swim-arjun" } };
-      if (action === "GOOGLECALENDAR_EVENTS_GET")
-        return { ok: true, data: { id: "swim", summary: "Swim pickup, Ethan", attendees: [] } };
+      if (action === "GOOGLECALENDAR_CREATE_EVENT") {
+        const title = String((args as { summary?: unknown }).summary);
+        const id = title.startsWith("Swim")
+          ? account === MAYA_CAL
+            ? "swim-maya"
+            : "swim-arjun"
+          : `copy-${title.toLowerCase().replace(/\W+/g, "-")}`;
+        return { ok: true, data: { id } };
+      }
+      if (action === "GOOGLECALENDAR_EVENTS_GET") {
+        const id = String((args as { event_id?: unknown }).event_id);
+        return {
+          ok: true,
+          data: {
+            id,
+            summary: "Swim pickup, Ethan",
+            attendees: (state.guests?.[id] ?? []).map((email) => ({ email })),
+          },
+        };
+      }
       if (action === "GOOGLECALENDAR_DELETE_EVENT") return { ok: true, data: {} };
+      if (action === "GOOGLECALENDAR_COLORS_GET") return { ok: true, data: { event: PALETTE } };
+      if (action === "GOOGLECALENDAR_PATCH_EVENT") return { ok: true, data: { id: "patched" } };
       return { ok: false, error: `no fake for ${action}` };
     },
   };
@@ -217,15 +261,41 @@ const read = (user: string) =>
     weekItems(tx, new Date(now.getTime() - 864e5), new Date(now.getTime() + 9 * 864e5)),
   );
 
+/** The toolhost's job runner: a covered follow-up through `runCovered`, anything else as a call. */
+const jobRun =
+  (apps: AppsClient, set = tools): RunTool =>
+  (claims, tool, args, covered) => {
+    const c = { ...ctx(claims.userId, claims.conversationId, apps), claims };
+    return covered ? runCovered(set, tool, args, c, covered) : callTool(set, tool, args, c);
+  };
+
+/** How many approval cards were queued in a chat. */
+const approvalCards = async (conversationId: string) =>
+  Number(
+    (
+      await query(
+        "select count(*)::int as n from app.outbox_messages where conversation_id = $1 and idempotency_key like 'approval:%'",
+        [conversationId],
+      )
+    )[0]?.["n"] ?? 0,
+  );
+
 describe("Family Week refresh and tools", () => {
   it("refreshes every member's calendars without a model, keeping a failed source's snapshot", async () => {
     const r = await refreshFamilyWeek(db, familyApps(), household, new Date());
     expect(r).toMatchObject({ accounts: 3, failed: 0 });
-    let items = (await read(arjun)).filter((i) => !i.removedAt);
+    let items = (await read(maya)).filter((i) => !i.removedAt);
     expect(items.map((i) => i.title ?? "busy").toSorted()).toEqual([
       "Swim pickup, Ethan",
       "Teams call",
       "busy",
+    ]);
+    // Arjun's work calendar is busy/free: he sees his own titles, the family sees "busy".
+    items = (await read(arjun)).filter((i) => !i.removedAt);
+    expect(items.map((i) => i.title ?? "busy").toSorted()).toEqual([
+      "Board meeting with Acme",
+      "Swim pickup, Ethan",
+      "Teams call",
     ]);
     // Outlook down: the board meeting stays (busy), marked not updated.
     const again = await refreshFamilyWeek(
@@ -311,47 +381,57 @@ describe("Family Week refresh and tools", () => {
     );
     expect((await read(maya)).find((i) => i.id === swim.id)?.ownerMemberId).toBe(arjunMember);
 
-    // The worker's job: added to Arjun's family calendar; removing it from Maya's always asks
-    // her first (ADR-0010), so she gets a card in her own chat.
+    // The worker's job: added to Arjun's family calendar, then removed from Maya's. It was on her
+    // own calendar and her card said it would come off it, so her one yes covers the removal:
+    // no second card (Adarsh, 2026-10-18).
+    const cardsBefore = await approvalCards(mayaChat);
     const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
-    const outcome = await syncHandover(
-      {
-        db,
-        apps,
-        run: (claims, tool, args) =>
-          callTool(tools, tool, args, {
-            ...ctx(claims.userId, claims.conversationId, apps),
-            claims,
-          }),
-      },
-      due ?? "",
-    );
+    const outcome = await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "");
     expect(outcome).toBe("moved");
     // A retry (or a second job) never adds it twice.
-    const again = await syncHandover(
-      {
-        db,
-        apps,
-        run: (claims, tool, args) =>
-          callTool(tools, tool, args, {
-            ...ctx(claims.userId, claims.conversationId, apps),
-            claims,
-          }),
-      },
-      due ?? "",
-    );
+    const again = await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "");
     expect(again).toBe("already_started");
     expect(apps.calls.map((c) => `${c.action} ${c.account}`)).toEqual([
       `GOOGLECALENDAR_CREATE_EVENT ${ARJUN_HOME}`,
       `GOOGLECALENDAR_EVENTS_GET ${MAYA_CAL}`,
+      `GOOGLECALENDAR_DELETE_EVENT ${MAYA_CAL}`,
     ]);
-    const [card] = await query(
-      "select payload from app.outbox_messages where conversation_id = $1 and idempotency_key like 'approval:%' order by created_at desc limit 1",
-      [mayaChat],
+    expect(apps.calls.at(-1)?.args).toMatchObject({ event_id: "swim", send_updates: "none" });
+    expect(await approvalCards(mayaChat)).toBe(cardsBefore);
+    // Recorded once, against her approval of the ask.
+    const removed = await query(
+      "select approval_id, status, tool from app.action_executions where idempotency_key = $1",
+      [`covered:handover-remove:${due}`],
     );
-    expect((card?.["payload"] as { text?: string } | undefined)?.text).toMatch(
-      /Remove “Swim pickup, Ethan”/,
+    expect(removed).toEqual([
+      { approval_id: approval, status: "succeeded", tool: "calendar_delete_event" },
+    ]);
+
+    // The same yes can't be used again: not for this removal, and not for any other event.
+    const mayaCtx = { ...ctx(maya, mayaChat, apps), tools };
+    const cover = {
+      approvalId: approval,
+      approvedTool: "family_week_ask_handover",
+      key: `handover-remove:${due}`,
+      expect: { event_id: "swim", account: MAYA_CAL },
+    };
+    const reuse = await runCovered(
+      tools,
+      "calendar_delete_event",
+      { event_id: "swim", account: MAYA_CAL },
+      mayaCtx,
+      cover,
     );
+    expect(reuse).toMatchObject({ ok: false, error: expect.stringMatching(/already done/) });
+    const other = await runCovered(
+      tools,
+      "calendar_delete_event",
+      { event_id: "call", account: MAYA_CAL },
+      mayaCtx,
+      { ...cover, key: "another" },
+    );
+    expect(other).toMatchObject({ ok: true, data: { needs_approval: true } });
+    expect(apps.calls.filter((c) => c.action === "GOOGLECALENDAR_DELETE_EVENT")).toHaveLength(1);
 
     // The next refresh: one item, on Arjun's calendar, still "was Maya's".
     const after = familyApps();
@@ -378,6 +458,214 @@ describe("Family Week refresh and tools", () => {
     expect(swims).toHaveLength(1);
     expect(swims[0]).toMatchObject({ id: swim.id, ownerMemberId: arjunMember });
     expect(swims[0]?.previousOwnerMemberId).not.toBeNull();
+  });
+
+  it("gives an item from the page: the click is the yes, the ask goes to his chat, the move needs no card", async () => {
+    const call = (await read(maya)).find((i) => i.title === "Teams call");
+    if (!call) throw new Error("no call");
+    const apps = familyApps();
+    const cards = await approvalCards(mayaChat);
+    // "Give to Arjun" on Family Week: the member is named by id.
+    const r = await approveByClick(
+      tools,
+      "family_week_ask_handover",
+      { item_id: call.id, to: arjunMember },
+      ctx(maya, mayaChat, apps),
+    );
+    expect(r).toMatchObject({ ok: true, data: { approved: true, done: { asked: "Arjun" } } });
+    const [approval] = await query(
+      "select id, state, decided_via from app.approval_requests where user_id = $1 and tool = 'family_week_ask_handover' order by created_at desc limit 1",
+      [maya],
+    );
+    expect(approval).toMatchObject({ state: "executed", decided_via: "portal" });
+    expect(await approvalCards(mayaChat)).toBe(cards); // no card for a click
+    const open = await withSystem(db, (tx) => openWeekHandover(tx, arjun));
+    expect(open).toMatchObject({ title: "Teams call", take: false });
+    await withSystem(db, (tx) =>
+      answerWeekHandover(tx, {
+        userId: arjun,
+        handoverId: open?.id ?? "",
+        yes: true,
+        outboxId: uuidv7(),
+        payload: { text: "Arjun took it" },
+      }),
+    );
+    const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
+    expect(await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "")).toBe("moved");
+    expect(apps.calls.map((c) => `${c.action} ${c.account}`)).toEqual([
+      `GOOGLECALENDAR_CREATE_EVENT ${ARJUN_HOME}`,
+      `GOOGLECALENDAR_EVENTS_GET ${MAYA_CAL}`,
+      `GOOGLECALENDAR_DELETE_EVENT ${MAYA_CAL}`,
+    ]);
+    expect(await approvalCards(mayaChat)).toBe(cards);
+    expect(
+      await query("select approval_id from app.action_executions where idempotency_key = $1", [
+        `covered:handover-remove:${due}`,
+      ]),
+    ).toEqual([{ approval_id: approval?.["id"] }]);
+  });
+
+  it("'I'll take it' asks the owner; the move off the owner's calendar is the owner's own card", async () => {
+    const swim = (await read(maya)).find((i) => i.title === "Swim pickup, Ethan" && !i.removedAt);
+    if (!swim) throw new Error("no swim");
+    expect(swim.ownerMemberId).toBe(arjunMember);
+    const apps = familyApps();
+    const [me] = await query("select id from app.household_members where user_id = $1", [maya]);
+    const mayaMember = String(me?.["id"]);
+    const r = await approveByClick(
+      tools,
+      "family_week_ask_handover",
+      { item_id: swim.id, to: mayaMember },
+      ctx(maya, mayaChat, apps),
+    );
+    expect(r, JSON.stringify(r)).toMatchObject({ ok: true, data: { done: { asked: "Arjun" } } });
+    const [ask] = await query(
+      "select payload from app.outbox_messages where conversation_id = $1 and idempotency_key like 'week-handover:%' order by created_at desc limit 1",
+      [arjunChat],
+    );
+    expect((ask?.["payload"] as { text?: string } | undefined)?.text).toMatch(
+      /^Maya would like to take “Swim pickup, Ethan”, .+, from you\. Can they have it\?$/,
+    );
+    const open = await withSystem(db, (tx) => openWeekHandover(tx, arjun));
+    expect(open).toMatchObject({ take: true, toName: "Maya Chauhan" });
+    await withSystem(db, (tx) =>
+      answerWeekHandover(tx, {
+        userId: arjun,
+        handoverId: open?.id ?? "",
+        yes: true,
+        outboxId: uuidv7(),
+        payload: { text: "Arjun gave it to you" },
+      }),
+    );
+    const arjunCards = await approvalCards(arjunChat);
+    const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
+    expect(await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "")).toBe("moved");
+    // Added to Maya's calendar; removing it from Arjun's is his call: a card in his chat.
+    expect(apps.calls.map((c) => c.action)).not.toContain("GOOGLECALENDAR_DELETE_EVENT");
+    expect(await approvalCards(arjunChat)).toBe(arjunCards + 1);
+  });
+
+  it("puts owner colours on the calendars once, as each calendar's owner, never on events with guests", async () => {
+    await seed(adminUrl, [
+      ["update app.household_members set colour = 'coral' where user_id = $1", [maya]],
+    ]);
+    const apps = familyApps({ guests: { "copy-teams-call": ["client@example.org"] } });
+    const set = toolMap([...V1_TOOLS, ...JOB_TOOLS]);
+    const painted = await paintOwnerColours(db, jobRun(apps, set), household, uuidv7());
+    // The swim is Maya's again (on her calendar, coral → Flamingo); the Teams call is Arjun's, but
+    // it has a guest on his calendar, so it's skipped and noted.
+    expect(painted).toEqual({ coloured: 1, skipped: 1, failed: 0 });
+    const patches = apps.calls.filter((c) => c.action === "GOOGLECALENDAR_PATCH_EVENT");
+    expect(patches).toEqual([
+      {
+        action: "GOOGLECALENDAR_PATCH_EVENT",
+        account: MAYA_CAL,
+        args: {
+          calendar_id: "primary",
+          event_id: "swim-maya",
+          color_id: "4",
+          send_updates: "none",
+        },
+      },
+    ]);
+    expect(
+      await query(
+        "select external_id, calendar_colour, calendar_colour_note from app.week_items where household_id = $1 and calendar_colour is not null order by external_id",
+        [household],
+      ),
+    ).toEqual([
+      {
+        external_id: "copy-teams-call",
+        calendar_colour: "sky",
+        calendar_colour_note: "has_guests",
+      },
+      { external_id: "swim-maya", calendar_colour: "coral", calendar_colour_note: null },
+    ]);
+    // Written once: the next refresh has nothing to do.
+    expect(await paintOwnerColours(db, jobRun(apps, set), household, uuidv7())).toEqual({
+      coloured: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    // The colour tool isn't offered to the model.
+    expect(tools.has("calendar_set_event_colour")).toBe(false);
+  });
+
+  it("uses one Outlook category per member, keeping the person's own categories", async () => {
+    const calls: AppCall[] = [];
+    const apps: AppsClient = {
+      accounts: async () => [
+        {
+          label: "lee@example.org",
+          provider: "microsoft",
+          toolkit: "outlook",
+          sharing: "family_items",
+        },
+      ],
+      async execute(_u, action, args, account) {
+        calls.push({ action, args, account });
+        if (action === "OUTLOOK_GET_EVENT")
+          return {
+            ok: true,
+            data: { id: "o1", subject: "Swim", attendees: [], categories: ["Red", "Otie · Maya"] },
+          };
+        if (action === "OUTLOOK_GET_MASTER_CATEGORIES")
+          return {
+            ok: true,
+            data: { value: [{ id: "c1", displayName: "Red", color: "preset0" }] },
+          };
+        return { ok: true, data: {} };
+      },
+    };
+    const set = toolMap(JOB_TOOLS);
+    const r = await callTool(
+      set,
+      "calendar_set_event_colour",
+      { event_id: "o1", account: "lee@example.org", colour: "sky", owner: "Arjun" },
+      ctx(maya, mayaChat, apps),
+    );
+    expect(r).toMatchObject({ ok: true, data: { coloured: true, category: "Otie · Arjun" } });
+    expect(calls.map((c) => c.action)).toEqual([
+      "OUTLOOK_GET_EVENT",
+      "OUTLOOK_GET_MASTER_CATEGORIES",
+      "OUTLOOK_CREATE_MASTER_CATEGORY",
+      "OUTLOOK_GET_EVENT",
+      "OUTLOOK_UPDATE_CALENDAR_EVENT",
+    ]);
+    expect(calls[2]?.args).toEqual({
+      user_id: "me",
+      display_name: "Otie · Arjun",
+      color: "preset7",
+    });
+    expect(calls[4]?.args).toEqual({
+      user_id: "me",
+      event_id: "o1",
+      categories: ["Red", "Otie · Arjun"],
+    });
+  });
+});
+
+describe("owner colour mapping", () => {
+  it("maps each member colour to a different Google event colour and Outlook preset", () => {
+    const google = Object.fromEntries(
+      Object.entries(MEMBER_COLOUR_HEX).map(([name, hex]) => [
+        name,
+        nearestGoogleColour(hex, PALETTE),
+      ]),
+    );
+    expect(google).toEqual({
+      cinnamon: "6", // Tangerine
+      sage: "10", // Basil
+      coral: "4", // Flamingo
+      plum: "3", // Grape
+      sky: "9", // Blueberry
+      teal: "7", // Peacock
+      gold: "5", // Banana
+      rose: "11", // Tomato
+    });
+    expect(new Set(Object.values(OUTLOOK_PRESET)).size).toBe(8);
+    expect(nearestGoogleColour("#777777", PALETTE)).toBe("8"); // a grey only matches Graphite
+    expect(nearestGoogleColour("#2f6690", {})).toBeNull();
   });
 });
 

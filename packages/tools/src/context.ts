@@ -72,6 +72,11 @@ export interface ToolContext {
   connectLink?: (app: string, opts?: { another?: boolean }) => string;
   /** The tool set of this call, so an approved action can run (set by `callTool`). */
   tools?: ReadonlyMap<string, RiftTool>;
+  /**
+   * The approval this run carries out, set only by `executeApproval` (a yes in chat or on the
+   * portal). A tool may bind a follow-up the card named to it (a handover's calendar move).
+   */
+  approvalId?: string;
 }
 
 /** Tool results are written for the model: what happened, or what failed and what to try. */

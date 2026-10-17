@@ -12,12 +12,17 @@ import { connectLinkUrl, uuidv7, verifyPortalAction } from "@rift/core";
 import { type Database, schema, withUser } from "@rift/db";
 import {
   answerFromPortal,
+  approveByClick,
   CHAT_ONLY,
   callTool,
+  JOB_TOOLS,
   undoAction,
   refreshFamilyWeek,
+  type RunTool,
+  runCovered,
   type ServiceJob,
   syncHandover,
+  toolMap,
   verifyServiceToken,
   type AppsClient,
   type RiftTool,
@@ -52,6 +57,13 @@ const MAX_BODY_BYTES = 256 * 1024;
 const NEEDS_YES =
   "Undoing this needs your yes first: it's waiting on the Approvals page and in your chat.";
 
+/** A tool's error, written for the model, as a line for a person (no tool names or hints). */
+const plain = (error: string): string =>
+  error
+    .split(/(?<=\.)\s+/)
+    .filter((s) => !/\b[a-z]+_[a-z_]+\b/.test(s) && !s.startsWith("Tell the user"))
+    .join(" ") || "That couldn't be done. Try again, or ask Otie in your chat.";
+
 /**
  * Rift's MCP server for boxes (ADR-0016 §1). Stateless HTTP: every request must carry a valid turn
  * token, and the token alone decides whose data a call can touch.
@@ -59,6 +71,15 @@ const NEEDS_YES =
 export function createToolhost(opts: ToolhostOptions): HttpServer {
   const state = new TurnState();
   const now = opts.now ?? (() => new Date());
+  // Code-driven jobs may also run the job-only tools (owner colours); the model never sees them.
+  const jobTools: ReadonlyMap<string, RiftTool> = new Map([...opts.tools, ...toolMap(JOB_TOOLS)]);
+  /** A job's tool call as a member: a follow-up their earlier yes covered, or a normal call. */
+  const runJob: RunTool = async (claims, tool, args, covered) => {
+    const ctx = await toolContext(claims);
+    return covered
+      ? runCovered(jobTools, tool, args, ctx, covered)
+      : callTool(jobTools, tool, args, ctx);
+  };
 
   return createServer((req, res) => {
     handle(req, res).catch(() => {
@@ -98,7 +119,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
 
   /**
    * The portal acting for a signed-in person (ADR-0010 §4, as built 2026-10-18): Yes or No on an
-   * approval, or Undo of a recorded action. The signed token names only the person, the row and
+   * approval, Undo of a recorded action, or a Family Week handover. The signed token names only the person, the row and
    * the answer; everything else is loaded here under their RLS and goes through the same code
    * (and policy) as the chat. Replies `{ ok, message }`.
    */
@@ -150,11 +171,30 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       return c?.id ?? null;
     });
     if (!conversationId) return send(false, "Message Otie first, then try again.");
-    // Undo is the person's own click: an untainted, interactive call through the policy.
+    // The person's own click: an untainted, interactive call through the policy in their chat.
     const ctx = await contextFor(conversationId, false);
-    // An undo that needs a yes (removing an event always does) becomes a card, like any action.
+
+    if (action.op === "week_handover") {
+      // "Give to …" / "I'll take it" on Family Week: the click is the asker's yes (recorded as an
+      // approval answered on the portal), and the ask goes to the other person's own chat.
+      const r = await approveByClick(
+        opts.tools,
+        "family_week_ask_handover",
+        { item_id: action.itemId, to: action.toMemberId },
+        ctx,
+      );
+      if (!r.ok) return send(false, plain(r.error));
+      const done = (r.data as { done?: { asked?: string; owner?: string } }).done;
+      return done?.asked
+        ? send(true, `Asked ${done.asked} in their own chat. You'll hear when they answer.`)
+        : send(true, "Done.");
+    }
+
+    // Undo: the click is the yes, even for removing an event (Adarsh, 2026-10-18), recorded as an
+    // approval answered on the portal. One that would now tell other people (guests were added
+    // since) still gets a card.
     const r = await undoAction(ctx, action.executionId, (tool, input) =>
-      callTool(opts.tools, tool, input, ctx, { record: false }),
+      approveByClick(opts.tools, tool, input, ctx, { onlyIfReachesNoOne: true, record: false }),
     );
     if (!r.ok) return send(false, r.error);
     return (r.data as { needs_approval?: boolean }).needs_approval
@@ -181,18 +221,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     if (!apps) return void res.writeHead(503).end();
     const result =
       job.job === "week_refresh"
-        ? await refreshFamilyWeek(opts.db, apps, job.householdId, now())
-        : {
-            outcome: await syncHandover(
-              {
-                db: opts.db,
-                apps,
-                run: async (claims, tool, args) =>
-                  callTool(opts.tools, tool, args, await toolContext(claims)),
-              },
-              job.handoverId,
-            ),
-          };
+        ? await refreshFamilyWeek(opts.db, apps, job.householdId, now(), runJob)
+        : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) };
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
   }
 

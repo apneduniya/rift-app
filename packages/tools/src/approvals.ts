@@ -1,11 +1,17 @@
 import { uuidv7 } from "@rift/core";
 import { finishApproval, schema, settleApproval, type Tx, withUser } from "@rift/db";
-import { type Capability, decide, type Grant, type PolicyDescriptor } from "@rift/policy";
+import {
+  type Capability,
+  coveredByApproval,
+  decide,
+  type Grant,
+  type PolicyDescriptor,
+} from "@rift/policy";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { describeAction, evidenceOf } from "./actions.js";
 import { fail, ok, type ToolContext, type ToolResult, type TriggerMessage } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
-import { descriptorFor, prepareCall } from "./registry.js";
+import { callTool, descriptorFor, prepareCall, type RiftTool } from "./registry.js";
 
 /**
  * Approval cards (ADR-0010 §4 "consent is decided by code"). An action the policy says needs the
@@ -354,7 +360,7 @@ export async function executeApproval(
 
   let result: ToolResult;
   try {
-    result = await tool.run(ctx, prepared.args);
+    result = await tool.run({ ...ctx, approvalId }, prepared.args);
   } catch {
     result = fail("The app didn't respond. Nothing more will be tried automatically.");
   }
@@ -461,6 +467,168 @@ const CLOSED: Record<string, string> = {
 };
 
 const firstLine = (card: string) => (card.split("\n")[0] ?? "").replace(/\?$/, "").slice(0, 200);
+
+/**
+ * An explicit, signed-in click on the portal that is itself the person's yes to exactly this
+ * action (ADR-0010 §4: an authenticated portal session counts as the user; Adarsh, 2026-10-18):
+ * Undo on Home, "Give to …" or "I'll take it" on Family Week. If the policy lets it run without
+ * asking, it runs like any call. If it would ask, the click is recorded as an approval answered on
+ * the portal (no card is sent) and runs through `executeApproval`: prepared again, re-checked by
+ * the policy with a once-grant for its hash, recorded, and run at most once.
+ * `onlyIfReachesNoOne`: for a click that never said other people would be told (Undo), an action
+ * that now reaches someone (guests on the event) gets the usual card instead.
+ */
+export async function approveByClick(
+  tools: ReadonlyMap<string, RiftTool>,
+  name: string,
+  input: unknown,
+  context: ToolContext,
+  opts: { onlyIfReachesNoOne?: boolean; record?: boolean } = {},
+): Promise<ToolResult> {
+  const ctx: ToolContext = { ...context, tools };
+  const asCard = () => callTool(tools, name, input, ctx, { record: opts.record ?? true });
+  const tool = tools.get(name);
+  if (!tool) return fail(`Unknown tool "${name}".`);
+  if (ctx.claims.scope.kind !== "private" || ctx.claims.run.kind !== "interactive")
+    return fail("This can only be done for the person themself.");
+  const prepared = await prepareCall(tool, input, ctx);
+  if (!prepared.ok) return fail(prepared.error);
+  const descriptor = descriptorFor(tool, prepared.args);
+  const hash = actionHash(name, prepared.args);
+  const decision = decide(descriptor, prepared.args, {
+    ...decisionContext(ctx, hash),
+    ...tool.facts?.(prepared.args),
+  });
+  if (decision.outcome === "deny")
+    return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+  if (decision.outcome === "auto" || decision.outcome === "auto_notify") return asCard();
+  if (opts.onlyIfReachesNoOne && reachesSomeone(descriptor, prepared.args)) return asCard();
+  if (!tool.card) return fail("This needs the user's OK in their chat with Otie.");
+  const id = uuidv7();
+  const preview: Preview = {
+    card: tool.card(prepared.args),
+    input,
+    conversationId: ctx.claims.conversationId,
+    tainted: ctx.claims.tainted,
+  };
+  const row = await withUser(ctx.db, ctx.claims.userId, async (tx) => {
+    await tx.insert(schema.approvalRequests).values({
+      id,
+      userId: ctx.claims.userId,
+      capability: descriptor.capability,
+      tool: name,
+      actionHash: hash,
+      preview,
+      turnId: ctx.claims.turnId,
+      expiresAt: new Date(ctx.now.getTime() + APPROVAL_TTL_MS),
+    });
+    return loadCard(tx, id);
+  });
+  if (!row) return fail("That couldn't be recorded. Try again.");
+  return executeApproval(ctx, row, "portal");
+}
+
+/** A follow-up a yes covers by design (ADR-0010 as built, "covered by approval"). */
+export interface Covered {
+  approvalId: string;
+  /** The tool the person approved, whose card named this follow-up. */
+  approvedTool: string;
+  /** The follow-up runs at most once per key (recorded as `covered:<key>`). */
+  key: string;
+  /** Prepared arguments the follow-up must have exactly (e.g. the event id and account). */
+  expect: Readonly<Record<string, string>>;
+}
+
+/**
+ * Runs a follow-up the person already said yes to on an earlier card (a handover's removal of
+ * their own event once the other person accepts) without a second card, through the policy: the
+ * approval must be theirs, for `approvedTool`, and carried out; the prepared follow-up must be
+ * exactly what was covered and reach nobody else; then `decide` gets a once grant derived from
+ * the approval for this exact action (`coveredByApproval`). Claimed and recorded before it runs,
+ * so it runs at most once. Anything that doesn't hold falls back to a normal call: a card.
+ */
+export async function runCovered(
+  tools: ReadonlyMap<string, RiftTool>,
+  name: string,
+  input: unknown,
+  context: ToolContext,
+  cover: Covered,
+): Promise<ToolResult> {
+  const ctx: ToolContext = { ...context, tools };
+  const { userId } = ctx.claims;
+  const asCard = () => callTool(tools, name, input, ctx);
+  const tool = tools.get(name);
+  if (!tool) return fail(`Unknown tool "${name}".`);
+  const approval = await withUser(ctx.db, userId, (tx) => loadCard(tx, cover.approvalId));
+  if (
+    !approval ||
+    approval.userId !== userId ||
+    approval.tool !== cover.approvedTool ||
+    approval.state !== "executed"
+  )
+    return asCard();
+  const prepared = await prepareCall(tool, input, ctx);
+  if (!prepared.ok) return fail(prepared.error);
+  const args = prepared.args as Record<string, unknown>;
+  if (Object.entries(cover.expect).some(([k, v]) => args[k] !== v)) return asCard();
+  const descriptor = descriptorFor(tool, prepared.args);
+  if (reachesSomeone(descriptor, prepared.args)) return asCard();
+  const hash = actionHash(name, prepared.args);
+  const grant = coveredByApproval({
+    approvalId: cover.approvalId,
+    capability: descriptor.capability,
+    account: scopeAccount(descriptor, prepared.args)?.account,
+    actionHash: hash,
+    createdAt: ctx.now.getTime(),
+    expiresAt: ctx.now.getTime() + 10 * 60_000,
+  });
+  const decision = decide(descriptor, prepared.args, {
+    ...decisionContext(ctx, hash, [grant]),
+    ...tool.facts?.(prepared.args),
+  });
+  if (decision.outcome !== "auto" || decision.grantId !== grant.id) return asCard();
+
+  const executionId = uuidv7();
+  const claimed = await withUser(ctx.db, userId, (tx) =>
+    tx
+      .insert(schema.actionExecutions)
+      .values({
+        id: executionId,
+        userId,
+        idempotencyKey: `covered:${cover.key}`,
+        approvalId: cover.approvalId,
+        capability: descriptor.capability,
+        tool: name,
+        actionHash: hash,
+        summary: describeAction(tool, prepared.args, ok(null)).summary,
+      })
+      .onConflictDoNothing({ target: schema.actionExecutions.idempotencyKey })
+      .returning({ id: schema.actionExecutions.id }),
+  );
+  if (claimed.length === 0) return fail("This was already done. Don't do it again.");
+  let result: ToolResult;
+  try {
+    result = await tool.run(ctx, prepared.args);
+  } catch {
+    result = fail("The app didn't respond. Nothing more will be tried automatically.");
+  }
+  await withUser(ctx.db, userId, (tx) =>
+    tx
+      .update(schema.actionExecutions)
+      .set({ status: result.ok ? "succeeded" : "failed", evidence: evidenceOf(result) })
+      .where(eq(schema.actionExecutions.id, executionId)),
+  );
+  return result.ok ? ok({ covered_by: cover.approvalId, done: result.data }) : result;
+}
+
+/** The action reaches other people (recipients in its scope); unreadable scope counts as yes. */
+function reachesSomeone<P>(descriptor: PolicyDescriptor<P>, args: P): boolean {
+  try {
+    return (descriptor.scope(args).recipients ?? []).length > 0;
+  } catch {
+    return true;
+  }
+}
 
 /** A short note in the card's chat after a portal answer, once per card. */
 async function queueNote(tx: Tx, ctx: ToolContext, key: string, text: string): Promise<void> {

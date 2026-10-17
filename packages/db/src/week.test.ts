@@ -18,8 +18,9 @@ import {
   openWeek,
   openWeekHandover,
   requestWeekRefresh,
-  setWeekOwner,
   storeWeekAccount,
+  weekColourDone,
+  weekColoursDue,
   type WeekEventInput,
   weekItems,
   weekRefreshed,
@@ -93,6 +94,23 @@ const memberId = async (user: string) =>
     await query<{ id: string }>("select id from app.household_members where user_id = $1", [user])
   )[0]?.id ?? "";
 
+/** An approval card of `user`'s, in `state` (the toolhost acts on `approved` ones). */
+async function approval(
+  user: string,
+  state: "pending" | "approved",
+  tool = "family_week_ask_handover",
+): Promise<string> {
+  const id = uuidv7();
+  await seed(adminUrl, [
+    [
+      `insert into app.approval_requests (id, user_id, capability, tool, action_hash, preview, state, expires_at)
+       values ($1, $2, 'whatsapp.send', $3, 'h', '{}', $4, now() + interval '1 day')`,
+      [id, user, tool, state],
+    ],
+  ]);
+  return id;
+}
+
 /** Maya (admin, family items), Arjun (co-admin, work calendar busy/free), Ethan (a profile). */
 async function family() {
   const maya = await seedUser(adminUrl, "Maya");
@@ -149,36 +167,47 @@ async function familyError(run: Promise<unknown>): Promise<string> {
 }
 
 describe("Family Week (ADR-0022)", () => {
-  it("shows family items to everyone and only 'busy' from busy/free accounts", async () => {
+  it("shows family items to everyone; a busy/free account's titles only to its owner", async () => {
     const f = await family();
     await store(f.maya, f.mayaMail, [event("m1", "Swim pickup, Ethan", 8, 9)]);
     await store(f.arjun, f.arjunWork, [event("a1", "Client call with Acme", 8, 9)]);
+    const kid = await member(f.household, "Aarav", "child", "teal");
 
-    for (const viewer of [f.maya, f.arjun]) {
+    for (const viewer of [f.maya, f.arjun, kid]) {
       const items = await read(viewer);
       expect(items).toHaveLength(2);
       const swim = items.find((i) => i.sourceMemberId === f.mayaMember);
       const call = items.find((i) => i.sourceMemberId === f.arjunMember);
-      expect(swim).toMatchObject({ title: "Swim pickup, Ethan", busy: false, location: "Pool" });
-      expect(call).toMatchObject({ title: null, location: null, busy: true });
+      // Children see parents' family items too.
+      expect(swim).toMatchObject({
+        title: "Swim pickup, Ethan",
+        busy: false,
+        location: "Pool",
+        shared: true,
+      });
+      // Arjun sees his own work call (as Google or Outlook would); everyone else sees "busy".
+      expect(call).toMatchObject(
+        viewer === f.arjun
+          ? { title: "Client call with Acme", location: "Pool", busy: false, shared: false }
+          : { title: null, location: null, busy: true, shared: false },
+      );
       // The address only on your own items.
       expect(swim?.account).toBe(viewer === f.maya ? f.mayaMail : null);
     }
-    // Never stored, not just hidden.
-    const raw = await query(
-      "select title, location from app.week_items where external_id = 'a1'",
-      [],
-    );
-    expect(raw).toEqual([{ title: null, location: null }]);
   });
 
-  it("hides titles as soon as an account switches to busy/free", async () => {
+  it("hides titles from the family as soon as an account switches to busy/free", async () => {
     const f = await family();
     await store(f.maya, f.mayaMail, [event("m1", "Dentist", 4, 5)]);
     await seed(adminUrl, [
       ["update app.connected_accounts set sharing = 'busy_free' where email = $1", [f.mayaMail]],
     ]);
-    expect((await read(f.arjun))[0]).toMatchObject({ title: null, busy: true });
+    expect((await read(f.arjun))[0]).toMatchObject({ title: null, busy: true, shared: false });
+    expect((await read(f.maya))[0]).toMatchObject({
+      title: "Dentist",
+      busy: false,
+      shared: false,
+    });
   });
 
   it("refuses people outside the family, and the tables are closed to the app role", async () => {
@@ -217,25 +246,180 @@ describe("Family Week (ADR-0022)", () => {
     expect(items.find((i) => i.title === "Swim")).toMatchObject({ removedAt: null, stale: false });
   });
 
-  it("changes owners: parents and the owner may, others may not; child profiles can own", async () => {
+  it("changes owners only through handovers; parents give child profiles items directly", async () => {
     const f = await family();
     const kid = await member(f.household, "Aarav", "child", "teal");
+    await chat(kid);
     await store(f.maya, f.mayaMail, [event("m1", "Swim class", 8, 9)]);
     const [item] = await read(f.maya);
     if (!item) throw new Error("no item");
     expect(item.ownerMemberId).toBe(f.mayaMember);
-    expect(await familyError(withUser(db, kid, (tx) => setWeekOwner(tx, item.id, f.ethan)))).toBe(
-      "not_allowed",
-    );
-    expect(await withUser(db, f.arjun, (tx) => setWeekOwner(tx, item.id, f.ethan))).toBe(true);
+    const ask = (user: string, to: string, itemId = item.id) =>
+      withUser(db, user, (tx) =>
+        askWeekHandover(tx, {
+          id: uuidv7(),
+          itemId,
+          toMemberId: to,
+          outboxId: uuidv7(),
+          payload: { text: "x" },
+        }),
+      );
+    // A child can't give away someone else's item.
+    expect(await ask(kid, f.ethan)).toBe("not_allowed");
+    expect(await ask(f.arjun, f.ethan)).toBe("assigned");
     const [after] = await read(kid);
     expect(after).toMatchObject({ ownerMemberId: f.ethan, previousOwnerMemberId: f.mayaMember });
-    // Busy blocks have no owner to change.
+    // Taking a profile's item: a parent does it directly; a child can't (there's nobody to ask).
+    expect(await ask(kid, await memberId(kid))).toBe("not_allowed");
+    expect(await ask(f.maya, f.mayaMember)).toBe("assigned");
+    // Busy blocks have no owner to change, not even for the account's owner.
     await store(f.arjun, f.arjunWork, [event("a1", "Board", 2, 3)]);
     const busy = (await read(f.maya)).find((i) => i.busy);
+    expect(await ask(f.maya, f.ethan, busy?.id ?? "")).toBe("busy_item");
+    expect(await ask(f.arjun, f.ethan, busy?.id ?? "")).toBe("busy_item");
+    // The direct setter and the ask without an approval argument are gone.
     expect(
-      await familyError(withUser(db, f.maya, (tx) => setWeekOwner(tx, busy?.id ?? "", f.ethan))),
-    ).toBe("busy_item");
+      await pgErrorOf(
+        withUser(db, f.maya, (tx) =>
+          tx.execute(`select app_private.week_set_owner('${item.id}', '${f.ethan}')`),
+        ),
+      ),
+    ).toMatch(/does not exist/);
+    expect(
+      await pgErrorOf(
+        withUser(db, f.maya, (tx) =>
+          tx.execute(
+            `select app_private.week_ask_handover(gen_random_uuid(), '${item.id}', '${f.ethan}', gen_random_uuid(), '{}'::jsonb)`,
+          ),
+        ),
+      ),
+    ).toMatch(/does not exist/);
+  });
+
+  it("asks the owner when someone takes an item themselves", async () => {
+    const f = await family();
+    const kid = await member(f.household, "Aarav", "child", "teal");
+    const mayaChat = await chat(f.maya);
+    await chat(kid);
+    await store(f.maya, f.mayaMail, [event("m1", "Swim pickup, Ethan", 8, 9)]);
+    const [item] = await read(f.maya);
+    if (!item) throw new Error("no item");
+    const handoverId = uuidv7();
+    const outboxId = uuidv7();
+    // Anyone in the family may ask; the owner decides in her own chat.
+    expect(
+      await withUser(db, kid, async (tx) =>
+        askWeekHandover(tx, {
+          id: handoverId,
+          itemId: item.id,
+          toMemberId: await memberId(kid),
+          outboxId,
+          payload: { text: "Aarav asks to take it" },
+        }),
+      ),
+    ).toBe("asked");
+    expect(
+      await query("select user_id, conversation_id from app.outbox_messages where id = $1", [
+        outboxId,
+      ]),
+    ).toEqual([{ user_id: f.maya, conversation_id: mayaChat }]);
+    expect(await withSystem(db, (tx) => openWeekHandover(tx, kid))).toBeNull();
+    expect(await withSystem(db, (tx) => openWeekHandover(tx, f.maya))).toMatchObject({
+      id: handoverId,
+      take: true,
+      toName: "Aarav",
+      askerName: "Aarav",
+      title: "Swim pickup, Ethan",
+    });
+    // Only Maya can answer it.
+    const answer = (user: string) =>
+      withSystem(db, (tx) =>
+        answerWeekHandover(tx, {
+          userId: user,
+          handoverId,
+          yes: true,
+          outboxId: uuidv7(),
+          payload: { text: "Maya gave it to you" },
+        }),
+      );
+    expect(await answer(kid)).toBe(false);
+    expect(await answer(f.maya)).toBe(true);
+    expect((await read(f.maya))[0]?.ownerMemberId).toBe(await memberId(kid));
+    // It moves from Maya's calendar to Aarav's: queued for the toolhost, with nothing covered (the
+    // asker's approval can't cover Maya's calendar; her own yes there is a card).
+    expect(await withSystem(db, (tx) => dueHandoverSyncs(tx, 10))).toContain(handoverId);
+    await withSystem(db, (tx) => beginHandoverSync(tx, handoverId));
+    const info = await withSystem(db, (tx) => handoverSyncInfo(tx, handoverId));
+    expect(info).toMatchObject({ newUserId: kid, sourceUserId: f.maya, remove: null });
+  });
+
+  it("gives an ask's title only while the account is shared", async () => {
+    const f = await family();
+    await chat(f.arjun);
+    await store(f.maya, f.mayaMail, [event("m1", "Dentist", 8, 9)]);
+    const [item] = await read(f.maya);
+    await withUser(db, f.maya, (tx) =>
+      askWeekHandover(tx, {
+        id: uuidv7(),
+        itemId: item?.id ?? "",
+        toMemberId: f.arjunMember,
+        outboxId: uuidv7(),
+        payload: { text: "x" },
+      }),
+    );
+    expect((await withSystem(db, (tx) => openWeekHandover(tx, f.arjun)))?.title).toBe("Dentist");
+    await seed(adminUrl, [
+      ["update app.connected_accounts set sharing = 'busy_free' where email = $1", [f.mayaMail]],
+    ]);
+    expect((await withSystem(db, (tx) => openWeekHandover(tx, f.arjun)))?.title).toBeNull();
+  });
+
+  it("lists owner colours to write once per owner or colour change, never for busy/free", async () => {
+    const f = await family();
+    await store(f.maya, f.mayaMail, [event("m1", "Swim", 8, 9), event("m2", "PTM", 10, 11)]);
+    await store(f.arjun, f.arjunWork, [event("a1", "Board", 2, 3)]);
+    const due = () => withSystem(db, (tx) => weekColoursDue(tx, f.household, 50));
+    // Implicitly owned (the calendar's own person): nothing to paint.
+    expect(await due()).toEqual([]);
+    const swim = (await read(f.maya)).find((i) => i.title === "Swim");
+    if (!swim) throw new Error("no item");
+    expect(
+      await withUser(db, f.maya, (tx) =>
+        askWeekHandover(tx, {
+          id: uuidv7(),
+          itemId: swim.id,
+          toMemberId: f.ethan,
+          outboxId: uuidv7(),
+          payload: {},
+        }),
+      ),
+    ).toBe("assigned");
+    expect(await due()).toEqual([
+      {
+        itemId: swim.id,
+        userId: f.maya,
+        toolkit: "googlecalendar",
+        account: f.mayaMail,
+        externalId: "m1",
+        colour: "gold",
+        ownerName: "Ethan",
+        conversationId: null,
+      },
+    ]);
+    await withSystem(db, (tx) =>
+      weekColourDone(tx, { itemId: swim.id, colour: "gold", note: null }),
+    );
+    expect(await due()).toEqual([]);
+    // Ethan's colour changes: written again.
+    await seed(adminUrl, [
+      ["update app.household_members set colour = 'rose' where id = $1", [f.ethan]],
+    ]);
+    expect((await due()).map((d) => d.colour)).toEqual(["rose"]);
+    // The account goes busy/free: nothing more is written to it.
+    await seed(adminUrl, [
+      ["update app.connected_accounts set sharing = 'busy_free' where email = $1", [f.mayaMail]],
+    ]);
+    expect(await due()).toEqual([]);
   });
 
   it("runs a handover round trip, and later refreshes keep one item", async () => {
@@ -248,6 +432,7 @@ describe("Family Week (ADR-0022)", () => {
 
     const handoverId = uuidv7();
     const outboxId = uuidv7();
+    const approvalId = await approval(f.maya, "approved");
     const asked = await withUser(db, f.maya, (tx) =>
       askWeekHandover(tx, {
         id: handoverId,
@@ -255,6 +440,7 @@ describe("Family Week (ADR-0022)", () => {
         toMemberId: f.arjunMember,
         outboxId,
         payload: { text: "Maya asks: can you take Swim pickup?" },
+        approvalId,
       }),
     );
     expect(asked).toBe("asked");
@@ -309,7 +495,15 @@ describe("Family Week (ADR-0022)", () => {
     expect(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId))).toBe(true);
     expect(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId))).toBe(false);
     const info = await withSystem(db, (tx) => handoverSyncInfo(tx, handoverId));
-    expect(info).toMatchObject({ newUserId: f.arjun, sourceUserId: f.maya, externalId: "m1" });
+    expect(info).toMatchObject({
+      newUserId: f.arjun,
+      sourceUserId: f.maya,
+      externalId: "m1",
+      askedBy: f.maya,
+      approvalId,
+      // Maya's yes covers removing exactly this event from her own calendar.
+      remove: { userId: f.maya, toolkit: "googlecalendar", account: f.mayaMail, externalId: "m1" },
+    });
     const arjunHome = `arjun.home.${uuidv7().slice(-6)}@example.com`;
     await account(f.arjun, arjunHome, "family_items");
     await withSystem(db, (tx) =>
@@ -331,6 +525,87 @@ describe("Family Week (ADR-0022)", () => {
       previousOwnerMemberId: f.mayaMember,
       sourceMemberId: f.arjunMember,
     });
+  });
+
+  it("binds the removal only to the asker's own approval being acted on, for her own event", async () => {
+    const f = await family();
+    await chat(f.arjun);
+    await chat(f.maya);
+    await store(f.maya, f.mayaMail, [event("m1", "Swim", 8, 9)]);
+    const [item] = await read(f.maya);
+    const binding = async (user: string, approvalId: string, to: string) => {
+      const id = uuidv7();
+      // Each case is a fresh ask (an open one for the same person would be reused).
+      await seed(adminUrl, [
+        ["update app.week_handovers set status = 'expired' where status = 'asked'", []],
+      ]);
+      await withUser(db, user, (tx) =>
+        askWeekHandover(tx, {
+          id,
+          itemId: item?.id ?? "",
+          toMemberId: to,
+          outboxId: uuidv7(),
+          payload: {},
+          approvalId,
+        }),
+      );
+      const [row] = await query(
+        "select approval_id, remove_external_id from app.week_handovers where id = $1",
+        [id],
+      );
+      return row;
+    };
+    // Someone else's approval, one not being acted on, or one for another tool: not counted.
+    expect(await binding(f.maya, await approval(f.arjun, "approved"), f.arjunMember)).toEqual({
+      approval_id: null,
+      remove_external_id: null,
+    });
+    expect(await binding(f.maya, await approval(f.maya, "pending"), f.arjunMember)).toEqual({
+      approval_id: null,
+      remove_external_id: null,
+    });
+    expect(
+      await binding(
+        f.maya,
+        await approval(f.maya, "approved", "calendar_delete_event"),
+        f.arjunMember,
+      ),
+    ).toEqual({ approval_id: null, remove_external_id: null });
+    // Arjun (a parent) gives an event on Maya's calendar to Aarav: his yes can't cover her calendar.
+    const kid = await member(f.household, "Aarav", "child", "teal");
+    await chat(kid);
+    const his = await approval(f.arjun, "approved");
+    expect(await binding(f.arjun, his, await memberId(kid))).toEqual({
+      approval_id: his,
+      remove_external_id: null,
+    });
+    const mine = await approval(f.maya, "approved");
+    expect(await binding(f.maya, mine, f.arjunMember)).toEqual({
+      approval_id: mine,
+      remove_external_id: "m1",
+    });
+    // Asking the same person again while it's open (a double click) sends nothing new and keeps
+    // the first ask and its approval.
+    const again = uuidv7();
+    expect(
+      await withUser(db, f.maya, (tx) =>
+        askWeekHandover(tx, {
+          id: again,
+          itemId: item?.id ?? "",
+          toMemberId: f.arjunMember,
+          outboxId: uuidv7(),
+          payload: {},
+          approvalId: null,
+        }),
+      ),
+    ).toBe("asked");
+    expect(await query("select id from app.week_handovers where id = $1", [again])).toEqual([]);
+    expect(
+      await query(
+        "select approval_id from app.week_handovers where item_id = $1 and status = 'asked'",
+        [item?.id],
+      ),
+    ).toEqual([{ approval_id: mine }]);
   });
 
   it("refuses handovers it can't deliver, and gives child profiles items directly", async () => {

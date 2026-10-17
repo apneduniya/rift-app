@@ -5,7 +5,7 @@ import {
   type SendTarget,
   WhatsAppNotConnected,
 } from "@rift/channels";
-import { handoverAskMessage, uuidv7 } from "@rift/core";
+import { handoverAskMessage, handoverTakeMessage, uuidv7 } from "@rift/core";
 import { createHash, randomBytes } from "node:crypto";
 import {
   createDatabase,
@@ -790,5 +790,38 @@ describe("Family Week handovers (ADR-0022)", () => {
     const n = enqueued.length;
     await gateway.onInbound(event(DEV, "hand-3", "Take it"));
     expect(enqueued).toHaveLength(n + 1);
+
+    // "I'll take it" the other way round: Priya asks Dev (the owner now) for it; Dev decides.
+    const priyaMember = await withUser(db, priya, async (tx) => {
+      const [m] = await tx
+        .select({ id: schema.householdMembers.id })
+        .from(schema.householdMembers)
+        .where(eq(schema.householdMembers.userId, priya));
+      return m?.id ?? "";
+    });
+    expect(
+      await withUser(db, priya, (tx) =>
+        askWeekHandover(tx, {
+          id: uuidv7(),
+          itemId: item?.id ?? "",
+          toMemberId: priyaMember,
+          outboxId: uuidv7(),
+          payload: handoverTakeMessage("Priya", "Swim pickup", "Thu, 4pm"),
+        }),
+      ),
+    ).toBe("asked");
+    // The other ask's button doesn't count here.
+    const m = enqueued.length;
+    await gateway.onInbound(event(DEV, "hand-4", "Take it"));
+    expect(enqueued).toHaveLength(m + 1);
+    await gateway.onInbound(event(DEV, "hand-5", "Give it"));
+    expect(adapter.sent.at(-1)?.message.text).toMatch(/^Done\. “Swim pickup” is Priya's now/);
+    await gateway.drainOutbox();
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: expect.stringMatching(/^Dev gave you “Swim pickup”/) },
+    });
+    const [back] = await withUser(db, priya, (tx) => weekItems(tx, ...window));
+    expect(back?.ownerMemberId).toBe(priyaMember);
   });
 });

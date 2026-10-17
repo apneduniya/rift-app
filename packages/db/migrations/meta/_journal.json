@@ -358,6 +358,20 @@
       "when": 1792267985195,
       "tag": "0050_summary_defaults_and_forget",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1792268254047,
+      "tag": "0051_week_handover_binding",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1792268291930,
+      "tag": "0052_week_handover_binding_security",
+      "breakpoints": true
     }
   ]
 }

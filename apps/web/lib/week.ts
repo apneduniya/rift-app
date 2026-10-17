@@ -16,7 +16,6 @@ import {
   openWeek,
   requestWeekRefresh,
   schema,
-  setWeekOwner,
   type WeekItemRow,
   weekItems,
   weekSources,
@@ -56,7 +55,13 @@ export interface WeekCard {
   /** "checked 3 min ago". */
   checked: string;
   stale: boolean;
-  canChangeOwner: boolean;
+  /**
+   * "Give to …": the item is shared with the family and the viewer is its owner or a parent. Asks
+   * the person in their own chat (a child profile is given it directly).
+   */
+  canGive: boolean;
+  /** "I'll take it": shared, not the viewer's, and someone can be asked (or a parent decides). */
+  canTake: boolean;
 }
 
 export interface WeekDay {
@@ -143,7 +148,11 @@ export async function loadFamilyWeek(
       source: `${person(i.sourceMemberId).name}'s ${APP_TOOLKITS[i.toolkit]?.name ?? "calendar"}`,
       checked: agoText(i.seenAt, now).replace("updated", "checked"),
       stale: i.stale,
-      canChangeOwner: !i.busy && (parent || i.ownerMemberId === me.id),
+      canGive: i.shared && (parent || i.ownerMemberId === me.id),
+      canTake:
+        i.shared &&
+        i.ownerMemberId !== me.id &&
+        (parent || person(i.ownerMemberId).role !== "child_profile"),
     });
 
     const members: WeekMember[] = people.map(({ id, name, role, colour }) => ({
@@ -216,14 +225,4 @@ export async function loadFamilyWeek(
 /** Asks for fresh data now (the page's Refresh). */
 export async function refreshFamilyWeek(db: Database, userId: string): Promise<void> {
   await withUser(db, userId, (tx) => requestWeekRefresh(tx));
-}
-
-/** Gives an item to another member; the database decides who may. */
-export async function changeOwner(
-  db: Database,
-  userId: string,
-  itemId: string,
-  memberId: string,
-): Promise<boolean> {
-  return withUser(db, userId, (tx) => setWeekOwner(tx, itemId, memberId));
 }

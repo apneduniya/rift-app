@@ -44,6 +44,11 @@ export interface WeekItemRow {
   removedAt: Date | null;
   /** Its source's last read failed: this is the last snapshot. */
   stale: boolean;
+  /**
+   * The account is shared with the family as family items right now. False for a busy/free
+   * account, whose titles only its owner sees (`busy` is false for them): never handed over.
+   */
+  shared: boolean;
 }
 
 export interface WeekSourceRow {
@@ -132,6 +137,7 @@ export async function weekItems(tx: Tx, from: Date, to: Date): Promise<WeekItemR
     seenAt: new Date(row["seen_at"] as string),
     removedAt: date(row["removed_at"]),
     stale: row["stale"] === true,
+    shared: row["shared"] === true,
   }));
 }
 
@@ -170,14 +176,6 @@ export async function requestWeekRefresh(tx: Tx): Promise<void> {
   await guarded(tx.execute(sql`select app_private.week_request_refresh()`));
 }
 
-/** Current user (admin, co-admin or the item's owner): give an item to another member. */
-export async function setWeekOwner(tx: Tx, itemId: string, memberId: string): Promise<boolean> {
-  const r = await guarded(
-    tx.execute(sql`select app_private.week_set_owner(${itemId}::uuid, ${memberId}::uuid) as ok`),
-  );
-  return r.rows[0]?.["ok"] === true;
-}
-
 export type HandoverAsk =
   | "asked"
   | "assigned"
@@ -188,14 +186,26 @@ export type HandoverAsk =
   | "same_owner"
   | "no_chat";
 
-/** Current user: ask a member to take an item (queues `payload` in their own chat). */
+/**
+ * Current user: ask a member to take an item, or (`toMemberId` is the current user's own member)
+ * ask its owner to give it to them. Queues `payload` in the chat of the person whose yes it needs.
+ * `approvalId`: the asker's approval being acted on (counted only if it is theirs and approved);
+ * for a give of their own calendar's event it also covers removing that event later.
+ */
 export async function askWeekHandover(
   tx: Tx,
-  input: { id: string; itemId: string; toMemberId: string; outboxId: string; payload: unknown },
+  input: {
+    id: string;
+    itemId: string;
+    toMemberId: string;
+    outboxId: string;
+    payload: unknown;
+    approvalId?: string | null;
+  },
 ): Promise<HandoverAsk> {
   const r = await guarded(
     tx.execute(
-      sql`select app_private.week_ask_handover(${input.id}::uuid, ${input.itemId}::uuid, ${input.toMemberId}::uuid, ${input.outboxId}::uuid, ${JSON.stringify(input.payload)}::jsonb) as outcome`,
+      sql`select app_private.week_ask_handover(${input.id}::uuid, ${input.itemId}::uuid, ${input.toMemberId}::uuid, ${input.outboxId}::uuid, ${JSON.stringify(input.payload)}::jsonb, ${input.approvalId ?? null}::uuid) as outcome`,
     ),
   );
   return r.rows[0]?.["outcome"] as HandoverAsk;
@@ -218,9 +228,11 @@ export interface OpenHandover {
   fromName: string | null;
   askedBy: string | null;
   askerName: string | null;
-  /** The person asked (who is answering). */
+  /** The new owner if they say yes (the person answering, unless `take`). */
   toName: string | null;
   timeZone: string;
+  /** The person answering is the current owner; `toName` asked to take it. */
+  take: boolean;
 }
 
 /** Gateway: the newest open ask to this person, if any. */
@@ -239,6 +251,7 @@ export async function openWeekHandover(tx: Tx, userId: string): Promise<OpenHand
     askerName: (row["asker_name"] as string | null) ?? null,
     toName: (row["to_name"] as string | null) ?? null,
     timeZone: row["time_zone"] as string,
+    take: row["take"] === true,
   };
 }
 
@@ -308,6 +321,11 @@ export interface HandoverSyncInfo {
   newTimeZone: string;
   oldConversationId: string | null;
   oldTimeZone: string;
+  askedBy: string | null;
+  /** The asker's approval of the ask. */
+  approvalId: string | null;
+  /** The event that approval covers removing from the asker's own calendar, as at the ask. */
+  remove: { userId: string; toolkit: string; account: string; externalId: string } | null;
 }
 
 /** Toolhost: what moving a handed-over event needs. */
@@ -336,6 +354,16 @@ export async function handoverSyncInfo(
     newTimeZone: row["new_time_zone"] as string,
     oldConversationId: (row["old_conversation_id"] as string | null) ?? null,
     oldTimeZone: row["old_time_zone"] as string,
+    askedBy: (row["asked_by"] as string | null) ?? null,
+    approvalId: (row["approval_id"] as string | null) ?? null,
+    remove: row["remove_source_user_id"]
+      ? {
+          userId: row["remove_source_user_id"] as string,
+          toolkit: row["remove_toolkit"] as string,
+          account: row["remove_account"] as string,
+          externalId: row["remove_external_id"] as string,
+        }
+      : null,
   };
 }
 
@@ -367,5 +395,51 @@ export async function noteOtieEvent(
 ): Promise<void> {
   await tx.execute(
     sql`select app_private.week_note_otie_event(${input.toolkit}, ${input.account}, ${input.externalId}, ${input.source}, ${input.ownerName})`,
+  );
+}
+
+export interface ColourDue {
+  itemId: string;
+  /** Whose calendar the event is on (the write runs as them). */
+  userId: string;
+  toolkit: string;
+  account: string;
+  externalId: string;
+  /** The owner's palette colour (a `MemberColour`). */
+  colour: string;
+  /** The owner's first name (their Outlook category is named after them). */
+  ownerName: string;
+  /** The calendar owner's private chat (the write runs as in it); null if they have none. */
+  conversationId: string | null;
+}
+
+/** Toolhost: explicitly owned items whose owner colour isn't on their calendar yet. */
+export async function weekColoursDue(
+  tx: Tx,
+  householdId: string,
+  limit: number,
+): Promise<ColourDue[]> {
+  const r = await tx.execute(
+    sql`select * from app_private.week_colours_due(${householdId}::uuid, ${limit})`,
+  );
+  return r.rows.map((row) => ({
+    itemId: row["item_id"] as string,
+    userId: row["user_id"] as string,
+    toolkit: row["toolkit"] as string,
+    account: row["account"] as string,
+    externalId: row["external_id"] as string,
+    colour: row["colour"] as string,
+    ownerName: (row["owner_name"] as string | null) ?? "",
+    conversationId: (row["conversation_id"] as string | null) ?? null,
+  }));
+}
+
+/** Toolhost: the colour was written (`note` null) or skipped (`has_guests`, `failed`). */
+export async function weekColourDone(
+  tx: Tx,
+  input: { itemId: string; colour: string; note: string | null },
+): Promise<void> {
+  await tx.execute(
+    sql`select app_private.week_colour_done(${input.itemId}::uuid, ${input.colour}, ${input.note})`,
   );
 }
