@@ -1,0 +1,129 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, symlinkSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createBoxAgent } from "./server.js";
+import type { TranscribeResult } from "./transcriber.js";
+
+const TOKEN = "test-only-box-agent-token-0123";
+const root = mkdtempSync(join(tmpdir(), "box-media-"));
+const MEMBER = "01a12c9a-3c49-7125-be96-9a19350e0001";
+const GROUP = "01a12c9a-3c49-7125-be96-9a19350e0002";
+const MSG = "01a12c9a-3c49-7125-be96-9a19350e0003";
+
+const transcribed: string[] = [];
+const server = createBoxAgent({
+  token: TOKEN,
+  workspaceRoot: root,
+  drivers: () => ({}),
+  keepAliveMs: 20,
+  transcriber: {
+    pending: 0,
+    transcribe: async (file): Promise<TranscribeResult> => {
+      transcribed.push(file);
+      await new Promise((r) => setTimeout(r, 60));
+      return { status: "ok", text: "swim on Tuesday", language: "en", seconds: 42 };
+    },
+  },
+});
+let base = "";
+beforeAll(async () => {
+  await new Promise<void>((r) => server.listen(0, r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+const upload = (folder: string, name: string, body: Buffer | string, token = TOKEN) =>
+  fetch(
+    `${base}/media/upload?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body,
+    },
+  );
+
+const transcribe = (name: string) =>
+  fetch(`${base}/media/transcribe`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ folder: `members/${MEMBER}`, name }),
+  });
+
+describe("box agent media (ADR-0014 as built)", () => {
+  it("stores an upload in the member's inbox, 0600", async () => {
+    const res = await upload(`members/${MEMBER}`, `${MSG}.jpg`, JPEG);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ path: `inbox/${MSG}.jpg`, bytes: JPEG.length });
+    const file = join(root, "members", MEMBER, "inbox", `${MSG}.jpg`);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it("puts group media in the group's own folder", async () => {
+    expect((await upload(`groups/${GROUP}`, `${MSG}.pdf`, "%PDF-1.7\n…")).status).toBe(200);
+    expect(existsSync(join(root, "groups", GROUP, "inbox", `${MSG}.pdf`))).toBe(true);
+  });
+
+  it("answers only the box manager", async () => {
+    expect((await upload(`members/${MEMBER}`, `${MSG}.jpg`, JPEG, "x".repeat(30))).status).toBe(
+      401,
+    );
+  });
+
+  it("never lets a name or folder escape the inbox", async () => {
+    const bad: Array<[string, string]> = [
+      [`members/${MEMBER}`, "../../../evil.jpg"],
+      [`members/${MEMBER}`, `${MSG}.sh`],
+      [`members/${MEMBER}`, `${MSG}.jpg/../../x.jpg`],
+      [`members/../accounts`, `${MSG}.jpg`],
+      [`accounts/${MEMBER}`, `${MSG}.jpg`],
+      [`members/${MEMBER}/inbox`, `${MSG}.jpg`],
+      ["members/not-a-uuid", `${MSG}.jpg`],
+    ];
+    for (const [folder, name] of bad) expect((await upload(folder, name, JPEG)).status).toBe(400);
+    expect(existsSync(join(root, "accounts"))).toBe(false);
+  });
+
+  it("refuses symlinked inboxes", async () => {
+    const other = "01a12c9a-3c49-7125-be96-9a19350e0009";
+    mkdirSync(join(root, "members", other), { recursive: true });
+    symlinkSync(tmpdir(), join(root, "members", other, "inbox"));
+    expect((await upload(`members/${other}`, `${MSG}.jpg`, JPEG)).status).toBe(400);
+  });
+
+  it("caps sizes per type and checks the content matches", async () => {
+    const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0xff);
+    expect((await upload(`members/${MEMBER}`, `${MSG}-1.jpg`, big)).status).toBe(413);
+    expect((await upload(`members/${MEMBER}`, `${MSG}-2.jpg`, "%PDF-1.7")).status).toBe(415);
+    expect((await upload(`members/${MEMBER}`, `${MSG}-3.png`, "")).status).toBe(400);
+    // Nothing half-written is left behind.
+    const inbox = readdirSync(join(root, "members", MEMBER, "inbox"));
+    expect(inbox).toEqual([`${MSG}.jpg`]);
+  });
+
+  it("transcribes a stored voice note, streaming keep-alives until the result", async () => {
+    expect((await upload(`members/${MEMBER}`, `${MSG}.ogg`, "OggS…")).status).toBe(200);
+    const res = await transcribe(`${MSG}.ogg`);
+    const lines = (await res.text())
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as { type: string });
+    expect(lines[0]).toEqual({ type: "queued", ahead: 0 });
+    expect(lines.some((l) => l.type === "working")).toBe(true);
+    expect(lines.at(-1)).toEqual({
+      type: "result",
+      status: "ok",
+      text: "swim on Tuesday",
+      language: "en",
+      seconds: 42,
+    });
+    expect(transcribed).toEqual([join(root, "members", MEMBER, "inbox", `${MSG}.ogg`)]);
+  });
+
+  it("transcribes only audio that is there", async () => {
+    expect((await transcribe(`${MSG}.jpg`)).status).toBe(400);
+    expect((await transcribe(`${MSG}-4.ogg`)).status).toBe(404);
+  });
+});

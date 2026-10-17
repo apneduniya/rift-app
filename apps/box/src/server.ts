@@ -1,9 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
-import { mkdir, readdir } from "node:fs/promises";
+import { access, mkdir, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver } from "@rift/agent-driver";
 import { z } from "zod";
+import { inboxFile, MediaError, saveUpload } from "./media.js";
+import type { TranscribeResult, Transcriber } from "./transcriber.js";
 
 /**
  * The box agent (ADR-0016 §2): a tiny HTTP server inside a household's box that drives the
@@ -28,6 +30,10 @@ export interface BoxAgentOptions {
    * sign-in folders of every account. Defaults to `<workspaceRoot>/accounts`.
    */
   signInRoot?: string;
+  /** Voice notes to text (ADR-0014). Absent: every transcription answers `unavailable`. */
+  transcriber?: Pick<Transcriber, "transcribe" | "pending">;
+  /** How often a long transcription stream sends a keep-alive line (default 15 s). */
+  keepAliveMs?: number;
 }
 
 /** Turns and sign-ins without an account (an older control plane) use this one. */
@@ -54,6 +60,7 @@ const TurnBody = z.strictObject({
   model: z.string().min(1).optional(),
 });
 const MAX_BODY = 512 * 1024;
+const MediaBody = z.strictObject({ folder: z.string().min(1).max(200), name: z.string().max(80) });
 /** Top-level folders that hold one folder per member or group (ADR-0016 §1a). */
 const SCOPED_FOLDERS = ["members", "groups"] as const;
 
@@ -95,9 +102,10 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
   };
 
   return createServer((req, res) => {
-    route(req, res).catch(() => {
-      if (!res.headersSent) json(res, 500, { error: "internal" });
-      else res.end();
+    route(req, res).catch((error: unknown) => {
+      if (res.headersSent) return void res.end();
+      if (error instanceof MediaError) json(res, error.status, { error: error.message });
+      else json(res, 500, { error: "internal" });
     });
   });
 
@@ -119,6 +127,12 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         : json(res, 404, { error: "unknown provider" });
     }
     if (method !== "POST") return json(res, 404, { error: "not found" });
+    if (url.pathname === "/media/upload") {
+      // Raw body: the file. Only the gateway calls this, for a known user's message (ADR-0014).
+      const file = inboxFile(root, url.searchParams.get("folder"), url.searchParams.get("name"));
+      const bytes = await saveUpload(req, root, file);
+      return json(res, 200, { path: file.path, bytes });
+    }
     const body = (await readJson(req)) as Record<string, unknown>;
 
     if (url.pathname === "/auth/start") {
@@ -148,6 +162,34 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       if (!c.success || !d) return json(res, 400, { error: "bad request" });
       await d.cancel(c.data.turnId);
       return json(res, 200, { ok: true });
+    }
+    if (url.pathname === "/media/transcribe") {
+      const m = MediaBody.safeParse(body);
+      if (!m.success) return json(res, 400, { error: "bad request" });
+      const file = inboxFile(root, m.data.folder, m.data.name);
+      if (file.class !== "audio") return json(res, 400, { error: "not audio" });
+      const present = await access(file.absolute).then(
+        () => true,
+        () => false,
+      );
+      if (!present) return json(res, 404, { error: "no such file" });
+      // NDJSON like /turn: a queue line, keep-alives while waiting, then exactly one result.
+      res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+      const t = opts.transcriber;
+      res.write(`${JSON.stringify({ type: "queued", ahead: t?.pending ?? 0 })}\n`);
+      const keepAlive = setInterval(
+        () => res.write(`${JSON.stringify({ type: "working" })}\n`),
+        opts.keepAliveMs ?? 15_000,
+      );
+      try {
+        const result: TranscribeResult = t
+          ? await t.transcribe(file.absolute)
+          : { status: "unavailable" };
+        res.write(`${JSON.stringify({ type: "result", ...result })}\n`);
+      } finally {
+        clearInterval(keepAlive);
+      }
+      return void res.end();
     }
     if (url.pathname === "/turn") {
       const t = TurnBody.safeParse(body);

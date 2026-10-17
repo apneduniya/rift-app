@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { ClaudeCliDriver } from "@rift/agent-driver/claude-cli";
 import { CodexDriver } from "@rift/agent-driver/codex";
 import { createBoxAgent, type DriverSet } from "./server.js";
+import { Transcriber } from "./transcriber.js";
 
 /**
  * In a household box (ADR-0016 §1a): WORKSPACE_ROOT=/home/user/workspace on Boat, or
@@ -49,7 +50,22 @@ function driversFor(account: string): DriverSet {
   return set;
 }
 
-const agent = createBoxAgent({ token, workspaceRoot, signInRoot, drivers: driversFor });
+// Voice notes (ADR-0014): whisper.cpp and ffmpeg from the box image; locally from
+// scripts/dev/whisper.sh. Without a model, transcription answers `unavailable`.
+const transcriber = new Transcriber({
+  whisperBin: process.env["WHISPER_BIN"] ?? "whisper-cli",
+  ffmpegBin: process.env["FFMPEG_BIN"] ?? "ffmpeg",
+  model: process.env["WHISPER_MODEL"] || undefined,
+  fallbackModel: process.env["WHISPER_FALLBACK_MODEL"] || undefined,
+  threads: Number(process.env["WHISPER_THREADS"] ?? 4),
+});
+const agent = createBoxAgent({
+  token,
+  workspaceRoot,
+  signInRoot,
+  drivers: driversFor,
+  transcriber,
+});
 agent.listen(port, host, () =>
   process.stdout.write(
     `box agent on ${host}:${port}, workspace ${workspaceRoot}${single ? " (one shared sign-in)" : ""}\n`,

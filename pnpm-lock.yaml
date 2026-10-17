@@ -32,6 +32,9 @@ importers:
       '@rift/agent-driver':
         specifier: workspace:*
         version: link:../../packages/agent-driver
+      '@rift/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       zod:
         specifier: ^4.6.6
         version: 4.6.6

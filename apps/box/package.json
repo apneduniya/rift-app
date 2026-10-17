@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@rift/agent-driver": "workspace:*",
+    "@rift/core": "workspace:*",
     "zod": "^4.6.6"
   },
   "devDependencies": {
