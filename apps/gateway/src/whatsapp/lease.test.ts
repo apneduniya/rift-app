@@ -60,6 +60,16 @@ describe("PgShardLease (single owner per number, ADR-0002 §2)", () => {
     expect(await other.tryAcquire()).toBe(true);
   });
 
+  it("keeps a held lease through heartbeats (the pg_locks check matches its own lock)", async () => {
+    const a = lease(46, 50);
+    const lost = vi.fn();
+    a.onLost(lost);
+    expect(await a.tryAcquire()).toBe(true);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(a.held).toBe(true);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
   it("does not report a clean release as lost", async () => {
     const a = lease(45);
     const lost = vi.fn();

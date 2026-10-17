@@ -98,7 +98,8 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     this.inner = undefined;
     if (inner instanceof BaileysAdapter && this.opts.lease.held) await inner.flushCreds();
     await inner?.stop();
-    if (this.opts.lease.held) await this.opts.lease.release();
+    // Also closes a standby's idle lock connection.
+    await this.opts.lease.release();
   }
 
   isConnected(): boolean {

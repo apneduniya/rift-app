@@ -104,7 +104,7 @@ Worth trying on a real phone, because the simulator only fakes them:
 Only one process may hold a number's socket at a time. That process holds a Postgres advisory lock for the shard (ADR-0002 §2, as built):
 
 - A gateway takes the lease only once the number is paired. If another gateway already holds it, the log says `shard 0 is held by another gateway or by wa:pair/wa:unpair; standing by`. That gateway waits, sends nothing, and takes over within about 5 seconds of the holder going away (stopped, crashed, or its database connection gone).
-- If the holder loses its lock connection, it logs `LEASE LOST`, stops writing auth state, closes the socket and exits with code 1. Let the supervisor (or `pnpm dev:up`) restart it; it will then stand by or take over.
+- If the holder loses its lock connection, it logs `LEASE LOST`, stops writing auth state, closes the socket and exits with code 1. A process supervisor should restart it; it will then stand by or take over. `pnpm dev:up` does not restart it: check `.dev/logs/gateway.log` and run `pnpm dev:down && pnpm dev:up`.
 - `wa:pair`, `wa:unpair` and `wa:resume` take the lease first. If a connected gateway holds it, they print `Shard 0 is in use…` and exit without touching anything: stop the gateway first. A gateway that is unpaired or halted does not hold the lease, so these commands run while it waits.
 
 ## Health
@@ -164,6 +164,7 @@ pnpm --filter @rift/gateway wa:unpair   # refuses while a connected gateway hold
 ## Known limits
 
 - Baileys warns that disabling history sync (which Rift does, ADR-0002 §3) can leave LID↔phone mappings unknown. An allowlisted contact whose message arrives with only a LID is then dropped (fail closed), and the log says `inbound dropped (unmapped_lid)`. Ask them to message again. The mapping is often learned after the first exchange.
+- The lease is a session-level advisory lock, so the gateway needs a direct (or session-mode pooled) Postgres connection; behind a transaction-mode pooler it would not hold.
 - The lease covers one number per process, and failover takes up to about 5 s once the holder's session is gone. A holder cut off by a silent network drop may take up to about 20 s to notice and exit. Keep stop-before-start deploys.
 - The daily send count is in memory, so a restart starts it again at zero.
 - Every key write calls the key provider. Locally that is cheap. With KMS, roughly every message sent or received (each Signal session update) costs a `GenerateDataKey` call.
