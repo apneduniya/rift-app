@@ -13,6 +13,7 @@ Start here. Each document has one job; the table says which to read for what.
 | [engineering/whatsapp-live.md](engineering/whatsapp-live.md) | Running the local stack on real WhatsApp: pairing, allowlist, personal-number risks | Draft |
 | [engineering/cost-model.md](engineering/cost-model.md) | What v1 costs per month at 30 and 100 users, and how to keep it lean | Estimate |
 | [engineering/public-dev-testing.md](engineering/public-dev-testing.md) | Letting a teammate test your local stack through a Cloudflare Tunnel | Current |
+| [engineering/box-manager.md](engineering/box-manager.md) | Household boxes: modes (local, shared, Boat), settings, Boat template, operating, spike checklist | Draft |
 | [open-questions.md](open-questions.md) | Decisions still needed, who owns them, what they block | Live |
 | [glossary.md](glossary.md) | Terms used across the docs | Live |
 | [research/competitors.md](research/competitors.md) | 19 products profiled, positioning, gaps | Current (2026-10-11) |
