@@ -20,11 +20,31 @@ import {
   microsoftAuthorizeUrl,
   microsoftVerified,
 } from "./microsoft";
-import { cookieName, expiredCookie } from "./names";
+import { cookieName, expiredCookie, RETURN_PAGES, returnPage } from "./names";
 import { clientIp, sameOrigin } from "./request";
 import { pkceChallenge, safeEqual, seal, unseal } from "./seal";
 
 const KEY = "test-only-cookie-key-0123456789abcdef";
+
+describe("return after sign-in (?next=)", () => {
+  it("accepts only allowlisted page names, never a URL or path", () => {
+    expect(returnPage("week")).toBe("week");
+    expect(RETURN_PAGES.week).toBe("/p/week");
+    for (const bad of [
+      "https://evil.example.com",
+      "//evil.example.com",
+      "/p/week",
+      "Week",
+      "toString",
+      "__proto__",
+      "",
+      ["week"],
+      null,
+      undefined,
+    ])
+      expect(returnPage(bad)).toBeNull();
+  });
+});
 
 describe("sealed cookie values", () => {
   it("round-trip, and reject tampering, other keys and expiry", () => {

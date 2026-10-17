@@ -49,7 +49,7 @@ export function SignInButtons({
       )}
       {email && (
         <a
-          href="/signin/email"
+          href={`/signin/email${query}`}
           className={google || microsoft ? buttonClass.quiet + " w-full" : buttonClass.primary}
         >
           <Mail aria-hidden className="size-4" />

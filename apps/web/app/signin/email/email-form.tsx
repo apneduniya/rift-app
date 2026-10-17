@@ -13,7 +13,9 @@ import {
 } from "../../_components/ui";
 import { type EmailState, emailStep } from "./actions";
 
-export function EmailForm() {
+/** `next`: an allowlisted page to return to after sign-in, re-checked by the action. */
+export function EmailForm({ next = null }: { next?: string | null }) {
+  const returnTo = next ? <input type="hidden" name="next" value={next} /> : null;
   const [state, action, pending] = useActionState<EmailState, FormData>(emailStep, {
     phase: "email",
     error: null,
@@ -22,6 +24,7 @@ export function EmailForm() {
   if (state.phase === "code") {
     return (
       <form action={action} className="flex flex-1 flex-col" key="code">
+        {returnTo}
         <Title>Check your email</Title>
         <Lead>
           We sent a 6-digit code to <span className="font-medium text-ink">{state.email}</span>. It
@@ -75,6 +78,7 @@ export function EmailForm() {
 
   return (
     <form action={action} className="flex flex-1 flex-col" key="email">
+      {returnTo}
       <Title>Use your email</Title>
       <Lead>We&rsquo;ll email you a 6-digit code. No password needed.</Lead>
       <label htmlFor="name" className={`${labelClass} mt-8`}>
@@ -111,7 +115,10 @@ export function EmailForm() {
         <button name="intent" value="send" className={buttonClass.primary} disabled={pending}>
           {pending ? "Sending…" : "Send me a code"}
         </button>
-        <Link href="/signin" className={`${buttonClass.quiet} mt-2 w-full`}>
+        <Link
+          href={next ? `/signin?next=${next}` : "/signin"}
+          className={`${buttonClass.quiet} mt-2 w-full`}
+        >
           <ArrowLeft aria-hidden className="size-4" />
           Back
         </Link>

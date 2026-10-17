@@ -6,6 +6,7 @@ import { config } from "@/lib/config";
 import { getPendingEmail, requestIp, setPendingEmail } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { sendSignInCode, startEmailSignIn, verifyEmailCode } from "@/lib/email-signin";
+import { returnPage } from "@/lib/names";
 import { allowAttempt, cleanName, normalizeEmail } from "@/lib/onboarding";
 import { finishSignIn } from "@/lib/signin";
 
@@ -63,11 +64,13 @@ export async function emailStep(prev: EmailState, formData: FormData): Promise<E
       error: "That code didn't work. Check it, or send a new one.",
     };
   }
-  // The code proves the address, so it is a verified identity like Google's or Microsoft's.
-  const next = await finishSignIn(
+  // The code proves the address, so it is a verified identity like Google's or Microsoft's. The
+  // page to return to is an allowlisted name, checked again here (a form field is user input).
+  const to = await finishSignIn(
     { provider: "email", subject: email, email, emailVerified: true },
     name,
+    returnPage(formData.get("next")),
   );
-  if (!next) return { phase: "email", error: "This account was deleted." };
-  redirect(next);
+  if (!to) return { phase: "email", error: "This account was deleted." };
+  redirect(to);
 }
