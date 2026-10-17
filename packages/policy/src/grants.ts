@@ -233,8 +233,10 @@ export interface CoveredAction {
 
 /**
  * "Covered by approval X" (ADR-0010 as built 2026-10-18). Some yeses, by design, also authorise
- * exactly one later follow-up the person was told about on the card: a handover's yes covers
- * removing that one event from the asker's own calendar once the other person accepts. Code that
+ * exactly one later follow-up the person was told about on the card or ask: a handover's yes covers
+ * removing that one event from the asker's own calendar once the other person accepts, and the
+ * owner's "Give it" to someone's "I'll take it" (recorded as their approval) covers removing that
+ * one event from the owner's own calendar. Code that
  * has checked the binding (this approval, this event, this account) derives a once grant for the
  * follow-up's exact action hash, so `decide` treats it like any card's yes (`approvedOnce`): no
  * other action, account or capability matches, it works once, and the hard lines still apply.
