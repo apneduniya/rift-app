@@ -264,7 +264,7 @@ export class Gateway {
         return;
       }
     }
-    if (!event.groupId && summaryShortcut(event.text)) {
+    if (!event.groupId && event.media.length === 0 && summaryShortcut(event.text)) {
       const reply = await answerSummaryShortcut(
         this.opts.db,
         recorded.userId,
@@ -272,7 +272,10 @@ export class Gateway {
         this.portalUrl("/settings"),
       );
       if (reply) {
-        await unplan();
+        // Answered here: no later turn picks the message up and answers it again with a model.
+        await withSystem(db, (tx) =>
+          setMessageMedia(tx, { messageId: recorded.messageId, media: [], answered: true }),
+        );
         this.acknowledge(event, false);
         await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:summary`);
         return;

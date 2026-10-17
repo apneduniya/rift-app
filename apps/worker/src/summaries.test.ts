@@ -10,7 +10,7 @@ import {
 import { seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
-import { localHhMm } from "./routines.js";
+import { gate, localHhMm } from "./routines.js";
 import { syncDailySummary } from "./summaries.js";
 
 const adminUrl = inject("adminUrl");
@@ -84,6 +84,17 @@ describe("daily summary routine", () => {
     // Still one routine.
     const all = await withUser(db, arjun, (tx) => tx.select().from(schema.routines));
     expect(all).toHaveLength(1);
+  });
+
+  it("stays silent on a quiet day or when blocked, unlike other routines", () => {
+    const summary = { quietIfEmpty: true, maxLines: 12, managed: true };
+    const brief = { quietIfEmpty: false, maxLines: 14, managed: false };
+    const blocked = { outcome: "blocked", result: null, reason: "Calendar isn't connected." };
+    const empty = { outcome: "nothing_to_report", result: null, reason: null };
+    expect(gate(blocked, summary)).toEqual({ text: null, decision: "suppressed_blocked" });
+    expect(gate(empty, summary)).toEqual({ text: null, decision: "suppressed_empty" });
+    expect(gate(blocked, brief)).toEqual({ text: "Calendar isn't connected.", decision: "sent" });
+    expect(gate(empty, brief).text).toMatch(/Nothing on today/);
   });
 
   it("reads local wall-clock time for quiet hours", () => {

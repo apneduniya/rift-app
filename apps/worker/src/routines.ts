@@ -48,6 +48,33 @@ interface PreparedRun {
   turn: OpenedTurn;
   quietIfEmpty: boolean;
   maxLines: number;
+  /** A settings-managed routine (the daily summary): never sends "couldn't do it". */
+  managed?: boolean;
+}
+
+/**
+ * What a finished run sends, if anything (§3.8). A managed routine that reports `blocked` (say, a
+ * child with no calendar connected) stays silent rather than say so every evening.
+ */
+export function gate(
+  run: { outcome: string; result: unknown; reason: string | null },
+  p: Pick<PreparedRun, "quietIfEmpty" | "maxLines" | "managed">,
+): { text: string | null; decision: string } {
+  if (run.outcome === "result") {
+    const doc = ResultDocSchema.safeParse(run.result);
+    return doc.success
+      ? { text: renderWhatsAppDoc(doc.data, p.maxLines).text, decision: "sent" }
+      : { text: null, decision: "suppressed_invalid" };
+  }
+  if (run.outcome === "nothing_to_report")
+    return p.quietIfEmpty
+      ? { text: null, decision: "suppressed_empty" }
+      : { text: "Nothing on today. Enjoy the quiet.", decision: "sent" };
+  if (run.outcome === "blocked")
+    return p.managed
+      ? { text: null, decision: "suppressed_blocked" }
+      : { text: run.reason ?? "I couldn't do this routine today.", decision: "sent" };
+  return { text: null, decision: "sent" };
 }
 
 async function routineRunImpl(
@@ -166,6 +193,7 @@ async function prepare(
     return {
       runId,
       quietIfEmpty: t.quietIfEmpty || less,
+      managed: t.managed === true,
       maxLines: less ? Math.min(6, t.output.whatsappMaxLines) : t.output.whatsappMaxLines,
       turn: {
         turnId,
@@ -193,8 +221,6 @@ async function deliver(
     const RR = schema.routineRuns;
     const [run] = await tx.select().from(RR).where(eq(RR.id, p.runId));
     if (!run) return;
-    let text: string | null = null;
-    let decision = "sent";
     if (!run.outcome) {
       await tx
         .update(RR)
@@ -202,16 +228,7 @@ async function deliver(
         .where(eq(RR.id, run.id));
       return;
     }
-    if (run.outcome === "result") {
-      const doc = ResultDocSchema.safeParse(run.result);
-      if (doc.success) text = renderWhatsAppDoc(doc.data, p.maxLines).text;
-      else decision = "suppressed_invalid";
-    } else if (run.outcome === "nothing_to_report") {
-      if (p.quietIfEmpty) decision = "suppressed_empty";
-      else text = "Nothing on today. Enjoy the quiet.";
-    } else if (run.outcome === "blocked") {
-      text = run.reason ?? "I couldn't do this routine today.";
-    }
+    const { text, decision } = gate({ ...run, outcome: run.outcome }, p);
     if (text) {
       const id = uuidv7();
       await tx

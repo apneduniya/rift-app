@@ -84,8 +84,7 @@ start() { local name=$1; shift; (env "$@" > ".dev/logs/$name.log" 2>&1 & echo $!
 if [ "${WA_DRIVER:-sim}" = sim ]; then
   start wa-sim WA_SIM_PORT=4800 pnpm --filter @rift/wa-sim start
 fi
-# Without Composio, actions on the portal's fake-connected accounts "succeed" without sending.
-start toolhost PORT=4700 TOOLHOST_DEV_FAKE_APPS="$([ -n "${COMPOSIO_API_KEY:-}" ] && echo 0 || echo 1)" node apps/toolhost/dist/main.js
+start toolhost PORT=4700 node apps/toolhost/dist/main.js
 start box      BOX_ACCOUNTS=single PORT=4900 node apps/box/dist/main.js
 start worker   node apps/worker/dist/main.js
 sleep 3

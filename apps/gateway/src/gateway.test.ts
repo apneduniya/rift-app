@@ -641,3 +641,20 @@ describe("an expired invite (Flow E6)", () => {
     );
   });
 });
+
+describe("summary replies", () => {
+  it("answers 'stop summaries' itself: no turn now, and no later turn picks it up", async () => {
+    await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const turns = enqueued.length;
+    await gateway.onInbound(event(PRIYA, "sum-stop-1", "Stop summaries"));
+    expect(enqueued).toHaveLength(turns);
+    expect(adapter.sent.at(-1)?.message.text).toMatch(/no more daily summaries/);
+    const [row] = await withUser(db, priya, (tx) =>
+      tx
+        .select({ addressed: schema.messages.addressedToRift, turnId: schema.messages.turnId })
+        .from(schema.messages)
+        .where(eq(schema.messages.channelMessageId, "sum-stop-1")),
+    );
+    expect(row).toEqual({ addressed: false, turnId: null });
+  });
+});

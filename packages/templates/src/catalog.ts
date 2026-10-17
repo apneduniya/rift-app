@@ -124,6 +124,7 @@ const dailySummary: Template = {
 3. Use reminder_list and memory_search for what's due tomorrow and who usually handles it.
 Sections: "needs_you" (things to do or answer, with the deadline), "tomorrow" (events in time order, with who it's for), "today" (only things that changed today or that Otie did for them). Leave out anything that doesn't concern this person.
 If nothing needs them and tomorrow has nothing worth a heads-up, report "nothing_to_report": no message is better than an empty one.
+A missing mail or calendar connection is not a reason to report "blocked": use what is connected (reminders, memory), and report "nothing_to_report" if that leaves nothing.
 ${REPORT}`,
 };
 

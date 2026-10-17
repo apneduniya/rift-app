@@ -157,8 +157,18 @@ export async function callTool(
     );
   }
   const result = await tool.run(ctx, args);
-  if (result.ok && tool.record && opts.record !== false)
-    await recordAuto(ctx, { tool, name, args, hash, capability: descriptor.capability, result });
+  if (result.ok && tool.record && opts.record !== false) {
+    // The action already happened: a failed record must not turn it into an error the model
+    // would retry (a second event). Home then just doesn't list it.
+    await recordAuto(ctx, {
+      tool,
+      name,
+      args,
+      hash,
+      capability: descriptor.capability,
+      result,
+    }).catch(() => undefined);
+  }
   return result;
 }
 
