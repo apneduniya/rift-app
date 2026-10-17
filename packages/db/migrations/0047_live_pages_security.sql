@@ -614,13 +614,17 @@ CREATE FUNCTION app_private.week_answer_handover(
   $$;
 --> statement-breakpoint
 
--- Worker: accepted handovers whose calendar move hasn't run, claimed for 10 minutes.
+-- Worker: accepted handovers whose calendar move hasn't run, claimed for 10 minutes. A move that
+-- started and never finished (`moving` past its claim) becomes `failed`: it is never run twice,
+-- so a retry can't put a second event on anyone's calendar.
 CREATE FUNCTION app_private.week_due_handover_syncs(p_limit integer)
   RETURNS TABLE (id uuid)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
   AS $$
   #variable_conflict use_column
   BEGIN
+    UPDATE app.week_handovers h SET sync = 'failed', sync_claimed_at = NULL
+    WHERE h.sync = 'moving' AND h.sync_claimed_at < now() - interval '10 minutes';
     RETURN QUERY
       WITH due AS (
         SELECT h.id FROM app.week_handovers h
@@ -631,6 +635,19 @@ CREATE FUNCTION app_private.week_due_handover_syncs(p_limit integer)
       UPDATE app.week_handovers h SET sync_claimed_at = now()
       FROM due WHERE h.id = due.id
       RETURNING h.id;
+  END
+  $$;
+--> statement-breakpoint
+
+-- Toolhost: start a handover's calendar move, once. True only for the caller that turns
+-- `pending` into `moving`; every later try (a retry, a second job) gets false and does nothing.
+CREATE FUNCTION app_private.week_begin_handover_sync(p_handover uuid) RETURNS boolean
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    UPDATE app.week_handovers SET sync = 'moving', sync_claimed_at = now()
+    WHERE id = p_handover AND status = 'accepted' AND sync = 'pending';
+    RETURN FOUND;
   END
   $$;
 --> statement-breakpoint
@@ -663,7 +680,8 @@ CREATE FUNCTION app_private.week_handover_sync_info(p_handover uuid)
       JOIN app.household_members tm ON tm.id = h.to_member_id
       JOIN app.users nu ON nu.id = tm.user_id
       JOIN app.users ou ON ou.id = i.source_user_id
-      WHERE h.id = p_handover AND h.status = 'accepted' AND tm.user_id IS NOT NULL;
+      WHERE h.id = p_handover AND h.status = 'accepted' AND h.sync = 'moving'
+        AND tm.user_id IS NOT NULL;
   END
   $$;
 --> statement-breakpoint
@@ -681,7 +699,7 @@ CREATE FUNCTION app_private.week_handover_synced(
     v_new_user uuid;
   BEGIN
     SELECT * INTO v_h FROM app.week_handovers WHERE id = p_handover FOR UPDATE;
-    IF NOT FOUND OR v_h.sync <> 'pending' THEN
+    IF NOT FOUND OR v_h.sync <> 'moving' THEN
       RETURN;
     END IF;
     UPDATE app.week_handovers
@@ -772,6 +790,7 @@ REVOKE ALL ON FUNCTION
   app_private.week_open_handover(uuid),
   app_private.week_answer_handover(uuid, uuid, boolean, uuid, jsonb),
   app_private.week_due_handover_syncs(integer),
+  app_private.week_begin_handover_sync(uuid),
   app_private.week_handover_sync_info(uuid),
   app_private.week_handover_synced(uuid, boolean, text, text, text),
   app_private.week_note_otie_event(text, text, text, text, text)
@@ -795,6 +814,7 @@ GRANT EXECUTE ON FUNCTION
   app_private.week_open_handover(uuid),
   app_private.week_answer_handover(uuid, uuid, boolean, uuid, jsonb),
   app_private.week_due_handover_syncs(integer),
+  app_private.week_begin_handover_sync(uuid),
   app_private.week_handover_sync_info(uuid),
   app_private.week_handover_synced(uuid, boolean, text, text, text),
   app_private.week_note_otie_event(text, text, text, text, text)

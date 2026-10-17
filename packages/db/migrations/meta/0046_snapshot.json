@@ -1,5 +1,5 @@
 {
-  "id": "ff522e44-ad38-4970-b45b-5bc93d35f9ae",
+  "id": "19828e0c-b8a7-4d9e-8c2f-d0dac3f50216",
   "prevId": "abb94c8e-0bc1-4eba-9997-8a016a70407d",
   "version": "7",
   "dialect": "postgresql",
@@ -7973,6 +7973,7 @@
       "values": [
         "none",
         "pending",
+        "moving",
         "done",
         "failed"
       ]

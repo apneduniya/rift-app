@@ -58,7 +58,8 @@ async function weekSweepImpl(_scheduledAt: Date): Promise<void> {
     try {
       await DBOS.runStep(() => runJob(job), {
         name: `${job.job}:${"householdId" in job ? job.householdId : job.handoverId}`,
-        retriesAllowed: true,
+        // A refresh can simply run again; a calendar move must never run twice.
+        retriesAllowed: job.job === "week_refresh",
         maxAttempts: 2,
       });
     } catch {

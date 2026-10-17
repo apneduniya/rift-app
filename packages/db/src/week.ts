@@ -284,6 +284,14 @@ export async function dueHandoverSyncs(tx: Tx, limit: number): Promise<string[]>
   return r.rows.map((row) => row["id"] as string);
 }
 
+/** Toolhost: start a handover's calendar move; false if it already started (never run twice). */
+export async function beginHandoverSync(tx: Tx, handoverId: string): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.week_begin_handover_sync(${handoverId}::uuid) as ok`,
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
 export interface HandoverSyncInfo {
   itemId: string;
   sourceUserId: string;

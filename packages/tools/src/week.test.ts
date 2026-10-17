@@ -327,6 +327,20 @@ describe("Family Week refresh and tools", () => {
       due ?? "",
     );
     expect(outcome).toBe("moved");
+    // A retry (or a second job) never adds it twice.
+    const again = await syncHandover(
+      {
+        db,
+        apps,
+        run: (claims, tool, args) =>
+          callTool(tools, tool, args, {
+            ...ctx(claims.userId, claims.conversationId, apps),
+            claims,
+          }),
+      },
+      due ?? "",
+    );
+    expect(again).toBe("already_started");
     expect(apps.calls.map((c) => `${c.action} ${c.account}`)).toEqual([
       `GOOGLECALENDAR_CREATE_EVENT ${ARJUN_HOME}`,
       `GOOGLECALENDAR_EVENTS_GET ${MAYA_CAL}`,

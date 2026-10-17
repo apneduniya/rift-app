@@ -1,5 +1,5 @@
 CREATE TYPE "app"."week_handover_status" AS ENUM('asked', 'accepted', 'declined', 'expired');--> statement-breakpoint
-CREATE TYPE "app"."week_handover_sync" AS ENUM('none', 'pending', 'done', 'failed');--> statement-breakpoint
+CREATE TYPE "app"."week_handover_sync" AS ENUM('none', 'pending', 'moving', 'done', 'failed');--> statement-breakpoint
 CREATE TYPE "app"."live_page_kind" AS ENUM('week');--> statement-breakpoint
 CREATE TABLE "app"."live_pages" (
 	"household_id" uuid NOT NULL,

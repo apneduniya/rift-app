@@ -1,5 +1,11 @@
 import { toLocalIso } from "@rift/core";
-import { type Database, handoverSynced, handoverSyncInfo, withSystem } from "@rift/db";
+import {
+  beginHandoverSync,
+  type Database,
+  handoverSynced,
+  handoverSyncInfo,
+  withSystem,
+} from "@rift/db";
 import type { AppAccount, AppsClient, ToolResult } from "../context.js";
 import { dataOf } from "../tools/apps/shared.js";
 import { CALENDAR_TOOLKITS } from "../tools/apps/shared.js";
@@ -13,7 +19,7 @@ import type { TurnClaims } from "../turn-token.js";
  */
 export type RunTool = (claims: TurnClaims, tool: string, args: unknown) => Promise<ToolResult>;
 
-export type SyncOutcome = "moved" | "no_calendar" | "failed";
+export type SyncOutcome = "moved" | "no_calendar" | "failed" | "already_started";
 
 const claimsFor = (userId: string, conversationId: string, turnId: string): TurnClaims => ({
   userId,
@@ -39,6 +45,8 @@ export async function syncHandover(
   const done = (ok: boolean, moved?: { toolkit: string; account: string; externalId: string }) =>
     withSystem(db, (tx) => handoverSynced(tx, { handoverId, ok, ...(moved ? { moved } : {}) }));
 
+  // At most once: a retry or a second job finds it started and does nothing.
+  if (!(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId)))) return "already_started";
   const info = await withSystem(db, (tx) => handoverSyncInfo(tx, handoverId));
   if (!info?.newConversationId || !info.title) {
     await done(false);

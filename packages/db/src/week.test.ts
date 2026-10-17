@@ -9,6 +9,7 @@ import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 import {
   answerWeekHandover,
   askWeekHandover,
+  beginHandoverSync,
   dueHandoverSyncs,
   dueWeekRefreshes,
   handoverSynced,
@@ -305,6 +306,8 @@ describe("Family Week (ADR-0022)", () => {
     const due = await withSystem(db, (tx) => dueHandoverSyncs(tx, 10));
     expect(due).toContain(handoverId);
     expect(await withSystem(db, (tx) => dueHandoverSyncs(tx, 10))).not.toContain(handoverId);
+    expect(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId))).toBe(true);
+    expect(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId))).toBe(false);
     const info = await withSystem(db, (tx) => handoverSyncInfo(tx, handoverId));
     expect(info).toMatchObject({ newUserId: f.arjun, sourceUserId: f.maya, externalId: "m1" });
     const arjunHome = `arjun.home.${uuidv7().slice(-6)}@example.com`;

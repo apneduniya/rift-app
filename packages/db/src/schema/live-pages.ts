@@ -178,7 +178,17 @@ export const handoverStatus = app.enum("week_handover_status", [
   "declined",
   "expired",
 ]);
-export const handoverSync = app.enum("week_handover_sync", ["none", "pending", "done", "failed"]);
+/**
+ * The calendar move of an accepted handover: `pending` until a job takes it, `moving` while one
+ * runs (taken at most once: a move that dies there becomes `failed`, never a second event).
+ */
+export const handoverSync = app.enum("week_handover_sync", [
+  "none",
+  "pending",
+  "moving",
+  "done",
+  "failed",
+]);
 
 /**
  * "Ask someone to take a slot" (MVP scope Part 6 D): the request goes to the other member's own

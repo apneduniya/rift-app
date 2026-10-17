@@ -96,6 +96,7 @@ export { createPage, dueRoutines, viewPage } from "./routines-dal.js";
 export {
   answerWeekHandover,
   askWeekHandover,
+  beginHandoverSync,
   dueHandoverSyncs,
   dueWeekRefreshes,
   type HandoverAsk,
