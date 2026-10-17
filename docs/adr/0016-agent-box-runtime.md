@@ -317,10 +317,14 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 **Routing a turn.** `box_for_turn(provider)`: the member's own connected plan first, else one shared with a household they belong to (ADR-0005). Own plan → the member's household box; shared plan → the box of the household it is shared with. The box agent gets `account` (whose sign-in) and `cwd` (`members/<user_id>` or `groups/<group_id>`), and denies the turn's file tools on `accounts/` and every other member's and group's folder (`TurnRequest.denyPaths` in the driver).
 
+**Codex gap.** Path deny rules exist only in the Claude driver. Codex runs with a read-only sandbox that can still read the whole filesystem, so a Codex turn could read another member's folder or a sign-in folder. Its only mitigation today is that its shell tool is off. Fix before a household with more than one member uses Codex: a per-turn Codex sandbox or separate Unix users (below).
+
+**CLI sessions.** A session is keyed by conversation scope, box and sign-in (`me|<box id>|<account>`), because it lives in that sign-in's config folder. A member who moves from the household plan to their own, or a box rebuilt after losing its disk, starts a fresh session instead of resuming one that isn't there.
+
 **Lifecycle.**
 - Sign-in (`/onboarding/ai`, `/reconnect`) creates the household box on demand and starts it.
 - A turn starts a stopped box (cold start: local ≈ 0.15–0.5 s measured; Boat "a few seconds", unmeasured) inside the dispatched step, so a lost box is still never called twice.
-- The worker's `box-sweep` (every minute) stops boxes unused for 10 minutes (`IDLE_STOP_MS`) and wakes signed-in boxes stopped for 12 days, because Boat deletes a stopped sandbox's disk after 14 days ([pricing](https://docs.boat.dev/pricing.md); this replaces the "≈ 30 days" in the research).
+- The worker's `box-sweep` (every minute) stops boxes unused for 10 minutes (`IDLE_STOP_MS`) and wakes signed-in boxes stopped for 12 days (at most 2 per sweep, to keep Boat's start budget for turns), because Boat deletes a stopped sandbox's disk after 14 days ([pricing](https://docs.boat.dev/pricing.md); this replaces the "≈ 30 days" in the research).
 - Nothing destroys a box automatically; `BoxManager.destroy` refuses a box with a plan sign-in unless forced (runbook only).
 - Boat's own auto-stop TTL (30 min) is a safety net, pushed back with `PATCH ttlSeconds` on every use, since HTTP traffic doesn't extend it.
 
@@ -333,7 +337,7 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 - the exact egress host list;
 - real wake times.
 
-**Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled), and members are separated by sign-in folders plus per-turn file-tool deny rules. Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
+**Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled). Members are separated by sign-in folders and, for Claude, per-turn file-tool deny rules (see the Codex gap above). Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
 - Per-member Unix users would need the agent to switch users (root or a sudo rule per CLI binary).
 - A shared plan would also need the owner's sign-in readable by another member's user, or a broker.
 - The later step is one Unix user per *account* (sign-in owner), with member folders group-shared.
