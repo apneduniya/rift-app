@@ -9,16 +9,18 @@ const Env = z.object({
   DATABASE_URL: z.string().min(1),
   /** HMAC key for invites and WhatsApp link codes (same key as the gateway). */
   CODE_HASH_KEY: z.string().min(32),
-  /** HMAC key for the portal's short-lived signed cookies (step-1 name, pending email, OAuth state). */
+  /** HMAC key for the portal's short-lived signed cookies (OAuth state, a pending invite). */
   WEB_COOKIE_KEY: z.string().min(32),
-  /** The portal's own origin, e.g. https://app.rift.example.com (OAuth redirect URI base). */
+  /** The portal's own origin, e.g. https://app.heyotie.com (OAuth redirect URI base). */
   PUBLIC_URL: z.string().url().default("http://localhost:3000"),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   RIFT_DEV_FAKE_GOOGLE: z.string().optional(),
+  /** Microsoft identity platform app (OpenID Connect sign-in), `common` endpoint. */
+  MICROSOFT_CLIENT_ID: z.string().optional(),
+  MICROSOFT_CLIENT_SECRET: z.string().optional(),
+  RIFT_DEV_FAKE_MICROSOFT: z.string().optional(),
   RIFT_DEV_FAKE_PLAN: z.string().optional(),
-  /** Development: email sign-in codes are logged and shown on screen instead of emailed. */
-  RIFT_DEV_EMAIL_CODES: z.string().optional(),
   /** Composio (ADR-0019), server-side only. Auth configs: COMPOSIO_AUTH_CONFIG_<TOOLKIT>. */
   COMPOSIO_API_KEY: z.string().optional(),
   /** Development: connecting an app records it at once, without Composio. */
@@ -29,12 +31,12 @@ const Env = z.object({
   RIFT_WA_SIM_URL: z.string().url().optional(),
   /** Email (Resend, decided 2026-10-12). Without a key: dev outbox outside production. */
   RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().min(3).default("Rift <hello@rift.example.com>"),
+  EMAIL_FROM: z.string().min(3).default("Otie <hello@otie.example.com>"),
   /** Signing secret of the Resend webhook (bounces and complaints), `whsec_…`. */
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   /** Signs "Stop reminders" links; the same key as the worker's (≥ 32 chars). */
   EMAIL_LINK_KEY: z.string().min(32).optional(),
-  /** Signs one-tap "connect an app" links Rift sends in chat; same value as the toolhost's. */
+  /** Signs one-tap "connect an app" links Otie sends in chat; same value as the toolhost's. */
   CONNECT_LINK_KEY: z.string().min(32).optional(),
   /** Development: also write outgoing email to this directory. */
   EMAIL_DEV_OUTBOX_DIR: z.string().optional(),
@@ -54,8 +56,9 @@ export interface Config {
   secureCookies: boolean;
   google: { clientId: string; clientSecret: string } | null;
   fakeGoogle: boolean;
+  microsoft: { clientId: string; clientSecret: string } | null;
+  fakeMicrosoft: boolean;
   fakePlan: boolean;
-  devEmailCodes: boolean;
   composio: { apiKey: string; authConfigs: Record<string, string>; allowManaged: boolean } | null;
   fakeApps: boolean;
   whatsappNumber: string;
@@ -78,11 +81,16 @@ export function googleSignIn(c: Pick<Config, "google" | "fakeGoogle">): boolean 
   return Boolean(c.google) || c.fakeGoogle;
 }
 
+/** "Continue with Microsoft" likewise: a real Microsoft app registration or the dev fake. */
+export function microsoftSignIn(c: Pick<Config, "microsoft" | "fakeMicrosoft">): boolean {
+  return Boolean(c.microsoft) || c.fakeMicrosoft;
+}
+
 export function parseConfig(source: Record<string, string | undefined>): Config {
   const env = Env.parse(source);
   // `next start` sets NODE_ENV=production locally too, so deployed production is RIFT_ENV.
-  // Development shortcuts (fake Google, on-screen email codes) are refused there whatever the
-  // flags say: either would let anyone sign in as anyone.
+  // Development shortcuts (fake Google or Microsoft) are refused there whatever the flags say:
+  // either would let anyone sign in as anyone.
   const deployed = env.RIFT_ENV === "production";
   const production = env.NODE_ENV === "production" || deployed;
   const google =
@@ -91,6 +99,12 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
       : null;
   // Fake Google only when asked for, or in development without a Google client.
   const fakeGoogle = !deployed && (env.RIFT_DEV_FAKE_GOOGLE === "1" || (!google && !production));
+  const microsoft =
+    env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET
+      ? { clientId: env.MICROSOFT_CLIENT_ID, clientSecret: env.MICROSOFT_CLIENT_SECRET }
+      : null;
+  const fakeMicrosoft =
+    !deployed && (env.RIFT_DEV_FAKE_MICROSOFT === "1" || (!microsoft && !production));
   const digits = env.RIFT_WHATSAPP_NUMBER.replace(/\D/g, "");
   if (digits.length < 8) throw new Error("RIFT_WHATSAPP_NUMBER must be a full number");
   return {
@@ -101,11 +115,9 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     secureCookies: env.PUBLIC_URL.startsWith("https://"),
     google,
     fakeGoogle,
+    microsoft,
+    fakeMicrosoft,
     fakePlan: !deployed && env.RIFT_DEV_FAKE_PLAN === "1",
-    devEmailCodes:
-      !deployed &&
-      !env.RESEND_API_KEY &&
-      (env.RIFT_DEV_EMAIL_CODES === "1" || (!production && env.RIFT_DEV_EMAIL_CODES !== "0")),
     composio: env.COMPOSIO_API_KEY
       ? {
           apiKey: env.COMPOSIO_API_KEY,

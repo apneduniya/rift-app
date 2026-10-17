@@ -20,19 +20,19 @@ export default function ConnectedPage({ searchParams }: PageProps<"/connected">)
 const COPY = {
   ok: (app: string) => ({
     title: `${app} is connected`,
-    lead: "You can close this page. Rift has messaged you on WhatsApp.",
+    lead: "You can close this page. Otie has messaged you on WhatsApp.",
   }),
   cancelled: (app: string) => ({
     title: `${app} wasn't connected`,
-    lead: "Nothing changed. Ask Rift for a new link whenever you're ready.",
+    lead: "Nothing changed. Ask Otie for a new link whenever you're ready.",
   }),
   expired: () => ({
     title: "This link has expired",
-    lead: "Links work for 30 minutes. Ask Rift on WhatsApp to send a new one.",
+    lead: "Links work for 30 minutes. Ask Otie on WhatsApp to send a new one.",
   }),
   unavailable: () => ({
     title: "We couldn't connect right now",
-    lead: "Please try again in a few minutes by asking Rift for a new link.",
+    lead: "Please try again in a few minutes by asking Otie for a new link.",
   }),
 } as const;
 

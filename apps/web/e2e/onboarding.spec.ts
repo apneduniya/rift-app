@@ -1,38 +1,45 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { fakeSignIn, sendLinkMessage, shot, watchCsp } from "./helpers";
 
 /**
- * The whole web sign-up in dev mode, ending with the reverse OTP sent from the WhatsApp
- * simulator and Rift's welcome. Fictional people only (example.com, +999).
+ * Otie sign-up in dev mode (fake Google/Microsoft, fake plan and apps): Flow A for the parent who
+ * starts the family, then Flow C for a child who opens their invite, then the expired-invite page.
+ * Run against the dev stack (scripts/dev/up.sh) or a portal of your own (see helpers.ts).
  */
-const shots = process.env["RIFT_SHOTS"];
-const shot = async (page: Page, name: string) => {
-  if (shots) await page.screenshot({ path: `${shots}/onboarding-${name}.png`, fullPage: true });
-};
 const run = Math.random().toString(36).slice(2, 7);
 
-test("sign up with Google, connect an AI plan and an app, say hi on WhatsApp", async ({
+test("Flow A, then Flow C: a parent starts the family and a child joins", async ({
   page,
   context,
+  browser,
 }) => {
+  const csp = watchCsp(page);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /assistant/i })).toBeVisible();
-  await shot(page, "01-home");
+  await expect(page.getByRole("heading", { name: /week, school and trips/i })).toBeVisible();
+  await shot(page, "a01-home");
 
-  await page.getByRole("link", { name: "Get started" }).click();
-  await page.getByLabel("Your first name").fill("Maya");
-  await shot(page, "02-you");
-  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await page.getByRole("link", { name: "Start your family space" }).click();
+  await expect(page.getByRole("heading", { name: "Start your family space" })).toBeVisible();
+  await shot(page, "a01-start");
+  await page.getByRole("link", { name: "Continue with Google" }).click();
+  await fakeSignIn(page, { name: "Maya Tan", email: `maya.${run}@example.com` });
 
-  await expect(page.getByRole("heading", { name: "Choose an account" })).toBeVisible();
-  await shot(page, "03-fake-google");
-  await page.getByLabel("Name").fill("Maya Tan");
-  await page.getByLabel(/^Email/).fill(`maya.${run}@example.com`);
-  await page.getByRole("button", { name: "Next", exact: true }).click();
+  // 2 · WhatsApp
+  await expect(page.getByRole("heading", { name: "Send Otie one message" })).toBeVisible();
+  await shot(page, "a02-whatsapp");
+  await sendLinkMessage(page, context);
 
-  await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible();
-  await shot(page, "04-ai");
-  // RIFT_E2E_REAL_BOX=1: use the box agent's real sign-in check (a box already signed in to
-  // Claude connects without a new sign-in); otherwise the dev shortcut.
+  // 3 · Accounts
+  await expect(page.getByRole("heading", { name: /Connect your mail and calendars/ })).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.getByRole("link", { name: "Add Gmail" }).click();
+  await expect(page.getByText("Connected")).toBeVisible();
+  await shot(page, "a03-accounts");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // 4 · AI plan (dev shortcut unless RIFT_E2E_REAL_BOX=1)
+  await expect(page.getByRole("heading", { name: "Bring your AI plan" })).toBeVisible();
   const claude = page.getByRole("region", { name: /Anthropic/ });
   if (process.env["RIFT_E2E_REAL_BOX"] === "1") {
     await claude.getByRole("button", { name: "Connect Claude" }).click();
@@ -40,58 +47,90 @@ test("sign up with Google, connect an AI plan and an app, say hi on WhatsApp", a
     await page.getByRole("button", { name: "Claude already connected" }).click();
   }
   await expect(claude.getByText(/Connected/)).toBeVisible({ timeout: 30_000 });
-  await shot(page, "05-ai-connected");
+  await page.getByText("Share with my family").click();
+  await shot(page, "a04-ai");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await expect(page.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
-  await shot(page, "06-apps");
-  await page.getByRole("link", { name: "Connect Google Calendar" }).click();
-  await expect(page.getByText("Connected")).toBeVisible();
-  await shot(page, "07-apps-connected");
+  // 5 · What I learned (placeholder)
+  await expect(page.getByRole("heading", { name: "Here is what I learned" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await expect(page.getByRole("heading", { name: /say hi to Rift on WhatsApp/i })).toBeVisible();
-  const bubble = page.getByText(/Hi Rift! My code is [0-9A-Z]{4}-[0-9A-Z]{4}/);
-  await expect(bubble).toBeVisible();
-  await shot(page, "08-whatsapp");
+  // 6 · Personality and colour
+  await expect(page.getByRole("heading", { name: "How should I talk to you?" })).toBeVisible();
+  await page.getByLabel(/Warm/).check();
+  await page.getByText("Coral", { exact: true }).click();
+  await shot(page, "a06-personality");
+  await page.getByRole("button", { name: "Continue" }).click();
 
-  const link = await page.getByRole("link", { name: "Open WhatsApp" }).getAttribute("href");
-  expect(link).toBeTruthy();
-  const sim = await context.newPage();
-  await sim.goto(link ?? "");
-  const composer = sim.locator("textarea");
-  await expect(composer).toHaveValue(/My code is/);
-  await composer.press("Enter");
-  await expect(sim.locator("section").getByText(/You're connected! I'm Rift/)).toBeVisible({
+  // 7 · Family: a child with a phone, and a young child's profile
+  await expect(page.getByRole("heading", { name: "Bring in your family" })).toBeVisible();
+  await page.getByText("A child with a phone").click();
+  await page.locator("#invite-child").fill("Aarav");
+  await page.getByRole("button", { name: "Make link" }).last().click();
+  const link = page.locator("p.font-mono");
+  await expect(link).toContainText("/join/");
+  const invite = (await link.textContent()) ?? "";
+  await shot(page, "a07-family-link");
+  await page.getByText("A young child without a phone").click();
+  await page.locator("#pname-new").fill("Ethan");
+  await page.locator("#page-new").fill("5");
+  await page.getByRole("button", { name: "Add profile" }).click();
+  await expect(page.getByText("Child · profile you manage")).toBeVisible();
+  await page.getByLabel(/family.s name/).fill("The Tans");
+  await shot(page, "a07-family");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // 8 · School logins (coming soon) → done
+  await expect(page.getByRole("heading", { name: /school logins/ })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: /You.re all set, Maya/ })).toBeVisible();
+  await shot(page, "a09-done");
+  expect(csp).toEqual([]);
+
+  // Flow C: the child opens the link in their own browser.
+  const child = await browser.newContext();
+  const kid = await child.newPage();
+  await kid.goto(new URL(invite).pathname);
+  await expect(kid.getByRole("heading", { name: "You belong here, Aarav." })).toBeVisible();
+  await expect(kid.getByText(/invited you to The Tans as a child member/)).toBeVisible();
+  await shot(kid, "c01-invite");
+  await kid.getByRole("button", { name: "Accept with Microsoft" }).click();
+  await fakeSignIn(kid, { name: "Aarav Tan", email: `aarav.${run}@example.com` });
+  await expect(kid.getByRole("heading", { name: "Send Otie one message" })).toBeVisible();
+  await expect(kid.getByText("2 of 4")).toBeVisible();
+  await sendLinkMessage(kid, child);
+  await expect(kid.getByRole("heading", { name: "How should I talk to you?" })).toBeVisible({
     timeout: 20_000,
   });
-  await shot(sim, "09-simulator-welcome");
+  await expect(kid.getByText("Friendly study buddy")).toBeVisible();
+  // Maya's colour is taken.
+  await expect(kid.getByRole("radio", { name: /Coral/ })).toBeDisabled();
+  await kid.getByText("Gold", { exact: true }).click();
+  await kid.getByRole("button", { name: "Continue" }).click();
+  await expect(kid.getByRole("heading", { name: /You.re all set, Aarav/ })).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: /You.re all set, Maya/ })).toBeVisible({
-    timeout: 20_000,
-  });
-  await shot(page, "10-done");
+  // The link is used: a second person can't reuse it.
+  const again = await (await browser.newContext()).newPage();
+  await again.goto(new URL(invite).pathname);
+  await expect(again.getByRole("heading", { name: "This invite has been used" })).toBeVisible();
+
+  // Family and access shows everyone with their roles.
+  await page.goto("/family");
+  await expect(page.getByRole("heading", { name: "Family and access" })).toBeVisible();
+  await expect(page.getByText("Child · own chat")).toBeVisible();
+  await shot(page, "f01-family");
+  await child.close();
 });
 
-test("sign up with email: the code is shown on screen in development", async ({ page }) => {
-  await page.goto("/start");
-  await page.getByLabel("Your first name").fill("Wei");
-  await page.getByRole("button", { name: "Use email instead" }).click();
-  await expect(page.getByRole("heading", { name: "Use your email" })).toBeVisible();
-  await page.getByLabel("Email address").fill(`wei.${run}@example.com`);
-  await shot(page, "11-email");
-  await page.getByRole("button", { name: "Send me a code" }).click();
-  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  const code = await page.getByTestId("dev-code").textContent();
-  expect(code).toMatch(/^\d{6}$/);
-  await page.getByLabel("Code").fill(code ?? "");
-  await shot(page, "12-email-code");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible();
+test("an unknown invite link says so", async ({ page }) => {
+  await page.goto(`/join/${"x".repeat(43)}`);
+  await expect(page.getByRole("heading", { name: "This invite link doesn't work" })).toBeVisible();
 });
 
-test("signed-out pages: sign in", async ({ page }) => {
+test("signed-out pages: sign in with Google or Microsoft", async ({ page }) => {
   await page.goto("/signin");
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-  await shot(page, "13-signin");
+  await expect(page.getByRole("link", { name: "Continue with Google" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Continue with Microsoft" })).toBeVisible();
+  await shot(page, "s01-signin");
 });

@@ -1,119 +1,199 @@
 "use server";
 
+import { MEMBER_COLOURS } from "@rift/db";
 import { redirect } from "next/navigation";
+import QRCode from "qrcode";
 import { z } from "zod";
-import { config, googleSignIn } from "@/lib/config";
-import {
-  getPendingEmail,
-  getPendingGoogle,
-  getSignupName,
-  requestIp,
-  setPendingEmail,
-  setSignupName,
-  startSession,
-} from "@/lib/dal";
+import { config } from "@/lib/config";
+import { setConnectionSharing } from "@/lib/connections";
+import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { sendSignInCode } from "@/lib/email";
 import {
-  allowAttempt,
-  cleanName,
-  EMAIL_CODE_TTL_SECONDS,
+  finishAccountsStep,
+  finishFamilyStep,
+  finishPlanStep,
+  finishSimpleStep,
   getProgress,
-  normalizeEmail,
-  pathFor,
-  signIn,
-  startEmailSignIn,
-  verifyEmailCode,
+  issueWhatsAppCode,
+  recordConnectedPlan,
+  savePersonality,
+  setBrowserTimeZone,
+  setDailySummary,
+  simPersonName,
+  whatsAppLink,
+  whatsAppMessage,
 } from "@/lib/onboarding";
-
-export interface StartState {
-  error: string | null;
-  /** A full-page navigation for the browser (Google's sign-in starts at a route handler). */
-  go?: string;
-}
-
-/** Step 1: first name, then Google or email. Server Actions validate everything again. */
-export async function begin(_prev: StartState, formData: FormData): Promise<StartState> {
-  const name = cleanName(String(formData.get("name") ?? ""));
-  if (!name) return { error: "Please tell us your first name." };
-  await setSignupName(name);
-  if (formData.get("via") === "email" || !googleSignIn(config())) redirect("/start/email");
-  return { error: null, go: "/api/oauth/google/start" };
-}
-
-export type EmailState =
-  | { phase: "email"; error: string | null }
-  | { phase: "code"; email: string; devCode: string | null; error: string | null };
-
-const Intent = z.enum(["send", "verify", "change"]);
-
-const TOO_MANY = "Too many tries. Please wait a few minutes and try again.";
+import { sendPlanCode, type StartResult, startPlanSignIn } from "@/lib/plan";
+import { currentStep, pathFor, type Step } from "@/lib/steps";
 
 /**
- * Email sign-in: send a 6-digit code, then check it and sign in — to the account that already
- * has this verified address (Google or email), or a new one. The answer is the same whether or
- * not an account exists. Limited per IP and per address.
+ * Server Actions are public endpoints: each one re-validates the session through the DAL and its
+ * input with zod (ADR-0011), and checks the person is at the step it belongs to — for their role,
+ * so a child can't post to a parent's step.
  */
-export async function emailStep(prev: EmailState, formData: FormData): Promise<EmailState> {
-  const intent = Intent.safeParse(formData.get("intent"));
-  if (!intent.success) return { phase: "email", error: null };
+async function userAt(step: Step): Promise<string> {
+  const userId = await currentUserId();
+  if (!userId) redirect("/signin");
+  const p = await getProgress(db(), userId);
+  if (!p || currentStep(p) !== step) redirect(p ? pathFor(p) : "/");
+  return userId;
+}
 
-  if (intent.data === "change") return { phase: "email", error: null };
+async function next(userId: string): Promise<never> {
+  const p = await getProgress(db(), userId);
+  redirect(p ? pathFor(p) : "/");
+}
 
-  const c = config();
-  const ip = await requestIp();
-  if (intent.data === "send") {
-    const email = normalizeEmail(String(formData.get("email") ?? ""));
-    if (!email) return { phase: "email", error: "That email address doesn't look right." };
-    if (!(await allowAttempt(db(), c.codeHashKey, "codeSendIp", ip)))
-      return { phase: "email", error: TOO_MANY };
-    const issued = await startEmailSignIn(db(), email, c.codeHashKey);
-    if (!issued)
-      return {
-        phase: "email",
-        error: "Too many codes for this address. Please wait an hour and try again.",
-      };
-    const sent = await sendSignInCode(email, issued.code, EMAIL_CODE_TTL_SECONDS / 60);
-    if (!sent.sent)
-      return {
-        phase: "email",
-        error: "Email sign-in isn't available yet. Please continue with Google.",
-      };
-    await setPendingEmail(email);
-    return { phase: "code", email, devCode: sent.devCode, error: null };
-  }
+const Provider = z.enum(["claude", "codex"]);
 
-  const email = await getPendingEmail();
-  if (!email) return { phase: "email", error: "That took too long. Please start again." };
-  const devCode = prev.phase === "code" ? prev.devCode : null;
-  if (
-    !(await allowAttempt(db(), c.codeHashKey, "codeVerifyIp", ip)) ||
-    !(await allowAttempt(db(), c.codeHashKey, "codeVerifyEmail", email))
-  )
-    return { phase: "code", email, devCode, error: TOO_MANY };
-  const code = String(formData.get("code") ?? "");
-  if (!(await verifyEmailCode(db(), email, code, c.codeHashKey))) {
+export async function startPlan(provider: unknown): Promise<StartResult> {
+  const userId = await userAt("ai");
+  return startPlanSignIn(userId, Provider.parse(provider));
+}
+
+export async function submitPlanCode(code: unknown): Promise<{ ok: boolean }> {
+  const userId = await userAt("ai");
+  const parsed = z.string().trim().min(4).max(400).safeParse(code);
+  if (!parsed.success) return { ok: false };
+  return { ok: await sendPlanCode(userId, parsed.data) };
+}
+
+/** Development only (RIFT_DEV_FAKE_PLAN=1): mark the plan connected without a box. */
+export async function devConnectPlan(provider: unknown): Promise<void> {
+  if (!config().fakePlan) return;
+  const userId = await userAt("ai");
+  const p = Provider.parse(provider);
+  await recordConnectedPlan(db(), userId, p, p === "claude" ? "max" : "plus");
+}
+
+export async function finishPlan(formData: FormData): Promise<void> {
+  const userId = await userAt("ai");
+  const share = formData.get("share") === "on";
+  if (!(await finishPlanStep(db(), userId, share))) redirect("/start/ai");
+  await next(userId);
+}
+
+/** "Continue" on the accounts step: at least one mail or calendar account. */
+export async function finishAccounts(): Promise<void> {
+  const userId = await userAt("accounts");
+  if (!(await finishAccountsStep(db(), userId))) redirect("/start/accounts?error=none");
+  await next(userId);
+}
+
+export async function finishProfile(): Promise<void> {
+  const userId = await userAt("profile");
+  await finishSimpleStep(db(), userId, "profile");
+  await next(userId);
+}
+
+export async function finishSharing(formData: FormData): Promise<void> {
+  const userId = await userAt("sharing");
+  if (formData.get("reviewed") !== "on") redirect("/start/sharing?error=review");
+  await finishSimpleStep(db(), userId, "sharing");
+  await next(userId);
+}
+
+export async function finishSchool(): Promise<void> {
+  const userId = await userAt("school");
+  await finishSimpleStep(db(), userId, "school");
+  await next(userId);
+}
+
+const Personality = z.object({
+  style: z.enum(["direct", "warm", "playful", "study_buddy"]),
+  colour: z.enum(MEMBER_COLOURS as [string, ...string[]]),
+});
+
+export interface PersonalityState {
+  error: string | null;
+}
+
+/** How Otie talks to you, and your colour (each person's own choice). */
+export async function choosePersonality(
+  _prev: PersonalityState,
+  formData: FormData,
+): Promise<PersonalityState> {
+  const userId = await userAt("personality");
+  const input = Personality.safeParse({
+    style: formData.get("style"),
+    colour: formData.get("colour"),
+  });
+  if (!input.success) return { error: "Pick a style and a colour." };
+  const r = await savePersonality(db(), userId, {
+    style: input.data.style,
+    colour: input.data.colour as (typeof MEMBER_COLOURS)[number],
+  });
+  if (!r.ok)
     return {
-      phase: "code",
-      email,
-      devCode,
-      error: "That code didn't work. Check it, or send a new one.",
+      error:
+        r.error === "colour_taken"
+          ? "Someone in your family just took that colour. Pick another."
+          : "Pick one of the styles shown.",
     };
+  return next(userId);
+}
+
+const FamilyName = z.string().trim().max(40);
+
+export async function finishFamily(formData: FormData): Promise<void> {
+  const userId = await userAt("family");
+  const name = FamilyName.safeParse(formData.get("familyName") ?? "");
+  await finishFamilyStep(db(), userId, name.success && name.data ? name.data : null);
+  await next(userId);
+}
+
+/** What the family sees from one of your accounts (Connections data, ADR-0019 as built). */
+export async function shareAccount(account: unknown, sharing: unknown): Promise<boolean> {
+  const userId = await currentUserId();
+  const a = z.string().trim().min(1).max(320).safeParse(account);
+  const s = z.enum(["family_items", "busy_free"]).safeParse(sharing);
+  if (!userId || !a.success || !s.success) return false;
+  return setConnectionSharing(db(), userId, a.data, s.data);
+}
+
+/** The 6pm summary toggle on the last screen (and later in Settings). */
+export async function toggleDailySummary(on: unknown): Promise<void> {
+  const userId = await currentUserId();
+  if (!userId || typeof on !== "boolean") return;
+  await setDailySummary(db(), userId, on);
+}
+
+export interface IssuedCode {
+  code: string;
+  message: string;
+  expiresAt: number;
+  link: string;
+  qrSvg: string;
+}
+
+/** A fresh link code and the links that prefill it. Called by the page, never on render. */
+export async function issueCode(): Promise<IssuedCode> {
+  const userId = await userAt("whatsapp");
+  const c = config();
+  const progress = await getProgress(db(), userId);
+  const { code, expiresAt } = await issueWhatsAppCode(db(), userId, c.codeHashKey);
+  const message = whatsAppMessage(code);
+  const link = whatsAppLink({
+    riftNumber: c.whatsappNumber,
+    text: message,
+    simUrl: c.waSimUrl,
+    simName: simPersonName(progress?.displayName ?? null, userId),
+  });
+  const qrSvg = await QRCode.toString(link, { type: "svg", margin: 1, color: { dark: "#3e2b22" } });
+  return { code, message, expiresAt, link, qrSvg };
+}
+
+/** The browser's IANA zone, from setup (see TimeZoneSync); kept unless the person set one. */
+export async function syncTimeZone(zone: unknown): Promise<void> {
+  const userId = await currentUserId();
+  if (!userId || typeof zone !== "string" || !isTimeZone(zone)) return;
+  await setBrowserTimeZone(db(), userId, zone);
+}
+
+function isTimeZone(zone: string): boolean {
+  try {
+    return zone.length <= 64 && Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }));
+  } catch {
+    return false;
   }
-  const name = await getSignupName();
-  let result = await signIn(db(), { provider: "email", email }, name);
-  // A Google sign-in was waiting for this address to be confirmed: the code proves it, so the
-  // Google account joins the same Rift account.
-  const google = await getPendingGoogle();
-  if (result && google && google.email.trim().toLowerCase() === email) {
-    result = await signIn(
-      db(),
-      { provider: "google", subject: google.subject, email, emailVerified: true },
-      name ?? google.name,
-    );
-  }
-  if (!result) return { phase: "email", error: "This account was deleted." };
-  await startSession(result.userId);
-  const progress = await getProgress(db(), result.userId);
-  redirect(progress ? pathFor(progress) : "/");
 }

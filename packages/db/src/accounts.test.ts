@@ -29,7 +29,7 @@ beforeAll(async () => {
   await seed(adminUrl, [
     ["insert into app.households (id) values ($1)", [home]],
     [
-      "insert into app.household_members (household_id, user_id) values ($1, $2), ($1, $3)",
+      "insert into app.household_members (id, household_id, user_id, role) values (uuidv7(), $1, $2, 'admin'), (uuidv7(), $1, $3, 'co_admin')",
       [home, priya, arjun],
     ],
   ]);
@@ -135,7 +135,8 @@ describe("several accounts, labels and sharing (ADR-0019 as built)", () => {
     ).toBe(1);
     await withUser(db, ravi, (tx) => setAccountEmail(tx, cal.id, "ravi@example.com"));
     const rows = await withUser(db, ravi, (tx) => appAccounts(tx, ["gmail", "googlecalendar"]));
-    expect(rows.map((r) => [r.toolkit, r.email, r.sharing])).toEqual([
+    // Both rows were inserted in the same millisecond, so their order is not defined.
+    expect(rows.map((r) => [r.toolkit, r.email, r.sharing]).toSorted()).toEqual([
       ["gmail", "ravi@example.com", "family_items"],
       ["googlecalendar", "ravi@example.com", "family_items"],
     ]);

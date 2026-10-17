@@ -9,8 +9,10 @@ import {
   timeZoneForNumber,
   WhatsAppNotConnected,
 } from "@rift/channels";
-import { connectLinkUrl, findLinkCodes, uuidv7 } from "@rift/core";
+import { createHash, randomBytes } from "node:crypto";
+import { connectLinkUrl, findLinkCodes, looksLikeLinkMessage, uuidv7 } from "@rift/core";
 import {
+  answerInviteRenewal,
   claimOutbox,
   confirmGroup,
   type Database,
@@ -19,11 +21,12 @@ import {
   guessTimeZone,
   hasMessagedRift,
   hashCode,
+  lastPrivateOutbound,
+  linkWhatsApp,
   pendingGroup,
   recordEdit,
   recordInbound,
   redactInbound,
-  redeemLinkCode,
   resolveIdentity,
   syncGroup,
   withSystem,
@@ -91,6 +94,8 @@ export interface GatewayOptions {
   pageBaseUrl?: string;
   /** Does this user have an AI plan connected (own or shared)? */
   hasAiPlan?: (userId: string) => Promise<boolean>;
+  /** Is this user still setting up in the portal? Then they get the fixed "finish setup" script. */
+  isSettingUp?: (userId: string) => Promise<boolean>;
   /** Portal base URL and key for "reconnect your AI plan" links; absent = the setup link. */
   connectLinks?: { baseUrl: string; key: string };
   /** Rift's own number on this shard, to recognise Rift in membership changes. */
@@ -106,8 +111,22 @@ export interface GatewayOptions {
   stats?: GatewayStats;
 }
 
-const WELCOME =
-  "You're connected! I'm Rift. Ask me anything, or tell me about your week and I'll help keep track.";
+/** Linking replies (ADR-0015): said once, in the sender's own chat, never to anyone else. */
+export const LINK_REPLIES = {
+  linked:
+    "Your number is linked. I'm Otie. Go back to your browser to finish setting up, and I'll be ready here.",
+  expired: 'That code has run out. Tap "New code" on the setup page and send the new message.',
+  taken:
+    "This number is already linked to another Otie account, so I can't link it again. Use your own number, or ask the person who linked it to unlink it first.",
+  unknown:
+    'That code didn\'t work. Check the code on the setup page, or tap "New code" and send the new message.',
+} as const;
+
+/** Flow E6: the question the portal queues ("Arjun tried an invite that expired. …"). */
+const RENEWAL_ASK = "tried an invite that expired";
+
+/** Flow E6: how long a re-sent invite link lasts. */
+const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 /**
  * The gateway (ADR-0002 §2): the only component that touches the channel. Inbound messages are
@@ -155,6 +174,7 @@ export class Gateway {
     if (!event.groupId && plain) this.opts.recentSenders.add(event.from);
     if (!event.groupId && plain && (await this.tryLinkCode(event))) return;
     if (!event.groupId && plain && (await this.tryGroupAnswer(event))) return;
+    if (!event.groupId && plain && (await this.tryInviteRenewalAnswer(event))) return;
 
     const recorded = await withSystem(db, (tx) =>
       recordInbound(tx, {
@@ -182,6 +202,9 @@ export class Gateway {
         await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:page`);
         return;
       }
+    }
+    if (!event.groupId && (await this.opts.isSettingUp?.(recorded.userId))) {
+      return this.runScript(event, { kind: "needs_setup", resumeUrl: this.portalUrl("/signin") });
     }
     if (!event.groupId && this.opts.hasAiPlan && !(await this.opts.hasAiPlan(recorded.userId))) {
       const links = this.opts.connectLinks;
@@ -277,27 +300,96 @@ export class Gateway {
     await this.opts.enqueueTurn(edit.conversationId, edit.userId);
   }
 
-  /** Reverse OTP (ADR-0015): "Hi Rift! My code is K7QM-4F2X" from the user's own phone. */
+  /** The portal's address, from the setup link ("https://app.heyotie.com/start" → "…/signin"). */
+  private portalUrl(path: string): string {
+    return new URL(path, this.opts.links.setupUrl).toString();
+  }
+
+  /**
+   * Reverse OTP (ADR-0015): "Hi Otie, link my family. Code OT-K7QM-4F2X" from the user's own
+   * phone. Linked, expired and taken get their own answer; a message that looks like a link
+   * message but matches no code is told the code didn't work. Nothing about other people leaks.
+   */
   private async tryLinkCode(event: InboundEvent): Promise<boolean> {
+    let failure: "expired" | "taken" | null = null;
     for (const code of findLinkCodes(event.text)) {
-      const userId = await withSystem(this.opts.db, (tx) =>
-        redeemLinkCode(tx, {
+      const r = await withSystem(this.opts.db, (tx) =>
+        linkWhatsApp(tx, {
           codeHash: hashCode(code, this.opts.codeHashKey),
           channel: event.channel,
           externalId: event.from,
           identityId: uuidv7(),
         }),
       );
-      if (userId) {
+      if (r.outcome === "linked") {
         // Best guess until the browser or the person says otherwise (never overrides them).
         const zone = timeZoneForNumber(event.from);
         if (zone) await withSystem(this.opts.db, (tx) => guessTimeZone(tx, event.from, zone));
-        this.acknowledge(event, false);
-        await this.reply(this.privateTo(event), { text: WELCOME }, `${event.messageId}:welcome`);
-        return true;
+        return this.answerLink(event, "linked");
       }
+      if (r.outcome !== "unknown") failure ??= r.outcome;
     }
-    return false;
+    if (failure) return this.answerLink(event, failure);
+    // "That code didn't work" only for numbers not linked yet: a linked person's message goes on
+    // to Otie as usual, even if it looks like a link message.
+    if (!looksLikeLinkMessage(event.text)) return false;
+    const known = await withSystem(this.opts.db, (tx) =>
+      resolveIdentity(tx, event.channel, event.from),
+    );
+    return known ? false : this.answerLink(event, "unknown");
+  }
+
+  private async answerLink(event: InboundEvent, outcome: keyof typeof LINK_REPLIES): Promise<true> {
+    this.acknowledge(event, false);
+    await this.reply(
+      this.privateTo(event),
+      { text: LINK_REPLIES[outcome] },
+      `${event.messageId}:link-${outcome}`,
+    );
+    return true;
+  }
+
+  /**
+   * Flow E6: a parent answers "Send new link" or "Not now" to "Arjun tried an invite that
+   * expired". Only when this sender has an open request in a family they help run.
+   */
+  private async tryInviteRenewalAnswer(event: InboundEvent): Promise<boolean> {
+    const text = event.text
+      .trim()
+      .toLowerCase()
+      .replace(/[.!]+$/, "");
+    // The button labels always count; "1", "yes" and the like only right after the question,
+    // so a later "yes" to something else still reaches Otie.
+    const yesLabel = ["send new link", "send a new link"].includes(text);
+    const noLabel = text === "not now";
+    const yesShort = ["1", "send", "yes"].includes(text);
+    const noShort = ["2", "no"].includes(text);
+    if (!yesLabel && !noLabel && !yesShort && !noShort) return false;
+    const { db } = this.opts;
+    const userId = await withSystem(db, (tx) => resolveIdentity(tx, event.channel, event.from));
+    if (!userId) return false;
+    if (!yesLabel && !noLabel) {
+      const last = await lastPrivateOutbound(db, userId);
+      if (!last?.includes(RENEWAL_ASK)) return false;
+    }
+    const yes = yesLabel || yesShort;
+    const token = randomBytes(32).toString("base64url");
+    const answered = await withSystem(db, (tx) =>
+      answerInviteRenewal(tx, {
+        userId,
+        yes,
+        newId: uuidv7(),
+        newTokenHash: createHash("sha256").update(token).digest("hex"),
+        ttlSeconds: INVITE_TTL_SECONDS,
+      }),
+    );
+    if (!answered) return false;
+    this.acknowledge(event, false);
+    const answer = answered.renewed
+      ? `Done. Here is ${answered.inviteeName}'s new link, valid 7 days. Forward it to them.\n${this.portalUrl(`/join/${token}`)}`
+      : `Okay. The old link stays blocked. You can send ${answered.inviteeName} a new one from Family and access any time.`;
+    await this.reply(this.privateTo(event), { text: answer }, `${event.messageId}:invite-renewal`);
+    return true;
   }
 
   /**

@@ -8,30 +8,46 @@ import {
   withSystem,
   withUser,
 } from "@rift/db";
+import { seed } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { appsFor, connectableApp } from "./apps";
+import {
+  acceptInvite,
+  askForNewInvite,
+  cleanInviteToken,
+  getFamily,
+  inviteMember,
+  inviteTokenHash,
+  previewInvite,
+  resendInvite,
+  revokeInvite,
+  saveProfile,
+} from "./family";
 import {
   allowAttempt,
   cleanName,
   createSession,
   describeSignIn,
   exportMyData,
-  knownGoogleAccount,
-  finishAppsStep,
+  finishAccountsStep,
+  finishFamilyStep,
   finishPlanStep,
+  finishSimpleStep,
   getProgress,
   issueWhatsAppCode,
+  knownAccount,
   normalizeEmail,
   pathFor,
+  recordAppConnection,
   recordConnectedPlan,
   revokeSession,
-  recordAppConnection,
-  syncAppStatuses,
+  savePersonality,
   sessionUser,
+  settleWhatsAppStep,
   signIn,
-  startEmailSignIn,
-  verifyEmailCode,
+  startMyFamily,
+  syncAppStatuses,
   whatsAppLink,
   whatsAppMessage,
 } from "./onboarding";
@@ -42,18 +58,48 @@ afterAll(() => pool.end());
 const KEY = "test-only-code-hash-key-0123456789abcdef";
 let n = 0;
 
-const googlePerson = (emailVerified = true) => ({
-  provider: "google" as const,
+const person = (provider: "google" | "microsoft" = "google", emailVerified = true) => ({
+  provider,
   subject: `fake-${uuidv7()}`,
   email: `person${++n}.${uuidv7().slice(-6)}@example.com`,
   emailVerified,
 });
 
-async function newUser(name = "Maya"): Promise<string> {
-  return (await signIn(db, googlePerson(), name))!.userId;
+/** A new account that starts a family (Flow A sign-in). */
+async function founder(name = "Maya"): Promise<string> {
+  const { userId } = (await signIn(db, person(), name))!;
+  await startMyFamily(db, userId);
+  return userId;
 }
 
-describe("step 1 — you", () => {
+/** Links a WhatsApp number the way the gateway does, then settles the step like the page. */
+async function linkWhatsApp(userId: string): Promise<string> {
+  const { code } = await issueWhatsAppCode(db, userId, KEY);
+  const [found] = findLinkCodes(whatsAppMessage(code));
+  const phone = `+9997${Math.floor(Math.random() * 1e7)}`;
+  expect(
+    await withSystem(db, (tx) =>
+      redeemLinkCode(tx, {
+        codeHash: hashCode(found ?? "", KEY),
+        channel: "whatsapp",
+        externalId: phone,
+        identityId: uuidv7(),
+      }),
+    ),
+  ).toBe(userId);
+  expect(await settleWhatsAppStep(db, userId)).toEqual({ linked: true });
+  return phone;
+}
+
+async function connectMail(userId: string): Promise<void> {
+  await recordAppConnection(db, userId, {
+    toolkit: "gmail",
+    externalAccountId: `ca_${uuidv7()}`,
+    status: "ok",
+  });
+}
+
+describe("signing in (Google or Microsoft)", () => {
   it("cleans names and email addresses", () => {
     expect(cleanName("  Maya  Tan ")).toBe("Maya Tan");
     expect(cleanName("   ")).toBeNull();
@@ -62,278 +108,310 @@ describe("step 1 — you", () => {
     expect(normalizeEmail("not-an-email")).toBeNull();
   });
 
-  it("Google sign-in creates an account once, then signs in to it", async () => {
-    const person = googlePerson();
-    const first = (await signIn(db, person, "Maya"))!;
+  it("creates an account once at the WhatsApp step, then signs in to it", async () => {
+    const p1 = person("microsoft");
+    const first = (await signIn(db, p1, "Maya"))!;
     expect(first.kind).toBe("created");
     const p = await getProgress(db, first.userId);
-    expect(p).toMatchObject({
-      displayName: "Maya",
-      status: "onboarding",
-      step: "plan",
-      email: person.email,
-    });
-    expect(pathFor(p!)).toBe("/onboarding/ai");
-    expect(await signIn(db, person, "Someone else")).toEqual({
+    expect(p).toMatchObject({ status: "onboarding", step: "whatsapp", email: p1.email });
+    expect(pathFor(p!)).toBe("/start/whatsapp");
+    expect(await signIn(db, p1, "Someone else")).toEqual({
       kind: "existing",
       userId: first.userId,
     });
+    expect(await knownAccount(db, "microsoft", p1.subject)).toBe(true);
+    expect(await knownAccount(db, "google", p1.subject)).toBe(false);
   });
 
-  it("email sign-in works with the emailed code, once", async () => {
-    const email = `wei${++n}@example.com`;
-    const issued = await startEmailSignIn(db, email, KEY);
-    expect(issued?.code).toMatch(/^\d{6}$/);
-    expect(await verifyEmailCode(db, email, "000000x", KEY)).toBe(false);
-    expect(await verifyEmailCode(db, `other${n}@example.com`, issued!.code, KEY)).toBe(false);
-    expect(await verifyEmailCode(db, email, issued!.code, KEY)).toBe(true);
-    expect(await verifyEmailCode(db, email, issued!.code, KEY)).toBe(false);
-
-    const created = (await signIn(db, { provider: "email", email }, "Wei"))!;
-    expect(created.kind).toBe("created");
-    expect(await signIn(db, { provider: "email", email }, null)).toEqual({
-      kind: "existing",
-      userId: created.userId,
-    });
-  });
-
-  it("sessions resolve until revoked", async () => {
-    const userId = await newUser("Ravi");
-    const token = await createSession(db, userId);
-    expect(await sessionUser(db, token)).toBe(userId);
-    expect(await sessionUser(db, "forged-token")).toBeNull();
-    await revokeSession(db, token);
-    expect(await sessionUser(db, token)).toBeNull();
-  });
-
-  it("every sign-in gets a new token, and sign out everywhere ends them all", async () => {
-    const userId = await newUser("Ravi");
-    const phone = await createSession(db, userId);
-    const laptop = await createSession(db, userId);
-    expect(phone).not.toBe(laptop);
-    expect(await revokeSession(db, laptop, "everywhere")).toBe(userId);
-    expect(await sessionUser(db, phone)).toBeNull();
-    expect(await sessionUser(db, laptop)).toBeNull();
-  });
-});
-
-const address = () => `maya.${uuidv7().slice(-10)}@example.com`;
-
-describe("one account per person", () => {
-  it("Google after email (same address, any case) signs in to the same account", async () => {
-    const email = address();
-    const byCode = (await signIn(db, { provider: "email", email }, "Maya"))!;
-    const viaGoogle = await signIn(
+  it("links Microsoft and Google only on a verified address", async () => {
+    const google = person("google");
+    const owner = (await signIn(db, google, "Maya"))!;
+    const verified = await signIn(
       db,
-      {
-        provider: "google",
-        subject: `g-${uuidv7()}`,
-        email: email.toUpperCase(),
-        emailVerified: true,
-      },
+      { ...person("microsoft"), email: google.email.toUpperCase() },
       null,
     );
-    expect(viaGoogle).toEqual({ kind: "linked", userId: byCode.userId });
-    const p = await getProgress(db, byCode.userId);
-    expect(p?.signInMethods.map((m) => m.provider)).toEqual(["email", "google"]);
+    expect(verified).toEqual({ kind: "linked", userId: owner.userId });
+    const unverified = (await signIn(
+      db,
+      { ...person("microsoft", false), email: google.email },
+      null,
+    ))!;
+    expect(unverified.kind).toBe("created");
+    expect(unverified.userId).not.toBe(owner.userId);
+    const p = await getProgress(db, owner.userId);
     expect(describeSignIn(p?.signInMethods ?? [])).toBe(
-      `You can sign in with a code sent to ${email} or Google (${email}).`,
+      `You sign in with Google (${google.email}) or Microsoft (${google.email}).`,
     );
-  });
-
-  it("email after Google signs in to the Google account", async () => {
-    const person = googlePerson();
-    const first = (await signIn(db, person, "Maya"))!;
-    expect(await signIn(db, { provider: "email", email: ` ${person.email} ` }, null)).toEqual({
-      kind: "linked",
-      userId: first.userId,
-    });
-  });
-
-  it("a Google address Google doesn't vouch for never joins an existing account", async () => {
-    const email = address();
-    const owner = (await signIn(db, { provider: "email", email }, "Maya"))!;
-    const other = googlePerson(false);
-    const separate = (await signIn(db, { ...other, email }, null))!;
-    expect(separate.kind).toBe("created");
-    expect(separate.userId).not.toBe(owner.userId);
-    expect(await knownGoogleAccount(db, other.subject)).toBe(true);
-    expect(await knownGoogleAccount(db, `g-${uuidv7()}`)).toBe(false);
   });
 
   it("two sign-ins racing for the same person make one account", async () => {
-    const email = address();
-    const subject = `g-${uuidv7()}`;
+    const email = `race.${uuidv7().slice(-10)}@example.com`;
     const results = await Promise.all([
-      signIn(db, { provider: "email", email }, "Maya"),
-      signIn(db, { provider: "google", subject, email, emailVerified: true }, "Maya"),
-      signIn(db, { provider: "email", email: email.toUpperCase() }, "Maya"),
+      signIn(db, { ...person("google"), email }, "Maya"),
+      signIn(db, { ...person("microsoft"), email }, "Maya"),
     ]);
     expect(new Set(results.map((r) => r?.userId)).size).toBe(1);
   });
 
-  it("exporting lists sign-in methods", async () => {
-    const person = googlePerson();
-    const { userId } = (await signIn(db, person, "Maya"))!;
-    const data = await exportMyData(db, userId);
-    expect(data["signInMethods"]).toEqual([
-      expect.objectContaining({ provider: "google", email: person.email }),
-    ]);
+  it("sessions resolve until revoked; sign out everywhere ends them all", async () => {
+    const userId = await founder("Ravi");
+    const phone = await createSession(db, userId);
+    const laptop = await createSession(db, userId);
+    expect(await sessionUser(db, phone)).toBe(userId);
+    expect(await sessionUser(db, "forged-token")).toBeNull();
+    expect(await revokeSession(db, laptop, "everywhere")).toBe(userId);
+    expect(await sessionUser(db, phone)).toBeNull();
   });
-});
 
-describe("sign-in rate limits", () => {
-  it("stop code requests from one IP after the limit", async () => {
+  it("rate-limits sign-ins per IP", async () => {
     const ip = `198.51.100.${Math.floor(Math.random() * 250)}-${uuidv7()}`;
     const results: boolean[] = [];
-    for (let i = 0; i < 11; i++) results.push(await allowAttempt(db, KEY, "codeSendIp", ip));
-    expect(results.slice(0, 10).every(Boolean)).toBe(true);
-    expect(results[10]).toBe(false);
-    expect(await allowAttempt(db, KEY, "codeSendIp", `${ip}-other`)).toBe(true);
+    for (let i = 0; i < 31; i++) results.push(await allowAttempt(db, KEY, "oauthIp", ip));
+    expect(results.slice(0, 30).every(Boolean)).toBe(true);
+    expect(results[30]).toBe(false);
   });
 });
 
-describe("step 2 — connect your AI", () => {
-  it("needs at least one plan, refuses Free and Go, and allows both providers", async () => {
-    const userId = await newUser();
-    expect(await finishPlanStep(db, userId, false)).toBe(false);
-    expect(await recordConnectedPlan(db, userId, "codex", "go")).toEqual({
+describe("Flow A: the parent who starts the family", () => {
+  it("goes WhatsApp → accounts → AI → profile → personality → family → school → done", async () => {
+    const maya = await founder();
+    let p = await getProgress(db, maya);
+    expect(p?.role).toBe("admin");
+
+    // WhatsApp: the page polls until the gateway has linked the number.
+    expect(await settleWhatsAppStep(db, maya)).toEqual({ linked: false, failure: null });
+    const phone = await linkWhatsApp(maya);
+    expect(await withSystem(db, (tx) => resolveIdentity(tx, "whatsapp", phone))).toBe(maya);
+    expect(pathFor((await getProgress(db, maya))!)).toBe("/start/accounts");
+
+    // Accounts: at least one mail or calendar account.
+    expect(await finishAccountsStep(db, maya)).toBe(false);
+    await recordAppConnection(db, maya, {
+      toolkit: "notion",
+      externalAccountId: `ca_${uuidv7()}`,
+      status: "ok",
+    });
+    expect(await finishAccountsStep(db, maya)).toBe(false);
+    await connectMail(maya);
+    expect(await finishAccountsStep(db, maya)).toBe(true);
+
+    // AI: needs a plan; Free and Go are refused; a parent may share.
+    expect(await finishPlanStep(db, maya, true)).toBe(false);
+    expect(await recordConnectedPlan(db, maya, "codex", "go")).toEqual({
       kind: "ineligible",
       planType: "go",
     });
-    expect((await getProgress(db, userId))?.plans).toEqual([]);
+    await recordConnectedPlan(db, maya, "claude", "max");
+    await recordConnectedPlan(db, maya, "claude", "max"); // reconnect: still one row
+    expect(await finishPlanStep(db, maya, true)).toBe(true);
+    p = await getProgress(db, maya);
+    expect(p?.plans).toEqual([{ provider: "claude", planType: "max", shared: true }]);
+    expect(p?.step).toBe("profile");
 
-    await recordConnectedPlan(db, userId, "claude", "max");
-    await recordConnectedPlan(db, userId, "codex", "plus");
-    await recordConnectedPlan(db, userId, "claude", "max"); // reconnect: still one row
-    expect(await finishPlanStep(db, userId, true)).toBe(true);
-    const p = await getProgress(db, userId);
-    expect(p?.plans).toEqual([
-      { provider: "claude", planType: "max", shared: true },
-      { provider: "codex", planType: "plus", shared: true },
-    ]);
-    expect(p?.step).toBe("apps");
+    await finishSimpleStep(db, maya, "profile");
+    expect(await savePersonality(db, maya, { style: "study_buddy", colour: "coral" })).toEqual({
+      ok: false,
+      error: "invalid",
+    });
+    expect(await savePersonality(db, maya, { style: "direct", colour: "coral" })).toEqual({
+      ok: true,
+    });
+    expect((await getProgress(db, maya))?.step).toBe("family");
+    await finishFamilyStep(db, maya, "The Chauhans");
+    await finishSimpleStep(db, maya, "school");
+    p = await getProgress(db, maya);
+    expect(p).toMatchObject({ status: "active", step: null, whatsappLinked: true });
+    expect(p?.member).toMatchObject({ householdName: "The Chauhans", colour: "coral" });
+    expect(pathFor(p!)).toBe("/start/done");
+  });
+
+  it("can't skip ahead: a step only moves on from where the person is", async () => {
+    const maya = await founder();
+    await finishSimpleStep(db, maya, "school");
+    await finishFamilyStep(db, maya, null);
+    expect((await getProgress(db, maya))?.step).toBe("whatsapp");
   });
 });
 
-describe("step 3 — apps (optional)", () => {
-  it("records Composio connections without tokens, and their live status", async () => {
-    const userId = await newUser();
-    await recordConnectedPlan(db, userId, "claude", "pro");
-    await finishPlanStep(db, userId, false);
-
-    await recordAppConnection(db, userId, {
-      toolkit: "googlecalendar",
-      externalAccountId: "ca_cal_1",
-      status: "ok",
+describe("Flows B and C: joining through an invite", () => {
+  it("the co-admin joins the family and goes through the parent's steps plus sharing", async () => {
+    const maya = await founder();
+    const { token } = await inviteMember(db, maya, { role: "co_admin", name: "Arjun" });
+    expect(cleanInviteToken(token)).toBe(token);
+    expect(await previewInvite(db, token)).toMatchObject({
+      inviterName: "Maya",
+      inviteeName: "Arjun",
+      role: "co_admin",
+      status: "valid",
     });
+    const arjun = (await signIn(db, person("microsoft"), "Arjun"))!.userId;
+    expect(await acceptInvite(db, arjun, token)).toBe("joined");
+    expect(await acceptInvite(db, arjun, token)).toBe("already_member");
+    expect((await getProgress(db, arjun))?.role).toBe("co_admin");
+
+    await linkWhatsApp(arjun);
+    await connectMail(arjun);
+    expect(await finishAccountsStep(db, arjun)).toBe(true);
+    await recordConnectedPlan(db, arjun, "codex", "plus");
+    expect(await finishPlanStep(db, arjun, false)).toBe(true);
+    await finishSimpleStep(db, arjun, "profile");
+    // Maya hasn't picked a colour here; Arjun picks one, and the same one is refused for her.
+    expect((await savePersonality(db, arjun, { style: "warm", colour: "sky" })).ok).toBe(true);
+    expect((await getProgress(db, arjun))?.step).toBe("sharing");
+    await finishSimpleStep(db, arjun, "sharing");
+    expect((await getProgress(db, arjun))?.status).toBe("active");
+
+    await linkWhatsApp(maya);
+    await connectMail(maya);
+    await finishAccountsStep(db, maya);
+    await recordConnectedPlan(db, maya, "claude", "max");
+    await finishPlanStep(db, maya, false);
+    await finishSimpleStep(db, maya, "profile");
+    expect(await savePersonality(db, maya, { style: "direct", colour: "sky" })).toEqual({
+      ok: false,
+      error: "colour_taken",
+    });
+  });
+
+  it("a child with a phone links WhatsApp, picks a style and is done; no plan of their own", async () => {
+    const maya = await founder();
+    await recordConnectedPlan(db, maya, "claude", "max");
+    await withUser(db, maya, (tx) =>
+      tx.update(schema.users).set({ onboardingStep: "ai" }).where(eq(schema.users.id, maya)),
+    );
+    expect(await finishPlanStep(db, maya, true)).toBe(true);
+
+    const { token } = await inviteMember(db, maya, { role: "child", name: "Aarav" });
+    const aarav = (await signIn(db, person(), "Aarav"))!.userId;
+    expect(await acceptInvite(db, aarav, token)).toBe("joined");
+    await linkWhatsApp(aarav);
+    expect(pathFor((await getProgress(db, aarav))!)).toBe("/start/personality");
+    expect((await savePersonality(db, aarav, { style: "study_buddy", colour: "gold" })).ok).toBe(
+      true,
+    );
+    const p = await getProgress(db, aarav);
+    expect(p).toMatchObject({ status: "active", step: null, role: "child", plans: [] });
+    // The child sees the parent's shared plan (and can't share one).
+    const visible = await withUser(db, aarav, (tx) => tx.select().from(schema.aiPlans));
+    expect(visible).toHaveLength(1);
+  });
+
+  it("invites are single use, can be revoked and resent, and expired links ask the parent", async () => {
+    const maya = await founder();
+    const first = await inviteMember(db, maya, { role: "child", name: "Ethan" });
+    expect(await revokeInvite(db, maya, first.id)).toBe(true);
+    expect((await previewInvite(db, first.token))?.status).toBe("revoked");
+    const again = await resendInvite(db, maya, first.id);
+    expect(again).not.toBeNull();
+    expect((await previewInvite(db, again!.token))?.status).toBe("valid");
+
+    const someone = (await signIn(db, person(), "Ethan"))!.userId;
+    expect(await acceptInvite(db, someone, first.token)).toBe("revoked");
+    expect(await acceptInvite(db, someone, again!.token)).toBe("joined");
+    const other = (await signIn(db, person(), "Other"))!.userId;
+    expect(await acceptInvite(db, other, again!.token)).toBe("used");
+
+    // E6: Maya has a WhatsApp chat; an expired invite asks her once.
+    const late = await inviteMember(db, maya, { role: "child", name: "Mia" });
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.conversations (id, channel, external_chat_id, user_id) values ($1, 'whatsapp', $2, $3)",
+        [uuidv7(), `+9996${Math.floor(Math.random() * 1e7)}`, maya],
+      ],
+      [
+        "update app.household_invites set created_at = now() - interval '8 days', expires_at = now() - interval '1 day' where token_hash = $1",
+        [inviteTokenHash(late.token)],
+      ],
+    ]);
+    expect(await acceptInvite(db, other, late.token)).toBe("expired");
+    expect(await askForNewInvite(db, late.token)).toBe(true);
+    expect(await askForNewInvite(db, late.token)).toBe(false);
+    const [queued] = await withUser(db, maya, (tx) => tx.select().from(schema.outboxMessages));
+    expect(queued?.payload).toMatchObject({
+      text: "Mia tried an invite that expired. Send a new link?",
+    });
+  });
+
+  it("someone whose invite failed gets a family of their own, and a fresh invite still works", async () => {
+    const maya = await founder();
+    const late = await inviteMember(db, maya, { role: "co_admin", name: "Arjun" });
+    await revokeInvite(db, maya, late.id);
+    const arjun = (await signIn(db, person(), "Arjun"))!.userId;
+    expect(await acceptInvite(db, arjun, late.token)).toBe("revoked");
+    await startMyFamily(db, arjun); // what the sign-in callback does next
+    expect((await getProgress(db, arjun))?.role).toBe("admin");
+    const fresh = await inviteMember(db, maya, { role: "co_admin", name: "Arjun" });
+    expect(await acceptInvite(db, arjun, fresh.token)).toBe("joined");
+    expect((await getProgress(db, arjun))?.role).toBe("co_admin");
+  });
+
+  it("shows the family to its members, invites to the parents only", async () => {
+    const maya = await founder();
+    await saveProfile(db, maya, { name: "Ethan", age: 5, schoolLevel: "K2", colour: "teal" });
+    const { token } = await inviteMember(db, maya, { role: "child", name: "Aarav" });
+    await inviteMember(db, maya, { role: "co_admin", name: "Arjun" });
+    const aarav = (await signIn(db, person(), "Aarav"))!.userId;
+    await acceptInvite(db, aarav, token);
+
+    const forMaya = await getFamily(db, maya);
+    expect(forMaya?.members.map((m) => [m.name, m.role])).toEqual([
+      ["Maya", "admin"],
+      ["Ethan", "child_profile"],
+      ["Aarav", "child"],
+    ]);
+    expect(forMaya?.invites.map((i) => [i.name, i.role, i.status])).toEqual([
+      ["Arjun", "co_admin", "pending"],
+    ]);
+    const forAarav = await getFamily(db, aarav);
+    expect(forAarav?.members).toHaveLength(3);
+    expect(forAarav?.invites).toEqual([]);
+  });
+});
+
+describe("apps through Composio", () => {
+  it("records connections without tokens, and their live status", async () => {
+    const userId = await founder();
     await recordAppConnection(db, userId, {
       toolkit: "gmail",
       externalAccountId: "ca_gmail_1",
       status: "ok",
     });
-    let p = await getProgress(db, userId);
-    expect(p?.apps).toEqual({ googlecalendar: "ok", gmail: "ok" });
-
     const rows = await withUser(db, userId, (tx) =>
       tx.select().from(schema.connectedAccounts).where(eq(schema.connectedAccounts.userId, userId)),
     );
     expect(rows.every((r) => r.provider === "composio" && r.refreshTokenEnvelope === null)).toBe(
       true,
     );
-
-    // Composio says Gmail needs signing in again; "pending" and unknown ids change nothing.
     await syncAppStatuses(
       db,
       userId,
       new Map([
         ["ca_gmail_1", { toolkit: "gmail", status: "needs_reauth" as const }],
-        ["ca_cal_1", { toolkit: "googlecalendar", status: "pending" as const }],
-        ["ca_other", { toolkit: "notion", status: "revoked" as const }],
-      ]),
-      new Set(["gmail", "googlecalendar", "notion"]),
-    );
-    p = await getProgress(db, userId);
-    expect(p?.apps).toEqual({ googlecalendar: "ok", gmail: "needs_reauth" });
-
-    // A connection that finished after the redirect is adopted, if its toolkit is in the catalog.
-    await syncAppStatuses(
-      db,
-      userId,
-      new Map([
         ["ca_todoist_late", { toolkit: "todoist", status: "ok" as const }],
         ["ca_github", { toolkit: "github", status: "ok" as const }],
       ]),
-      new Set(["todoist"]),
+      new Set(["gmail", "todoist"]),
     );
-    p = await getProgress(db, userId);
-    expect(p?.apps).toEqual({ googlecalendar: "ok", gmail: "needs_reauth", todoist: "ok" });
-
-    // Reconnecting the same Composio account updates the row.
-    await recordAppConnection(db, userId, {
-      toolkit: "gmail",
-      externalAccountId: "ca_gmail_1",
-      status: "ok",
+    expect((await getProgress(db, userId))?.apps).toEqual({
+      gmail: "needs_reauth",
+      todoist: "ok",
     });
-    expect((await getProgress(db, userId))?.apps["gmail"]).toBe("ok");
-    expect(p?.step).toBe("apps");
-  });
-
-  it("can be skipped", async () => {
-    const userId = await newUser();
-    await recordConnectedPlan(db, userId, "codex", "plus");
-    await finishPlanStep(db, userId, false);
-    await finishAppsStep(db, userId);
-    const p = await getProgress(db, userId);
-    expect(p).toMatchObject({ step: "whatsapp", apps: {} });
   });
 
   it("orders the catalog, with Outlook first for Outlook and Hotmail addresses", () => {
-    expect(appsFor("maya@example.com").map((a) => a.id)).toEqual([
-      "google-calendar",
-      "gmail",
-      "outlook",
-      "notion",
-      "todoist",
-      "apple-calendar",
-    ]);
     expect(appsFor("maya@hotmail.com")[0]?.id).toBe("outlook");
     expect(connectableApp("gmail")?.toolkit).toBe("gmail");
     expect(connectableApp("apple-calendar")).toBeNull();
-    expect(connectableApp("unknown")).toBeNull();
   });
 });
 
-describe("step 4 — WhatsApp", () => {
-  it("the code the person sends is what the gateway redeems, and that completes sign-up", async () => {
-    const userId = await newUser();
-    await recordConnectedPlan(db, userId, "claude", "max");
-    await finishPlanStep(db, userId, false);
-    await finishAppsStep(db, userId);
-
-    const { code } = await issueWhatsAppCode(db, userId, KEY);
-    expect(code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-    const [found] = findLinkCodes(whatsAppMessage(code));
-    const phone = `+9997${Math.floor(Math.random() * 1e7)}`;
-    const bound = await withSystem(db, (tx) =>
-      redeemLinkCode(tx, {
-        codeHash: hashCode(found!, KEY),
-        channel: "whatsapp",
-        externalId: phone,
-        identityId: uuidv7(),
-      }),
-    );
-    expect(bound).toBe(userId);
-    expect(await withSystem(db, (tx) => resolveIdentity(tx, "whatsapp", phone))).toBe(userId);
-    const p = await getProgress(db, userId);
-    expect(p).toMatchObject({ status: "active", step: null, whatsappLinked: true });
-    expect(pathFor(p!)).toBe("/onboarding/done");
-  });
-
-  it("links use wa.me with the prefilled message, or the simulator in development", () => {
+describe("the WhatsApp message", () => {
+  it("is Otie's link message, on wa.me or the simulator in development", () => {
     const text = whatsAppMessage("K7QM-4F2X");
+    expect(text).toBe("Hi Otie, link my family. Code OT-K7QM-4F2X");
     expect(whatsAppLink({ riftNumber: "+999 0000 0000", text, simUrl: null })).toBe(
-      "https://wa.me/99900000000?text=Hi%20Rift!%20My%20code%20is%20K7QM-4F2X",
+      "https://wa.me/99900000000?text=Hi%20Otie%2C%20link%20my%20family.%20Code%20OT-K7QM-4F2X",
     );
     expect(
       whatsAppLink({
@@ -342,9 +420,14 @@ describe("step 4 — WhatsApp", () => {
         simUrl: "http://localhost:4800",
         simName: "Maya",
       }),
-    ).toBe("http://localhost:4800/?phone=99900000000&as=Maya&text=Hi+Rift%21+My+code+is+K7QM-4F2X");
-    expect(whatsAppLink({ riftNumber: "+99900000000", simUrl: null })).toBe(
-      "https://wa.me/99900000000",
+    ).toBe(
+      "http://localhost:4800/?phone=99900000000&as=Maya&text=Hi+Otie%2C+link+my+family.+Code+OT-K7QM-4F2X",
     );
+  });
+
+  it("exports the family role with the account", async () => {
+    const userId = await founder();
+    const data = await exportMyData(db, userId);
+    expect(data["family"]).toMatchObject({ role: "admin" });
   });
 });

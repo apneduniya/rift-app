@@ -3,7 +3,8 @@ import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from "./lib/names";
 
 /**
  * Optimistic check only (ADR-0011): no session cookie on a signed-in page → sign-in. The real
- * check (session in the database, user, step) happens in the DAL on every request.
+ * check (session in the database, user, role and step) happens in the DAL on every request.
+ * `/start` itself and `/join/:token` stay public: they are the ways in.
  */
 export function proxy(request: NextRequest): NextResponse {
   const hasSession =
@@ -13,5 +14,5 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ["/onboarding/:path*", "/account"],
+  matcher: ["/start/:path+", "/family", "/account"],
 };

@@ -1,0 +1,195 @@
+"use server";
+
+import { FamilyError, MEMBER_COLOURS, type MemberColour } from "@rift/db";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { config } from "@/lib/config";
+import { currentUserId, requestIp } from "@/lib/dal";
+import { db } from "@/lib/db";
+import {
+  acceptInvite,
+  askForNewInvite,
+  cleanInviteToken,
+  inviteMember,
+  joinUrl,
+  removeMember,
+  resendInvite,
+  revokeInvite,
+  saveProfile,
+} from "@/lib/family";
+import { allowAttempt, cleanName, getProgress, pathFor } from "@/lib/onboarding";
+
+/**
+ * Family and access (ADR-0021). Server Actions are public endpoints: each re-checks the session,
+ * validates its input with zod, and leaves every permission decision (admin or co-admin, the
+ * admin's own powers, one family per person) to the database functions.
+ */
+async function signedIn(): Promise<string> {
+  const userId = await currentUserId();
+  if (!userId) redirect("/signin");
+  return userId;
+}
+
+export type InviteState =
+  { ok: true; name: string; link: string; message: string } | { ok: false; error: string | null };
+
+const REASONS: Record<string, string> = {
+  not_allowed: "Only the family's admin can do that.",
+  co_admin_exists: "Your family already has a co-admin.",
+  bad_member: "That profile isn't in your family any more.",
+  bad_name: "Use a name of 1 to 40 characters.",
+};
+
+function refusal(error: unknown): InviteState {
+  if (error instanceof FamilyError)
+    return { ok: false, error: REASONS[error.reason] ?? "That didn't work. Try again." };
+  throw error;
+}
+
+function linkFor(name: string, token: string): InviteState {
+  const link = joinUrl(config().publicUrl, token);
+  return {
+    ok: true,
+    name,
+    link,
+    message: `Hi ${name}, join our family on Otie. Your own chat with Otie, and our week in one place: ${link}`,
+  };
+}
+
+const Invite = z.object({
+  role: z.enum(["co_admin", "child"]),
+  name: z.string(),
+  memberId: z.uuid().optional(),
+});
+
+/** Invite the co-admin, or a child with a phone (their own chat). Shows the link once. */
+export async function invite(_prev: InviteState, formData: FormData): Promise<InviteState> {
+  const userId = await signedIn();
+  const input = Invite.safeParse({
+    role: formData.get("role"),
+    name: formData.get("name"),
+    memberId: formData.get("memberId") || undefined,
+  });
+  const name = input.success ? cleanName(input.data.name) : null;
+  if (!input.success || !name) return { ok: false, error: "Tell us their first name." };
+  try {
+    const { token } = await inviteMember(db(), userId, {
+      role: input.data.role,
+      name,
+      memberId: input.data.memberId ?? null,
+    });
+    return linkFor(name, token);
+  } catch (error) {
+    return refusal(error);
+  }
+}
+
+const Id = z.uuid();
+
+/** A new link for an invite (the old one stops working). */
+export async function resend(inviteId: unknown, name: unknown): Promise<InviteState> {
+  const userId = await signedIn();
+  const id = Id.safeParse(inviteId);
+  const who = typeof name === "string" ? (cleanName(name) ?? "them") : "them";
+  if (!id.success) return { ok: false, error: null };
+  try {
+    const r = await resendInvite(db(), userId, id.data);
+    return r ? linkFor(who, r.token) : { ok: false, error: "That invite can't be resent." };
+  } catch (error) {
+    return refusal(error);
+  }
+}
+
+export async function revoke(inviteId: unknown): Promise<boolean> {
+  const userId = await signedIn();
+  const id = Id.safeParse(inviteId);
+  if (!id.success) return false;
+  try {
+    return await revokeInvite(db(), userId, id.data);
+  } catch (error) {
+    if (error instanceof FamilyError) return false;
+    throw error;
+  }
+}
+
+export async function remove(memberId: unknown): Promise<boolean> {
+  const userId = await signedIn();
+  const id = Id.safeParse(memberId);
+  if (!id.success) return false;
+  try {
+    return await removeMember(db(), userId, id.data);
+  } catch (error) {
+    if (error instanceof FamilyError) return false;
+    throw error;
+  }
+}
+
+const Profile = z.object({
+  id: z.uuid().optional(),
+  name: z.string(),
+  age: z.coerce.number().int().min(0).max(30).optional(),
+  schoolLevel: z.string().trim().max(40).optional(),
+  colour: z.enum(MEMBER_COLOURS as [string, ...string[]]).optional(),
+});
+
+export interface ProfileState {
+  ok: boolean;
+  error: string | null;
+}
+
+/** Add or edit a young child's profile (no phone, no sign-in; the parents manage it). */
+export async function saveChildProfile(
+  _prev: ProfileState,
+  formData: FormData,
+): Promise<ProfileState> {
+  const userId = await signedIn();
+  const input = Profile.safeParse({
+    id: formData.get("id") || undefined,
+    name: formData.get("name"),
+    age: formData.get("age") || undefined,
+    schoolLevel: formData.get("schoolLevel") || undefined,
+    colour: formData.get("colour") || undefined,
+  });
+  const name = input.success ? cleanName(input.data.name) : null;
+  if (!input.success || !name) return { ok: false, error: "Tell us their first name." };
+  try {
+    await saveProfile(db(), userId, {
+      id: input.data.id ?? null,
+      name,
+      age: input.data.age ?? null,
+      schoolLevel: input.data.schoolLevel || null,
+      colour: (input.data.colour as MemberColour | undefined) ?? null,
+    });
+    return { ok: true, error: null };
+  } catch (error) {
+    if (error instanceof FamilyError)
+      return { ok: false, error: REASONS[error.reason] ?? "That didn't work. Try again." };
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505")
+      return { ok: false, error: "Someone in your family has that colour. Pick another." };
+    throw error;
+  }
+}
+
+/**
+ * The join page's "Accept invitation" for someone already signed in: redeemed now, bound to this
+ * session's person. (Signed out, the page links to /join/:token/accept, which signs in first.)
+ */
+export async function accept(token: unknown): Promise<void> {
+  const t = typeof token === "string" ? cleanInviteToken(token) : null;
+  if (!t) redirect("/");
+  const userId = await currentUserId();
+  if (!userId) redirect(`/join/${t}`);
+  const outcome = await acceptInvite(db(), userId, t);
+  if (outcome !== "joined" && outcome !== "already_member") redirect(`/join/${t}?error=${outcome}`);
+  const p = await getProgress(db(), userId);
+  redirect(p ? pathFor(p) : "/");
+}
+
+/** Flow E6: "Ask for a new invitation" on an expired link. Rate limited per IP. */
+export async function askAgain(token: unknown): Promise<"asked" | "cannot"> {
+  const t = typeof token === "string" ? cleanInviteToken(token) : null;
+  if (!t) return "cannot";
+  const c = config();
+  if (!(await allowAttempt(db(), c.codeHashKey, "inviteIp", await requestIp()))) return "cannot";
+  return (await askForNewInvite(db(), t)) ? "asked" : "cannot";
+}

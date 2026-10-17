@@ -24,7 +24,7 @@ const Schedule = z.strictObject({
 
 export const routineUpsert = riftTool({
   name: "routine_upsert",
-  description: `Create or change a routine (something Rift does on a schedule and tells the user about). Templates: ${TEMPLATES.map((t) => `${t.slug} (${t.summary})`).join("; ")}. For anything else use "custom" with instructions. Confirm the name, time and what it does back to the user.`,
+  description: `Create or change a routine (something Otie does on a schedule and tells the user about). Templates: ${TEMPLATES.map((t) => `${t.slug} (${t.summary})`).join("; ")}. For anything else use "custom" with instructions. Confirm the name, time and what it does back to the user.`,
   input: z.strictObject({
     routine_id: z.string().uuid().optional(),
     template: z.enum(SLUGS).optional(),

@@ -27,4 +27,4 @@ export const normalise = (text: string): string => text.toLowerCase().replace(/\
 export const isGroupTurn = (ctx: ToolContext): boolean => ctx.claims.scope.kind === "group";
 
 export const PRIVATE_ONLY =
-  "That only works in the user's private chat with Rift. Suggest they message Rift directly.";
+  "That only works in the user's private chat with Otie. Suggest they message Otie directly.";

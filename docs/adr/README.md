@@ -24,6 +24,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0019](0019-app-connectors.md) | Composio for third-party apps, called only from the toolhost; Google stays direct; Pro + Zero Data Retention | Proposed | DEC-9 |
 | [0018](0018-agent-browser.md) | Agent browser in a separate per-task micro-VM via the toolhost; code fills secrets; redaction everywhere | Proposed — amends 0004 | — |
 | [0020](0020-gpl-libsignal-runtime-dependency.md) | Accept GPL-3.0 libsignal as an unmodified, server-only runtime dependency of the WhatsApp gateway; CI licence check | Accepted 2026-10-12 | — |
+| [0021](0021-family-roles-and-invites.md) | Family roles on household members (admin, co-admin, child, child profile); single-use invite tokens redeemed in the database | Proposed (built 2026-10-17) | to be logged |
 
 ## How the ADRs fit together
 

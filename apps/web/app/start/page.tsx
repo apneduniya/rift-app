@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { config, googleSignIn, microsoftSignIn } from "@/lib/config";
 import { currentUserId } from "@/lib/dal";
-import { config, googleSignIn } from "@/lib/config";
 import { db } from "@/lib/db";
 import { getProgress, pathFor } from "@/lib/onboarding";
-import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
-import { StartForm } from "./start-form";
+import { SignInButtons } from "../_components/sign-in-buttons";
+import { Lead, Loading, Notice, Screen, Small, Title } from "../_components/ui";
 
-export const metadata: Metadata = { title: "Get started" };
+export const metadata: Metadata = { title: "Start your family space" };
 
-/** Step 1 — You: first name, then "Continue with Google" or "Use email instead". */
+/**
+ * Flow A step 1: what Otie is, and the way in — Google or Microsoft (one tap replaces the name,
+ * email and code screens). A signed-in person goes to their own step.
+ */
 export default function StartPage({ searchParams }: PageProps<"/start">) {
   return (
     <Suspense fallback={<Loading />}>
@@ -30,18 +33,27 @@ async function Start({
     if (progress) redirect(pathFor(progress));
   }
   const error = (await searchParams)["error"];
-  const notice =
-    error === "cancelled"
-      ? "No problem. Try Google again, or use your email instead."
-      : error === "failed"
-        ? "Something went wrong with Google. Please try again."
-        : null;
+  const c = config();
   return (
-    <Screen step={1}>
-      <Title>What should Rift call you?</Title>
-      <Lead>Setup takes about three minutes.</Lead>
-      {notice && <Notice className="mt-6">{notice}</Notice>}
-      <StartForm google={googleSignIn(config())} />
+    <Screen
+      step={{ n: 1, of: 9 }}
+      actions={<SignInButtons google={googleSignIn(c)} microsoft={microsoftSignIn(c)} />}
+    >
+      <Title>Start your family space</Title>
+      <Lead>
+        One chat for each of you. One page for each child. Your week and your trips, always up to
+        date.
+      </Lead>
+      {error === "cancelled" && (
+        <Notice className="mt-6">No problem. Try again when you&rsquo;re ready.</Notice>
+      )}
+      {error === "failed" && (
+        <Notice className="mt-6">Something went wrong signing in. Please try again.</Notice>
+      )}
+      <Small className="mt-8">
+        You&rsquo;ll be your family&rsquo;s admin. You can invite your partner and your children
+        next. Otie only gets your name and email from Google or Microsoft.
+      </Small>
     </Screen>
   );
 }

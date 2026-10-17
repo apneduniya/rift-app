@@ -67,7 +67,7 @@ const conversationOf = (conversationId: string) =>
 export async function requestApproval(ctx: ToolContext, req: CardRequest): Promise<ToolResult> {
   if (ctx.claims.scope.kind !== "private" || ctx.claims.run.kind !== "interactive") {
     return fail(
-      "This needs the user's OK, which can only be given in their private chat with Rift. Tell them what you'd do and ask them to message Rift directly.",
+      "This needs the user's OK, which can only be given in their private chat with Otie. Tell them what you'd do and ask them to message Otie directly.",
     );
   }
   const { userId, conversationId, turnId } = ctx.claims;
@@ -225,7 +225,7 @@ export async function answerApproval(
 ): Promise<ToolResult> {
   const { userId, conversationId, turnId } = ctx.claims;
   if (ctx.claims.scope.kind !== "private" || ctx.claims.run.kind !== "interactive")
-    return fail("Approvals are only answered in the user's private chat with Rift.");
+    return fail("Approvals are only answered in the user's private chat with Otie.");
   const card = await withUser(ctx.db, userId, (tx) => loadCard(tx, approvalId));
   const preview = card?.preview as Preview | undefined;
   if (!card || !preview || preview.conversationId !== conversationId)

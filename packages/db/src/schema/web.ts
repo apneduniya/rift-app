@@ -14,7 +14,7 @@ import {
 import { app, currentUserId, id } from "./common.js";
 import { users } from "./identity.js";
 
-export const authProvider = app.enum("auth_provider", ["google", "email"]);
+export const authProvider = app.enum("auth_provider", ["google", "email", "microsoft"]);
 
 /**
  * How a person signs in to the portal (ADR-0011, ADR-0015 §6): their Google account's stable

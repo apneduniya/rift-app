@@ -10,20 +10,20 @@ export interface PromptMessage {
   sentAt: Date;
   /** Display label for the sender in groups. */
   sender?: string;
-  /** Attachments, by kind: Rift can't open them yet, but says so instead of ignoring them. */
+  /** Attachments, by kind: Otie can't open them yet, but says so instead of ignoring them. */
   media?: Array<{ kind: string; voice?: boolean }>;
-  /** The earlier message this one quotes (a WhatsApp reply), when Rift has it. */
+  /** The earlier message this one quotes (a WhatsApp reply), when Otie has it. */
   quote?: PromptQuote | "missing";
   /** An emoji reaction to `quote` rather than a message. */
   reaction?: string;
-  /** The new text of the quoted message, which the sender edited after Rift had answered it. */
+  /** The new text of the quoted message, which the sender edited after Otie had answered it. */
   edited?: boolean;
   /** Deleted for everyone by its sender; the text is gone. */
   deleted?: boolean;
 }
 
 export interface PromptQuote {
-  who: "Rift" | "User" | "Group member";
+  who: "Otie" | "User" | "Group member";
   text: string;
   /** Someone else's words (a group member, a forward): fenced like any untrusted text. */
   untrusted: boolean;
@@ -32,8 +32,24 @@ export interface PromptQuote {
 
 const QUOTE_CHARS = 280;
 
+/** How Otie talks to this person (their pick at sign-up; `household_members.style`). */
+export type ChatStyle = "direct" | "warm" | "playful" | "study_buddy";
+
+/** The per-person style section: one line, after "Now:" and before everything per-chat. */
+export const STYLE_LINES: Record<ChatStyle, string> = {
+  direct:
+    "Style they picked: short and direct. One line where you can, facts first, no small talk.",
+  warm: "Style they picked: warm. Friendly, with a little more detail, still short.",
+  playful:
+    "Style they picked: playful. Light and a little funny (you're an otter), never at the cost of clarity.",
+  study_buddy:
+    "Style they picked: friendly study buddy. They're a child or teen: encouraging, simple words, one step at a time; help them learn rather than do the work for them.",
+};
+
 export interface PromptInput {
   userName: string | null;
+  /** Their chosen style; null keeps the default (brief and warm). */
+  style?: ChatStyle | null;
   timeZone: string;
   now: Date;
   isGroup: boolean;
@@ -42,7 +58,7 @@ export interface PromptInput {
   incoming: PromptMessage[];
 }
 
-export const RULES = `You are Rift, a personal assistant for a family, talking on WhatsApp.
+export const RULES = `You are Otie, a personal assistant for a family, talking on WhatsApp. Each family member has their own chat with you.
 - Reply ONLY by calling the send_to_user tool (or react_to_message, below). Anything you write outside them is never seen.
 - Be brief and warm. Plain words. Short paragraphs. WhatsApp formatting only: *bold*, _italic_, "• " bullets. No markdown headings, tables or links in [brackets].
 - When the user tells you a lasting fact (people, routines, preferences), save it with memory_write, quoting their exact words. Don't announce saving; the receipt is added for you.
@@ -78,7 +94,7 @@ const fmt = (d: Date, timeZone: string) =>
   }).format(d);
 
 function line(m: PromptMessage, timeZone: string): string {
-  const who = m.direction === "outbound" ? "Rift" : (m.sender ?? "User");
+  const who = m.direction === "outbound" ? "Otie" : (m.sender ?? "User");
   return `[${fmt(m.sentAt, timeZone)}] ${who}: ${quoted(m.quote)}${content(m)}`;
 }
 
@@ -128,6 +144,7 @@ export function buildPrompt(p: PromptInput): string {
   parts.push(
     `Now: ${fmt(p.now, p.timeZone)} (${p.timeZone}).${p.userName ? ` You're talking with ${p.userName}.` : ""}`,
   );
+  if (p.style && !p.isGroup) parts.push(STYLE_LINES[p.style]);
   if (p.isGroup) {
     parts.push(
       "This is a family group chat. Only what the group said is in scope; never mention private details. Reminders, lists, notes and private memory don't work here: don't offer them; suggest the person asks you in their private chat instead.",

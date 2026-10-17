@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useMemo } from "react";
 import type { Provider } from "@/lib/box";
 import type { StartResult } from "@/lib/plan";
-import { PlanConnect, type PlanConnectActions } from "../../onboarding/ai/plan-connect";
+import { PlanConnect, type PlanConnectActions } from "../../start/ai/plan-connect";
 
 /** The onboarding sign-in rows, driven by Server Actions bound to the chat link. */
 export function ReconnectRow({

@@ -1,0 +1,223 @@
+import { sql } from "drizzle-orm";
+import type { Tx } from "./dal.js";
+
+/**
+ * Families (ADR-0021): typed wrappers over the `app_private` functions that change a family.
+ * Functions marked "current user" run inside `withUser`; the rest are system entry points.
+ */
+
+export type MemberRole = "admin" | "co_admin" | "child" | "child_profile";
+export type InviteRole = "co_admin" | "child";
+export type MemberColour =
+  "cinnamon" | "sage" | "coral" | "plum" | "sky" | "teal" | "gold" | "rose";
+export type ChatStyle = "direct" | "warm" | "playful" | "study_buddy";
+
+export const MEMBER_COLOURS: readonly MemberColour[] = [
+  "cinnamon",
+  "sage",
+  "coral",
+  "plum",
+  "sky",
+  "teal",
+  "gold",
+  "rose",
+];
+
+/** A refusal from a family function ("not_allowed", "co_admin_exists", "bad_member", …). */
+export class FamilyError extends Error {
+  constructor(readonly reason: string) {
+    super(`family: ${reason}`);
+    this.name = "FamilyError";
+  }
+}
+
+/** Turns `RAISE EXCEPTION 'family: <reason>'` (wrapped by drizzle) into a `FamilyError`. */
+async function family<T>(run: Promise<T>): Promise<T> {
+  try {
+    return await run;
+  } catch (error) {
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    const m = cause instanceof Error ? /family: (\w+)/.exec(cause.message) : null;
+    if (m?.[1]) throw new FamilyError(m[1]);
+    throw error;
+  }
+}
+
+/** Current user: name the family. */
+export async function setHouseholdName(tx: Tx, name: string | null): Promise<void> {
+  await family(tx.execute(sql`select app_private.set_household_name(${name})`));
+}
+
+/** Current user (admin or co-admin): a new invite; the caller made the token and hashed it. */
+export async function createHouseholdInvite(
+  tx: Tx,
+  input: {
+    id: string;
+    tokenHash: string;
+    role: InviteRole;
+    inviteeName: string;
+    memberId: string | null;
+    ttlSeconds: number;
+  },
+): Promise<void> {
+  await family(
+    tx.execute(
+      sql`select app_private.create_household_invite(${input.id}::uuid, ${input.tokenHash}, ${input.role}::app.member_role, ${input.inviteeName}, ${input.memberId}::uuid, make_interval(secs => ${input.ttlSeconds}))`,
+    ),
+  );
+}
+
+export type InviteStatus = "valid" | "expired" | "revoked" | "used";
+
+export interface InvitePreview {
+  inviteId: string;
+  householdName: string | null;
+  inviterName: string | null;
+  inviteeName: string;
+  role: InviteRole;
+  status: InviteStatus;
+  memberNames: string[];
+}
+
+/** Anyone with the token: what the join page shows. Null for an unknown token. */
+export async function householdInvitePreview(
+  tx: Tx,
+  tokenHash: string,
+): Promise<InvitePreview | null> {
+  const r = await tx.execute(sql`select * from app_private.household_invite_preview(${tokenHash})`);
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    inviteId: row["invite_id"] as string,
+    householdName: (row["household_name"] as string | null) ?? null,
+    inviterName: (row["inviter_name"] as string | null) ?? null,
+    inviteeName: row["invitee_name"] as string,
+    role: row["role"] as InviteRole,
+    status: row["status"] as InviteStatus,
+    memberNames: ((row["member_names"] as string[] | null) ?? []).filter((n) => n.length > 0),
+  };
+}
+
+export type RedeemOutcome =
+  | "joined"
+  | "already_member"
+  | "used"
+  | "revoked"
+  | "expired"
+  | "unknown"
+  | "in_other_family"
+  | "role_taken";
+
+/** Current user: accept an invite (one transaction, bound to the signed-in person). */
+export async function redeemHouseholdInvite(
+  tx: Tx,
+  tokenHash: string,
+): Promise<{ outcome: RedeemOutcome; householdId: string | null }> {
+  const r = await tx.execute(sql`select * from app_private.redeem_household_invite(${tokenHash})`);
+  const row = r.rows[0];
+  return {
+    outcome: (row?.["outcome"] as RedeemOutcome | undefined) ?? "unknown",
+    householdId: (row?.["household_id"] as string | null | undefined) ?? null,
+  };
+}
+
+/** Current user (admin or co-admin): revoke an unused invite. */
+export async function revokeHouseholdInvite(tx: Tx, id: string): Promise<boolean> {
+  const r = await family(
+    tx.execute(sql`select app_private.revoke_household_invite(${id}::uuid) as ok`),
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
+/** Current user (admin or co-admin): a new link for an unused invite; the old one stops working. */
+export async function resendHouseholdInvite(
+  tx: Tx,
+  input: { id: string; newId: string; newTokenHash: string; ttlSeconds: number },
+): Promise<boolean> {
+  const r = await family(
+    tx.execute(
+      sql`select app_private.resend_household_invite(${input.id}::uuid, ${input.newId}::uuid, ${input.newTokenHash}, make_interval(secs => ${input.ttlSeconds})) as ok`,
+    ),
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
+/**
+ * Flow E6: the expired link's "Ask for a new invitation". Queues `payload` to the parent who
+ * invited them, once per invite. False if there is nothing to ask or nobody to ask.
+ */
+export async function askInviteRenewal(
+  tx: Tx,
+  input: { tokenHash: string; outboxId: string; payload: unknown },
+): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.ask_invite_renewal(${input.tokenHash}, ${input.outboxId}::uuid, ${JSON.stringify(input.payload)}::jsonb) as ok`,
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
+/** Flow E6 (gateway): the parent's answer. Null when they have no open request. */
+export async function answerInviteRenewal(
+  tx: Tx,
+  input: { userId: string; yes: boolean; newId: string; newTokenHash: string; ttlSeconds: number },
+): Promise<{ inviteeName: string; renewed: boolean } | null> {
+  const r = await tx.execute(
+    sql`select * from app_private.answer_invite_renewal(${input.userId}::uuid, ${input.yes}, ${input.newId}::uuid, ${input.newTokenHash}, make_interval(secs => ${input.ttlSeconds}))`,
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return { inviteeName: row["invitee_name"] as string, renewed: row["renewed"] === true };
+}
+
+/** Current user (admin or co-admin): add or edit a child profile (no phone, parent-managed). */
+export async function saveChildProfile(
+  tx: Tx,
+  input: {
+    id: string;
+    name: string;
+    age: number | null;
+    schoolLevel: string | null;
+    colour: MemberColour | null;
+  },
+): Promise<void> {
+  await family(
+    tx.execute(
+      sql`select app_private.save_child_profile(${input.id}::uuid, ${input.name}, ${input.age}::smallint, ${input.schoolLevel}, ${input.colour}::app.member_colour)`,
+    ),
+  );
+}
+
+export interface FamilyMemberRow {
+  id: string;
+  userId: string | null;
+  name: string;
+  role: MemberRole;
+  colour: MemberColour | null;
+  age: number | null;
+  schoolLevel: string | null;
+  /** Finished sign-up (always false for a child profile). */
+  setUp: boolean;
+}
+
+/** Current user: their family's members, as members may see them (`app_private.my_family`). */
+export async function myFamily(tx: Tx): Promise<FamilyMemberRow[]> {
+  const r = await tx.execute(sql`select * from app_private.my_family()`);
+  return r.rows.map((row) => ({
+    id: row["id"] as string,
+    userId: (row["user_id"] as string | null) ?? null,
+    name: row["name"] as string,
+    role: row["role"] as MemberRole,
+    colour: (row["colour"] as MemberColour | null) ?? null,
+    age: (row["age"] as number | null) ?? null,
+    schoolLevel: (row["school_level"] as string | null) ?? null,
+    setUp: row["set_up"] === true,
+  }));
+}
+
+/** Current user (admin or co-admin): remove a member (never yourself or the admin). */
+export async function removeHouseholdMember(tx: Tx, id: string): Promise<boolean> {
+  const r = await family(
+    tx.execute(sql`select app_private.remove_household_member(${id}::uuid) as ok`),
+  );
+  return r.rows[0]?.["ok"] === true;
+}

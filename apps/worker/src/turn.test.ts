@@ -270,7 +270,7 @@ describe("household boxes (ADR-0016 §1a, ADR-0005 plan scope)", () => {
     await seed(adminUrl, [
       ["insert into app.households (id) values ($1), ($2)", [home, other]],
       [
-        "insert into app.household_members (household_id, user_id) values ($1, $2), ($1, $3), ($4, $5)",
+        "insert into app.household_members (id, household_id, user_id, role) values (uuidv7(), $1, $2, 'admin'), (uuidv7(), $1, $3, 'child'), (uuidv7(), $4, $5, 'admin')",
         [home, kavya, dev, other, zoe],
       ],
       [
@@ -499,7 +499,7 @@ describe("quoted replies", () => {
 });
 
 describe("reactions, edits and deletes", () => {
-  it("shows a reaction on Rift's message and an edit against the original", async () => {
+  it("shows a reaction on Otie's message and an edit against the original", async () => {
     const asked = await inbound("ra0", "set a reminder for swim");
     const conversationId = asked?.conversationId ?? "";
     await seed(inject("adminUrl"), [
@@ -542,7 +542,7 @@ describe("reactions, edits and deletes", () => {
     );
     await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
     const prompt = String(received.at(-1)?.["prompt"]);
-    expect(prompt).toContain('User: (replying to Rift: "Shall I set it for 6pm?") [reacted 👍]');
+    expect(prompt).toContain('User: (replying to Otie: "Shall I set it for 6pm?") [reacted 👍]');
     expect(prompt).toContain(
       'User: (replying to User: "set a reminder for swim") [edited: "set a reminder for tennis"]',
     );

@@ -12,6 +12,14 @@ import {
   newOAuthState,
 } from "./google";
 import { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
+import {
+  checkMicrosoftClaims,
+  CONSUMER_TENANT,
+  decodeFakeMicrosoftCode,
+  exchangeMicrosoftCode,
+  microsoftAuthorizeUrl,
+  microsoftVerified,
+} from "./microsoft";
 import { cookieName, expiredCookie } from "./names";
 import { clientIp, sameOrigin } from "./request";
 import { pkceChallenge, safeEqual, seal, unseal } from "./seal";
@@ -222,6 +230,14 @@ describe("configuration", () => {
     ).toBe(false);
   });
 
+  it("uses fake Microsoft in development without a Microsoft app, never in production", () => {
+    expect(parseConfig(base).fakeMicrosoft).toBe(true);
+    expect(parseConfig({ ...base, NODE_ENV: "production" }).fakeMicrosoft).toBe(false);
+    const real = parseConfig({ ...base, MICROSOFT_CLIENT_ID: "id", MICROSOFT_CLIENT_SECRET: "s" });
+    expect(real.fakeMicrosoft).toBe(false);
+    expect(real.microsoft).toEqual({ clientId: "id", clientSecret: "s" });
+  });
+
   it("uses secure cookies over HTTPS", () => {
     expect(parseConfig({ ...base, PUBLIC_URL: "https://app.example.com" }).secureCookies).toBe(
       true,
@@ -262,14 +278,14 @@ describe("configuration", () => {
       RIFT_ENV: "production",
       NODE_ENV: "production",
       RIFT_DEV_FAKE_GOOGLE: "1",
-      RIFT_DEV_EMAIL_CODES: "1",
+      RIFT_DEV_FAKE_MICROSOFT: "1",
       RIFT_DEV_FAKE_PLAN: "1",
       RIFT_DEV_FAKE_APPS: "1",
       EMAIL_DEV_OUTBOX_DIR: "/tmp/outbox",
     });
     expect(prod).toMatchObject({
       fakeGoogle: false,
-      devEmailCodes: false,
+      fakeMicrosoft: false,
       fakePlan: false,
       fakeApps: false,
       production: true,
@@ -277,12 +293,8 @@ describe("configuration", () => {
     expect(prod.email.devOutboxDir).toBeNull();
     // `next start` locally (NODE_ENV=production, no RIFT_ENV) keeps explicit dev flags.
     expect(
-      parseConfig({ ...base, NODE_ENV: "production", RIFT_DEV_EMAIL_CODES: "1" }).devEmailCodes,
+      parseConfig({ ...base, NODE_ENV: "production", RIFT_DEV_FAKE_MICROSOFT: "1" }).fakeMicrosoft,
     ).toBe(true);
-    // With a Resend key, codes are emailed, never shown.
-    expect(
-      parseConfig({ ...base, RIFT_DEV_EMAIL_CODES: "1", RESEND_API_KEY: "re_x" }).devEmailCodes,
-    ).toBe(false);
   });
 
   it("refuses short keys", () => {
@@ -366,5 +378,107 @@ describe("cookie prefixes over HTTPS", () => {
       "__Secure-rift_oauth=; Path=/api/oauth; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure",
     );
     expect(cookieName("rift_signup", false)).toBe("rift_signup");
+  });
+});
+
+const check = (c: Record<string, unknown>) =>
+  checkMicrosoftClaims(c, { clientId: "client-1", nonce: "n-1", now: 1_900_000_000_000 });
+
+describe("Continue with Microsoft (OpenID Connect, sign-in only)", () => {
+  const TID = "72f988bf-86f1-41af-91ab-2d7cd011db47";
+  const claims = (over: Record<string, unknown> = {}) => ({
+    iss: `https://login.microsoftonline.com/${TID}/v2.0`,
+    aud: "client-1",
+    tid: TID,
+    oid: "00000000-0000-0000-0000-0000000000aa",
+    sub: "pairwise-sub",
+    exp: 2_000_000_000,
+    nonce: "n-1",
+    email: "maya@example.com",
+    xms_edov: true,
+    given_name: "Maya",
+    ...over,
+  });
+
+  it("asks only for openid, email and profile on the common endpoint, with PKCE and a nonce", () => {
+    const oauth = newOAuthState();
+    const url = new URL(
+      microsoftAuthorizeUrl({
+        clientId: "client-1",
+        redirectUri: "https://app.example.com/api/oauth/microsoft/callback",
+        oauth,
+      }),
+    );
+    expect(url.origin + url.pathname).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    );
+    expect(url.searchParams.get("scope")).toBe("openid email profile");
+    expect(url.searchParams.get("response_mode")).toBe("query");
+    expect(url.searchParams.get("code_challenge")).toBe(pkceChallenge(oauth.verifier));
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("nonce")).toBe(oauth.nonce);
+    expect(url.searchParams.get("state")).toBe(oauth.state);
+  });
+
+  it("checks the tenant issuer, audience, expiry and nonce", () => {
+    expect(check(claims())).toEqual({
+      subject: `${TID}:00000000-0000-0000-0000-0000000000aa`,
+      email: "maya@example.com",
+      emailVerified: true,
+      name: "Maya",
+    });
+    expect(() => check(claims({ iss: "https://login.microsoftonline.com/common/v2.0" }))).toThrow(
+      /issuer/,
+    );
+    expect(() =>
+      check(claims({ iss: `https://login.microsoftonline.com/${CONSUMER_TENANT}/v2.0` })),
+    ).toThrow(/issuer/);
+    expect(() => check(claims({ tid: "not-a-guid" }))).toThrow(/tenant/);
+    expect(() => check(claims({ aud: "someone-else" }))).toThrow(/audience/);
+    expect(() => check(claims({ exp: 1 }))).toThrow(/expired/);
+    expect(() => check(claims({ nonce: "other" }))).toThrow(/nonce/);
+    expect(() => check(claims({ email: undefined, preferred_username: "maya" }))).toThrow(/email/);
+  });
+
+  it("trusts an address only when Microsoft verified its domain owner (xms_edov)", () => {
+    expect(microsoftVerified({ email: "a@example.com", xms_edov: true })).toBe(true);
+    expect(microsoftVerified({ email: "a@example.com", xms_edov: "1" })).toBe(true);
+    expect(microsoftVerified({ email: "a@example.com" })).toBe(false);
+    expect(microsoftVerified({ email: "a@example.com", xms_edov: false })).toBe(false);
+    // No email claim: preferred_username is used to sign in, never as verified.
+    const p = check(claims({ email: undefined, preferred_username: "maya@example.com" }));
+    expect(p).toMatchObject({ email: "maya@example.com", emailVerified: false });
+  });
+
+  it("exchanges the code with the verifier and reads the ID token", async () => {
+    const body = Buffer.from(JSON.stringify(claims())).toString("base64url");
+    const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const form = new URLSearchParams(String(init?.body));
+      expect(form.get("code_verifier")).toBe("v-1");
+      expect(form.get("grant_type")).toBe("authorization_code");
+      return new Response(JSON.stringify({ id_token: `h.${body}.s` }), { status: 200 });
+    });
+    const p = await exchangeMicrosoftCode({
+      code: "c",
+      verifier: "v-1",
+      nonce: "n-1",
+      clientId: "client-1",
+      clientSecret: "secret",
+      redirectUri: "https://app.example.com/api/oauth/microsoft/callback",
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      now: 1_900_000_000_000,
+    });
+    expect(p.subject).toBe(`${TID}:00000000-0000-0000-0000-0000000000aa`);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    );
+  });
+
+  it("fake codes carry fictional people only, in their own fake tenant", () => {
+    const code = encodeFakeCode({ sub: "s1", email: "wei@example.com", name: "Wei" });
+    expect(decodeFakeMicrosoftCode(code)?.subject).toBe("fake-tenant:s1");
+    expect(
+      decodeFakeMicrosoftCode(encodeFakeCode({ sub: "s", email: "x@gmail.com", name: "X" })),
+    ).toBeNull();
   });
 });

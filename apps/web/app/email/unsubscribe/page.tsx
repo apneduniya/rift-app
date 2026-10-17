@@ -30,7 +30,7 @@ async function Unsubscribe({
   return (
     <Screen>
       <Title>Stop setup reminders?</Title>
-      <Lead>We&rsquo;ll stop emailing you about finishing your Rift setup.</Lead>
+      <Lead>We&rsquo;ll stop emailing you about finishing your Otie setup.</Lead>
       <form
         action={`/api/email/unsubscribe?${new URLSearchParams({ t }).toString()}`}
         method="post"

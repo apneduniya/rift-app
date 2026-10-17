@@ -6,11 +6,23 @@ import {
   WhatsAppNotConnected,
 } from "@rift/channels";
 import { uuidv7 } from "@rift/core";
-import { createDatabase, hashCode, issueLinkCode, schema, withUser } from "@rift/db";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  createDatabase,
+  createHouseholdInvite,
+  ensureMyHousehold,
+  hashCode,
+  issueLinkCode,
+  schema,
+  withSystem,
+  withUser,
+  askInviteRenewal,
+  householdInvitePreview,
+} from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
+import { Gateway, LINK_REPLIES, RecentSenders, replyFirstGate } from "./gateway.js";
 import { GatewayStats } from "./health.js";
 import { DailySendCap } from "./send-cap.js";
 
@@ -148,15 +160,15 @@ describe("gateway (ADR-0002 §2)", () => {
     expect(enqueued).toEqual([]);
   });
 
-  it("links a new number by reverse OTP and welcomes it", async () => {
+  it("links a new number by reverse OTP and confirms it once", async () => {
     const meera = await seedUser(inject("adminUrl"), "Meera");
     await withUser(db, meera, (tx) =>
       issueLinkCode(tx, { id: uuidv7(), codeHash: hashCode("K7QM4F2X", KEY), ttlSeconds: 900 }),
     );
-    await gateway.onInbound(event(NEWCOMER, "n1", "Hi Rift! My code is K7QM-4F2X"));
+    await gateway.onInbound(event(NEWCOMER, "n1", "Hi Otie, link my family. Code OT-K7QM-4F2X"));
     expect(adapter.sent.at(-1)).toMatchObject({
       target: { to: NEWCOMER },
-      message: { text: expect.stringContaining("connected") },
+      message: { text: LINK_REPLIES.linked },
     });
     await gateway.onInbound(event(NEWCOMER, "n2", "what can you do?"));
     expect(enqueued.at(-1)?.[1]).toBe(meera);
@@ -458,5 +470,174 @@ describe("groups (ADR-0002 §7)", () => {
     expect(family?.leftAt).not.toBeNull();
     const members = await withUser(db, priya, (tx) => tx.select().from(schema.chatGroupMembers));
     expect(members.find((m) => m.externalId === ARJUN)?.leftAt).not.toBeNull();
+  });
+});
+
+const adminUrlOf = () => inject("adminUrl");
+const codeHashOf = (c: string) => hashCode(c, KEY);
+
+describe("linking WhatsApp in Otie sign-up (ADR-0015)", () => {
+  it("answers an expired code, a number that is someone else's, and a wrong code", async () => {
+    const lin = await seedUser(adminUrlOf(), "Lin");
+    await withUser(db, lin, (tx) =>
+      issueLinkCode(tx, { id: uuidv7(), codeHash: codeHashOf("AAAABBBB"), ttlSeconds: 900 }),
+    );
+    // Priya's number is already linked to Priya.
+    await gateway.onInbound(event(PRIYA, "l1", "Hi Otie, link my family. Code OT-AAAA-BBBB"));
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: LINK_REPLIES.taken },
+    });
+    await withUser(db, lin, (tx) =>
+      issueLinkCode(tx, { id: uuidv7(), codeHash: codeHashOf("CCCCDDDD"), ttlSeconds: 900 }),
+    );
+    await seed(adminUrlOf(), [
+      [
+        "update app.link_codes set created_at = now() - interval '20 minutes', expires_at = now() - interval '5 minutes' where code_hash = $1",
+        [codeHashOf("CCCCDDDD")],
+      ],
+    ]);
+    await gateway.onInbound(
+      event("+99955550031", "l2", "Hi Otie, link my family. Code OT-CCCC-DDDD"),
+    );
+    expect(adapter.sent.at(-1)?.message.text).toBe(LINK_REPLIES.expired);
+    await gateway.onInbound(
+      event("+99955550032", "l3", "Hi Otie, link my family. Code OT-EEEE-FFFF"),
+    );
+    expect(adapter.sent.at(-1)?.message.text).toBe(LINK_REPLIES.unknown);
+  });
+
+  it("sends someone still setting up back to the portal instead of starting a turn", async () => {
+    const setup = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://otie.example.com/start", supportEmail: "help@otie.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+      isSettingUp: async () => true,
+    });
+    const before = enqueued.length;
+    await setup.onInbound(event(PRIYA, "su1", "what's on this week?"));
+    expect(enqueued).toHaveLength(before);
+    expect(adapter.sent.at(-1)?.message.text).toContain("https://otie.example.com/signin");
+    await setup.stop();
+  });
+});
+
+describe("an expired invite (Flow E6)", () => {
+  it("lets the parent send a new link in one tap", async () => {
+    const adminUrl = inject("adminUrl");
+    const conversationId = enqueued.find(([, u]) => u === priya)?.[0] ?? "";
+    await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const inviteId = uuidv7();
+    await withUser(db, priya, (tx) =>
+      createHouseholdInvite(tx, {
+        id: inviteId,
+        tokenHash,
+        role: "co_admin",
+        inviteeName: "Arjun",
+        memberId: null,
+        ttlSeconds: 7 * 24 * 3600,
+      }),
+    );
+    await seed(adminUrl, [
+      [
+        "update app.household_invites set created_at = now() - interval '8 days', expires_at = now() - interval '1 day' where id = $1",
+        [inviteId],
+      ],
+    ]);
+    expect(
+      await withSystem(db, (tx) =>
+        askInviteRenewal(tx, {
+          tokenHash,
+          outboxId: uuidv7(),
+          payload: {
+            text: "Arjun tried an invite that expired. Send a new link?",
+            choices: [
+              { id: "send", label: "Send new link" },
+              { id: "not-now", label: "Not now" },
+            ],
+          },
+        }),
+      ),
+    ).toBe(true);
+    expect(conversationId).not.toBe("");
+    await gateway.drainOutbox();
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: expect.stringContaining("Arjun tried an invite that expired") },
+    });
+
+    const before = enqueued.length;
+    await gateway.onInbound(event(PRIYA, "e6-1", "Send new link"));
+    expect(enqueued).toHaveLength(before);
+    const reply = adapter.sent.at(-1)?.message.text ?? "";
+    expect(reply).toContain("Here is Arjun's new link, valid 7 days");
+    const link = /https:\/\/rift\.example\.com\/join\/([\w-]+)/.exec(reply);
+    expect(link).not.toBeNull();
+    const fresh = createHash("sha256")
+      .update(link?.[1] ?? "")
+      .digest("hex");
+    expect((await withSystem(db, (tx) => householdInvitePreview(tx, fresh)))?.status).toBe("valid");
+    expect((await withSystem(db, (tx) => householdInvitePreview(tx, tokenHash)))?.status).toBe(
+      "revoked",
+    );
+    // Answered: "Send new link" again is just a message for Otie.
+    await gateway.onInbound(event(PRIYA, "e6-2", "Send new link"));
+    expect(enqueued).toHaveLength(before + 1);
+  });
+
+  it("leaves a later short answer to Otie when something else was said after the question", async () => {
+    const adminUrl = inject("adminUrl");
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const inviteId = uuidv7();
+    await withUser(db, priya, (tx) =>
+      createHouseholdInvite(tx, {
+        id: inviteId,
+        tokenHash,
+        role: "child",
+        inviteeName: "Mia",
+        memberId: null,
+        ttlSeconds: 7 * 24 * 3600,
+      }),
+    );
+    await seed(adminUrl, [
+      [
+        "update app.household_invites set created_at = now() - interval '8 days', expires_at = now() - interval '1 day' where id = $1",
+        [inviteId],
+      ],
+    ]);
+    await withSystem(db, (tx) =>
+      askInviteRenewal(tx, {
+        tokenHash,
+        outboxId: uuidv7(),
+        payload: { text: "Mia tried an invite that expired. Send a new link?" },
+      }),
+    );
+    await gateway.drainOutbox();
+    const conversationId = enqueued.find(([, u]) => u === priya)?.[0] ?? "";
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values({
+        id: uuidv7(),
+        userId: priya,
+        conversationId,
+        idempotencyKey: uuidv7(),
+        payload: { text: "Shall I set it for 6pm?" },
+      }),
+    );
+    await gateway.drainOutbox();
+    const before = enqueued.length;
+    // ("send" rather than "yes": an earlier test left Priya a pending group question.)
+    await gateway.onInbound(event(PRIYA, "e6-short", "send"));
+    expect(enqueued).toHaveLength(before + 1);
+    expect((await withSystem(db, (tx) => householdInvitePreview(tx, tokenHash)))?.status).toBe(
+      "expired",
+    );
   });
 });

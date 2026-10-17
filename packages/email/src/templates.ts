@@ -21,14 +21,14 @@ function layout(input: { preheader: string; body: string; footer: string }): str
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Rift</title>
+<title>Otie</title>
 </head>
 <body style="margin:0;padding:0;background:#ffffff;color:#25252d;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;">
 <div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(input.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr><td align="center" style="padding:24px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
-<tr><td style="padding-bottom:16px;font-size:20px;font-weight:600;">Rift</td></tr>
+<tr><td style="padding-bottom:16px;font-size:20px;font-weight:600;">Otie</td></tr>
 <tr><td>${input.body}</td></tr>
 <tr><td style="padding-top:32px;font-size:13px;color:#6b6b76;">${input.footer}</td></tr>
 </table>
@@ -41,23 +41,23 @@ function layout(input: { preheader: string; body: string; footer: string }): str
 const button = (href: string, label: string) =>
   `<p style="margin:24px 0;"><a href="${escapeHtml(href)}" style="display:inline-block;background:#25252d;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600;">${escapeHtml(label)}</a></p>`;
 
-/** "Your Rift code is 123456. It expires in 10 minutes." */
+/** "Your Otie code is 123456. It expires in 10 minutes." */
 export function signInCodeEmail(input: {
   to: string;
   code: string;
   minutes: number;
 }): EmailMessage {
   if (!/^\d{6}$/.test(input.code)) throw new RangeError("signInCodeEmail: code must be 6 digits");
-  const line = `Your Rift code is ${input.code}. It expires in ${input.minutes} minutes.`;
+  const line = `Your Otie code is ${input.code}. It expires in ${input.minutes} minutes.`;
   const ignore = "If you didn't ask for this code, you can ignore this email.";
   return {
     to: input.to,
     category: "sign_in_code",
-    subject: `Your Rift code is ${input.code}`,
+    subject: `Your Otie code is ${input.code}`,
     text: `${line}\n\n${ignore}\n`,
     html: layout({
       preheader: line,
-      body: `<p style="margin:0 0 8px;">Your Rift code is</p>
+      body: `<p style="margin:0 0 8px;">Your Otie code is</p>
 <p style="margin:0 0 16px;font-size:32px;font-weight:700;letter-spacing:6px;font-family:ui-monospace,Menlo,Consolas,monospace;">${input.code}</p>
 <p style="margin:0;">It expires in ${input.minutes} minutes.</p>`,
       footer: escapeHtml(ignore),
@@ -88,9 +88,9 @@ export function setupReminderEmail(input: {
   const hi = input.firstName ? `Hi ${input.firstName},` : "Hi,";
   const lead =
     input.seq === 1
-      ? "You started setting up Rift but didn't finish. It only takes a couple of minutes to pick up where you left off."
-      : "Your Rift setup is still waiting for you. This is the last reminder we'll send.";
-  const subject = input.seq === 1 ? "Finish setting up Rift" : "Your Rift setup is still waiting";
+      ? "You started setting up Otie but didn't finish. It only takes a couple of minutes to pick up where you left off."
+      : "Your Otie setup is still waiting for you. This is the last reminder we'll send.";
+  const subject = input.seq === 1 ? "Finish setting up Otie" : "Your Otie setup is still waiting";
   const stop = "Don't want these reminders?";
   return {
     to: input.to,

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { scriptReply } from "./setup-script.js";
 
 const links = {
-  setupUrl: "https://rift.example.com/start",
-  supportEmail: "help@rift.example.com",
+  setupUrl: "https://otie.example.com/start",
+  supportEmail: "help@otie.example.com",
 };
 const say = (text: string, n = 1, hasMedia = false) =>
   scriptReply({ kind: "new" }, { text, hasMedia }, links, n);
@@ -21,13 +21,13 @@ describe("setup script (no model, ADR-0005 §0)", () => {
 
   it("answers the numbered options and keywords", () => {
     expect(say("1")?.text).toContain("Anthropic");
-    expect(say("What can you do?")?.text).toContain("reminders");
+    expect(say("What can you do?")?.text).toContain("this week");
     expect(say("3")?.text).toContain(links.supportEmail);
     expect(say("send me the link")?.text).toContain(links.setupUrl);
   });
 
   it("does not mistake words inside other words", () => {
-    expect(say("which one is this")?.text).not.toContain("Hi, I'm Rift");
+    expect(say("which one is this")?.text).not.toContain("Hi, I'm Otie");
   });
 
   it("handles media and off-script questions without a model", () => {
@@ -38,12 +38,12 @@ describe("setup script (no model, ADR-0005 §0)", () => {
 
   it("sends a signed-out user straight to the reconnect link", () => {
     const r = scriptReply(
-      { kind: "needs_ai", firstName: null, reconnectUrl: "https://rift.example.com/c/abc" },
+      { kind: "needs_ai", firstName: null, reconnectUrl: "https://otie.example.com/c/abc" },
       { text: "hi", hasMedia: false },
       links,
       0,
     );
-    expect(r?.text).toContain("https://rift.example.com/c/abc");
+    expect(r?.text).toContain("https://otie.example.com/c/abc");
     expect(r?.text).not.toContain(links.setupUrl);
   });
 
@@ -56,6 +56,16 @@ describe("setup script (no model, ADR-0005 §0)", () => {
     );
     expect(r?.text).toBe(
       `Hi Priya. I need your AI account connected before I can help. It takes about a minute: ${links.setupUrl}`,
+    );
+  });
+
+  it("sends a linked person who hasn't finished setup back to sign-in, whatever they say", () => {
+    const state = { kind: "needs_setup", resumeUrl: "https://otie.example.com/signin" } as const;
+    expect(scriptReply(state, { text: "hi", hasMedia: false }, links, 0)?.text).toBe(
+      "Your number is linked. Finish setting up in your browser and I'm ready: https://otie.example.com/signin",
+    );
+    expect(scriptReply(state, { text: "", hasMedia: true }, links, 1)?.text).toContain(
+      "https://otie.example.com/signin",
     );
   });
 

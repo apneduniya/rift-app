@@ -1,4 +1,12 @@
-export { findLinkCodes, generateLinkCode, normalizeLinkCode } from "./codes.js";
+export {
+  displayLinkCode,
+  findLinkCodes,
+  generateLinkCode,
+  LINK_CODE_PREFIX,
+  linkCodeMessage,
+  looksLikeLinkMessage,
+  normalizeLinkCode,
+} from "./codes.js";
 export { isUuidv7, uuidv7, uuidv7Time } from "./ids.js";
 export {
   ActionSchema,

@@ -6,21 +6,22 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Rift", template: "%s · Rift" },
-  description: "Rift is a family assistant that lives in WhatsApp.",
+  title: { default: "Otie", template: "%s · Otie" },
+  description:
+    "Otie: one chat for each of you, and your family's week, school and trips, always up to date.",
   robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#ffffff",
+  themeColor: "#fbf7ef",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-      <body className="min-h-dvh bg-white text-ink">{children}</body>
+      <body className="min-h-dvh bg-paper text-ink">{children}</body>
     </html>
   );
 }

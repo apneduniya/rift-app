@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { currentStep, nextStep, pathFor, stepNumber, stepsFor } from "./steps";
+
+const at = (step: "ai" | "family" | "sharing", role: "child" | "admin" | "co_admin") => ({
+  status: "onboarding",
+  step,
+  role,
+});
+
+describe("sign-up steps per role", () => {
+  it("follow Flows A, B and C", () => {
+    expect(stepsFor("admin")).toEqual([
+      "whatsapp",
+      "accounts",
+      "ai",
+      "profile",
+      "personality",
+      "family",
+      "school",
+    ]);
+    expect(stepsFor("co_admin")).toEqual([
+      "whatsapp",
+      "accounts",
+      "ai",
+      "profile",
+      "personality",
+      "sharing",
+    ]);
+    expect(stepsFor("child")).toEqual(["whatsapp", "personality"]);
+    expect(stepsFor(null)).toEqual(stepsFor("admin"));
+  });
+
+  it("move on per role, and end after the last step", () => {
+    expect(nextStep("child", "whatsapp")).toBe("personality");
+    expect(nextStep("child", "personality")).toBeNull();
+    expect(nextStep("co_admin", "personality")).toBe("sharing");
+    expect(nextStep("admin", "school")).toBeNull();
+  });
+
+  it("send someone at a step their role does not have to one of their own", () => {
+    expect(pathFor(at("ai", "child"))).toBe("/start/personality");
+    expect(currentStep(at("family", "child"))).toBe("whatsapp");
+    expect(pathFor(at("sharing", "admin"))).toBe("/start/whatsapp");
+    expect(pathFor(at("family", "co_admin"))).toBe("/start/sharing");
+    expect(pathFor({ status: "active", step: null, role: "admin" })).toBe("/start/done");
+  });
+
+  it("number screens with sign-in first and the first page last", () => {
+    expect(stepNumber("admin", "whatsapp")).toEqual({ n: 2, of: 9 });
+    expect(stepNumber("admin", "done")).toEqual({ n: 9, of: 9 });
+    expect(stepNumber("child", "personality")).toEqual({ n: 3, of: 4 });
+  });
+});

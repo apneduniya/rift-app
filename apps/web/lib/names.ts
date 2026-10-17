@@ -5,10 +5,8 @@
  */
 export const SESSION_COOKIE = "rift_session";
 export const SECURE_SESSION_COOKIE = "__Host-rift_session";
-export const SIGNUP_COOKIE = "rift_signup";
-export const EMAIL_COOKIE = "rift_email";
-/** A Google sign-in waiting for its email to be confirmed with a code (account linking). */
-export const GOOGLE_PENDING_COOKIE = "rift_google_pending";
+/** An invite the person accepted before signing in (the token, signed, 30 minutes). */
+export const JOIN_COOKIE = "rift_join";
 export const OAUTH_COOKIE = "rift_oauth";
 export const APPS_COOKIE = "rift_apps";
 

@@ -1,0 +1,76 @@
+# ADR-0021: Model a family as roles on household members, with single-use invite tokens redeemed in the database
+
+- **Status:** Proposed (built on feat/otie-foundation, 2026-10-17; needs review by Harshith: data model and security boundary)
+- **Date:** 2026-10-17
+- **Deciders:** Harshith (data model, security); product calls are the founders' (Otie MVP scope, locked 2026-10-16)
+- **Notion record:** to be logged (roles, invites, child profiles; the provider-terms risk of a child using a parent's plan, ADR-0005)
+- **Related:** ADR-0005 (plan scope), ADR-0007 (RLS), ADR-0011, ADR-0015, ADR-0019; Otie MVP scope Part 3 (Flows A–D, E6), Part 5, Part 6 A–C
+
+## Context
+
+Otie (formerly Rift) serves a whole family on one WhatsApp number: every member has their own chat, children included, and a young child without a phone is a profile the parents manage (MVP scope Part 5 §2). Until now a household was a set of `adult` members, created on demand by `ensure_my_household`, with no way to bring anyone in. The founder's frontend demo shows the screens but says plainly that its access logic is not security: the backend must provide "a random single-use token, intended role/member, expiry, revocation, transactional redemption … bound to verified identity; reject reuse and conflicting household membership". Every page and the worker need to know who is a parent and who is a child.
+
+## Decision drivers
+
+- Authorisation in the database (forced RLS + narrow `SECURITY DEFINER` functions, ADR-0007), never in the portal or the browser.
+- One admin, at most one co-admin, any number of children; one family per person.
+- Invite links must be safe to forward and to paste in chats: single use, short-lived, revocable, and useless once replaced.
+- Child profiles must exist without an account (no sign-in, no chat, no address).
+- Small, testable SQL; no new service.
+
+## Options considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| A. Roles on `household_members` with its own id; nullable `user_id` for child profiles; `household_invites` table; all changes through `app_private` functions | One table for everyone on Family Week; constraints (partial unique indexes) enforce the rules; RLS reads stay simple | Changing the primary key of an existing table; a migration with a data backfill |
+| B. A `users` row (no identities) for each child profile | No nullable `user_id` | Fake accounts that can't sign in, export or delete themselves; leaks into every per-user table and job |
+| C. Reuse the DEC-1 `invites` table | No new table | Different purpose (closed-beta allowlist), no family or role; its functions and tests would change meaning |
+
+## Decision
+
+Option A.
+
+1. **Members.** `household_members` gets an `id` (UUIDv7) primary key and these columns: `role` (`member_role`: `admin`, `co_admin`, `child`, `child_profile`), `display_name` (child profiles only), `colour` (`member_colour`, 8 colours), `style` (`chat_style`: `direct`, `warm`, `playful`, `study_buddy`), `age`, `school_level` and `daily_summary`.
+   - Constraints:
+     - one admin per family, at most one co-admin (partial unique indexes);
+     - colours are unique within a family;
+     - `user_id` is unique, so a person belongs to one family;
+     - `user_id` is null exactly for `child_profile`;
+     - the study buddy style is for children only.
+   - Members of a family can read its rows (RLS).
+   - A member may update only their own `colour`, `style` and `daily_summary` (column grants plus an RLS policy).
+   - Everything else changes through functions:
+     - `save_child_profile` and `remove_household_member`: admin or co-admin; nobody removes themself or the admin; the co-admin is the admin's to remove;
+     - `set_household_name`;
+     - `my_family()`: the member list with names, for members only.
+2. **Who creates a family.** Only the parent who starts one does, at their first Google or Microsoft sign-in without an invite (`ensure_my_household`, now creating the admin; the box manager calls it too). People who arrive through an invite are members before anything calls it.
+3. **Invites** (`household_invites`):
+   - a 256-bit random token in the link, stored only as SHA-256;
+   - bound to the family, the role (`co_admin` or `child`), the invitee's name and, optionally, a child profile to take over;
+   - `expires_at` 7 days, `revoked_at`, `used_at`/`used_by`, and `replaced_by` (resend);
+   - admins and co-admins of the family can read their invites; nobody else.
+
+   The functions:
+   - `create_household_invite`: admin or co-admin. Only the admin invites the co-admin, and only while there is none.
+   - `household_invite_preview`: what the join page shows to anyone holding the token, namely family name, inviter, invitee, role, status (`valid`/`expired`/`revoked`/`used`) and member names. An unknown token returns nothing.
+   - `redeem_household_invite`: runs as the signed-in person, in one transaction with the invite row locked. It refuses `used`, `revoked`, `expired`, `role_taken` and `in_other_family`, the last when the person is in a family with anyone else in it or with open invites. Someone alone in a family of their own (they began sign-up before the invite came) leaves it, and their plans stop being shared there. It attaches the person to the child profile when the invite names one.
+   - `revoke_household_invite`, `resend_household_invite` / `replace_household_invite`: a new token, the old invite revoked and pointing at its replacement.
+4. **An expired invite (Flow E6).**
+   - `ask_invite_renewal`: the expired page's "Ask for a new invitation". It queues one WhatsApp message to the inviter (or the admin) in their own chat, once per invite: "Arjun tried an invite that expired. Send a new link?", with "Send new link" and "Not now". The reply-first gate still decides delivery.
+   - `answer_invite_renewal` is the gateway's handler for the parent's answer. It is limited to the latest open request within 7 days in a family they run, and makes the new link.
+   - The portal rate-limits asks per IP.
+5. **Plan sharing** (ADR-0005, 2026-10-17): a trigger on `ai_plans` refuses `shared_with_household` unless the owner is the admin or co-admin of that family. A migration unshares any existing plan that breaks the rule. Turns use your own plan first, else one shared by a parent (`box_for_turn`, unchanged).
+6. **Not now:** leaving a family yourself, deleting a family, per-page access lists (the live pages come in Phase 2), moving the admin role.
+
+## Consequences
+
+- Positive: every rule the demo only drew is enforced by Postgres and covered by tests in `packages/db/src/family.test.ts`: roles, colours, one family per person, invite reuse, expiry, revocation, resend, conflicts, RLS, plan sharing, and E6. The portal holds no authorisation logic.
+- Positive: a child profile can become a member with a phone later (an invite that names the profile).
+- Negative: a tokenised link can be forwarded. It works for whoever signs in first with it, once, within 7 days; parents can revoke it. Binding invites to an address isn't possible, because a child may sign in with any Google or Microsoft account.
+- Negative: removing a member leaves their account without a family; their next sign-in starts a new family of their own.
+- The family name and the inviter's first name are visible to anyone holding a valid link (by design: the join page).
+
+## References
+
+- Otie MVP scope (locked 2026-10-16), Parts 3, 5, 6; founder frontend README "Wire these boundaries first"
+- Migrations `0042_otie_family.sql`, `0043_otie_family_security.sql`; `packages/db/src/family.ts`; `apps/web/lib/family.ts`

@@ -1,28 +1,46 @@
 @import "tailwindcss";
 
-/* Rift brand tokens (docs/research/onboarding-research.md §6.1, from the Rift website). */
+/*
+ * Otie brand tokens (heyotie.com/brand): Espresso, Cinnamon, Cream, Sage, Paper, Coral. Text and
+ * primary buttons use Espresso (white on Cinnamon is ~3.8:1, below AA for body text); Cinnamon is
+ * for accents and large marks, with a darker shade for small accent text.
+ */
 @theme inline {
-  --color-ink: #25252d;
-  --color-brand: #1279bb;
-  --color-brand-hover: #0f6399;
-  --color-brand-green: #199362;
-  --color-panel: #292931;
-  --color-surface: #fafafa;
-  --color-sky: #82ceff;
-  --color-muted: #6e7078;
-  --color-mist: #e9e9eb;
-  --color-line: #e4e4e7;
-  --color-danger: #b42318;
-  --color-warn-bg: #fff7e6;
+  --color-espresso: #3e2b22;
+  --color-cinnamon: #b57446;
+  --color-cream: #f3dfc0;
+  --color-sage: #a2aa8c;
+  --color-paper: #fbf7ef;
+  --color-coral: #e58c75;
+
+  --color-ink: #3e2b22; /* Espresso: 12.9:1 on Paper */
+  --color-brand: #3e2b22; /* primary buttons */
+  --color-brand-hover: #2b1d16;
+  --color-accent: #8a5530; /* small Cinnamon text: 5.6:1 on Paper */
+  --color-muted: #6b5d53; /* 5.9:1 on Paper */
+  --color-mist: #ece3d6;
+  --color-line: #e9dfd0;
+  --color-danger: #a8321c;
+  --color-warn-bg: #fbecd9;
 
   /* Portal additions: quiet surfaces and readable status colours (all AA on their backgrounds). */
-  --color-subtle: #f5f5f6; /* hover rows, skeletons, quiet panels */
-  --color-line-strong: #d4d4d8; /* inputs, outlined buttons */
-  --color-placeholder: #75777f; /* 4.6:1 on white */
-  --color-ok: #126e49; /* "Connected" text: 6.2:1 on ok-bg */
-  --color-ok-bg: #e9f6ef;
-  --color-warn: #8a4b00; /* notice text: 6.5:1 on warn-bg */
-  --color-brand-tint: #eaf4fb;
+  --color-subtle: #f5eee3; /* hover rows, skeletons, quiet panels */
+  --color-line-strong: #d8cab7; /* inputs, outlined buttons */
+  --color-placeholder: #7a6c61; /* 4.6:1 on white */
+  --color-ok: #3f5a2c; /* "Connected" text on ok-bg */
+  --color-ok-bg: #eaeee0;
+  --color-warn: #7a4210; /* notice text on warn-bg */
+  --color-brand-tint: #f3dfc0; /* Cream */
+
+  /* Member colours (family calendar and pages); each is distinct and AA as text on white. */
+  --color-member-cinnamon: #9a5f35;
+  --color-member-sage: #5d6b45;
+  --color-member-coral: #b8513a;
+  --color-member-plum: #6d4a7a;
+  --color-member-sky: #2f6690;
+  --color-member-teal: #23706b;
+  --color-member-gold: #8a6a12;
+  --color-member-rose: #a3415f;
 
   /* WhatsApp-style preview (illustration only). */
   --color-wa-wall: #efeae2;
@@ -45,7 +63,7 @@ html {
 }
 
 body {
-  background: #ffffff;
+  background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   font-size: 16px;
@@ -54,12 +72,12 @@ body {
 
 /* Visible focus everywhere (WCAG 2.2 AA, 2.4.7 / 2.4.11). */
 :focus-visible {
-  outline: 2px solid var(--color-brand);
+  outline: 2px solid var(--color-cinnamon);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-brand) 18%, transparent);
+  background: color-mix(in srgb, var(--color-cinnamon) 25%, transparent);
 }
 
 /* Native disclosure without the default marker. */

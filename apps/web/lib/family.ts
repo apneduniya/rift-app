@@ -1,0 +1,239 @@
+import { uuidv7 } from "@rift/core";
+import {
+  askInviteRenewal,
+  createHouseholdInvite,
+  type Database,
+  householdInvitePreview,
+  type InvitePreview,
+  type InviteRole,
+  type MemberColour,
+  type MemberRole,
+  myFamily,
+  redeemHouseholdInvite,
+  type RedeemOutcome,
+  removeHouseholdMember,
+  resendHouseholdInvite,
+  revokeHouseholdInvite,
+  saveChildProfile,
+  schema,
+  withSystem,
+  withUser,
+} from "@rift/db";
+import { desc, eq } from "drizzle-orm";
+import { randomToken, sha256 } from "./seal";
+
+/**
+ * Families and invites (ADR-0021) as plain functions over the database. Invite tokens are 256
+ * random bits, shown once (in the link) and stored only as SHA-256; every rule — who may invite,
+ * single use, 7 days, revocation, one family per person — is enforced in the database.
+ */
+
+export const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+export const inviteTokenHash = (token: string): string => sha256(token);
+
+/** A plausible invite token from a URL (base64url, 43 characters for 32 bytes). */
+export function cleanInviteToken(input: string): string | null {
+  return /^[A-Za-z0-9_-]{43}$/.test(input) ? input : null;
+}
+
+export function joinUrl(publicUrl: string, token: string): string {
+  return `${publicUrl}/join/${token}`;
+}
+
+/** A new invite; returns its id and the token for the link (shown once, never stored). */
+export async function inviteMember(
+  db: Database,
+  userId: string,
+  input: { role: InviteRole; name: string; memberId?: string | null },
+): Promise<{ id: string; token: string }> {
+  const token = randomToken(32);
+  const id = uuidv7();
+  await withUser(db, userId, (tx) =>
+    createHouseholdInvite(tx, {
+      id,
+      tokenHash: inviteTokenHash(token),
+      role: input.role,
+      inviteeName: input.name,
+      memberId: input.memberId ?? null,
+      ttlSeconds: INVITE_TTL_SECONDS,
+    }),
+  );
+  return { id, token };
+}
+
+/** A new link for an unused invite; the old link stops working. Null if it can't be resent. */
+export async function resendInvite(
+  db: Database,
+  userId: string,
+  inviteId: string,
+): Promise<{ id: string; token: string } | null> {
+  const token = randomToken(32);
+  const id = uuidv7();
+  const ok = await withUser(db, userId, (tx) =>
+    resendHouseholdInvite(tx, {
+      id: inviteId,
+      newId: id,
+      newTokenHash: inviteTokenHash(token),
+      ttlSeconds: INVITE_TTL_SECONDS,
+    }),
+  );
+  return ok ? { id, token } : null;
+}
+
+export async function revokeInvite(db: Database, userId: string, inviteId: string) {
+  return withUser(db, userId, (tx) => revokeHouseholdInvite(tx, inviteId));
+}
+
+export async function removeMember(db: Database, userId: string, memberId: string) {
+  return withUser(db, userId, (tx) => removeHouseholdMember(tx, memberId));
+}
+
+export async function saveProfile(
+  db: Database,
+  userId: string,
+  input: {
+    id?: string | null;
+    name: string;
+    age: number | null;
+    schoolLevel: string | null;
+    colour: MemberColour | null;
+  },
+): Promise<string> {
+  const id = input.id ?? uuidv7();
+  await withUser(db, userId, (tx) => saveChildProfile(tx, { ...input, id }));
+  return id;
+}
+
+export interface FamilyMember {
+  id: string;
+  userId: string | null;
+  name: string;
+  role: MemberRole;
+  colour: MemberColour | null;
+  age: number | null;
+  schoolLevel: string | null;
+  /** Signed up and linked (a child profile is always "profile"). */
+  status: "active" | "setting_up" | "profile";
+  isMe: boolean;
+}
+
+export interface FamilyInvite {
+  id: string;
+  name: string;
+  role: InviteRole;
+  forProfile: boolean;
+  status: "pending" | "expired";
+  expiresAt: Date;
+}
+
+export interface Family {
+  householdId: string;
+  name: string | null;
+  myRole: MemberRole;
+  members: FamilyMember[];
+  /** Open invites (pending or expired, not used, revoked or replaced); parents only. */
+  invites: FamilyInvite[];
+}
+
+/**
+ * The family as this person may see it: members with role and colour for everyone; invites for
+ * the admin and co-admin only (RLS). Other members' names come from their membership, never
+ * from reading their account.
+ */
+export async function getFamily(db: Database, userId: string): Promise<Family | null> {
+  return withUser(db, userId, async (tx) => {
+    const M = schema.householdMembers;
+    const [me] = await tx.select().from(M).where(eq(M.userId, userId));
+    if (!me) return null;
+    const [h] = await tx
+      .select({ name: schema.households.name })
+      .from(schema.households)
+      .where(eq(schema.households.id, me.householdId));
+    const rows = await myFamily(tx);
+    const invites = await tx
+      .select()
+      .from(schema.householdInvites)
+      .where(eq(schema.householdInvites.householdId, me.householdId))
+      .orderBy(desc(schema.householdInvites.createdAt));
+    const now = Date.now();
+    return {
+      householdId: me.householdId,
+      name: h?.name ?? null,
+      myRole: me.role,
+      members: rows.map((r) => ({
+        id: r.id,
+        userId: r.userId,
+        name: r.name || (r.role === "admin" ? "Family admin" : "Family member"),
+        role: r.role,
+        colour: r.colour,
+        age: r.age,
+        schoolLevel: r.schoolLevel,
+        status: r.role === "child_profile" ? "profile" : r.setUp ? "active" : "setting_up",
+        isMe: r.userId === userId,
+      })),
+      invites: invites
+        .filter((i) => !i.usedAt && !i.revokedAt && !i.replacedBy)
+        .map((i) => ({
+          id: i.id,
+          name: i.inviteeName,
+          role: i.role === "co_admin" ? "co_admin" : "child",
+          forProfile: i.memberId !== null,
+          status: i.expiresAt.getTime() > now ? "pending" : "expired",
+          expiresAt: i.expiresAt,
+        })),
+    };
+  });
+}
+
+/** The join page's view of an invite (anyone holding the link). */
+export async function previewInvite(db: Database, token: string): Promise<InvitePreview | null> {
+  return withSystem(db, (tx) => householdInvitePreview(tx, inviteTokenHash(token)));
+}
+
+/** Accept an invite as the signed-in person. */
+export async function acceptInvite(
+  db: Database,
+  userId: string,
+  token: string,
+): Promise<RedeemOutcome> {
+  const r = await withUser(db, userId, (tx) => redeemHouseholdInvite(tx, inviteTokenHash(token)));
+  return r.outcome;
+}
+
+/** The WhatsApp message for E6, with its one choice (Flow E6 step 2). */
+export function renewalMessage(inviteeName: string) {
+  return {
+    text: `${inviteeName} tried an invite that expired. Send a new link?`,
+    choices: [
+      { id: "send", label: "Send new link" },
+      { id: "not-now", label: "Not now" },
+    ],
+  };
+}
+
+/**
+ * Flow E6, step 1: "Ask for a new invitation" on an expired link. Tells the parent who sent it in
+ * their own chat, once per invite. True when the message was queued.
+ */
+export async function askForNewInvite(db: Database, token: string): Promise<boolean> {
+  const preview = await previewInvite(db, token);
+  if (!preview || (preview.status !== "expired" && preview.status !== "revoked")) return false;
+  return withSystem(db, (tx) =>
+    askInviteRenewal(tx, {
+      tokenHash: inviteTokenHash(token),
+      outboxId: uuidv7(),
+      payload: renewalMessage(preview.inviteeName),
+    }),
+  );
+}
+
+/** Role names as people read them. */
+export function roleLabel(role: MemberRole): string {
+  return {
+    admin: "Admin",
+    co_admin: "Co-admin",
+    child: "Child · own chat",
+    child_profile: "Child · profile you manage",
+  }[role];
+}

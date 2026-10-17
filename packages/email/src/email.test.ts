@@ -22,10 +22,10 @@ import {
 describe("templates", () => {
   it("sign-in code: the exact line, in text and HTML, and nothing but 6 digits", () => {
     const m = signInCodeEmail({ to: "maya@example.com", code: "123456", minutes: 10 });
-    expect(m.text).toContain("Your Rift code is 123456. It expires in 10 minutes.");
+    expect(m.text).toContain("Your Otie code is 123456. It expires in 10 minutes.");
     expect(m.html).toContain("123456");
     expect(m.html).toContain('name="viewport"');
-    expect(m.subject).toBe("Your Rift code is 123456");
+    expect(m.subject).toBe("Your Otie code is 123456");
     expect(() => signInCodeEmail({ to: "x@example.com", code: "<b>1</b>", minutes: 10 })).toThrow();
   });
 
@@ -56,12 +56,12 @@ describe("senders", () => {
   it("Resend: sends through the SDK with an idempotency key and a category tag", async () => {
     const send = vi.fn(async () => ({ data: { id: "em_1" }, error: null }));
     const client = { emails: { send } } as unknown as Resend;
-    const sender = new ResendSender("re_test", "Rift <hello@rift.example.com>", client);
+    const sender = new ResendSender("re_test", "Otie <hello@otie.example.com>", client);
     const msg = signInCodeEmail({ to: "maya@example.com", code: "654321", minutes: 10 });
     expect(await sender.send({ ...msg, idempotencyKey: "k1" })).toEqual({ id: "em_1" });
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        from: "Rift <hello@rift.example.com>",
+        from: "Otie <hello@otie.example.com>",
         to: "maya@example.com",
         tags: [{ name: "category", value: "sign_in_code" }],
       }),
@@ -75,7 +75,7 @@ describe("senders", () => {
         send: async () => ({ data: null, error: { name: "validation_error", message: "x" } }),
       },
     } as unknown as Resend;
-    const sender = new ResendSender("re_test", "Rift <hello@rift.example.com>", client);
+    const sender = new ResendSender("re_test", "Otie <hello@otie.example.com>", client);
     const err = await sender
       .send(signInCodeEmail({ to: "maya@example.com", code: "111222", minutes: 10 }))
       .catch((e: unknown) => e);

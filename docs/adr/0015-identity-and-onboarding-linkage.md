@@ -47,6 +47,34 @@ Open sign-up replaces §2a's order D and §3's allowlist (Adarsh, 2026-10-12):
 3. **Setup reminders replace §2a's "at most one reminder email with a signed resume link"** (tech lead, 2026-10-12): an account that stops setting up gets **two** emails, 24 h and 72 h after its last setup activity, then none. The link goes to sign-in, which resumes setup — no token that skips sign-in (a §4 signed link would expire long before a 24-hour email is read). Every reminder has a one-click "Stop reminders" link (RFC 8058) and respects bounces and complaints.
 4. **§8 entry points:** the portal's `/account` has "Download my data" (account, sign-in methods, plans, apps, WhatsApp link; memory stays in chat, ADR-0011). "Delete my account" is **not offered for now** (Adarsh, 2026-10-12): it comes back with the purge job that removes the remaining data, the box workspace and Composio connections. The database function `app_private.delete_my_account` (marks the account deleted and closes every way in at once) is kept for it.
 
+## As built (feat/otie-foundation, 2026-10-17): Otie sign-up
+
+The product is now **Otie** (heyotie.com, portal app.heyotie.com). The locked MVP scope (2026-10-16, Part 3 Flows A–D, Part 6 A–B) replaces the 2026-10-12 order:
+
+1. **Sign-in is Google or Microsoft only.**
+   - The email-code screens are gone from the portal. The database functions (`issue_email_code`, `redeem_email_code`) and existing email identities stay. Accounts that signed up with an email code alone can no longer sign in: founder input needed.
+   - **Microsoft** uses OpenID Connect on the Microsoft identity platform v2.0 `common` endpoint: code + PKCE, `state` in a signed cookie, `nonce`, `response_mode=query`, and scopes `openid email profile` only. The ID token from the token endpoint is checked for issuer `https://login.microsoftonline.com/{tid}/v2.0` matching its own `tid`, audience, expiry and nonce. The subject is `tid:oid`.
+   - Microsoft's `email` claim is not guaranteed to be verified. An address links or claims an account only with `xms_edov` (configure the optional ID-token claims `email` and `xms_edov` in the app registration). Google keeps its rule: verified Gmail or Workspace.
+   - An unverified address (Google or Microsoft) can still sign in and sign up. It never links to or claims an existing account. It used to be confirmed by email code; that path went with the email UI.
+2. **The steps depend on the role in the family** (ADR-0021; `apps/web/lib/steps.ts`), each under `/start/…`, saved in `users.onboarding_step` (enum `signup_step`):
+
+   | Role | Steps |
+   |---|---|
+   | Parent who starts the family (admin) | sign in → WhatsApp → accounts (mail and calendars, at least one) → AI plan → what I learned (placeholder) → personality and colour → family (invites, child profiles) → school logins (placeholder, saving off) → done |
+   | Second parent (co-admin, Flow B) | the same up to personality, then sharing (what the family sees from each account) → done |
+   | Child with a phone (Flow C) | sign in → WhatsApp → personality → done |
+
+   The last step makes the account `active`. Accounts still setting up from the old order resume at WhatsApp, the first step now.
+3. **WhatsApp is step 2, not the last step.**
+   - The message is "Hi Otie, link my family. Code OT-K7QM-4F2X". It is the same 8-character Crockford code (40 bits, 15 minutes, single use, stored as an HMAC); the `OT-` prefix is display only.
+   - `link_whatsapp` replaces `redeem_link_code`. It no longer finishes sign-up; the portal moves the person on.
+   - It reports `expired` and `taken` (the number belongs to someone else), and the portal shows both. A wrong code gets an answer in WhatsApp only.
+   - A linked person still setting up gets a fixed "finish setting up" reply with the sign-in link, not a turn.
+4. **Invites (Flows B, C, E6)** are ADR-0021: `/join/:token` shows the family, the inviter and the role.
+   - Accepting before signing in keeps the token in a signed cookie for 30 minutes. The Google/Microsoft callback redeems it for the signed-in person.
+   - Expired or revoked links get their own page with "Ask for a new invitation", which asks the parent in WhatsApp.
+5. §5 is built as ADR-0021 (household linking by invite link), but the partner signs in to the portal rather than confirming in chat.
+
 ## References
 
 - Notion: Agent Flow Maps (Eight patterns for the Rift portal), RIFT-2 audit finding

@@ -31,6 +31,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The box runtime spawns local box agents and talks to KMS: plain Node require, not bundled.
   serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk", "@rift/box-runtime"],
+  // Sign-up moved from /onboarding/* to /start/* (Otie, 2026-10-17); sign-in resumes the step.
+  async redirects() {
+    return [{ source: "/onboarding/:path*", destination: "/signin", permanent: false }];
+  },
   async headers() {
     return [
       {
@@ -43,7 +47,7 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
-          // allow-popups: step 2 opens the provider's sign-in page in a tab it then points there.
+          // allow-popups: the AI step opens the provider's sign-in page in a tab it then points there.
           { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
           {
             key: "Permissions-Policy",
