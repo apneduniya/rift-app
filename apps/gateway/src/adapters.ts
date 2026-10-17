@@ -8,7 +8,8 @@ import {
 } from "@rift/channels";
 import type { Database } from "@rift/db";
 import { authKeyProviderFromEnv, PgAuthStore } from "./whatsapp/auth-store.js";
-import { allowlistedOnly, whatsAppPolicyFromEnv } from "./whatsapp/config.js";
+import { allowlistedOnly, WhatsAppConfigError, whatsAppPolicyFromEnv } from "./whatsapp/config.js";
+import type { Lease } from "./whatsapp/lease.js";
 import { LiveWhatsAppAdapter } from "./whatsapp/live-adapter.js";
 
 export interface AdapterInput {
@@ -19,6 +20,9 @@ export interface AdapterInput {
   pacer: OutboundPacer;
   log: (line: string) => void;
   onMembership: (event: MembershipEvent) => void;
+  /** `baileys` only: the shard's single-owner lease (ADR-0002 §2), and what to do if it is lost. */
+  lease?: Lease;
+  onLeaseLost?: () => void;
   env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -55,6 +59,9 @@ export function createAdapter(input: AdapterInput): ChannelAdapter {
   }
   if (input.driver === "baileys") {
     const { policy, open } = whatsAppPolicyFromEnv(env);
+    if (!input.lease || !input.onLeaseLost) {
+      throw new WhatsAppConfigError("WA_DRIVER=baileys needs the shard lease (ADR-0002 §2)");
+    }
     input.log(
       open
         ? "whatsapp: OPEN mode (WA_OPEN=1): anyone may message Rift on this number"
@@ -63,6 +70,8 @@ export function createAdapter(input: AdapterInput): ChannelAdapter {
     return new LiveWhatsAppAdapter({
       shard: input.shard,
       store: new PgAuthStore(input.db, input.shard, authKeyProviderFromEnv(env)),
+      lease: input.lease,
+      onLeaseLost: input.onLeaseLost,
       policy,
       canMessage: allowlistedOnly(policy, input.canMessage),
       pacer: input.pacer,

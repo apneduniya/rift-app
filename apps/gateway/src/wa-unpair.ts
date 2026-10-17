@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @rift/gateway wa:unpair
  *
- * Stop the gateway first, or its session is replaced and it stops. If WhatsApp can't be reached,
+ * Refuses while a gateway holds the shard's lease: stop the gateway first. If WhatsApp can't be reached,
  * the stored state is still cleared; remove the device under Linked devices on the phone.
  */
 import { createAuthState, isPaired, type WhatsAppConnectionState } from "@rift/channels";
@@ -11,7 +11,7 @@ import { cliAdapter, openStore, say } from "./whatsapp/cli.js";
 
 const CONNECT_TIMEOUT_MS = 30_000;
 
-const { store, close } = openStore();
+const { store, close } = await openStore();
 let unlinked = false;
 if (isPaired((await createAuthState(store)).state.creds)) {
   const { promise: open, resolve: opened } = Promise.withResolvers<boolean>();

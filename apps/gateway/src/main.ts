@@ -3,6 +3,7 @@ import { createDatabase, hasConnectedPlan } from "@rift/db";
 import { dbosTurnEnqueuer } from "./enqueue.js";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
+import { PgShardLease } from "./whatsapp/lease.js";
 import { guardConsole } from "./whatsapp/logging.js";
 
 function required(name: string): string {
@@ -11,12 +12,14 @@ function required(name: string): string {
   return value;
 }
 
-const { db } = createDatabase(required("DATABASE_URL"));
+const databaseUrl = required("DATABASE_URL");
+const { db } = createDatabase(databaseUrl);
 const shard = Number(process.env["WA_SHARD"] ?? 0);
 const recentSenders = new RecentSenders();
 const log = (line: string) => process.stderr.write(`${line}\n`);
+const baileys = process.env["WA_DRIVER"] === "baileys";
 // libsignal prints whole Signal sessions (private keys included) to the console.
-if (process.env["WA_DRIVER"] === "baileys") guardConsole(log);
+if (baileys) guardConsole(log);
 let adapter: ChannelAdapter;
 try {
   adapter = createAdapter({
@@ -29,6 +32,13 @@ try {
     onMembership: (event) => {
       gateway.onMembership(event).catch((e: unknown) => log(`membership: ${String(e)}`));
     },
+    ...(baileys
+      ? {
+          lease: new PgShardLease({ connectionString: databaseUrl, shard, log }),
+          // Exit at once, without the clean stop: that would flush creds the new owner now holds.
+          onLeaseLost: () => process.exit(1),
+        }
+      : {}),
   });
 } catch (error: unknown) {
   log(`gateway: not starting: ${error instanceof Error ? error.message : String(error)}`);

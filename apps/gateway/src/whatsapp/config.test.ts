@@ -78,6 +78,13 @@ const input = (env: Record<string, string>) => ({
   pacer: new OutboundPacer({ perMinute: 1, burst: 1, jitterMs: [0, 0] }),
   log: () => undefined,
   onMembership: () => undefined,
+  lease: {
+    held: false,
+    tryAcquire: () => Promise.resolve(false),
+    release: () => Promise.resolve(),
+    onLost: () => undefined,
+  },
+  onLeaseLost: () => undefined,
   env,
 });
 
@@ -93,6 +100,14 @@ describe("createAdapter with WA_DRIVER=baileys", () => {
         input({ WA_ALLOWED_SENDERS: ME, WA_AUTH_DEV_KEY: DEV_KEY, NODE_ENV: "production" }),
       ),
     ).toThrow(/WA_AUTH_KMS_KEY_ID/);
+  });
+
+  it("refuses to run without the shard lease", () => {
+    const { lease: _lease, ...noLease } = input({
+      WA_ALLOWED_SENDERS: ME,
+      WA_AUTH_DEV_KEY: DEV_KEY,
+    });
+    expect(() => createAdapter(noLease)).toThrow(/lease/);
   });
 
   it("builds the live adapter in allowlist mode", () => {

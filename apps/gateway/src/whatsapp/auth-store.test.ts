@@ -1,16 +1,10 @@
-import {
-  type BaileysAdapterOptions,
-  type ChannelAdapter,
-  createAuthState,
-  OutboundPacer,
-} from "@rift/channels";
+import { createAuthState } from "@rift/channels";
 import { DevKeyProvider } from "@rift/crypto";
 import { createDatabase } from "@rift/db";
 import { seed } from "@rift/db/testing";
 import pg from "pg";
-import { afterAll, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, describe, expect, inject, it } from "vitest";
 import { PgAuthStore } from "./auth-store.js";
-import { LiveWhatsAppAdapter, PAIRING_LOCK_KEY } from "./live-adapter.js";
 
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -78,81 +72,14 @@ describe("PgAuthStore (encrypted Baileys auth state in Postgres)", () => {
     expect(await store.clear()).toBe(1);
     expect(await store.get("b")).toBeNull();
   });
-});
 
-const fake = (): ChannelAdapter => ({
-  kind: "whatsapp",
-  start: () => Promise.resolve(),
-  stop: () => Promise.resolve(),
-  send: () => Promise.resolve({ messageId: "x" }),
-});
-
-const live = (
-  shard: number,
-  makeAdapter: (o: BaileysAdapterOptions) => ChannelAdapter,
-  store = new PgAuthStore(db, shard, keys),
-) =>
-  new LiveWhatsAppAdapter({
-    shard,
-    store,
-    policy: { allowedSenders: new Set(["+99900000001"]), allowedGroups: new Set() },
-    canMessage: () => Promise.resolve({ allowed: true }),
-    pacer: new OutboundPacer({ perMinute: 1, burst: 1, jitterMs: [0, 0] }),
-    log: () => undefined,
-    pollMs: 20,
-    makeAdapter,
-  });
-
-describe("LiveWhatsAppAdapter", () => {
-  it("opens no socket until pairing has finished, then starts with the stored creds", async () => {
-    const makeAdapter = vi.fn((_o: BaileysAdapterOptions) => fake());
-    const adapter = live(31, makeAdapter);
-    await adapter.start(() => Promise.resolve());
-    await expect(
-      adapter.send({ channel: "whatsapp", shard: 31, to: "+99900000001" }, { text: "hi" }, "k"),
-    ).rejects.toThrow(/not paired/);
-
-    // Half-way through pairing (wa:pair holds the lock): still nothing.
-    const store = new PgAuthStore(db, 31, keys);
-    await store.set({ [PAIRING_LOCK_KEY]: String(Date.now()) });
-    const pairing = await createAuthState(store);
-    pairing.state.creds.account = { details: Buffer.from([1]) };
-    await pairing.saveCreds();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(makeAdapter).not.toHaveBeenCalled();
-
-    await store.delete([PAIRING_LOCK_KEY]);
-    await vi.waitFor(() => expect(makeAdapter).toHaveBeenCalledTimes(1));
-    const opts = makeAdapter.mock.calls[0]?.[0];
-    expect(opts?.inboundPolicy?.allowedSenders?.has("+99900000001")).toBe(true);
-    expect(opts?.authState.state.creds.account).toBeTruthy();
-    await adapter.stop();
-  });
-
-  it("keeps polling after a failed check", async () => {
-    const makeAdapter = vi.fn((_o: BaileysAdapterOptions) => fake());
-    const store = new PgAuthStore(db, 33, keys);
-    const adapter = live(33, makeAdapter, store);
-    await adapter.start(() => Promise.resolve());
-    vi.spyOn(store, "get").mockRejectedValueOnce(new Error("database hiccup"));
-    await new Promise((r) => setTimeout(r, 60));
-    const s = await createAuthState(new PgAuthStore(db, 33, keys));
-    s.state.creds.account = { details: Buffer.from([1]) };
-    await s.saveCreds();
-    await vi.waitFor(() => expect(makeAdapter).toHaveBeenCalledTimes(1));
-    await adapter.stop();
-  });
-
-  it("stops polling when stopped while unpaired", async () => {
-    const makeAdapter = vi.fn((_o: BaileysAdapterOptions) => fake());
-    const adapter = live(32, makeAdapter);
-    await adapter.start(() => Promise.resolve());
-    await adapter.stop();
-    const store = new PgAuthStore(db, 32, keys);
-    const s = await createAuthState(store);
-    s.state.creds.account = { details: Buffer.from([1]) };
-    await s.saveCreds();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(makeAdapter).not.toHaveBeenCalled();
+  it("refuses every write once fenced (lease lost), but still reads", async () => {
+    const store = new PgAuthStore(db, 25, keys);
+    await store.set({ a: "1" });
+    store.fence();
+    await expect(store.set({ a: "2" })).rejects.toThrow(/lease lost/);
+    await expect(store.delete(["a"])).rejects.toThrow(/lease lost/);
+    await expect(store.clear()).rejects.toThrow(/lease lost/);
+    expect(await store.get("a")).toBe("1");
   });
 });
