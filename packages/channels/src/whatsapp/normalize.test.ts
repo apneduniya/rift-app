@@ -82,7 +82,22 @@ describe("normalizeWAMessage: direct messages", () => {
       ctx(),
     );
     expect(event?.text).toBe("");
-    expect(event?.media[0]).toMatchObject({ kind: "audio", voice: true });
+    expect(event?.media[0]).toMatchObject({ kind: "audio", voice: true, seconds: 4 });
+  });
+
+  it("passes on size, length, pages and file name for the limits (ADR-0014)", async () => {
+    const pdf = await normalizeWAMessage(
+      dm({
+        documentMessage: {
+          mimetype: "application/pdf",
+          fileLength: 123_456,
+          pageCount: 3,
+          fileName: "term-dates.pdf",
+        },
+      }),
+      ctx(),
+    );
+    expect(pdf?.media[0]).toMatchObject({ bytes: 123_456, pages: 3, fileName: "term-dates.pdf" });
   });
 
   it("unwraps disappearing-message wrappers and handles documents and stickers", async () => {

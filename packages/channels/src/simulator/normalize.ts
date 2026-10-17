@@ -37,6 +37,8 @@ export function normalizeSimMessage(
     const ref: MediaRef = { kind: m.kind, mimeType: m.mimeType, handle: simMediaHandle(m.id) };
     if (msg.text && CAPTIONED.has(m.kind)) ref.caption = msg.text;
     if (m.kind === "audio" && m.voice) ref.voice = true;
+    if (m.size > 0) ref.bytes = m.size;
+    if (m.fileName) ref.fileName = m.fileName.slice(0, 200);
     return ref;
   });
 

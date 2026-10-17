@@ -9,6 +9,17 @@ export interface MediaRef {
   caption?: string;
   /** Voice notes are audio with `voice: true`. */
   voice?: boolean;
+  /**
+   * What the sender's app says about the file, for limits checked before any download (ADR-0014).
+   * Client-supplied, so the box checks the real file again.
+   */
+  bytes?: number;
+  /** Audio and video length in seconds. */
+  seconds?: number;
+  /** Document page count (PDFs). */
+  pages?: number;
+  /** The document's file name as sent; shown to the model only, never used as a path. */
+  fileName?: string;
 }
 
 /** One inbound message, normalised so nothing outside `packages/channels` sees Baileys types. */
@@ -84,6 +95,12 @@ export interface ChannelAdapter {
     idempotencyKey: string,
   ): Promise<{ messageId: string }>;
   stop(): Promise<void>;
+  /**
+   * The file behind an inbound `MediaRef.handle`, while the adapter still has it (Baileys keeps
+   * the last few hundred messages; WhatsApp's media links expire within minutes). Only for known
+   * users' messages (ADR-0014).
+   */
+  downloadMedia?(handle: string): Promise<Buffer>;
   /** Leave a group (Rift was not confirmed, or was asked to leave). */
   leaveGroup?(groupId: string): Promise<void>;
   /**

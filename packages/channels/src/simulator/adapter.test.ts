@@ -89,8 +89,14 @@ describe("normalizeSimMessage", () => {
     );
     expect(e?.forwarded).toBe(true);
     expect(e?.media).toEqual([
-      { kind: "image", mimeType: "image/jpeg", handle: "sim-media:m-1", caption: "receipt" },
-      { kind: "audio", mimeType: "audio/webm", handle: "sim-media:m-2", voice: true },
+      {
+        kind: "image",
+        mimeType: "image/jpeg",
+        handle: "sim-media:m-1",
+        caption: "receipt",
+        bytes: 3,
+      },
+      { kind: "audio", mimeType: "audio/webm", handle: "sim-media:m-2", voice: true, bytes: 9 },
     ]);
     expect(normalizeSimMessage(msg({ from: RIFT }), ctx)).toBeNull();
     expect(normalizeSimMessage(msg({ text: "" }), ctx)).toBeNull();

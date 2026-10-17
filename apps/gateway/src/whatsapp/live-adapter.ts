@@ -115,6 +115,11 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     return this.inner.send(target, message, idempotencyKey);
   }
 
+  async downloadMedia(handle: string): Promise<Buffer> {
+    if (!this.inner?.downloadMedia) throw new WhatsAppNotConnected("WhatsApp is not connected");
+    return this.inner.downloadMedia(handle);
+  }
+
   async leaveGroup(groupId: string): Promise<void> {
     if (!this.inner) throw new WhatsAppNotConnected("WhatsApp is not connected");
     await this.inner.leaveGroup?.(groupId);

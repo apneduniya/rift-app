@@ -139,6 +139,12 @@ function mediaOf(content: Content, messageId: string): MediaRef[] {
     };
     if ("caption" in m && m.caption) ref.caption = m.caption;
     if (kind === "audio" && "ptt" in m && m.ptt) ref.voice = true;
+    const bytes = m.fileLength == null ? 0 : toNumber(m.fileLength);
+    if (bytes > 0) ref.bytes = bytes;
+    if ("seconds" in m && typeof m.seconds === "number" && m.seconds > 0) ref.seconds = m.seconds;
+    if ("pageCount" in m && typeof m.pageCount === "number" && m.pageCount > 0)
+      ref.pages = m.pageCount;
+    if ("fileName" in m && m.fileName) ref.fileName = m.fileName.slice(0, 200);
     media.push(ref);
   }
   return media;
