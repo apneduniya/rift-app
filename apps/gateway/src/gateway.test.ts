@@ -11,6 +11,7 @@ import { seed, seedUser } from "@rift/db/testing";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
+import { GatewayStats } from "./health.js";
 
 const KEY = "test-only-code-hash-key-0123456789ab";
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -67,6 +68,7 @@ const enqueued: Array<[string, string]> = [];
 const timers = new Map<number, { fn: () => void; ms: number }>();
 let timerSeq = 0;
 const recentSenders = new RecentSenders();
+const stats = new GatewayStats();
 const adapter = new FakeAdapter(replyFirstGate(db, recentSenders));
 const gateway = new Gateway({
   db,
@@ -80,6 +82,7 @@ const gateway = new Gateway({
   recentSenders,
   riftNumber: RIFT,
   enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+  stats,
   // Read/typing timers run only when a test calls `runTimers()` (presence.test.ts covers timing).
   presence: {
     setTimer: (fn, ms) => {
@@ -189,6 +192,8 @@ describe("gateway (ADR-0002 §2)", () => {
     );
     const mark = adapter.events.length;
     expect(await gateway.drainOutbox()).toBe(1);
+    expect(stats.lastInboundAt).not.toBeNull();
+    expect(stats.lastOutboundAt).not.toBeNull();
     expect(adapter.sent.at(-1)).toMatchObject({
       target: { to: PRIYA },
       message: { text: "Done: I'll remind you." },

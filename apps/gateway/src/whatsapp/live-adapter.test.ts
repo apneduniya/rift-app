@@ -9,6 +9,7 @@ import { createDatabase } from "@rift/db";
 import { seed } from "@rift/db/testing";
 import { afterAll, describe, expect, inject, it, vi } from "vitest";
 import { PgAuthStore } from "./auth-store.js";
+import { GatewayStats } from "../health.js";
 import { HALT_KEY, readHalt } from "./halt.js";
 import { PgShardLease } from "./lease.js";
 import { LiveWhatsAppAdapter } from "./live-adapter.js";
@@ -198,6 +199,33 @@ describe("LiveWhatsAppAdapter", () => {
     await vi.waitFor(() => expect(restarted).toHaveBeenCalledTimes(1));
     expect(b.status().halted).toBe(false);
     await b.stop();
+  });
+
+  it("counts reconnects and Baileys problems for /health", async () => {
+    await pair(38);
+    const stats = new GatewayStats();
+    let opts: BaileysAdapterOptions | undefined;
+    const gw = new LiveWhatsAppAdapter({
+      shard: 38,
+      store: new PgAuthStore(db, 38, keys),
+      lease: newLease(38),
+      onLeaseLost: () => undefined,
+      policy: { allowedSenders: null, allowedGroups: new Set() },
+      canMessage: () => Promise.resolve({ allowed: true }),
+      pacer: new OutboundPacer({ perMinute: 1, burst: 1, jitterMs: [0, 0] }),
+      log: () => undefined,
+      stats,
+      makeAdapter: (o) => {
+        opts = o;
+        return fake();
+      },
+    });
+    await gw.start(() => Promise.resolve());
+    opts?.onConnectionState?.({ status: "reconnecting", delayMs: 1_000, code: 428 });
+    opts?.logger?.error({ err: new Error("Bad MAC") }, "failed to decrypt message");
+    opts?.logger?.error({}, "transaction failed, rolling back");
+    expect(stats).toMatchObject({ reconnects: 1, decryptFailures: 1, transactionFailures: 1 });
+    await gw.stop();
   });
 
   it("keeps polling after a failed check", async () => {

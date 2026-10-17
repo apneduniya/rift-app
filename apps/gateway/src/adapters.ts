@@ -7,6 +7,7 @@ import {
   SimulatorAdapter,
 } from "@rift/channels";
 import type { Database } from "@rift/db";
+import type { GatewayStats } from "./health.js";
 import { authKeyProviderFromEnv, PgAuthStore } from "./whatsapp/auth-store.js";
 import { allowlistedOnly, WhatsAppConfigError, whatsAppPolicyFromEnv } from "./whatsapp/config.js";
 import type { Lease } from "./whatsapp/lease.js";
@@ -23,6 +24,8 @@ export interface AdapterInput {
   /** `baileys` only: the shard's single-owner lease (ADR-0002 §2), and what to do if it is lost. */
   lease?: Lease;
   onLeaseLost?: () => void;
+  /** `/health` counters. */
+  stats?: GatewayStats;
   env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -41,7 +44,10 @@ export function createAdapter(input: AdapterInput): ChannelAdapter {
       token: env["WA_SIM_BOT_TOKEN"] ?? "dev-bot-token",
       canMessage: input.canMessage,
       pacer: input.pacer,
-      onConnectionState: (s) => input.log(`simulator: ${s.status}`),
+      onConnectionState: (s) => {
+        if (s.status === "reconnecting") input.stats?.reconnect();
+        input.log(`simulator: ${s.status}`);
+      },
       onInboundError: (e) => input.log(`inbound failed: ${String(e)}`),
       onMembership: (e) =>
         input.onMembership({
@@ -72,6 +78,7 @@ export function createAdapter(input: AdapterInput): ChannelAdapter {
       store: new PgAuthStore(input.db, input.shard, authKeyProviderFromEnv(env)),
       lease: input.lease,
       onLeaseLost: input.onLeaseLost,
+      ...(input.stats ? { stats: input.stats } : {}),
       policy,
       canMessage: allowlistedOnly(policy, input.canMessage),
       pacer: input.pacer,

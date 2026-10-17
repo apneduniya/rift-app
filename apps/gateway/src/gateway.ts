@@ -28,6 +28,7 @@ import {
   syncGroup,
   withSystem,
 } from "@rift/db";
+import type { GatewayStats } from "./health.js";
 import { pageForLatestUpdate } from "./page-reply.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
 import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
@@ -98,6 +99,8 @@ export interface GatewayOptions {
   log?: (line: string) => void;
   /** Read-receipt and "typing…" pacing; real timers and `PRESENCE_TIMING` by default. */
   presence?: PresenceOptions;
+  /** `/health` counters (last inbound and outbound times). */
+  stats?: GatewayStats;
 }
 
 const WELCOME =
@@ -138,6 +141,7 @@ export class Gateway {
 
   async onInbound(event: InboundEvent): Promise<void> {
     const { db, shard } = this.opts;
+    this.opts.stats?.inbound();
     if (event.revision) return this.onRevision(event, event.revision);
     // A reaction is never a link code, an answer to "stay in the group?" or a reason to send the
     // setup script, the "page" reply or "typing…": it is only stored and, if addressed, a turn.
@@ -221,6 +225,7 @@ export class Gateway {
     const typing = await this.presence.beforeReply(target);
     try {
       const sent = await this.opts.adapter.send(target, message, idempotencyKey);
+      this.opts.stats?.outbound();
       if (typing && message.reaction) this.presence.paused(target);
       return sent;
     } catch (error: unknown) {

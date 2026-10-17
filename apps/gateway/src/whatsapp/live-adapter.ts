@@ -15,6 +15,7 @@ import {
   type WhatsAppConnectionState,
 } from "@rift/channels";
 import type { PgAuthStore } from "./auth-store.js";
+import type { GatewayStats } from "../health.js";
 import { type HaltRecord, type HaltStatus, haltMessage, readHalt, writeHalt } from "./halt.js";
 import type { Lease } from "./lease.js";
 import { quietBaileysLogger } from "./logging.js";
@@ -40,6 +41,8 @@ export interface LiveWhatsAppOptions {
   onMembership?: (event: MembershipEvent) => void;
   /** Blue ticks on messages Rift handles: on for a dedicated Rift number (WA_OPEN=1). */
   sendReadReceipts?: boolean;
+  /** `/health` counters: reconnects, decrypt and transaction failures. */
+  stats?: GatewayStats;
   /** How often to look for a pairing, or for the lease, while waiting. */
   pollMs?: number;
   /** Test seam. */
@@ -148,7 +151,7 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
       authState,
       canMessage: this.opts.canMessage,
       pacer: this.opts.pacer,
-      logger: quietBaileysLogger(this.opts.log),
+      logger: quietBaileysLogger(this.opts.log, (problem) => this.opts.stats?.problem(problem)),
       inboundPolicy: this.opts.policy,
       onInboundDropped: (reason) => this.opts.log(`whatsapp: inbound dropped (${reason})`),
       onConnectionState: (s) => this.onState(s),
@@ -208,6 +211,7 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
   private onState(s: WhatsAppConnectionState): void {
     const { log } = this.opts;
     if (s.status === "reconnecting") {
+      this.opts.stats?.reconnect();
       log(`whatsapp: reconnecting in ${s.delayMs} ms (code ${s.code ?? "none"})`);
     } else if (s.status === "logged_out" || s.status === "replaced" || s.status === "forbidden") {
       void this.halt(s.status, s.code);
