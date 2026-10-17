@@ -348,6 +348,10 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 - People without a household box (seeded simulator users, "Dev: I'm already connected") fall back to the shared box on :4900. `BOX_MODE=shared` puts everyone on that box again.
 - `apps/box/Dockerfile` builds the same box image for container runs.
 
+### Box size (decided 2026-10-17)
+
+Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, about $0.036 an hour, nothing while stopped. Boat has no GPUs. The peak load is the CLIs during a turn plus Whisper `small` (about 0.85 GB, ADR-0014); `small` (4 GB) is too tight for that. The browser is **not** in this box; it runs in its own per-task VM (ADR-0018, accepted 2026-10-17). The CLI and Chromium RAM figures still have to be measured in the Boat spike.
+
 ## Consequences
 
 - Positive: users' plans pay for the main agent; Claude or Codex per user; the CLI is untouched; Rift's safety model is enforced in the toolhost, where the model cannot bypass it; boxes are disposable, so OS patches and image upgrades never lose data.

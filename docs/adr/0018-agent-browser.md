@@ -1,10 +1,21 @@
 # ADR-0018: Give the agent a browser in a separate per-task micro-VM, driven through the toolhost, with secret redaction
 
-- **Status:** Proposed
+- **Status:** Accepted (Adarsh, 2026-10-17): the browser runs in its own per-task VM, never in the family box. Otie MVP school portals and booking use it
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** follows from the Vault brief (v1 scope chosen 2026-10-11); amends ADR-0004 ("no browser in v1") and the PRD out-of-scope list
 - **Related:** ADR-0016 (box fleet), ADR-0017 (vault), ADR-0010 (action policy)
+
+## Decision record (2026-10-17, Otie MVP)
+
+The Otie MVP scope (16 Oct) needs a browser for school portals (MIMS first) and booking, without saying where it runs. Adarsh confirmed it runs in a **separate per-task VM**, not in the household box (ADR-0016):
+
+1. **Secrets stay away from the AI.** Vault passwords and cards are typed into pages by the browser runner. The family box's CLIs can read files and memory there, and Codex can read the whole box (ADR-0016 §8).
+2. **Egress.** The family box is allowlisted to the AI providers and our toolhost; the browser needs the open web. Keeping them apart preserves the box's exfiltration control against prompt injection.
+3. **Blast radius.** A hostile page or browser exploit costs one throwaway VM, not every member's AI sign-ins and memory.
+4. **Resources.** Chromium (0.5–1.5 GB and up) stays out of the 8 GB family box that runs Whisper and the CLIs.
+
+The cost is a few seconds to start a VM per task, billed only while it runs (about $0.002 for 3 minutes on a Boat `default`). The browser VM is created through the same provider-neutral box interface (packages/box-manager), so it is not tied to Boat. Singpass or code checks are handed to the parent's phone (Flow E1).
 
 ## Context
 
