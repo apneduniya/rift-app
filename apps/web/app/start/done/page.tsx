@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Check, MessageCircle, Users } from "lucide-react";
+import { Check, House, MessageCircle, Users } from "lucide-react";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
 import { describeSignIn, simPersonName, whatsAppLink } from "@/lib/onboarding";
@@ -73,7 +73,11 @@ async function Done() {
         ))}
       </ChatPreview>
       {p.member && <SummaryToggle defaultOn={p.member.dailySummary} />}
-      <a href="/family" className={`${buttonClass.secondary} mt-6`}>
+      <a href="/home" className={`${buttonClass.secondary} mt-6`}>
+        <House aria-hidden className="size-5" />
+        Your Otie home
+      </a>
+      <a href="/family" className={`${buttonClass.secondary} mt-3`}>
         <Users aria-hidden className="size-5" />
         Family and access
       </a>

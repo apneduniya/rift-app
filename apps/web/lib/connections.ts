@@ -1,15 +1,18 @@
 import "server-only";
-import { accountLabel, APP_TOOLKITS } from "@rift/core";
+import { accountLabel, APP_TOOLKITS, uuidv7 } from "@rift/core";
 import {
   type AccountSharing,
   type AppAccountRow,
   appAccounts,
   type Database,
   deleteAppAccounts,
+  schema,
   setAccountEmail,
   setAccountSharing,
+  type Tx,
   withUser,
 } from "@rift/db";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { AppConnector } from "./composio";
 
 /**
@@ -103,9 +106,10 @@ export async function setConnectionSharing(
 }
 
 /**
- * Removes an account: deletes each of its connections at Composio (which revokes the tokens
- * there), then our rows. A connection Composio couldn't delete keeps its row so the person can
- * try again. Deleting what Rift already read from the account is a follow-up (flow E7).
+ * Removes an account (flow E7): deletes each of its connections at Composio (which revokes the
+ * tokens there), then our rows, then what Otie stored from it (`forgetAccountData`), and says so
+ * in the person's chat. A connection Composio couldn't delete keeps its row so the person can try
+ * again.
  */
 export async function removeConnection(
   db: Database,
@@ -125,8 +129,115 @@ export async function removeConnection(
       // Left in place; the page shows it still connected.
     }
   }
-  const removed = await withUser(db, userId, (tx) => deleteAppAccounts(tx, gone));
+  const removed = await withUser(db, userId, async (tx) => {
+    const n = await deleteAppAccounts(tx, gone);
+    if (n > 0 && n === rows.length) {
+      await forgetAccountData(tx, account);
+      await confirmInChat(tx, userId, account);
+    }
+    return n;
+  });
   return { removed, failed: rows.length - gone.length };
+}
+
+/**
+ * Deletes what Otie stored from a removed account (flow E7: "deletes what it read within 24
+ * hours"). Today nothing is stored per account: mail and calendars are read live through the
+ * connector and never cached, and memory facts keep their source message, not the account.
+ * TODO(feat/family-week): when the calendar items cache for live pages lands, delete that
+ * account's items here (in this transaction), or queue a job that finishes within 24 hours.
+ * See ADR-0019 "Removing an account" (as built 2026-10-18).
+ */
+export async function forgetAccountData(_tx: Tx, _account: string): Promise<void> {}
+
+/** Flow E7 step 3: "Removed maya@bank.com.sg. I deleted what I read from it." Once per account. */
+async function confirmInChat(tx: Tx, userId: string, account: string): Promise<void> {
+  const [chat] = await tx
+    .select({ id: schema.conversations.id })
+    .from(schema.conversations)
+    .where(isNotNull(schema.conversations.userId))
+    .orderBy(desc(schema.conversations.lastMessageAt))
+    .limit(1);
+  if (!chat) return;
+  await tx
+    .insert(schema.outboxMessages)
+    .values({
+      id: uuidv7(),
+      userId,
+      conversationId: chat.id,
+      idempotencyKey: `removed:${account.toLowerCase()}:${uuidv7()}`,
+      payload: {
+        text: `Removed ${account}. I stopped reading it and deleted what I read from it.`,
+      },
+    })
+    .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+}
+
+export interface PlanView {
+  id: string;
+  provider: "claude" | "codex";
+  planType: string | null;
+  /** The person's own plan, or one a parent shares with the family. */
+  own: boolean;
+  shared: boolean;
+}
+
+const PLAN_NAMES = { claude: "Claude", codex: "ChatGPT" } as const;
+export const planName = (p: Pick<PlanView, "provider" | "planType">) =>
+  `${PLAN_NAMES[p.provider]}${p.planType ? ` · ${p.planType[0]?.toUpperCase()}${p.planType.slice(1)}` : ""}`;
+
+/** The AI plans this person's turns can run on: their own, then any shared with their family. */
+export async function listPlans(db: Database, userId: string): Promise<PlanView[]> {
+  const rows = await withUser(db, userId, (tx) =>
+    tx.select().from(schema.aiPlans).where(eq(schema.aiPlans.status, "connected")),
+  );
+  return rows
+    .map((p) => ({
+      id: p.id,
+      provider: p.provider,
+      planType: p.planType,
+      own: p.ownerUserId === userId,
+      shared: p.sharedWithHousehold,
+    }))
+    .toSorted((a, b) => Number(b.own) - Number(a.own) || a.provider.localeCompare(b.provider));
+}
+
+/**
+ * Shares (or stops sharing) one of the person's own plans with their family. Only the admin or
+ * co-admin may share (ADR-0005, ADR-0021); the database trigger enforces it too.
+ */
+export async function setPlanSharing(
+  db: Database,
+  userId: string,
+  planId: string,
+  share: boolean,
+): Promise<boolean> {
+  return withUser(db, userId, async (tx) => {
+    const [m] = await tx
+      .select({
+        householdId: schema.householdMembers.householdId,
+        role: schema.householdMembers.role,
+      })
+      .from(schema.householdMembers)
+      .where(eq(schema.householdMembers.userId, userId));
+    if (share && (!m || (m.role !== "admin" && m.role !== "co_admin"))) return false;
+    const r = await tx
+      .update(schema.aiPlans)
+      .set(
+        share
+          ? { sharedWithHousehold: true, householdId: m?.householdId ?? null }
+          : { sharedWithHousehold: false },
+      )
+      .where(
+        and(
+          eq(schema.aiPlans.id, planId),
+          eq(schema.aiPlans.ownerUserId, userId),
+          eq(schema.aiPlans.status, "connected"),
+        ),
+      )
+      .returning({ id: schema.aiPlans.id });
+    return r.length > 0;
+  });
 }
 
 /**

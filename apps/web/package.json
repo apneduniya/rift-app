@@ -20,6 +20,7 @@
     "@rift/db": "workspace:*",
     "@rift/email": "workspace:*",
     "@rift/render": "workspace:*",
+    "@rift/templates": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.55.0",
     "next": "16.4.0",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@playwright/test": "^1.64.0",
     "@rift/config": "workspace:*",
+    "@rift/tools": "workspace:*",
     "@tailwindcss/postcss": "^4.3.3",
     "@testcontainers/postgresql": "^12.2.0",
     "@types/pg": "^8.23.1",

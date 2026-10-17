@@ -16,6 +16,8 @@ const press =
 export const buttonClass = {
   primary: `inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-brand px-5 text-base font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_1px_2px_rgb(62_43_34/0.25)] hover:bg-brand-hover disabled:bg-mist disabled:text-muted disabled:shadow-none ${press}`,
   secondary: `inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-line-strong bg-white px-5 text-base font-medium text-ink hover:border-[#a1a1aa] hover:bg-subtle disabled:opacity-60 ${press}`,
+  /** A destructive confirm ("Remove and delete"). */
+  danger: `inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-danger px-5 text-base font-medium text-white hover:bg-[#8c2915] disabled:opacity-60 ${press}`,
   quiet:
     "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 text-[15px] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline",
   /** Compact trailing action in a row ("Connect"). */

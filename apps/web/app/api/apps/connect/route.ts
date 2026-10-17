@@ -7,10 +7,7 @@ import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { APPS_COOKIE, cookieName } from "@/lib/names";
 import { recordAppConnection } from "@/lib/onboarding";
-import { STEP_PATH } from "@/lib/steps";
-
-/** Where connecting a mail or calendar account returns: the accounts step. */
-const ACCOUNTS_PATH = STEP_PATH.accounts;
+import { accountsReturnPath } from "@/lib/return-path";
 import { seal } from "@/lib/seal";
 
 /**
@@ -22,9 +19,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const app = connectableApp(request.nextUrl.searchParams.get("app"));
   const jar = await cookies();
   const c = config();
-  const back = (q = "") => NextResponse.redirect(new URL(`${ACCOUNTS_PATH}${q}`, c.publicUrl));
   const userId = await currentUserId();
   if (!userId) return NextResponse.redirect(new URL("/signin", c.publicUrl));
+  const path = await accountsReturnPath(db(), userId);
+  const back = (q = "") => NextResponse.redirect(new URL(`${path}${q}`, c.publicUrl));
   if (!app) return back();
 
   let started;

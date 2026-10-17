@@ -53,6 +53,16 @@ export async function requireStep(...allowed: Array<Step | "done">): Promise<Pro
 }
 
 /**
+ * The signed-in pages after sign-up (Home, Approvals, Connections, Automations, Settings): someone
+ * still signing up goes back to their step.
+ */
+export async function requireMember(): Promise<Progress> {
+  const p = await requireProgress();
+  if (currentStep(p) !== "done") redirect(pathFor(p));
+  return p;
+}
+
+/**
  * Signs the person in: any session the browser already had is revoked and a new token is issued
  * (no session fixation), and the short-lived sign-up cookies are cleared.
  */

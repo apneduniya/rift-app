@@ -14,5 +14,14 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ["/start/:path+", "/family", "/account"],
+  matcher: [
+    "/start/:path+",
+    "/family",
+    "/account",
+    "/home",
+    "/approvals",
+    "/connections/:path*",
+    "/automations",
+    "/settings",
+  ],
 };

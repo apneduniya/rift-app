@@ -38,6 +38,12 @@ const Env = z.object({
   EMAIL_LINK_KEY: z.string().min(32).optional(),
   /** Signs one-tap "connect an app" links Otie sends in chat; same value as the toolhost's. */
   CONNECT_LINK_KEY: z.string().min(32).optional(),
+  /**
+   * The toolhost's base URL and the key the portal signs Approvals answers and Undo with (same
+   * value as the toolhost's). Without both, the Approvals page sends people to their chat.
+   */
+  TOOLHOST_URL: z.string().url().optional(),
+  PORTAL_ACTION_KEY: z.string().min(32).optional(),
   /** Development: also write outgoing email to this directory. */
   EMAIL_DEV_OUTBOX_DIR: z.string().optional(),
   /**
@@ -74,6 +80,8 @@ export interface Config {
   production: boolean;
   trustedIpHeader: string | null;
   connectLinkKey: string | null;
+  /** Answering approvals and Undo on the portal (through the toolhost); null = in chat only. */
+  portalActions: { toolhostUrl: string; key: string } | null;
 }
 
 /** "Continue with Google" is offered only with a real Google client or the dev fake. */
@@ -139,6 +147,10 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     production: deployed,
     trustedIpHeader: env.TRUSTED_IP_HEADER?.toLowerCase() || null,
     connectLinkKey: env.CONNECT_LINK_KEY ?? null,
+    portalActions:
+      env.TOOLHOST_URL && env.PORTAL_ACTION_KEY
+        ? { toolhostUrl: env.TOOLHOST_URL.replace(/\/$/, ""), key: env.PORTAL_ACTION_KEY }
+        : null,
   };
 }
 
