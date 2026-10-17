@@ -199,6 +199,14 @@ export async function askWeekHandover(
   return r.rows[0]?.["outcome"] as HandoverAsk;
 }
 
+/** Current user: whether this family member has written to Otie in their own chat. */
+export async function weekMemberReachable(tx: Tx, memberId: string): Promise<boolean> {
+  const r = await guarded(
+    tx.execute(sql`select app_private.week_member_reachable(${memberId}::uuid) as ok`),
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
 export interface OpenHandover {
   id: string;
   title: string | null;

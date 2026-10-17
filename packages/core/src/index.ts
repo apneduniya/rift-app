@@ -51,3 +51,16 @@ export {
   type MediaVerdict,
   type StoredMedia,
 } from "./media.js";
+export { addDays, localDate, toLocalIso, toUtc } from "./time.js";
+export {
+  agoText,
+  freeParents,
+  isPickup,
+  WEEK_STALE_MS,
+  type WeekEntry,
+  type WeekFlag,
+  type WeekMember,
+  type WeekRole,
+  weekDays,
+  weekFlags,
+} from "./week.js";

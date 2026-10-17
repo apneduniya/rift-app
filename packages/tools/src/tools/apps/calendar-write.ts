@@ -1,3 +1,4 @@
+import { noteOtieEvent, withUser } from "@rift/db";
 import { z } from "zod";
 import type { Prepared } from "../../registry.js";
 import { fail, ok, type ToolContext } from "../../context.js";
@@ -68,6 +69,20 @@ const AddInput = z.strictObject({
     .optional()
     .describe("Guests to invite. Leave out for an event only on the user's calendar."),
   account: z.string().max(320).optional().describe(accountInput("calendar")),
+  source: z
+    .string()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe(
+      'Where it came from, shown on Family Week ("Maya\'s voice note", "school email"). Default: chat.',
+    ),
+  for_member: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe("The family member it is for (first name): its owner on Family Week"),
 });
 
 interface AddArgs extends Others {
@@ -81,6 +96,8 @@ interface AddArgs extends Others {
   location?: string;
   notes?: string;
   timeZone: string;
+  source?: string;
+  forMember?: string;
 }
 
 async function prepareAdd(
@@ -113,6 +130,8 @@ async function prepareAdd(
       ...(args.notes ? { notes: args.notes } : {}),
       others: addresses(args.invite).filter((a) => a !== acct.account.label.toLowerCase()),
       timeZone: ctx.timeZone,
+      ...(args.source ? { source: args.source } : {}),
+      ...(args.for_member ? { forMember: args.for_member } : {}),
     },
   };
 }
@@ -176,9 +195,26 @@ export const calendarAddEvent = riftTool({
           );
     if (!r.ok) return fail(`Couldn't add the event: ${r.error}`);
     const id = dataOf(r.data)["id"];
+    // Family Week marks events Otie added, with their source and owner (ADR-0022).
+    const marked =
+      typeof id === "string"
+        ? await withUser(ctx.db, ctx.claims.userId, (tx) =>
+            noteOtieEvent(tx, {
+              toolkit: a.toolkit,
+              account: a.account,
+              externalId: id,
+              source: a.source ?? "chat",
+              ownerName: a.forMember ?? null,
+            }),
+          ).then(
+            () => true,
+            () => false,
+          )
+        : false;
     return ok({
       added: true,
       id: typeof id === "string" ? id : null,
+      ...(marked ? {} : { family_week: "not marked as added by Otie" }),
       account: a.account,
       when: describeTime(a),
       ...guests,

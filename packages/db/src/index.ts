@@ -112,6 +112,7 @@ export {
   type WeekEventInput,
   type WeekItemRow,
   weekItems,
+  weekMemberReachable,
   weekRefreshed,
   weekRefreshMembers,
   type WeekSourceRow,

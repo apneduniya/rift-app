@@ -66,6 +66,8 @@ export interface ToolContext {
   apps?: AppsClient;
   /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */
   pageBaseUrl?: string;
+  /** The portal's base URL (PUBLIC_URL), for live pages people open signed in (`/p/week`). */
+  portalUrl?: string;
   /** A signed one-tap link to connect an app for this user and chat; absent = not available. */
   connectLink?: (app: string, opts?: { another?: boolean }) => string;
   /** The tool set of this call, so an approved action can run (set by `callTool`). */

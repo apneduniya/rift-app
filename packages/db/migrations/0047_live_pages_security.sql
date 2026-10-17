@@ -514,6 +514,24 @@ CREATE FUNCTION app_private.week_ask_handover(
   $$;
 --> statement-breakpoint
 
+-- Whether a family member can be asked in their own chat: they have one and have written in it
+-- (ADR-0002: never message anyone who hasn't messaged Otie first). Current user, same family.
+CREATE FUNCTION app_private.week_member_reachable(p_member uuid) RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE v_me app.household_members%ROWTYPE := app_private.week_me();
+  BEGIN
+    RETURN EXISTS (
+      SELECT 1 FROM app.household_members m
+      JOIN app.conversations c
+        ON c.user_id = m.user_id AND c.group_id IS NULL AND c.channel = 'whatsapp'
+      WHERE m.id = p_member AND m.household_id = v_me.household_id
+        AND EXISTS (SELECT 1 FROM app.messages msg
+                    WHERE msg.conversation_id = c.id AND msg.direction = 'inbound'));
+  END
+  $$;
+--> statement-breakpoint
+
 -- Gateway: the newest open ask to this person (within 24 hours), to answer "Take it"/"Not now".
 CREATE FUNCTION app_private.week_open_handover(p_user uuid)
   RETURNS TABLE (id uuid, title text, starts_at timestamptz, ends_at timestamptz,
@@ -749,6 +767,7 @@ REVOKE ALL ON FUNCTION
   app_private.week_refreshed(uuid),
   app_private.week_set_owner(uuid, uuid),
   app_private.week_ask_handover(uuid, uuid, uuid, uuid, jsonb),
+  app_private.week_member_reachable(uuid),
   app_private.week_open_handover(uuid),
   app_private.week_answer_handover(uuid, uuid, boolean, uuid, jsonb),
   app_private.week_due_handover_syncs(integer),
@@ -771,6 +790,7 @@ GRANT EXECUTE ON FUNCTION
   app_private.week_refreshed(uuid),
   app_private.week_set_owner(uuid, uuid),
   app_private.week_ask_handover(uuid, uuid, uuid, uuid, jsonb),
+  app_private.week_member_reachable(uuid),
   app_private.week_open_handover(uuid),
   app_private.week_answer_handover(uuid, uuid, boolean, uuid, jsonb),
   app_private.week_due_handover_syncs(integer),
