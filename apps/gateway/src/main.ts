@@ -1,7 +1,9 @@
 import { type ChannelAdapter, OutboundPacer } from "@rift/channels";
-import { createDatabase, hasConnectedPlan, isSettingUp } from "@rift/db";
+import type { Boxes } from "@rift/box-manager";
+import { boxesFromEnv } from "@rift/box-runtime";
+import { createDatabase, hasConnectedPlan, isSettingUp, planProvider } from "@rift/db";
 import { dbosTurnEnqueuer } from "./enqueue.js";
-import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
+import { Gateway, type GatewayMedia, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
 import { DEFAULT_HEALTH_PORT, GatewayStats, healthSnapshot, startHealthServer } from "./health.js";
 import { PgShardLease } from "./whatsapp/lease.js";
@@ -49,6 +51,26 @@ try {
   process.exit(1);
 }
 const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"));
+// Attachments go to the household box the person's turns run in (ADR-0014 as built), so the
+// gateway resolves and starts boxes like the worker does (same BOX_MODE and box secret key).
+let media: GatewayMedia | undefined;
+try {
+  const boxes: Boxes = boxesFromEnv(db, process.env);
+  const devProvider = process.env["WORKER_DEV_PROVIDER"];
+  const fallback = devProvider === "claude" || devProvider === "codex" ? devProvider : null;
+  media = {
+    box: async (userId) => {
+      const provider = (await planProvider(db, userId)) ?? fallback;
+      return provider ? ((await boxes.forTurn(userId, provider))?.endpoint ?? null) : null;
+    },
+    release: (endpoint) => boxes.release(endpoint),
+    devHints: process.env["RIFT_ENV"] !== "production",
+  };
+} catch (error: unknown) {
+  log(
+    `gateway: attachments stay unopened (${error instanceof Error ? error.message : String(error)})`,
+  );
+}
 const gateway = new Gateway({
   db,
   adapter,
@@ -74,6 +96,7 @@ const gateway = new Gateway({
   ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
   log,
   stats,
+  ...(media ? { media } : {}),
 });
 await gateway.start();
 const health = await startHealthServer({

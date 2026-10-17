@@ -10,7 +10,14 @@ import {
   WhatsAppNotConnected,
 } from "@rift/channels";
 import { createHash, randomBytes } from "node:crypto";
-import { connectLinkUrl, findLinkCodes, looksLikeLinkMessage, uuidv7 } from "@rift/core";
+import type { BoxEndpoint } from "@rift/box-manager";
+import {
+  connectLinkUrl,
+  findLinkCodes,
+  looksLikeLinkMessage,
+  type StoredMedia,
+  uuidv7,
+} from "@rift/core";
 import {
   answerInviteRenewal,
   claimOutbox,
@@ -28,10 +35,15 @@ import {
   recordInbound,
   redactInbound,
   resolveIdentity,
+  schema,
+  setMessageMedia,
   syncGroup,
   withSystem,
+  withUser,
 } from "@rift/db";
+import { eq } from "drizzle-orm";
 import type { GatewayStats } from "./health.js";
+import { handOff, type MediaOutcome, needsHandoff, planMedia, withoutPending } from "./media.js";
 import { pageForLatestUpdate } from "./page-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
@@ -77,8 +89,21 @@ export function replyFirstGate(
   };
 }
 
-/** Enqueues a conversation turn on the worker (DBOS client in production). */
-export type TurnEnqueuer = (conversationId: string, userId: string) => Promise<void>;
+/**
+ * Enqueues a conversation turn on the worker (DBOS client in production). `key` makes it a turn of
+ * its own instead of joining one already queued (a message whose attachment just settled).
+ */
+export type TurnEnqueuer = (conversationId: string, userId: string, key?: string) => Promise<void>;
+
+/** Attachments of known users' messages (ADR-0014 as built). Absent: they stay plain markers. */
+export interface GatewayMedia {
+  /** The household box `userId`'s turns run in, started if needed; null without a plan. */
+  box: (userId: string) => Promise<BoxEndpoint | null>;
+  /** Mark the box used afterwards (idle stop counts from here). */
+  release?: (endpoint: BoxEndpoint) => Promise<void>;
+  /** Local development: explain missing transcription instead of "couldn't make it out". */
+  devHints?: boolean;
+}
 
 export interface GatewayOptions {
   db: Database;
@@ -109,6 +134,7 @@ export interface GatewayOptions {
   sendCap?: DailySendCap;
   /** `/health` counters (last inbound and outbound times). */
   stats?: GatewayStats;
+  media?: GatewayMedia;
 }
 
 /** Linking replies (ADR-0015): said once, in the sender's own chat, never to anyone else. */
@@ -176,6 +202,11 @@ export class Gateway {
     if (!event.groupId && plain && (await this.tryGroupAnswer(event))) return;
     if (!event.groupId && plain && (await this.tryInviteRenewalAnswer(event))) return;
 
+    // Attachments of messages to Otie start `pending` (or `rejected` over a limit), so a turn
+    // that runs meanwhile stops before this message instead of answering without it.
+    const media = this.opts.media
+      ? planMedia(event.media, event.addressedToRift && plain)
+      : event.media;
     const recorded = await withSystem(db, (tx) =>
       recordInbound(tx, {
         channel: event.channel,
@@ -184,7 +215,7 @@ export class Gateway {
         ...(event.groupId ? { groupExternalId: event.groupId } : {}),
         channelMessageId: event.messageId,
         text: event.text,
-        media: event.media,
+        media,
         ...(event.replyToMessageId ? { replyToChannelMessageId: event.replyToMessageId } : {}),
         forwarded: event.forwarded,
         addressedToRift: event.addressedToRift,
@@ -193,17 +224,28 @@ export class Gateway {
       }),
     );
     if (!recorded) return plain ? this.runScript(event, { kind: "new" }) : undefined;
-    if (!recorded.isNew || !event.addressedToRift || !recorded.userId) return;
+    if (!recorded.isNew) return;
+    const planned = this.opts.media ? (media as StoredMedia[]) : [];
+    // From here on, any path that doesn't start the media step leaves nothing `pending`.
+    const unplan = () =>
+      planned.some((m) => m.state === "pending")
+        ? withSystem(db, (tx) =>
+            setMessageMedia(tx, { messageId: recorded.messageId, media: withoutPending(planned) }),
+          ).then(() => undefined)
+        : Promise.resolve();
+    if (!event.addressedToRift || !recorded.userId) return unplan();
     if (!plain) return this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
     if (!event.groupId && this.opts.pageBaseUrl && /^page[.!]?$/i.test(event.text.trim())) {
       const reply = await pageForLatestUpdate(this.opts.db, recorded.userId, this.opts.pageBaseUrl);
       if (reply) {
+        await unplan();
         this.acknowledge(event, false);
         await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:page`);
         return;
       }
     }
     if (!event.groupId && (await this.opts.isSettingUp?.(recorded.userId))) {
+      await unplan();
       return this.runScript(event, { kind: "needs_setup", resumeUrl: this.portalUrl("/signin") });
     }
     if (!event.groupId && this.opts.hasAiPlan && !(await this.opts.hasAiPlan(recorded.userId))) {
@@ -216,15 +258,116 @@ export class Gateway {
             Date.now(),
           )
         : undefined;
+      await unplan();
       return this.runScript(event, {
         kind: "needs_ai",
         firstName: null,
         ...(reconnectUrl ? { reconnectUrl } : {}),
       });
     }
+    if (this.opts.media && needsHandoff(planned)) {
+      // "typing…" now; download, box hand-off and transcription run detached, so one voice note
+      // never holds up the shard's inbound queue (a cold box start or a long note takes minutes).
+      this.acknowledge(event, true);
+      const job = { event, recorded: { ...recorded, userId: recorded.userId }, planned };
+      void this.mediaStep(job, this.opts.media).catch((e: unknown) =>
+        this.opts.log?.(`media: ${String(e)}`),
+      );
+      return;
+    }
     await this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
     // Read, then "typing…" while the turn runs; timer-driven, never holds up the message.
     this.acknowledge(event, true);
+  }
+
+  /**
+   * One message's attachments: hand-off and transcription, then the result on the message, then
+   * either a fixed reply (nothing else to answer) or a turn of its own. Never silent: if anything
+   * here throws, the attachment is marked failed and the turn still runs.
+   */
+  private async mediaStep(
+    job: {
+      event: InboundEvent;
+      recorded: { messageId: string; conversationId: string; userId: string };
+      planned: StoredMedia[];
+    },
+    deps: GatewayMedia,
+  ): Promise<void> {
+    const { event, recorded, planned } = job;
+    const { db } = this.opts;
+    let used: BoxEndpoint | null = null;
+    let outcome: MediaOutcome;
+    try {
+      const folder = await this.turnFolder(recorded.userId, recorded.conversationId);
+      outcome = await handOff(
+        {
+          messageId: recorded.messageId,
+          folder,
+          text: event.text,
+          media: planned,
+          handles: event.media.map((m) => m.handle),
+        },
+        {
+          download: (handle) => {
+            const download = this.opts.adapter.downloadMedia?.bind(this.opts.adapter);
+            return download ? download(handle) : Promise.reject(new Error("no media download"));
+          },
+          box: async () => (used = await deps.box(recorded.userId)),
+          devHints: deps.devHints === true,
+        },
+      );
+    } catch (error: unknown) {
+      this.opts.log?.(`media: hand-off failed: ${String(error)}`);
+      outcome = {
+        media: planned.map((m) =>
+          m.state === "pending" ? { ...m, state: "failed", reason: "failed" } : m,
+        ),
+        answered: false,
+      };
+    } finally {
+      if (used) await deps.release?.(used).catch(() => undefined);
+    }
+    const stored = await withSystem(db, (tx) =>
+      setMessageMedia(tx, {
+        messageId: recorded.messageId,
+        media: outcome.media,
+        ...(outcome.text === undefined ? {} : { text: outcome.text }),
+        answered: outcome.answered,
+      }),
+    );
+    if (!stored) return; // deleted for everyone meanwhile: nothing to answer
+    if (outcome.reply) {
+      const target: SendTarget = event.groupId
+        ? {
+            channel: event.channel,
+            shard: this.opts.shard,
+            to: event.groupId,
+            groupId: event.groupId,
+          }
+        : this.privateTo(event);
+      await this.reply(
+        target,
+        { text: outcome.reply, replyTo: event.messageId },
+        `${event.messageId}:media`,
+      );
+      return;
+    }
+    await this.opts.enqueueTurn(
+      recorded.conversationId,
+      recorded.userId,
+      `media:${recorded.messageId}`,
+    );
+  }
+
+  /** The folder the conversation's turns run in (ADR-0016 §1a): the member's, or the group's. */
+  private async turnFolder(userId: string, conversationId: string): Promise<string> {
+    const [conv] = await withUser(this.opts.db, userId, (tx) =>
+      tx
+        .select({ groupId: schema.conversations.groupId })
+        .from(schema.conversations)
+        .where(eq(schema.conversations.id, conversationId)),
+    );
+    return conv?.groupId ? `groups/${conv.groupId}` : `members/${userId}`;
   }
 
   /**

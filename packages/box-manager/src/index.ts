@@ -1,5 +1,12 @@
 export { type BoxEndpoint, boxHeaders, boxHealthy, boxUrl } from "./endpoint.js";
 export {
+  BoxMediaError,
+  type BoxTranscript,
+  type BoxUpload,
+  transcribeInBox,
+  uploadToBox,
+} from "./media.js";
+export {
   BoxManager,
   type BoxManagerOptions,
   COLD_START_TIMEOUT_MS,

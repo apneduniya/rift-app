@@ -17,6 +17,8 @@
   "dependencies": {
     "@aws-sdk/client-kms": "^3.1149.0",
     "@dbos-inc/dbos-sdk": "^5.2.11",
+    "@rift/box-manager": "workspace:*",
+    "@rift/box-runtime": "workspace:*",
     "@rift/channels": "workspace:*",
     "@rift/core": "workspace:*",
     "@rift/crypto": "workspace:*",

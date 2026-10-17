@@ -54,6 +54,12 @@ importers:
       '@dbos-inc/dbos-sdk':
         specifier: ^5.2.11
         version: 5.2.11
+      '@rift/box-manager':
+        specifier: workspace:*
+        version: link:../../packages/box-manager
+      '@rift/box-runtime':
+        specifier: workspace:*
+        version: link:../../packages/box-runtime
       '@rift/channels':
         specifier: workspace:*
         version: link:../../packages/channels

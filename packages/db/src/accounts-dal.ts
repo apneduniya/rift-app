@@ -15,6 +15,25 @@ export async function hasConnectedPlan(db: Database, userId: string): Promise<bo
   return rows.length > 0;
 }
 
+/**
+ * Which CLI the user's turns run on: their own connected plan first, else one shared with their
+ * household (the worker's turn routing, ADR-0005). Null without a connected plan.
+ */
+export async function planProvider(
+  db: Database,
+  userId: string,
+): Promise<"claude" | "codex" | null> {
+  const [plan] = await withUser(db, userId, (tx) =>
+    tx
+      .select({ provider: aiPlans.provider })
+      .from(aiPlans)
+      .where(sql`${aiPlans.status} = 'connected'`)
+      .orderBy(sql`${aiPlans.ownerUserId} = ${userId} desc`)
+      .limit(1),
+  );
+  return plan?.provider ?? null;
+}
+
 /** True while the user is still setting up in the portal (the gateway answers with a fixed script). */
 export async function isSettingUp(db: Database, userId: string): Promise<boolean> {
   const [u] = await withUser(db, userId, (tx) =>

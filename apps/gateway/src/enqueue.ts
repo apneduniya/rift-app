@@ -16,13 +16,14 @@ export async function dbosTurnEnqueuer(
     applicationName: "rift",
   });
   return {
-    enqueue: async (conversationId, userId) => {
+    enqueue: async (conversationId, userId, key) => {
       await client.enqueue(
         {
           queueName: "turns",
           workflowName: "conversationTurn",
           queuePartitionKey: conversationId,
-          deduplicationID: `turn:${conversationId}`,
+          // A keyed turn (an attachment that just settled) never merges into one about to finish.
+          deduplicationID: key ? `turn:${conversationId}:${key}` : `turn:${conversationId}`,
           duplicationPolicy: "return-existing",
           // Even `delaySeconds: 0` parks the workflow as DELAYED, which DBOS releases only once a second.
           ...(batchDelaySeconds > 0 ? { delaySeconds: batchDelaySeconds } : {}),
