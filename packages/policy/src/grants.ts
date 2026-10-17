@@ -216,3 +216,42 @@ export function findMatchingGrant(
   );
   return matches[0];
 }
+
+export interface CoveredAction {
+  /** The approval whose yes, by design, also covers this one follow-up action. */
+  approvalId: string;
+  capability: Capability;
+  /** The follow-up's account (from its scope); a different account never matches. */
+  account?: string | undefined;
+  /** Hash of the follow-up's exact tool and prepared arguments. */
+  actionHash: string;
+  createdAt: number;
+  expiresAt: number;
+  /** 1 once the follow-up ran (the caller records it): then it never matches again. */
+  uses?: number;
+}
+
+/**
+ * "Covered by approval X" (ADR-0010 as built 2026-10-18). Some yeses, by design, also authorise
+ * exactly one later follow-up the person was told about on the card: a handover's yes covers
+ * removing that one event from the asker's own calendar once the other person accepts. Code that
+ * has checked the binding (this approval, this event, this account) derives a once grant for the
+ * follow-up's exact action hash, so `decide` treats it like any card's yes (`approvedOnce`): no
+ * other action, account or capability matches, it works once, and the hard lines still apply.
+ */
+export function coveredByApproval(c: CoveredAction): Grant {
+  return {
+    id: `${c.approvalId}:covered`,
+    capability: c.capability,
+    kind: "once",
+    ...(c.account === undefined ? {} : { account: c.account }),
+    target: {},
+    actionHash: c.actionHash,
+    createdAt: c.createdAt,
+    expiresAt: c.expiresAt,
+    uses: c.uses ?? 0,
+    createdVia: "card",
+    sourceApprovalId: c.approvalId,
+    revoked: false,
+  };
+}
