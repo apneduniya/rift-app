@@ -24,7 +24,14 @@ const BAR: Record<string, string> = {
 const text = (p: WeekPerson) => (p.colour ? memberColourClass[p.colour]?.text : "") ?? "";
 const dot = (p: WeekPerson) => (p.colour ? memberColourClass[p.colour]?.bg : "bg-sage") ?? "";
 
-export function WeekBoard({ week }: { week: WeekView }) {
+export function WeekBoard({
+  week,
+  handovers = false,
+}: {
+  week: WeekView;
+  /** "Give to …" / "I'll take it" can be done here (the portal can ask the toolhost). */
+  handovers?: boolean;
+}) {
   return (
     <>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[15px] text-muted">
@@ -100,7 +107,7 @@ export function WeekBoard({ week }: { week: WeekView }) {
               <ul className="mt-2 space-y-2">
                 {d.cards.map((c) => (
                   <li key={c.id}>
-                    <Item card={c} people={week.people} />
+                    <Item card={c} people={week.people} handovers={handovers} />
                   </li>
                 ))}
               </ul>
@@ -137,10 +144,12 @@ function Item({
   card,
   people,
   compact = false,
+  handovers = false,
 }: {
   card: WeekCard;
   people: WeekPerson[];
   compact?: boolean;
+  handovers?: boolean;
 }) {
   const bar = card.owner.colour ? BAR[card.owner.colour] : "before:bg-sage";
   return (
@@ -177,7 +186,9 @@ function Item({
           {card.source} · {card.stale ? "not updated" : card.checked}
         </p>
       )}
-      {!compact && (card.canGive || card.canTake) && <Handover card={card} people={people} />}
+      {!compact && handovers && (card.canGive || card.canTake) && (
+        <Handover card={card} people={people} />
+      )}
     </article>
   );
 }

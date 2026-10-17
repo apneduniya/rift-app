@@ -87,6 +87,9 @@ export async function refreshFamilyWeek(
       }),
     );
   }
+  await withSystem(db, (tx) => weekRefreshed(tx, householdId));
+  // After the refresh is recorded: colour writes are slower (a few app calls each) and never hold
+  // the page's freshness back. Each is marked as it goes, so a cut-off run loses nothing.
   if (run) {
     result.colours = await paintOwnerColours(db, run, householdId, uuidv7()).catch(() => ({
       coloured: 0,
@@ -94,6 +97,5 @@ export async function refreshFamilyWeek(
       failed: 0,
     }));
   }
-  await withSystem(db, (tx) => weekRefreshed(tx, householdId));
   return result;
 }

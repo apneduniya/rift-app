@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { portalActionsEnabled } from "@/lib/portal-actions";
 import { loadFamilyWeek } from "@/lib/week";
 import { Eyebrow, Lead, Loading, Screen, Title } from "../../_components/ui";
 import { WeekBoard } from "./_components/week-board";
@@ -40,7 +41,7 @@ async function FamilyWeek() {
     <Screen wide>
       <Eyebrow>{week.familyName ?? "Your family"} · Family Week</Eyebrow>
       <Title>Who does what this week</Title>
-      <WeekBoard week={week} />
+      <WeekBoard week={week} handovers={portalActionsEnabled()} />
     </Screen>
   );
 }

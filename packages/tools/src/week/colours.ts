@@ -144,13 +144,14 @@ export const calendarSetEventColour = riftTool({
           c["displayName"].toLowerCase() === name.toLowerCase(),
       );
       if (!existing) {
-        const made = await apps.execute(
+        // Not fatal: the list may have been paged, so it can exist already (a duplicate name is
+        // refused). Outlook shows a category on the event either way.
+        await apps.execute(
           user,
           "OUTLOOK_CREATE_MASTER_CATEGORY",
           { user_id: "me", display_name: name, color },
           a.account,
         );
-        if (!made.ok) return fail(`Couldn't create the category: ${made.error}`);
       } else if (existing["color"] !== color && typeof existing["id"] === "string") {
         // The member picked another colour since: their category follows.
         await apps.execute(
@@ -204,7 +205,7 @@ export const calendarSetEventColour = riftTool({
 });
 
 /** At most this many colour writes per family per refresh. */
-export const COLOURS_PER_REFRESH = 20;
+export const COLOURS_PER_REFRESH = 10;
 
 /**
  * Writes owner colours that aren't on the calendars yet, each as the calendar's owner in their
