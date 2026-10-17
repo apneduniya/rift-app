@@ -11,7 +11,8 @@
     "start": "node dist/main.js",
     "seed-dev": "tsx src/seed-dev.ts",
     "wa:pair": "tsx src/wa-pair.ts",
-    "wa:unpair": "tsx src/wa-unpair.ts"
+    "wa:unpair": "tsx src/wa-unpair.ts",
+    "wa:resume": "tsx src/wa-resume.ts"
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.1149.0",

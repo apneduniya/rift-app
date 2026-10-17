@@ -15,6 +15,7 @@ import {
   type WhatsAppConnectionState,
 } from "@rift/channels";
 import type { PgAuthStore } from "./auth-store.js";
+import { type HaltRecord, type HaltStatus, haltMessage, readHalt, writeHalt } from "./halt.js";
 import type { Lease } from "./lease.js";
 import { quietBaileysLogger } from "./logging.js";
 
@@ -45,13 +46,14 @@ export interface LiveWhatsAppOptions {
   makeAdapter?: (opts: BaileysAdapterOptions) => ChannelAdapter;
 }
 
-type Waiting = "unpaired" | "lease";
+type Waiting = "unpaired" | "lease" | "halted";
 
 /**
  * Real WhatsApp for the gateway. Never pairs by itself: until `wa:pair` has stored a finished
  * pairing it opens no socket and only checks the store. Once paired it takes the shard's lease
  * (waiting while `wa:pair` or another gateway holds it), reads the creds again under the lease,
- * and runs the Baileys adapter with the inbound policy.
+ * and runs the Baileys adapter with the inbound policy. After 401/403/440 it stores a halt marker,
+ * gives the lease back and connects again only once `wa:resume`, `wa:pair` or `wa:unpair` cleared it.
  */
 export class LiveWhatsAppAdapter implements ChannelAdapter {
   readonly kind = "whatsapp";
@@ -60,18 +62,27 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private waiting: Waiting | undefined;
   private paired = false;
+  private halted = false;
+  private unsavedHalt: HaltRecord | undefined;
+  private onInbound: ((event: InboundEvent) => Promise<void>) | undefined;
 
   constructor(private readonly opts: LiveWhatsAppOptions) {
     opts.lease.onLost(() => this.leaseLost());
   }
 
   /** For `/health`: booleans only. */
-  status(): { connected: boolean; paired: boolean; leaseHeld: boolean } {
-    return { connected: this.isConnected(), paired: this.paired, leaseHeld: this.opts.lease.held };
+  status(): { connected: boolean; paired: boolean; leaseHeld: boolean; halted: boolean } {
+    return {
+      connected: this.isConnected(),
+      paired: this.paired,
+      leaseHeld: this.opts.lease.held,
+      halted: this.halted,
+    };
   }
 
   async start(onInbound: (event: InboundEvent) => Promise<void>): Promise<void> {
     this.stopped = false;
+    this.onInbound = onInbound;
     await this.tryStart(onInbound);
   }
 
@@ -117,6 +128,9 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
   private async tryStart(onInbound: (event: InboundEvent) => Promise<void>): Promise<void> {
     if (this.stopped) return;
     const { store, lease } = this.opts;
+    const halt = (await readHalt(store)) ?? this.unsavedHalt ?? null;
+    this.halted = halt !== null;
+    if (halt) return this.wait("halted", onInbound, haltMessage(halt));
     this.paired = isPaired((await createAuthState(store)).state.creds);
     if (!this.paired) return this.wait("unpaired", onInbound);
     if (!(await lease.tryAcquire())) return this.wait("lease", onInbound);
@@ -145,13 +159,18 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     await this.inner.start(onInbound);
   }
 
-  private wait(reason: Waiting, onInbound: (event: InboundEvent) => Promise<void>): void {
+  private wait(
+    reason: Waiting,
+    onInbound: (event: InboundEvent) => Promise<void>,
+    message?: string,
+  ): void {
     if (this.waiting !== reason) {
       this.opts.log(
-        reason === "unpaired"
-          ? `whatsapp: not paired yet; ${PAIR_HINT}. Waiting.`
-          : `whatsapp: shard ${this.opts.shard} is held by another gateway or by wa:pair/wa:unpair; ` +
-              "standing by and taking over when it is released",
+        message ??
+          (reason === "unpaired"
+            ? `whatsapp: not paired yet; ${PAIR_HINT}. Waiting.`
+            : `whatsapp: shard ${this.opts.shard} is held by another gateway or by wa:pair/wa:unpair; ` +
+              "standing by and taking over when it is released"),
       );
       this.waiting = reason;
     }
@@ -190,17 +209,42 @@ export class LiveWhatsAppAdapter implements ChannelAdapter {
     const { log } = this.opts;
     if (s.status === "reconnecting") {
       log(`whatsapp: reconnecting in ${s.delayMs} ms (code ${s.code ?? "none"})`);
-    } else if (s.status === "logged_out") {
-      log(
-        "whatsapp: LOGGED OUT: the device was unlinked on the phone. Re-pairing is needed: stop the " +
-          `gateway, run \`pnpm --filter @rift/gateway wa:unpair\`, then ${PAIR_HINT}, then start it again.`,
-      );
-    } else if (s.status === "replaced") {
-      log("whatsapp: another session took over this number (connection replaced); stopped");
-    } else if (s.status === "forbidden") {
-      log("whatsapp: WhatsApp refused the connection (403, possibly restricted); stopped");
+    } else if (s.status === "logged_out" || s.status === "replaced" || s.status === "forbidden") {
+      void this.halt(s.status, s.code);
     } else {
       log(`whatsapp: ${s.status}`);
     }
+  }
+
+  /**
+   * 401/403/440: store the halt marker so no restart reconnects, close the socket, give the lease
+   * back (so wa:unpair/wa:pair/wa:resume can run) and wait for a human to clear it.
+   */
+  private async halt(status: HaltStatus, code: number | undefined): Promise<void> {
+    const { store, lease, log } = this.opts;
+    const inner = this.inner;
+    this.inner = undefined;
+    this.halted = true;
+    const record: HaltRecord = {
+      status,
+      ...(code === undefined ? {} : { code }),
+      at: new Date().toISOString(),
+    };
+    try {
+      await writeHalt(store, status, code);
+    } catch (error: unknown) {
+      // Kept in memory instead: this process stays halted; a restart would try once more.
+      this.unsavedHalt = record;
+      log(`whatsapp: could not store the halt marker: ${String(error)}`);
+    }
+    log(haltMessage(record));
+    this.waiting = "halted";
+    await inner?.stop().catch(() => undefined);
+    if (lease.held) {
+      await lease
+        .release()
+        .catch((e: unknown) => log(`whatsapp: lease release failed: ${String(e)}`));
+    }
+    if (this.onInbound) this.schedule(this.onInbound);
   }
 }

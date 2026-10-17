@@ -9,6 +9,7 @@ import { createDatabase } from "@rift/db";
 import { seed } from "@rift/db/testing";
 import { afterAll, describe, expect, inject, it, vi } from "vitest";
 import { PgAuthStore } from "./auth-store.js";
+import { HALT_KEY, readHalt } from "./halt.js";
 import { PgShardLease } from "./lease.js";
 import { LiveWhatsAppAdapter } from "./live-adapter.js";
 
@@ -89,7 +90,12 @@ describe("LiveWhatsAppAdapter", () => {
     const opts = makeAdapter.mock.calls[0]?.[0];
     expect(opts?.inboundPolicy?.allowedSenders?.has("+99900000001")).toBe(true);
     expect(opts?.authState.state.creds.account).toBeTruthy();
-    expect(adapter.status()).toEqual({ connected: true, paired: true, leaseHeld: true });
+    expect(adapter.status()).toEqual({
+      connected: true,
+      paired: true,
+      leaseHeld: true,
+      halted: false,
+    });
     await adapter.stop();
     expect(lease.held).toBe(false);
   });
@@ -150,6 +156,47 @@ describe("LiveWhatsAppAdapter", () => {
     expect(first.stop).toHaveBeenCalled();
     await expect(store1.set({ creds: "{}" })).rejects.toThrow(/lease lost/);
     await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
+    await b.stop();
+  });
+
+  it("halts on 440 so a restart does not reconnect, until wa:resume clears the marker", async () => {
+    await pair(37);
+    const first = fake();
+    const log: string[] = [];
+    const lease = newLease(37);
+    let report: BaileysAdapterOptions["onConnectionState"];
+    const gw = live(
+      37,
+      (o) => {
+        report = o.onConnectionState;
+        return first;
+      },
+      { lease, log },
+    );
+    await gw.start(() => Promise.resolve());
+    expect(lease.held).toBe(true);
+    report?.({ status: "replaced", code: 440 });
+    await vi.waitFor(() => expect(lease.held).toBe(false));
+    expect(first.stop).toHaveBeenCalled();
+    expect(log.some((l) => l.startsWith("whatsapp: HALTED (440"))).toBe(true);
+    expect(gw.status()).toMatchObject({ connected: false, halted: true, leaseHeld: false });
+    expect(await readHalt(new PgAuthStore(db, 37, keys))).toMatchObject({
+      status: "replaced",
+      code: 440,
+    });
+    await gw.stop();
+
+    // A restart stays halted: no socket.
+    const restarted = vi.fn((_o: BaileysAdapterOptions) => fake());
+    const b = live(37, restarted);
+    await b.start(() => Promise.resolve());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(restarted).not.toHaveBeenCalled();
+
+    // wa:resume deletes only the marker; the waiting gateway connects by itself.
+    await new PgAuthStore(db, 37, keys).delete([HALT_KEY]);
+    await vi.waitFor(() => expect(restarted).toHaveBeenCalledTimes(1));
+    expect(b.status().halted).toBe(false);
     await b.stop();
   });
 
