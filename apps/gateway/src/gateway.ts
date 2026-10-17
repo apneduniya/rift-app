@@ -53,6 +53,7 @@ import {
   withoutPending,
 } from "./media.js";
 import { pageForLatestUpdate } from "./page-reply.js";
+import { answerSummaryShortcut, summaryShortcut } from "./summary-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
 import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
@@ -260,6 +261,20 @@ export class Gateway {
         await unplan();
         this.acknowledge(event, false);
         await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:page`);
+        return;
+      }
+    }
+    if (!event.groupId && summaryShortcut(event.text)) {
+      const reply = await answerSummaryShortcut(
+        this.opts.db,
+        recorded.userId,
+        event.text,
+        this.portalUrl("/settings"),
+      );
+      if (reply) {
+        await unplan();
+        this.acknowledge(event, false);
+        await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:summary`);
         return;
       }
     }
