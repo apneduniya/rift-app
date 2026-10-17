@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Builds Rift's household box template inside a fresh Boat sandbox (ADR-0016 §6a). Run as `user`
+# (passwordless sudo) after copying the box agent bundle to /tmp/rift-box.tgz (see
+# docs/engineering/box-manager.md), then save the sandbox as a named snapshot (the template):
+#   boat snapshot <sandbox id> rift-box-v<N>
+# What it sets up:
+# - a `rift` system user without sudo: the box agent and the CLIs run as it, never as `user`;
+# - pinned Node, Claude Code and Codex under /opt/rift (Boat's preinstalled CLIs are not used);
+# - /home/user/workspace (Boat snapshots keep /home/user), owned by rift, 0700;
+# - systemd: rift-firewall (root, every boot and every 10 min; Boat snapshots don't keep firewall
+#   rules) and rift-box (the agent; starts once /etc/rift/box.env holds its token);
+# - /opt/rift/bin/rift-install-token: root helper the box provider calls once per box.
+# Boat facts used: https://docs.boat.dev/hosting/firewall.md (never block `user`: Boat's agent on
+# TCP 8911 and its WireGuard tunnel), https://docs.boat.dev/long-running-tasks/always-on-services.md
+# (enabled systemd units come back after stop/resume/fork), https://docs.boat.dev/snapshots/whats-saved.md.
+set -euo pipefail
+
+NODE_VERSION="${NODE_VERSION:-24.19.0}"
+CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-2.1.296}"
+CODEX_VERSION="${CODEX_VERSION:-0.162.1}"
+BUNDLE="${BUNDLE:-/tmp/rift-box.tgz}"
+WORKSPACE=/home/user/workspace
+
+[ -f "$BUNDLE" ] || { echo "missing $BUNDLE (pnpm --filter @rift/box deploy …, see runbook)" >&2; exit 1; }
+
+# 1. The unprivileged account. No sudo, no login shell.
+id rift >/dev/null 2>&1 || sudo useradd --system --create-home --home-dir /var/lib/rift \
+  --shell /usr/sbin/nologin rift
+
+# 2. Pinned Node (official tarball, checksum-verified) and pinned CLIs.
+sudo mkdir -p /opt/rift/bin /opt/rift/cli /opt/rift/box /etc/rift
+tmp=$(mktemp -d)
+curl -fsSLo "$tmp/node.tar.xz" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
+curl -fsSLo "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"
+(cd "$tmp" && grep " node-v${NODE_VERSION}-linux-x64.tar.xz\$" SHASUMS256.txt | sed 's/node-v.*$/node.tar.xz/' | sha256sum -c -)
+sudo rm -rf /opt/rift/node && sudo mkdir -p /opt/rift/node
+sudo tar -xJf "$tmp/node.tar.xz" -C /opt/rift/node --strip-components=1
+rm -rf "$tmp"
+sudo /opt/rift/node/bin/npm install --global --prefix /opt/rift/cli \
+  "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}"
+
+# 3. The box agent bundle (pnpm deploy output), owned by root.
+sudo rm -rf /opt/rift/box && sudo mkdir -p /opt/rift/box
+sudo tar -xzf "$BUNDLE" -C /opt/rift/box
+sudo chown -R root:root /opt/rift
+
+# 4. The workspace: members' sign-ins and folders. /home/user must be traversable by rift.
+sudo chmod o+x /home/user
+sudo mkdir -p "$WORKSPACE"
+sudo chown rift:rift "$WORKSPACE"
+sudo chmod 700 "$WORKSPACE"
+
+# 5. Token installer: moves the box secret the provider wrote to /tmp into the agent's env file.
+sudo tee /opt/rift/bin/rift-install-token >/dev/null <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+src="${1:?usage: rift-install-token <file>}"
+grep -Eq '^BOX_AGENT_TOKEN=[A-Za-z0-9_-]{24,}$' "$src" || { echo "bad token file" >&2; exit 1; }
+install -m 600 -o root -g root "$src" /etc/rift/box.env
+rm -f "$src"
+systemctl restart rift-box.service
+SH
+sudo chmod 755 /opt/rift/bin/rift-install-token
+
+# 6. Egress allowlist for the rift user (guest-side; ADR-0016 §6a accepted risk). Hosts resolved to
+#    addresses at boot and every 10 minutes. UNVERIFIED list: confirm in the spike which hosts the
+#    pinned CLIs need for sign-in and turns; add Rift's toolhost host to /etc/rift/egress-hosts.
+if [ ! -f /etc/rift/egress-hosts ]; then
+  sudo tee /etc/rift/egress-hosts >/dev/null <<'HOSTS'
+api.anthropic.com
+claude.ai
+console.anthropic.com
+platform.claude.com
+statsig.anthropic.com
+api.openai.com
+auth.openai.com
+chatgpt.com
+registry.npmjs.org
+HOSTS
+fi
+sudo tee /opt/rift/bin/rift-firewall >/dev/null <<'SH'
+#!/usr/bin/env bash
+# Default-deny egress for the rift user: loopback, DNS, and HTTPS to the allowlisted hosts only.
+# Never touches `user` (Boat's agent and tunnel run as it).
+set -euo pipefail
+uid=$(id -u rift)
+for t in iptables ip6tables; do
+  $t -N RIFT_EGRESS 2>/dev/null || $t -F RIFT_EGRESS
+  $t -C OUTPUT -m owner --uid-owner "$uid" -j RIFT_EGRESS 2>/dev/null \
+    || $t -I OUTPUT 1 -m owner --uid-owner "$uid" -j RIFT_EGRESS
+  $t -A RIFT_EGRESS -o lo -j ACCEPT
+  $t -A RIFT_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  $t -A RIFT_EGRESS -p udp --dport 53 -j ACCEPT
+  $t -A RIFT_EGRESS -p tcp --dport 53 -j ACCEPT
+done
+while read -r host; do
+  [ -z "$host" ] && continue
+  for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
+    iptables -A RIFT_EGRESS -p tcp --dport 443 -d "$ip" -j ACCEPT
+  done
+  for ip in $(getent ahostsv6 "$host" | awk '{print $1}' | grep : | sort -u); do
+    ip6tables -A RIFT_EGRESS -p tcp --dport 443 -d "$ip" -j ACCEPT
+  done
+done < /etc/rift/egress-hosts
+iptables -A RIFT_EGRESS -j REJECT
+ip6tables -A RIFT_EGRESS -j REJECT
+SH
+sudo chmod 755 /opt/rift/bin/rift-firewall
+
+# 7. systemd units.
+sudo tee /etc/systemd/system/rift-firewall.service >/dev/null <<'UNIT'
+[Unit]
+Description=Rift box egress allowlist for the rift user
+After=network-online.target
+Wants=network-online.target
+Before=rift-box.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rift/bin/rift-firewall
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo tee /etc/systemd/system/rift-firewall.timer >/dev/null <<'UNIT'
+[Unit]
+Description=Refresh the Rift box egress allowlist
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
+UNIT
+sudo tee /etc/systemd/system/rift-box.service >/dev/null <<UNIT
+[Unit]
+Description=Rift box agent (ADR-0016 §2)
+After=rift-firewall.service network-online.target
+Requires=rift-firewall.service
+ConditionPathExists=/etc/rift/box.env
+
+[Service]
+User=rift
+Group=rift
+EnvironmentFile=/etc/rift/box.env
+Environment=WORKSPACE_ROOT=${WORKSPACE} PORT=4900 BOX_AGENT_HOST=127.0.0.1 NODE_ENV=production
+Environment=HOME=/var/lib/rift PATH=/opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin
+ExecStart=/opt/rift/node/bin/node /opt/rift/box/dist/main.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=${WORKSPACE}
+StateDirectory=rift
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now rift-firewall.service rift-firewall.timer
+sudo systemctl enable rift-box.service
+echo "Template ready. Save it: boat snapshot <this sandbox id> rift-box-v<N>"

@@ -3,13 +3,16 @@
 # sign-up portal on http://localhost:3000 (fake Google, email codes shown on screen; apps connect
 # through Composio if COMPOSIO_API_KEY is in .dev/env.sh, else a fake connect).
 # First run creates .dev/env.sh with random local secrets. Logs: .dev/logs/. Stop: scripts/dev/down.sh
-# The box agent runs Claude Code with RIFT_DEV_CLAUDE_CONFIG_DIR (default ~/.claude): every message
-# uses that sign-in's Claude plan.
+# Boxes (BOX_MODE=local, the default here): each household gets its own box agent process on a port
+# from BOX_LOCAL_PORTS, with its members' own Claude/ChatGPT sign-ins under .box-dev/boxes/<box id>/.
+# The shared box on :4900 (RIFT_DEV_CLAUDE_CONFIG_DIR, default ~/.claude) still answers turns of
+# people without a household box (seeded simulator users, fake plans). BOX_MODE=shared in
+# .dev/env.sh puts everyone on that one box again. docs/engineering/box-manager.md
 # Real WhatsApp instead of the simulator: set WA_DRIVER=baileys and WA_ALLOWED_SENDERS in .dev/env.sh,
 # then pair once with wa:pair (docs/engineering/whatsapp-live.md).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-mkdir -p .dev/logs .box-dev
+mkdir -p .dev/logs .box-dev/boxes
 if [ ! -f .dev/env.sh ]; then
   umask 077
   cat > .dev/env.sh <<ENV
@@ -48,6 +51,12 @@ add_env PAGE_BASE_URL http://localhost:3000
 add_env CONNECT_LINK_KEY "$(openssl rand -hex 32)"
 # Encrypts the stored WhatsApp session locally (WA_DRIVER=baileys); KMS in staging/production.
 add_env WA_AUTH_DEV_KEY "$(openssl rand -hex 32)"
+# Household boxes (ADR-0016 §1a): one local box agent per household; secrets encrypted locally.
+add_env BOX_MODE local
+add_env BOX_LOCAL_ROOT "$PWD/.box-dev/boxes"
+add_env BOX_AGENT_ENTRY "$PWD/apps/box/dist/main.js"
+add_env BOX_LOCAL_PORTS 4910-4999
+add_env BOX_SECRET_DEV_KEY "$(openssl rand -hex 32)"
 source .dev/env.sh
 
 if [ "${WA_DRIVER:-sim}" = baileys ] && [ -z "${WA_ALLOWED_SENDERS:-}" ] && [ "${WA_OPEN:-}" != 1 ]; then
@@ -69,7 +78,7 @@ if [ "${WA_DRIVER:-sim}" = sim ]; then
   start wa-sim WA_SIM_PORT=4800 pnpm --filter @rift/wa-sim start
 fi
 start toolhost PORT=4700 node apps/toolhost/dist/main.js
-start box      PORT=4900 node apps/box/dist/main.js
+start box      BOX_ACCOUNTS=single PORT=4900 node apps/box/dist/main.js
 start worker   node apps/worker/dist/main.js
 sleep 3
 start gateway  node apps/gateway/dist/main.js
