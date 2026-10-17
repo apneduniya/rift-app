@@ -77,7 +77,7 @@ const gateway = new Gateway({
 await gateway.start();
 const health = await startHealthServer({
   port: Number(process.env["WA_HEALTH_PORT"] ?? DEFAULT_HEALTH_PORT),
-  snapshot: () => healthSnapshot(driver, adapter, stats),
+  snapshot: () => healthSnapshot(driver, adapter, stats, gateway.sentToday),
   log,
 });
 process.stdout.write(

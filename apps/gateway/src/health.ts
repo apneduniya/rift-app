@@ -50,6 +50,8 @@ export interface HealthSnapshot {
   reconnects: number;
   decryptFailures: number;
   transactionFailures: number;
+  /** Sends this UTC day, against the daily cap. */
+  sentToday: number;
 }
 
 /**
@@ -91,6 +93,7 @@ export function healthSnapshot(
   driver: string,
   adapter: ChannelAdapter,
   stats: GatewayStats,
+  sentToday: number,
 ): HealthSnapshot {
   const live = adapter instanceof LiveWhatsAppAdapter ? adapter.status() : null;
   return {
@@ -104,5 +107,6 @@ export function healthSnapshot(
     reconnects: stats.reconnects,
     decryptFailures: stats.decryptFailures,
     transactionFailures: stats.transactionFailures,
+    sentToday,
   };
 }

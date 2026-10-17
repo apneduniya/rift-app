@@ -12,6 +12,7 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 import { GatewayStats } from "./health.js";
+import { DailySendCap } from "./send-cap.js";
 
 const KEY = "test-only-code-hash-key-0123456789ab";
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -240,6 +241,55 @@ describe("gateway (ADR-0002 §2)", () => {
     adapter.connected = true;
     expect(await gateway.drainOutbox()).toBe(2);
     expect(await status()).toEqual(["sent", "sent"]);
+  });
+
+  it("over the daily soft cap fails proactive rows with daily_cap and still sends replies", async () => {
+    const conversationId = enqueued.at(-1)?.[0] ?? "";
+    const capped = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://rift.example.com/start", supportEmail: "help@rift.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async () => undefined,
+      sendCap: new DailySendCap(() => undefined, { soft: 0, hard: 100, warnAt: 0.8 }),
+    });
+    const [brief, answer] = [uuidv7(), uuidv7()];
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values([
+        {
+          id: brief,
+          userId: priya,
+          conversationId,
+          idempotencyKey: brief,
+          payload: { text: "Your morning brief" },
+          proactive: true,
+        },
+        {
+          id: answer,
+          userId: priya,
+          conversationId,
+          idempotencyKey: answer,
+          payload: { text: "Sure, done." },
+        },
+      ]),
+    );
+    expect(await capped.drainOutbox()).toBe(2);
+    await capped.stop();
+    const rows = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(schema.outboxMessages)
+        .where(inArray(schema.outboxMessages.id, [brief, answer])),
+    );
+    expect(rows.find((r) => r.id === brief)).toMatchObject({
+      status: "failed",
+      error: "daily_cap",
+    });
+    expect(rows.find((r) => r.id === answer)).toMatchObject({ status: "sent" });
+    expect(capped.sentToday).toBe(1);
   });
 });
 

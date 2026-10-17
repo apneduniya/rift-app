@@ -38,7 +38,7 @@ describe("/health", () => {
     stats.reconnect();
     const server = await startHealthServer({
       port: 0,
-      snapshot: () => healthSnapshot("sim", sim(true), stats),
+      snapshot: () => healthSnapshot("sim", sim(true), stats, 3),
       log: () => undefined,
     });
     expect(server).not.toBeNull();
@@ -58,6 +58,7 @@ describe("/health", () => {
       reconnects: 1,
       decryptFailures: 0,
       transactionFailures: 0,
+      sentToday: 3,
     });
     expect((await fetch(`http://127.0.0.1:${server.port}/`)).status).toBe(404);
   });
@@ -65,7 +66,7 @@ describe("/health", () => {
   it("logs and carries on when the port is taken", async () => {
     const first = await startHealthServer({
       port: 0,
-      snapshot: () => healthSnapshot("sim", sim(false), new GatewayStats()),
+      snapshot: () => healthSnapshot("sim", sim(false), new GatewayStats(), 0),
       log: () => undefined,
     });
     if (!first) throw new Error("no server");
@@ -73,7 +74,7 @@ describe("/health", () => {
     const log: string[] = [];
     const second = await startHealthServer({
       port: first.port,
-      snapshot: () => healthSnapshot("sim", sim(false), new GatewayStats()),
+      snapshot: () => healthSnapshot("sim", sim(false), new GatewayStats(), 0),
       log: (l) => log.push(l),
     });
     expect(second).toBeNull();

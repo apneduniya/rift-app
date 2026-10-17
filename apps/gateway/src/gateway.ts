@@ -30,6 +30,7 @@ import {
 } from "@rift/db";
 import type { GatewayStats } from "./health.js";
 import { pageForLatestUpdate } from "./page-reply.js";
+import { DailyCapReached, DailySendCap } from "./send-cap.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
 import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
 
@@ -99,6 +100,8 @@ export interface GatewayOptions {
   log?: (line: string) => void;
   /** Read-receipt and "typing…" pacing; real timers and `PRESENCE_TIMING` by default. */
   presence?: PresenceOptions;
+  /** Daily send cap; `DAILY_SEND_CAP` by default. */
+  sendCap?: DailySendCap;
   /** `/health` counters (last inbound and outbound times). */
   stats?: GatewayStats;
 }
@@ -118,8 +121,11 @@ export class Gateway {
 
   /** Blue ticks and "typing…", paced per chat; replies wait only for a read still pending. */
   private readonly presence: ChatPresence;
+  /** Sends per UTC day for this number (ban hygiene). */
+  private readonly cap: DailySendCap;
 
   constructor(private readonly opts: GatewayOptions) {
+    this.cap = opts.sendCap ?? new DailySendCap(opts.log);
     this.presence = new ChatPresence(opts.adapter, {
       ...(opts.log ? { log: opts.log } : {}),
       ...opts.presence,
@@ -221,11 +227,14 @@ export class Gateway {
     target: SendTarget,
     message: OutboundMessage,
     idempotencyKey: string,
+    proactive = false,
   ): Promise<{ messageId: string }> {
+    this.cap.check(proactive);
     const typing = await this.presence.beforeReply(target);
     try {
       const sent = await this.opts.adapter.send(target, message, idempotencyKey);
       this.opts.stats?.outbound();
+      this.cap.record();
       if (typing && message.reaction) this.presence.paused(target);
       return sent;
     } catch (error: unknown) {
@@ -395,6 +404,11 @@ export class Gateway {
   }
 
   /** Whether the adapter can send now (adapters without the method are always connected). */
+  /** Sends so far this UTC day (for `/health`). */
+  get sentToday(): number {
+    return this.cap.sentToday;
+  }
+
   private connected(): boolean {
     return this.opts.adapter.isConnected?.() ?? true;
   }
@@ -417,6 +431,7 @@ export class Gateway {
           target,
           item.payload as OutboundMessage,
           item.idempotencyKey,
+          item.proactive,
         );
         await withSystem(db, (tx) =>
           finishOutbox(tx, item.id, { status: "sent", channelMessageId: messageId }),
@@ -429,6 +444,12 @@ export class Gateway {
             );
           }
           return i;
+        }
+        if (error instanceof DailyCapReached) {
+          await withSystem(db, (tx) =>
+            finishOutbox(tx, item.id, { status: "failed", error: "daily_cap" }),
+          );
+          continue;
         }
         const blocked = error instanceof Error && error.name === "ReplyFirstViolation";
         await withSystem(db, (tx) =>
