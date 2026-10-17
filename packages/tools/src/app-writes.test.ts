@@ -221,8 +221,25 @@ describe("calendar writes", () => {
     const removed = approvalId(
       await callTool(tools, "calendar_delete_event", { event_id: "o1" }, ctx(apps)),
     );
-    expect(await card(removed)).toMatchObject({ capability: "calendar.invite" });
+    expect(await card(removed)).toMatchObject({ capability: "calendar.delete_own" });
     expect(apps.calls.map((c) => c.action)).toEqual(["OUTLOOK_GET_EVENT", "OUTLOOK_GET_EVENT"]);
+  });
+
+  it("asks before removing an event even with nobody else on it (no undo)", async () => {
+    const apps = fakeApps(MICROSOFT, {
+      OUTLOOK_GET_EVENT: () =>
+        data({
+          subject: "Dentist",
+          start: { dateTime: "2026-10-21T02:00:00.0000000", timeZone: "UTC" },
+          end: { dateTime: "2026-10-21T03:00:00.0000000", timeZone: "UTC" },
+          attendees: [],
+        }),
+    });
+    const removed = approvalId(
+      await callTool(tools, "calendar_delete_event", { event_id: "o2" }, ctx(apps)),
+    );
+    expect(await card(removed)).toMatchObject({ capability: "calendar.delete_own" });
+    expect(apps.calls.map((c) => c.action)).toEqual(["OUTLOOK_GET_EVENT"]);
   });
 });
 

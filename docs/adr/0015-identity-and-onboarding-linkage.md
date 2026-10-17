@@ -79,3 +79,6 @@ The product is now **Otie** (heyotie.com, portal app.heyotie.com). The locked MV
 
 - Notion: Agent Flow Maps (Eight patterns for the Rift portal), RIFT-2 audit finding
 - [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) (session and token requirements; also the basis of Google's CASA)
+
+**Email sign-in restored (Adarsh, 2026-10-18).** "Continue with email" (`/signin/email`, a 6-digit code) is back next to Google and Microsoft until their app registrations exist. A checked code counts as a verified address for account linking.
+

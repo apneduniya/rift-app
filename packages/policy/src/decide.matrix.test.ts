@@ -18,6 +18,7 @@ const MATRIX: readonly (readonly [Capability, Outcome, ReasonCode, readonly stri
   ["draft.write", "auto", "default_auto", []],
   ["message.self", "auto", "default_auto", []],
   ["calendar.write_own", "auto_notify", "default_auto_notify", []],
+  ["calendar.delete_own", "ask", "ask_each", []],
   ["calendar.write_family", "ask", "family_calendar_not_enabled", ["calendar"]],
   [
     "calendar.invite",

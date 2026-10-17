@@ -16,6 +16,7 @@ exports[`generated §1 matrix > matches the committed snapshot (docs and code ca
 | \`draft.write\` | internal | auto | no | Internal: memory, notes, lists, reminders to self, drafts, labels |
 | \`message.self\` | to_self | auto | no | Message the user themself (answers, briefs, nudges), through the notification gate |
 | \`calendar.write_own\` | to_self | auto+notify | no | Write to the user's own calendar, no attendees |
+| \`calendar.delete_own\` | irreversible | ask each | no | Delete an event from the user's own calendar (there is no undo, and a hostile email could ask for it) |
 | \`calendar.write_family\` | outward | auto+notify once enabled | calendar | Agreed family event/reminder on the shared family calendar |
 | \`calendar.invite\` | outward | ask first | chat, task, recipient, routine, time_window, household | Calendar change that notifies others (invite, edit/cancel with attendees, accept/decline) |
 | \`email.send\` | outward | ask each | chat, task, recipient, routine, time_window, domain | Email as the user: dictated to a known recipient = auto with undo delay; composed by Rift = ask each unless granted; new recipient = ask each, no grant |

@@ -377,10 +377,10 @@ export const calendarDeleteEvent = riftTool({
       args: { ...found.args, when: s ? formatLocal(s, ctx.timeZone) : "" },
     };
   },
-  policy: ownWrite<Found & { when: string }>("calendar.write_own"),
-  stricter: {
-    when: withGuests,
-    policy: outward<Found & { when: string }>("calendar.invite", guestScope),
+  // Always asks (Adarsh, 2026-10-18): a delete has no undo, guests or not.
+  policy: {
+    ...outward<Found & { when: string }>("calendar.delete_own", guestScope),
+    effect: "irreversible",
   },
   card: (a) => `🗑️ Remove “${a.title}” on ${a.when} from ${a.account}'s calendar?${guestLine(a)}`,
   // Listed on Home without Undo: putting it back would be a new event, not the same one.
