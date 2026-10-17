@@ -7,7 +7,7 @@ import {
 } from "@rift/channels";
 import { createDatabase } from "@rift/db";
 import { authKeyProviderFromEnv, PgAuthStore } from "./auth-store.js";
-import { quietBaileysLogger } from "./live-adapter.js";
+import { guardConsole, quietBaileysLogger } from "./logging.js";
 
 /** Plain terminal output for the pairing CLIs (not a service log). */
 export const say = (line: string): void => {
@@ -33,6 +33,7 @@ export async function cliAdapter(
   onState: (s: WhatsAppConnectionState) => void,
   onQr?: (qr: string) => void,
 ): Promise<{ adapter: BaileysAdapter; authState: StoredAuthState }> {
+  guardConsole(say);
   const authState = await createAuthState(store);
   const adapter = new BaileysAdapter({
     shard: Number(process.env["WA_SHARD"] ?? 0),

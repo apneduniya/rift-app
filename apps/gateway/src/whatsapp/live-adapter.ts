@@ -13,9 +13,9 @@ import {
   type SendTarget,
   WhatsAppNotConnected,
   type WhatsAppConnectionState,
-  type WhatsAppLogger,
 } from "@rift/channels";
 import type { PgAuthStore } from "./auth-store.js";
+import { quietBaileysLogger } from "./logging.js";
 
 /** Set by `wa:pair` while it holds the socket; the gateway waits until it is gone. */
 export const PAIRING_LOCK_KEY = "lock/pairing";
@@ -24,27 +24,6 @@ const PAIRING_LOCK_TTL_MS = 10 * 60_000;
 
 export const PAIR_HINT =
   "run `pnpm --filter @rift/gateway wa:pair -- --qr` (or `-- --code +<number>`)";
-
-/**
- * Baileys' own logs can carry phone numbers and JIDs in their objects, so only the message text of
- * warnings and errors is passed on. Never creds, keys or message bodies.
- */
-export function quietBaileysLogger(log: (line: string) => void): WhatsAppLogger {
-  const say = (level: string) => (obj: unknown, msg?: string) => {
-    const text = msg ?? (typeof obj === "string" ? obj : "");
-    if (text) log(`baileys ${level}: ${text}`);
-  };
-  const logger: WhatsAppLogger = {
-    level: "warn",
-    child: () => logger,
-    trace: () => undefined,
-    debug: () => undefined,
-    info: () => undefined,
-    warn: say("warn"),
-    error: say("error"),
-  };
-  return logger;
-}
 
 export interface LiveWhatsAppOptions {
   shard: number;

@@ -3,6 +3,7 @@ import { createDatabase, hasConnectedPlan } from "@rift/db";
 import { dbosTurnEnqueuer } from "./enqueue.js";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
+import { guardConsole } from "./whatsapp/logging.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -14,6 +15,8 @@ const { db } = createDatabase(required("DATABASE_URL"));
 const shard = Number(process.env["WA_SHARD"] ?? 0);
 const recentSenders = new RecentSenders();
 const log = (line: string) => process.stderr.write(`${line}\n`);
+// libsignal prints whole Signal sessions (private keys included) to the console.
+if (process.env["WA_DRIVER"] === "baileys") guardConsole(log);
 let adapter: ChannelAdapter;
 try {
   adapter = createAdapter({
