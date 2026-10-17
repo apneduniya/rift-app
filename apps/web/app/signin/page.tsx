@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { config, googleSignIn, microsoftSignIn } from "@/lib/config";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { emailSignIn } from "@/lib/email-signin";
 import { getProgress, pathFor } from "@/lib/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
 import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
@@ -39,7 +40,15 @@ async function SignIn({
   const c = config();
 
   return (
-    <Screen actions={<SignInButtons google={googleSignIn(c)} microsoft={microsoftSignIn(c)} />}>
+    <Screen
+      actions={
+        <SignInButtons
+          google={googleSignIn(c)}
+          microsoft={microsoftSignIn(c)}
+          email={emailSignIn()}
+        />
+      }
+    >
       <Title>Welcome back</Title>
       <Lead>Sign in the way you did when you set up Otie.</Lead>
       {notice && <Notice className="mt-6">{notice}</Notice>}

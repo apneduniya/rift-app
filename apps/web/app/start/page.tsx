@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { config, googleSignIn, microsoftSignIn } from "@/lib/config";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { emailSignIn } from "@/lib/email-signin";
 import { getProgress, pathFor } from "@/lib/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
 import { Lead, Loading, Notice, Screen, Small, Title } from "../_components/ui";
@@ -37,7 +38,13 @@ async function Start({
   return (
     <Screen
       step={{ n: 1, of: 9 }}
-      actions={<SignInButtons google={googleSignIn(c)} microsoft={microsoftSignIn(c)} />}
+      actions={
+        <SignInButtons
+          google={googleSignIn(c)}
+          microsoft={microsoftSignIn(c)}
+          email={emailSignIn()}
+        />
+      }
     >
       <Title>Start your family space</Title>
       <Lead>
@@ -52,7 +59,8 @@ async function Start({
       )}
       <Small className="mt-8">
         You&rsquo;ll be your family&rsquo;s admin. You can invite your partner and your children
-        next. Otie only gets your name and email from Google or Microsoft.
+        next. Otie only gets your name and email from Google or Microsoft, or just your email
+        address.
       </Small>
     </Screen>
   );

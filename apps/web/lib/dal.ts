@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { config } from "./config";
 import { db } from "./db";
-import { cookieName, expiredCookie, JOIN_COOKIE, sessionCookieName } from "./names";
+import { cookieName, EMAIL_COOKIE, expiredCookie, JOIN_COOKIE, sessionCookieName } from "./names";
 import {
   createSession,
   getProgress,
@@ -100,6 +100,18 @@ export async function clearSignupCookies(): Promise<void> {
   const jar = await cookies();
   const secure = config().secureCookies;
   jar.set(expiredCookie(cookieName(JOIN_COOKIE, secure), secure));
+  jar.set(expiredCookie(cookieName(EMAIL_COOKIE, secure), secure));
+}
+
+/** The address an email code was sent to, and the name typed with it (sealed, 15 minutes). */
+export async function setPendingEmail(email: string, name: string | null): Promise<void> {
+  await setSealed(EMAIL_COOKIE, { email, name }, 900);
+}
+
+export async function getPendingEmail(): Promise<{ email: string; name: string | null } | null> {
+  const v = await getSealed<{ email?: unknown; name?: unknown }>(EMAIL_COOKIE);
+  if (typeof v?.email !== "string") return null;
+  return { email: v.email, name: typeof v.name === "string" ? v.name : null };
 }
 
 /** This request's client IP as seen through the trusted proxy (rate limits only). */
