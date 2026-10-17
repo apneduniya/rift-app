@@ -1,119 +1,108 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import QRCode from "qrcode";
 import { z } from "zod";
-import { config, googleSignIn } from "@/lib/config";
-import {
-  getPendingEmail,
-  getPendingGoogle,
-  getSignupName,
-  requestIp,
-  setPendingEmail,
-  setSignupName,
-  startSession,
-} from "@/lib/dal";
+import { config } from "@/lib/config";
+import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { sendSignInCode } from "@/lib/email";
 import {
-  allowAttempt,
-  cleanName,
-  EMAIL_CODE_TTL_SECONDS,
+  finishAppsStep,
+  finishPlanStep,
   getProgress,
-  normalizeEmail,
-  pathFor,
-  signIn,
-  startEmailSignIn,
-  verifyEmailCode,
+  issueWhatsAppCode,
+  recordConnectedPlan,
+  setBrowserTimeZone,
+  simPersonName,
+  whatsAppLink,
+  whatsAppMessage,
 } from "@/lib/onboarding";
-
-export interface StartState {
-  error: string | null;
-  /** A full-page navigation for the browser (Google's sign-in starts at a route handler). */
-  go?: string;
-}
-
-/** Step 1: first name, then Google or email. Server Actions validate everything again. */
-export async function begin(_prev: StartState, formData: FormData): Promise<StartState> {
-  const name = cleanName(String(formData.get("name") ?? ""));
-  if (!name) return { error: "Please tell us your first name." };
-  await setSignupName(name);
-  if (formData.get("via") === "email" || !googleSignIn(config())) redirect("/start/email");
-  return { error: null, go: "/api/oauth/google/start" };
-}
-
-export type EmailState =
-  | { phase: "email"; error: string | null }
-  | { phase: "code"; email: string; devCode: string | null; error: string | null };
-
-const Intent = z.enum(["send", "verify", "change"]);
-
-const TOO_MANY = "Too many tries. Please wait a few minutes and try again.";
+import { sendPlanCode, type StartResult, startPlanSignIn } from "@/lib/plan";
 
 /**
- * Email sign-in: send a 6-digit code, then check it and sign in — to the account that already
- * has this verified address (Google or email), or a new one. The answer is the same whether or
- * not an account exists. Limited per IP and per address.
+ * Server Actions are public endpoints: each one re-validates the session through the DAL and its
+ * input with zod (ADR-0011), and checks the person is at the step it belongs to.
  */
-export async function emailStep(prev: EmailState, formData: FormData): Promise<EmailState> {
-  const intent = Intent.safeParse(formData.get("intent"));
-  if (!intent.success) return { phase: "email", error: null };
+async function userAt(step: "plan" | "apps" | "whatsapp"): Promise<string> {
+  const userId = await currentUserId();
+  if (!userId) redirect("/signin");
+  const p = await getProgress(db(), userId);
+  if (!p || p.status !== "onboarding" || p.step !== step) redirect("/");
+  return userId;
+}
 
-  if (intent.data === "change") return { phase: "email", error: null };
+const Provider = z.enum(["claude", "codex"]);
 
+export async function startPlan(provider: unknown): Promise<StartResult> {
+  const userId = await userAt("plan");
+  return startPlanSignIn(userId, Provider.parse(provider));
+}
+
+export async function submitPlanCode(code: unknown): Promise<{ ok: boolean }> {
+  const userId = await userAt("plan");
+  const parsed = z.string().trim().min(4).max(400).safeParse(code);
+  if (!parsed.success) return { ok: false };
+  return { ok: await sendPlanCode(userId, parsed.data) };
+}
+
+/** Development only (RIFT_DEV_FAKE_PLAN=1): mark the plan connected without a box. */
+export async function devConnectPlan(provider: unknown): Promise<void> {
+  if (!config().fakePlan) return;
+  const userId = await userAt("plan");
+  const p = Provider.parse(provider);
+  await recordConnectedPlan(db(), userId, p, p === "claude" ? "max" : "plus");
+}
+
+export async function finishPlan(formData: FormData): Promise<void> {
+  const userId = await userAt("plan");
+  const share = formData.get("share") === "on";
+  if (!(await finishPlanStep(db(), userId, share))) redirect("/onboarding/ai");
+  redirect("/onboarding/apps");
+}
+
+/** "Continue" or "Skip for now" on step 3 (apps are optional). */
+export async function finishApps(): Promise<void> {
+  const userId = await userAt("apps");
+  await finishAppsStep(db(), userId);
+  redirect("/onboarding/whatsapp");
+}
+
+export interface IssuedCode {
+  code: string;
+  message: string;
+  expiresAt: number;
+  link: string;
+  qrSvg: string;
+}
+
+/** S4: a fresh 8-character code and the links that prefill it. Called by the page, never on render. */
+export async function issueCode(): Promise<IssuedCode> {
+  const userId = await userAt("whatsapp");
   const c = config();
-  const ip = await requestIp();
-  if (intent.data === "send") {
-    const email = normalizeEmail(String(formData.get("email") ?? ""));
-    if (!email) return { phase: "email", error: "That email address doesn't look right." };
-    if (!(await allowAttempt(db(), c.codeHashKey, "codeSendIp", ip)))
-      return { phase: "email", error: TOO_MANY };
-    const issued = await startEmailSignIn(db(), email, c.codeHashKey);
-    if (!issued)
-      return {
-        phase: "email",
-        error: "Too many codes for this address. Please wait an hour and try again.",
-      };
-    const sent = await sendSignInCode(email, issued.code, EMAIL_CODE_TTL_SECONDS / 60);
-    if (!sent.sent)
-      return {
-        phase: "email",
-        error: "Email sign-in isn't available yet. Please continue with Google.",
-      };
-    await setPendingEmail(email);
-    return { phase: "code", email, devCode: sent.devCode, error: null };
-  }
+  const progress = await getProgress(db(), userId);
+  const { code, expiresAt } = await issueWhatsAppCode(db(), userId, c.codeHashKey);
+  const message = whatsAppMessage(code);
+  const link = whatsAppLink({
+    riftNumber: c.whatsappNumber,
+    text: message,
+    simUrl: c.waSimUrl,
+    simName: simPersonName(progress?.displayName ?? null, userId),
+  });
+  const qrSvg = await QRCode.toString(link, { type: "svg", margin: 1, color: { dark: "#25252d" } });
+  return { code, message, expiresAt, link, qrSvg };
+}
 
-  const email = await getPendingEmail();
-  if (!email) return { phase: "email", error: "That took too long. Please start again." };
-  const devCode = prev.phase === "code" ? prev.devCode : null;
-  if (
-    !(await allowAttempt(db(), c.codeHashKey, "codeVerifyIp", ip)) ||
-    !(await allowAttempt(db(), c.codeHashKey, "codeVerifyEmail", email))
-  )
-    return { phase: "code", email, devCode, error: TOO_MANY };
-  const code = String(formData.get("code") ?? "");
-  if (!(await verifyEmailCode(db(), email, code, c.codeHashKey))) {
-    return {
-      phase: "code",
-      email,
-      devCode,
-      error: "That code didn't work. Check it, or send a new one.",
-    };
+/** The browser's IANA zone, from setup (see TimeZoneSync); kept unless the person set one. */
+export async function syncTimeZone(zone: unknown): Promise<void> {
+  const userId = await currentUserId();
+  if (!userId || typeof zone !== "string" || !isTimeZone(zone)) return;
+  await setBrowserTimeZone(db(), userId, zone);
+}
+
+function isTimeZone(zone: string): boolean {
+  try {
+    return zone.length <= 64 && Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }));
+  } catch {
+    return false;
   }
-  const name = await getSignupName();
-  let result = await signIn(db(), { provider: "email", email }, name);
-  // A Google sign-in was waiting for this address to be confirmed: the code proves it, so the
-  // Google account joins the same Rift account.
-  const google = await getPendingGoogle();
-  if (result && google && google.email.trim().toLowerCase() === email) {
-    result = await signIn(
-      db(),
-      { provider: "google", subject: google.subject, email, emailVerified: true },
-      name ?? google.name,
-    );
-  }
-  if (!result) return { phase: "email", error: "This account was deleted." };
-  await startSession(result.userId);
-  const progress = await getProgress(db(), result.userId);
-  redirect(progress ? pathFor(progress) : "/");
 }

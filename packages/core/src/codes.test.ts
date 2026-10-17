@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { findLinkCodes, generateLinkCode, normalizeLinkCode } from "./codes.js";
+import {
+  displayLinkCode,
+  findLinkCodes,
+  generateLinkCode,
+  linkCodeMessage,
+  looksLikeLinkMessage,
+  normalizeLinkCode,
+} from "./codes.js";
 
 describe("link codes", () => {
   it("generates two groups of four Crockford characters", () => {
@@ -39,5 +46,31 @@ describe("link codes", () => {
   it("round-trips a generated code", () => {
     const code = generateLinkCode();
     expect(findLinkCodes(`Hi Rift! My code is ${code}`)[0]).toBe(code.replace("-", ""));
+  });
+
+  it("finds the code in Otie's message, without folding the OT prefix into it", () => {
+    const code = generateLinkCode();
+    const message = linkCodeMessage(code);
+    expect(message).toBe(`Hi Otie, link my family. Code OT-${code}`);
+    expect(findLinkCodes(message)[0]).toBe(code.replace("-", ""));
+    expect(displayLinkCode("K7QM-4F2X")).toBe("OT-K7QM-4F2X");
+  });
+
+  it("reads the OT form typed by hand: lower case, spaces, no separators", () => {
+    expect(findLinkCodes("hi otie code ot-k7qm-4f2x")[0]).toBe("K7QM4F2X");
+    expect(findLinkCodes("OT K7QM 4F2X")[0]).toBe("K7QM4F2X");
+    expect(findLinkCodes("OTK7QM4F2X")[0]).toBe("K7QM4F2X");
+    // "OT" is never read as "0T" and joined to the code.
+    expect(findLinkCodes("OT-K7QM-4F2X")).not.toContain("0TK7QM4F");
+  });
+
+  it("still reads the older Rift message", () => {
+    expect(findLinkCodes("Hi Rift! My code is K7QM-4F2X")[0]).toBe("K7QM4F2X");
+  });
+
+  it("tells a link message from an ordinary one", () => {
+    expect(looksLikeLinkMessage("Hi Otie, link my family. Code OT-AAAA-BBBB")).toBe(true);
+    expect(looksLikeLinkMessage("code ot-aaaa-bbbb")).toBe(true);
+    expect(looksLikeLinkMessage("what's on tomorrow?")).toBe(false);
   });
 });
