@@ -38,6 +38,7 @@ export interface WeekItemRow {
   account: string | null;
   mine: boolean;
   otieSource: string | null;
+  firstSeenAt: Date;
   changedAt: Date;
   seenAt: Date;
   removedAt: Date | null;
@@ -126,6 +127,7 @@ export async function weekItems(tx: Tx, from: Date, to: Date): Promise<WeekItemR
     account: (row["account"] as string | null) ?? null,
     mine: row["mine"] === true,
     otieSource: (row["otie_source"] as string | null) ?? null,
+    firstSeenAt: new Date(row["first_seen_at"] as string),
     changedAt: new Date(row["changed_at"] as string),
     seenAt: new Date(row["seen_at"] as string),
     removedAt: date(row["removed_at"]),

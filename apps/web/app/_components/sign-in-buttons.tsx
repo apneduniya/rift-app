@@ -19,17 +19,27 @@ export function MicrosoftMark() {
  * "Continue with Google" and "Continue with Microsoft" (sign-in only). Each is a plain link to its
  * OAuth start route (a full navigation, no prefetch), shown only when configured.
  */
-export function SignInButtons({ google, microsoft }: { google: boolean; microsoft: boolean }) {
+export function SignInButtons({
+  google,
+  microsoft,
+  next = null,
+}: {
+  google: boolean;
+  microsoft: boolean;
+  /** A page to return to after sign-in (`RETURN_PAGES`). */
+  next?: string | null;
+}) {
+  const query = next ? `?next=${encodeURIComponent(next)}` : "";
   return (
     <div className="space-y-2.5">
       {google && (
-        <a href="/api/oauth/google/start" className={buttonClass.primary}>
+        <a href={`/api/oauth/google/start${query}`} className={buttonClass.primary}>
           <GoogleMark />
           Continue with Google
         </a>
       )}
       {microsoft && (
-        <a href="/api/oauth/microsoft/start" className={buttonClass.secondary}>
+        <a href={`/api/oauth/microsoft/start${query}`} className={buttonClass.secondary}>
           <MicrosoftMark />
           Continue with Microsoft
         </a>

@@ -22,6 +22,22 @@ const csp = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** The portal's security headers, on every page except shared token pages. */
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: csp },
+  // Ignored by browsers over plain HTTP (local development), so always sent.
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Frame-Options", value: "DENY" },
+  // allow-popups: the AI step opens the provider's sign-in page in a tab it then points there.
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+  },
+];
+
 /** ADR-0011: App Router, Cache Components with Partial Prefetching, self-hosted standalone. */
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -37,23 +53,15 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      // Not /p/<token>: shared result pages send their own, stricter headers (packages/render).
+      { source: "/((?!p/).*)", headers: securityHeaders },
+      // Live pages (ADR-0022) are portal pages: the same headers, never cached or indexed.
       {
-        // Not /p/…: shared result pages send their own, stricter headers (packages/render).
-        source: "/((?!p/).*)",
+        source: "/p/week",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
-          // Ignored by browsers over plain HTTP (local development), so always sent.
-          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "X-Frame-Options", value: "DENY" },
-          // allow-popups: the AI step opens the provider's sign-in page in a tab it then points there.
-          { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
-          {
-            key: "Permissions-Policy",
-            value:
-              "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
-          },
+          ...securityHeaders,
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
         ],
       },
     ];

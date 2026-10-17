@@ -9,10 +9,15 @@ import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from "./lib/names";
 export function proxy(request: NextRequest): NextResponse {
   const hasSession =
     request.cookies.has(SESSION_COOKIE) || request.cookies.has(SECURE_SESSION_COOKIE);
-  if (!hasSession) return NextResponse.redirect(new URL("/signin", request.url));
+  if (!hasSession) {
+    // Live pages come back to themselves after sign-in (an allowlisted name, never a URL).
+    const next = request.nextUrl.pathname === "/p/week" ? "?next=week" : "";
+    return NextResponse.redirect(new URL(`/signin${next}`, request.url));
+  }
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/start/:path+", "/family", "/account"],
+  // Exactly /p/week: token pages (/p/<token>) work without a session.
+  matcher: ["/start/:path+", "/family", "/account", "/p/week"],
 };

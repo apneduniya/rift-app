@@ -1,8 +1,8 @@
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { config } from "@/lib/config";
 import { CALLBACK_PATH, fakeAuthorizeUrl, googleAuthorizeUrl, newOAuthState } from "@/lib/google";
-import { cookieName, OAUTH_COOKIE } from "@/lib/names";
+import { cookieName, OAUTH_COOKIE, returnPage } from "@/lib/names";
 import { seal } from "@/lib/seal";
 
 /**
@@ -10,13 +10,13 @@ import { seal } from "@/lib/seal";
  * httpOnly cookie scoped to the OAuth routes for 10 minutes; then off to Google (or the fake
  * Google screen in development).
  */
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
   const jar = await cookies();
   const c = config();
   if (!c.fakeGoogle && !c.google) {
     return new NextResponse("Google sign-in is not configured", { status: 503 });
   }
-  const oauth = newOAuthState();
+  const oauth = newOAuthState(returnPage(request.nextUrl.searchParams.get("next")));
   jar.set(cookieName(OAUTH_COOKIE, c.secureCookies, true), seal(oauth, c.cookieKey, 600), {
     httpOnly: true,
     secure: c.secureCookies,

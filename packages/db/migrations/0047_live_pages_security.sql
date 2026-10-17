@@ -216,8 +216,8 @@ CREATE FUNCTION app_private.week_items(p_from timestamptz, p_to timestamptz)
                  previous_owner_member_id uuid, owner_changed_at timestamptz, title text,
                  location text, busy boolean, starts_at timestamptz, ends_at timestamptz,
                  all_day boolean, toolkit text, account text, mine boolean, otie_source text,
-                 changed_at timestamptz, seen_at timestamptz, removed_at timestamptz,
-                 stale boolean)
+                 first_seen_at timestamptz, changed_at timestamptz, seen_at timestamptz,
+                 removed_at timestamptz, stale boolean)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
   AS $$
   #variable_conflict use_column
@@ -235,8 +235,8 @@ CREATE FUNCTION app_private.week_items(p_from timestamptz, p_to timestamptz)
              CASE WHEN v.visible THEN i.location END,
              NOT v.visible, i.starts_at, i.ends_at, i.all_day, i.toolkit,
              CASE WHEN i.source_user_id = v_me.user_id THEN i.account END,
-             i.source_user_id = v_me.user_id, i.otie_source, i.changed_at, i.seen_at,
-             i.removed_at,
+             i.source_user_id = v_me.user_id, i.otie_source, i.first_seen_at, i.changed_at,
+             i.seen_at, i.removed_at,
              coalesce(s.last_error_at > coalesce(s.last_ok_at, '-infinity'::timestamptz), false)
       FROM app.week_items i
       JOIN app.household_members src

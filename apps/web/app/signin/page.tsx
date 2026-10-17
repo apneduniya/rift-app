@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { config, googleSignIn, microsoftSignIn } from "@/lib/config";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { RETURN_PAGES, returnPage } from "@/lib/names";
 import { getProgress, pathFor } from "@/lib/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
 import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
@@ -24,12 +25,15 @@ async function SignIn({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const params = await searchParams;
+  const next = returnPage(params["next"]);
   const userId = await currentUserId();
   if (userId) {
+    if (next) redirect(RETURN_PAGES[next]);
     const progress = await getProgress(db(), userId);
     if (progress) redirect(pathFor(progress));
   }
-  const error = (await searchParams)["error"];
+  const error = params["error"];
   const notice =
     error === "cancelled"
       ? "No problem. Try again when you're ready."
@@ -39,7 +43,11 @@ async function SignIn({
   const c = config();
 
   return (
-    <Screen actions={<SignInButtons google={googleSignIn(c)} microsoft={microsoftSignIn(c)} />}>
+    <Screen
+      actions={
+        <SignInButtons google={googleSignIn(c)} microsoft={microsoftSignIn(c)} next={next} />
+      }
+    >
       <Title>Welcome back</Title>
       <Lead>Sign in the way you did when you set up Otie.</Lead>
       {notice && <Notice className="mt-6">{notice}</Notice>}
