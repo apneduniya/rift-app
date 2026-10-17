@@ -49,6 +49,9 @@ add_env EMAIL_DEV_OUTBOX_DIR "$PWD/.dev/outbox"
 add_env PAGE_BASE_URL http://localhost:3000
 # Signs one-tap "connect an app" links Rift sends in chat (toolhost signs, portal checks).
 add_env CONNECT_LINK_KEY "$(openssl rand -hex 32)"
+# The portal's Approvals page and Undo ask the toolhost to act (portal signs, toolhost checks).
+add_env PORTAL_ACTION_KEY "$(openssl rand -hex 32)"
+add_env TOOLHOST_URL http://127.0.0.1:4700
 # Encrypts the stored WhatsApp session locally (WA_DRIVER=baileys); KMS in staging/production.
 add_env WA_AUTH_DEV_KEY "$(openssl rand -hex 32)"
 # Household boxes (ADR-0016 §1a): one local box agent per household; secrets encrypted locally.
