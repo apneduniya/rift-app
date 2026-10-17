@@ -54,14 +54,15 @@ describe.each(SOURCES)("covered by $yes", ({ approvalId }) => {
     expect(d.outcome).toBe("ask");
   });
 
-  it("doesn't cover the event once it has guests (the prepared delete names them: another hash)", () => {
+  it("doesn't cover the event once it has guests, even for the same hash", () => {
     const withGuests = args("calendar.delete_own", { account: ACCOUNT, recipients: [MS_TAN] });
-    const d = decide(
-      remove,
-      withGuests,
-      ctx({ actionHash: "hash-of-delete-event-m1-with-guests", grants: [covered()] }),
+    expect(decide(remove, withGuests, ctx({ actionHash: HASH, grants: [covered()] })).outcome).toBe(
+      "ask",
     );
-    expect(d.outcome).toBe("ask");
+    expect(
+      decide(remove, withGuests, ctx({ actionHash: `${HASH}-with-guests`, grants: [covered()] }))
+        .outcome,
+    ).toBe("ask");
   });
 
   it("doesn't cover a stricter action (removing an event with guests notifies them)", () => {

@@ -29,6 +29,8 @@ export const ContentBoundsSchema = z.strictObject({
   topic: z.string().min(1).optional(),
   maxRecipients: z.number().int().positive().optional(),
   noAttachments: z.boolean().optional(),
+  /** The action may reach nobody (no recipients, e.g. guests on an event). */
+  noRecipients: z.boolean().optional(),
 });
 export type ContentBounds = z.infer<typeof ContentBoundsSchema>;
 
@@ -169,6 +171,7 @@ export function contentBoundsHold(bounds: ContentBounds | undefined, scope: Acti
     return false;
   }
   if (bounds.noAttachments === true && (scope.attachments ?? 0) > 0) return false;
+  if (bounds.noRecipients === true && (scope.recipients ?? []).length > 0) return false;
   return true;
 }
 
@@ -249,6 +252,9 @@ export function coveredByApproval(c: CoveredAction): Grant {
     ...(c.account === undefined ? {} : { account: c.account }),
     target: {},
     actionHash: c.actionHash,
+    // The follow-up was named as touching only the person's own data: anyone on it now
+    // (guests on the event) needs their own card.
+    contentBounds: { noRecipients: true },
     createdAt: c.createdAt,
     expiresAt: c.expiresAt,
     uses: c.uses ?? 0,
