@@ -1,6 +1,6 @@
 import { uuidv7 } from "@rift/core";
-import { createDatabase, schema, withUser } from "@rift/db";
-import { seedUser } from "@rift/db/testing";
+import { createDatabase, ensureMyHousehold, schema, weekItems, withUser } from "@rift/db";
+import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { connectableApp } from "./apps";
 import type { AppConnector } from "./composio";
@@ -119,6 +119,43 @@ describe("Connections page data (ADR-0019 as built)", () => {
       ["priya@example.com", ["gmail", "googlecalendar"]],
       ["priya@work.example.org", ["microsoft_teams"]],
     ]);
+  });
+
+  it("clears Family Week items from a removed calendar at once, even if Teams stays", async () => {
+    const lena = await seedUser(inject("adminUrl"), "Lena");
+    const household = await withUser(db, lena, (tx) => ensureMyHousehold(tx));
+    const add = (id: string, toolkit: string) =>
+      withUser(db, lena, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id: uuidv7(),
+          userId: lena,
+          provider: "composio",
+          providerAccountId: id,
+          externalAccountId: id,
+          toolkit,
+          email: "lena@work.example.org",
+          scopes: [],
+        }),
+      );
+    await add("ca_lena_cal", "outlook");
+    await add("ca_lena_teams", "microsoft_teams");
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.week_items (id, household_id, source_user_id, toolkit, account, external_id, title, starts_at, ends_at) values ($1, $2, $3, 'outlook', 'lena@work.example.org', 'e1', 'Swim', now(), now() + interval '1 hour')",
+        [uuidv7(), household, lena],
+      ],
+    ]);
+    const items = () =>
+      withUser(db, lena, (tx) =>
+        weekItems(tx, new Date(Date.now() - 864e5), new Date(Date.now() + 864e5)),
+      );
+    expect(await items()).toHaveLength(1);
+    const { c } = fakeConnector({}, new Set(["ca_lena_teams"]));
+    expect(await removeConnection(db, c, lena, "lena@work.example.org")).toEqual({
+      removed: 1,
+      failed: 1,
+    });
+    expect(await items()).toEqual([]);
   });
 
   it("lets chat links connect Teams before the portal lists it", () => {

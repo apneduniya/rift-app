@@ -28,9 +28,22 @@ describe("removing an account (flow E7)", () => {
       item(arjun, "maya@bank.example.com", "e4"),
     ]);
     expect(await withUser(db, maya, (tx) => accountItemCount(tx, "Maya@Bank.example.com"))).toBe(2);
+    const revision = async () => {
+      const c = new pg.Client({ connectionString: adminUrl });
+      await c.connect();
+      const r = await c.query(
+        "select coalesce(max(revision), 0)::int as n from app.live_pages where household_id = $1",
+        [household],
+      );
+      await c.end();
+      return r.rows[0]?.n as number;
+    };
+    const before = await revision();
     expect(await withUser(db, maya, (tx) => forgetAccountData(tx, "maya@bank.example.com"))).toBe(
       2,
     );
+    // Family Week drops them at once: the page's revision moved.
+    expect(await revision()).toBeGreaterThan(before);
     expect(await withUser(db, maya, (tx) => accountItemCount(tx, "maya@bank.example.com"))).toBe(0);
     expect(await withUser(db, maya, (tx) => accountItemCount(tx, "maya@example.com"))).toBe(1);
     // Someone else's item from an address that looks the same is untouched.
@@ -100,6 +113,64 @@ describe("summary settings", () => {
     expect((await withUser(db, maya, (tx) => mySummarySettings(tx, maya)))?.dailySummary).toBe(
       true,
     );
+  });
+
+  it("default to off for children and child profiles, who can turn it on", async () => {
+    const maya = await member("Maya");
+    const household = await withUser(db, maya, (tx) => ensureMyHousehold(tx));
+    const ava = await seedUser(adminUrl, "Ava");
+    await seed(adminUrl, [["update app.users set status = 'active' where id = $1", [ava]]]);
+    const profile = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, user_id, role) values ($1, $2, $3, 'child')",
+        [uuidv7(), household, ava],
+      ],
+      [
+        "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', 'Ethan')",
+        [profile, household],
+      ],
+    ]);
+    expect((await withUser(db, maya, (tx) => mySummarySettings(tx, maya)))?.dailySummary).toBe(
+      true,
+    );
+    expect((await withUser(db, ava, (tx) => mySummarySettings(tx, ava)))?.dailySummary).toBe(false);
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    const summaryOf = async (id: string) =>
+      (await admin.query("select daily_summary from app.household_members where id = $1", [id]))
+        .rows[0]?.daily_summary;
+    expect(await summaryOf(profile)).toBe(false);
+    // A profile claimed by its child keeps its setting; a child who turns it on keeps it on.
+    const ethan = await seedUser(adminUrl, "Ethan");
+    await admin.query(
+      "update app.household_members set user_id = $2, role = 'child', display_name = null where id = $1",
+      [profile, ethan],
+    );
+    expect(await summaryOf(profile)).toBe(false);
+    await admin.end();
+    expect(
+      await withUser(db, ava, (tx) => setSummarySettings(tx, ava, { dailySummary: true })),
+    ).toBe(true);
+    expect((await withUser(db, ava, (tx) => mySummarySettings(tx, ava)))?.dailySummary).toBe(true);
+    // A child's summary that was running before is listed for the worker to pause once it's off.
+    await withUser(db, ava, (tx) => setSummarySettings(tx, ava, { dailySummary: false }));
+    await withUser(db, ava, (tx) =>
+      tx.insert(routines).values({
+        id: uuidv7(),
+        userId: ava,
+        templateSlug: "daily-summary",
+        templateVersion: 1,
+        name: "Daily summary",
+        scheduleRrule: "FREQ=DAILY",
+        scheduleAt: "18:00",
+        timeZone: "Asia/Singapore",
+        nextRunAt: new Date(Date.now() + 3_600_000),
+        manifest: {},
+        status: "active",
+      }),
+    );
+    expect(await withSystem(db, (tx) => dailySummariesToSync(tx, 1000))).toContain(ava);
   });
 
   it("refuses a bad time and half-set quiet hours", async () => {

@@ -17,6 +17,9 @@ import {
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { AppConnector } from "./composio";
 
+/** Calendar toolkits: what Family Week stores items from (ADR-0022). */
+const CALENDARS: ReadonlySet<string> = new Set(["googlecalendar", "outlook"]);
+
 /**
  * The Connections page's data (ADR-0019 as built; MVP scope Part 6 "Connections", flow E7): a
  * person's mail, calendar and Teams accounts, one entry per address, each with its apps, status,
@@ -122,21 +125,25 @@ export async function removeConnection(
   const rows = (await withUser(db, userId, (tx) => appAccounts(tx))).filter(
     (r) => accountLabel(r).toLowerCase() === account.trim().toLowerCase(),
   );
-  const gone: string[] = [];
+  const gone: AppAccountRow[] = [];
   for (const row of rows) {
     try {
       await connector.remove(row.externalAccountId);
-      gone.push(row.id);
+      gone.push(row);
     } catch {
       // Left in place; the page shows it still connected.
     }
   }
   const removed = await withUser(db, userId, async (tx) => {
-    const n = await deleteAppAccounts(tx, gone);
-    if (n > 0 && n === rows.length) {
-      await forgetAccountData(tx, account);
-      await confirmInChat(tx, userId, account);
-    }
+    const n = await deleteAppAccounts(
+      tx,
+      gone.map((r) => r.id),
+    );
+    // Its calendar is gone: Family Week forgets its items now, even if another app on the same
+    // address (say Teams) couldn't be removed yet. A calendar still connected there is read
+    // again at the next refresh.
+    if (n > 0 && gone.some((r) => CALENDARS.has(r.toolkit))) await forgetAccountData(tx, account);
+    if (n > 0 && n === rows.length) await confirmInChat(tx, userId, account);
     return n;
   });
   return { removed, failed: rows.length - gone.length };

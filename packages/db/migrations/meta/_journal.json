@@ -351,6 +351,13 @@
       "when": 1792266822503,
       "tag": "0049_settings_and_actions_security",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1792267985195,
+      "tag": "0050_summary_defaults_and_forget",
+      "breakpoints": true
     }
   ]
 }
