@@ -40,6 +40,11 @@ function zonedAsUtc(t: number, timeZone: string): number {
   );
 }
 
+/** Wall-clock "YYYY-MM-DDTHH:mm:ss" of an instant in an IANA zone (for apps that take a zone). */
+export function toLocalIso(date: Date, timeZone: string): string {
+  return new Date(zonedAsUtc(date.getTime(), timeZone)).toISOString().slice(0, 19);
+}
+
 /** "Tue 13 Oct, 7:30 am" in the user's zone, for confirmations. */
 export function formatLocal(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-GB", {

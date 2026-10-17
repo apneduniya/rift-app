@@ -1,0 +1,379 @@
+import { z } from "zod";
+import type { Prepared } from "../../registry.js";
+import { fail, ok, type ToolContext } from "../../context.js";
+import { riftTool } from "../../registry.js";
+import { formatLocal, toLocalIso, toUtc } from "../../time.js";
+import { isGroupTurn, PRIVATE_ONLY } from "../common.js";
+import { graphInstant, type GraphTime } from "./calendar.js";
+import {
+  accountInput,
+  addresses,
+  CALENDAR_TOOLKITS,
+  dataOf,
+  outward,
+  ownWrite,
+  writeAccount,
+} from "./shared.js";
+
+/**
+ * Adding, moving and removing events (ADR-0010 §1). On the user's own calendar with nobody else
+ * on the event: `calendar.write_own` (done, then told). Anything that invites or notifies other
+ * people: `calendar.invite` (ask first, with a card naming them). Who is on an existing event is
+ * looked up by code in `prepare`, never taken from the model.
+ */
+const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const when = z
+  .string()
+  .regex(LOCAL)
+  .describe("Local time YYYY-MM-DDTHH:mm in the user's time zone");
+
+function safeUtc(local: string, timeZone: string): Date | null {
+  try {
+    return toUtc(local, timeZone);
+  } catch {
+    return null;
+  }
+}
+
+const nextDay = (date: string) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** Who else is on an event, as the calendar says. */
+export interface Others {
+  others: string[];
+}
+const withGuests = (a: Others) => a.others.length > 0;
+const guestScope = (a: { account: string } & Others) => ({
+  account: a.account,
+  recipients: a.others,
+});
+const guestLine = (a: Others) =>
+  a.others.length > 0 ? `\nThey'll be told: ${a.others.join(", ")}.` : "";
+
+// ---------------------------------------------------------------------------------------------
+// Add
+
+const AddInput = z.strictObject({
+  title: z.string().min(1).max(200),
+  start: when.optional(),
+  end: when.optional().describe("Local end time; defaults to an hour after start"),
+  date: z.string().regex(DATE).optional().describe("For an all-day event instead of start/end"),
+  location: z.string().max(200).optional(),
+  notes: z.string().max(2000).optional(),
+  invite: z
+    .array(z.email())
+    .max(20)
+    .optional()
+    .describe("Guests to invite. Leave out for an event only on the user's calendar."),
+  account: z.string().max(320).optional().describe(accountInput("calendar")),
+});
+
+interface AddArgs extends Others {
+  account: string;
+  toolkit: string;
+  title: string;
+  /** Local wall-clock start/end (timed), or an all-day date. */
+  start?: string;
+  end?: string;
+  date?: string;
+  location?: string;
+  notes?: string;
+  timeZone: string;
+}
+
+async function prepareAdd(
+  ctx: ToolContext,
+  args: z.infer<typeof AddInput>,
+): Promise<Prepared<AddArgs>> {
+  if (isGroupTurn(ctx)) return { ok: false, error: PRIVATE_ONLY };
+  if (!args.date === !args.start)
+    return { ok: false, error: "Give either start (and maybe end) or an all-day date." };
+  const acct = await writeAccount(ctx, CALENDAR_TOOLKITS, "calendar", args.account);
+  if (!acct.ok) return acct;
+  let start: string | undefined;
+  let end: string | undefined;
+  if (args.start) {
+    const s = safeUtc(args.start, ctx.timeZone);
+    const e = args.end ? safeUtc(args.end, ctx.timeZone) : s && new Date(s.getTime() + 3_600_000);
+    if (!s || !e || e <= s) return { ok: false, error: "The end must be after the start." };
+    start = args.start;
+    end = args.end ?? toLocalIso(e, ctx.timeZone).slice(0, 16);
+  }
+  return {
+    ok: true,
+    args: {
+      account: acct.account.label,
+      toolkit: acct.account.toolkit,
+      title: args.title,
+      ...(start && end ? { start, end } : {}),
+      ...(args.date ? { date: args.date } : {}),
+      ...(args.location ? { location: args.location } : {}),
+      ...(args.notes ? { notes: args.notes } : {}),
+      others: addresses(args.invite).filter((a) => a !== acct.account.label.toLowerCase()),
+      timeZone: ctx.timeZone,
+    },
+  };
+}
+
+function describeTime(a: { start?: string; end?: string; date?: string; timeZone: string }) {
+  if (a.date) return `${a.date} (all day)`;
+  const s = a.start ? safeUtc(a.start, a.timeZone) : null;
+  const e = a.end ? safeUtc(a.end, a.timeZone) : null;
+  return s ? `${formatLocal(s, a.timeZone)}${e ? ` to ${formatLocal(e, a.timeZone)}` : ""}` : "";
+}
+
+export const calendarAddEvent = riftTool({
+  name: "calendar_add_event",
+  description:
+    "Add an event to the user's calendar. Without invite it goes only on their calendar; with invite, guests get an invitation (the user approves first).",
+  input: AddInput,
+  prepare: prepareAdd,
+  policy: ownWrite<AddArgs>("calendar.write_own"),
+  stricter: { when: withGuests, policy: outward<AddArgs>("calendar.invite", guestScope) },
+  card: (a) =>
+    `📅 Add “${a.title}” on ${describeTime(a)} to ${a.account}'s calendar and invite ${a.others.join(", ")}?`,
+  async run(ctx, a) {
+    const apps = ctx.apps;
+    if (!apps) return fail("Calendar isn't connected.");
+    const guests = a.others.length > 0 ? { guests: a.others } : {};
+    const r =
+      a.toolkit === "outlook"
+        ? await apps.execute(
+            ctx.claims.userId,
+            "OUTLOOK_CALENDAR_CREATE_EVENT",
+            {
+              user_id: "me",
+              subject: a.title,
+              start_datetime: a.date ? `${a.date}T00:00:00` : `${a.start}:00`,
+              end_datetime: a.date ? `${nextDay(a.date)}T00:00:00` : `${a.end}:00`,
+              time_zone: a.timeZone,
+              ...(a.date ? { is_all_day: true } : {}),
+              ...(a.location ? { location: a.location } : {}),
+              ...(a.notes ? { body: a.notes } : {}),
+              ...(a.others.length > 0 ? { attendees_info: a.others } : {}),
+            },
+            a.account,
+          )
+        : await apps.execute(
+            ctx.claims.userId,
+            "GOOGLECALENDAR_CREATE_EVENT",
+            {
+              calendar_id: "primary",
+              summary: a.title,
+              ...(a.date
+                ? { start_date: a.date, end_date: nextDay(a.date) }
+                : { start_datetime: `${a.start}:00`, end_datetime: `${a.end}:00` }),
+              timezone: a.timeZone,
+              create_meeting_room: false,
+              send_updates: a.others.length > 0 ? "all" : "none",
+              ...(a.location ? { location: a.location } : {}),
+              ...(a.notes ? { description: a.notes } : {}),
+              ...(a.others.length > 0 ? { attendees: a.others } : {}),
+            },
+            a.account,
+          );
+    if (!r.ok) return fail(`Couldn't add the event: ${r.error}`);
+    const id = dataOf(r.data)["id"];
+    return ok({
+      added: true,
+      id: typeof id === "string" ? id : null,
+      account: a.account,
+      when: describeTime(a),
+      ...guests,
+      tell_user: "Say it's on their calendar, in one line.",
+    });
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Move and remove: look the event up first.
+
+const EventRef = {
+  event_id: z.string().min(1).max(1024).describe("event_id from calendar_events"),
+  account: z
+    .string()
+    .max(320)
+    .optional()
+    .describe("The account the event came from (from calendar_events)"),
+};
+
+interface Found extends Others {
+  account: string;
+  toolkit: string;
+  event_id: string;
+  title: string;
+  start: Date | null;
+  end: Date | null;
+}
+
+async function findEvent(
+  ctx: ToolContext,
+  args: { event_id: string; account?: string | undefined },
+): Promise<Prepared<Found>> {
+  if (isGroupTurn(ctx)) return { ok: false, error: PRIVATE_ONLY };
+  const acct = await writeAccount(ctx, CALENDAR_TOOLKITS, "calendar", args.account);
+  if (!acct.ok) return acct;
+  const apps = ctx.apps;
+  if (!apps) return { ok: false, error: "Calendar isn't connected." };
+  const me = acct.account.label.toLowerCase();
+  const outlook = acct.account.toolkit === "outlook";
+  const r = await apps.execute(
+    ctx.claims.userId,
+    outlook ? "OUTLOOK_GET_EVENT" : "GOOGLECALENDAR_EVENTS_GET",
+    outlook
+      ? { user_id: "me", event_id: args.event_id }
+      : { calendar_id: "primary", event_id: args.event_id },
+    acct.account.label,
+  );
+  if (!r.ok) return { ok: false, error: `Couldn't find that event: ${r.error}` };
+  const e = dataOf(r.data);
+  const people = Array.isArray(e["attendees"]) ? (e["attendees"] as Record<string, unknown>[]) : [];
+  const others = addresses(
+    people.flatMap((p) => {
+      if (outlook) {
+        const address = (p["emailAddress"] as { address?: unknown } | undefined)?.address;
+        return typeof address === "string" ? [address] : [];
+      }
+      return p["self"] === true || p["resource"] === true || typeof p["email"] !== "string"
+        ? []
+        : [p["email"]];
+    }),
+  ).filter((a) => a !== me);
+  const time = (t: unknown): Date | null => {
+    if (outlook) return graphInstant(t as GraphTime);
+    const g = t as { dateTime?: string; date?: string } | undefined;
+    if (g?.dateTime) return new Date(g.dateTime);
+    return g?.date ? safeUtc(`${g.date}T00:00`, ctx.timeZone) : null;
+  };
+  const name = outlook ? e["subject"] : e["summary"];
+  return {
+    ok: true,
+    args: {
+      account: acct.account.label,
+      toolkit: acct.account.toolkit,
+      event_id: args.event_id,
+      title: typeof name === "string" && name ? name.slice(0, 200) : "(no title)",
+      start: time(e["start"]),
+      end: time(e["end"]),
+      others,
+    },
+  };
+}
+
+interface MoveArgs extends Omit<Found, "start" | "end"> {
+  from: string;
+  start: string;
+  end: string;
+  timeZone: string;
+}
+
+export const calendarMoveEvent = riftTool({
+  name: "calendar_move_event",
+  description:
+    "Move one of the user's calendar events to a new time (keeps its length unless end is given). If other people are on it, they're told, so the user approves first.",
+  input: z.strictObject({ ...EventRef, start: when, end: when.optional() }),
+  async prepare(ctx, args): Promise<Prepared<MoveArgs>> {
+    const found = await findEvent(ctx, args);
+    if (!found.ok) return found;
+    const { start: was, end: wasEnd, ...event } = found.args;
+    const s = safeUtc(args.start, ctx.timeZone);
+    const length = was && wasEnd ? wasEnd.getTime() - was.getTime() : 3_600_000;
+    const e = args.end ? safeUtc(args.end, ctx.timeZone) : s && new Date(s.getTime() + length);
+    if (!s || !e || e <= s) return { ok: false, error: "The end must be after the start." };
+    return {
+      ok: true,
+      args: {
+        ...event,
+        from: was ? formatLocal(was, ctx.timeZone) : "its current time",
+        start: args.start,
+        end: toLocalIso(e, ctx.timeZone).slice(0, 16),
+        timeZone: ctx.timeZone,
+      },
+    };
+  },
+  policy: ownWrite<MoveArgs>("calendar.write_own"),
+  stricter: { when: withGuests, policy: outward<MoveArgs>("calendar.invite", guestScope) },
+  card: (a) =>
+    `📅 Move “${a.title}” (${a.account}) from ${a.from} to ${describeTime(a)}?${guestLine(a)}`,
+  async run(ctx, a) {
+    const apps = ctx.apps;
+    if (!apps) return fail("Calendar isn't connected.");
+    const r =
+      a.toolkit === "outlook"
+        ? await apps.execute(
+            ctx.claims.userId,
+            "OUTLOOK_UPDATE_CALENDAR_EVENT",
+            {
+              user_id: "me",
+              event_id: a.event_id,
+              start_datetime: `${a.start}:00`,
+              end_datetime: `${a.end}:00`,
+              time_zone: a.timeZone,
+            },
+            a.account,
+          )
+        : await apps.execute(
+            ctx.claims.userId,
+            "GOOGLECALENDAR_PATCH_EVENT",
+            {
+              calendar_id: "primary",
+              event_id: a.event_id,
+              start_time: safeUtc(a.start, a.timeZone)?.toISOString(),
+              end_time: safeUtc(a.end, a.timeZone)?.toISOString(),
+              timezone: a.timeZone,
+              send_updates: a.others.length > 0 ? "all" : "none",
+            },
+            a.account,
+          );
+    if (!r.ok) return fail(`Couldn't move the event: ${r.error}`);
+    return ok({ moved: true, id: a.event_id, title: a.title, when: describeTime(a) });
+  },
+});
+
+export const calendarDeleteEvent = riftTool({
+  name: "calendar_delete_event",
+  description:
+    "Remove one of the user's calendar events. If other people are on it, they're told it's cancelled, so the user approves first.",
+  input: z.strictObject(EventRef),
+  async prepare(ctx, args): Promise<Prepared<Found & { when: string }>> {
+    const found = await findEvent(ctx, args);
+    if (!found.ok) return found;
+    const s = found.args.start;
+    return {
+      ok: true,
+      args: { ...found.args, when: s ? formatLocal(s, ctx.timeZone) : "" },
+    };
+  },
+  policy: ownWrite<Found & { when: string }>("calendar.write_own"),
+  stricter: {
+    when: withGuests,
+    policy: outward<Found & { when: string }>("calendar.invite", guestScope),
+  },
+  card: (a) => `🗑️ Remove “${a.title}” on ${a.when} from ${a.account}'s calendar?${guestLine(a)}`,
+  async run(ctx, a) {
+    const apps = ctx.apps;
+    if (!apps) return fail("Calendar isn't connected.");
+    const r =
+      a.toolkit === "outlook"
+        ? await apps.execute(
+            ctx.claims.userId,
+            "OUTLOOK_DELETE_CALENDAR_EVENT",
+            { user_id: "me", event_id: a.event_id },
+            a.account,
+          )
+        : await apps.execute(
+            ctx.claims.userId,
+            "GOOGLECALENDAR_DELETE_EVENT",
+            {
+              calendar_id: "primary",
+              event_id: a.event_id,
+              send_updates: a.others.length > 0 ? "all" : "none",
+            },
+            a.account,
+          );
+    if (!r.ok) return fail(`Couldn't remove the event: ${r.error}`);
+    return ok({ removed: true, id: a.event_id, title: a.title });
+  },
+});

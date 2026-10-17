@@ -1,106 +1,133 @@
-import { createHash } from "node:crypto";
 import {
-  CapabilitySchema,
-  type DecisionContext,
   decide,
   defineTool,
+  effectRank,
   type PolicyDescriptor,
+  reachesOthers,
   type ToolDefinition,
 } from "@rift/policy";
 import type { z } from "zod";
+import { requestApproval } from "./approvals.js";
 import { fail, type ToolContext, type ToolResult } from "./context.js";
+import { actionHash, decisionContext } from "./policy-context.js";
+
+export { actionHash } from "./policy-context.js";
+
+/** What `prepare` hands to the policy, the approval card and `run`. */
+export type Prepared<P> = { ok: true; args: P } | { ok: false; error: string };
 
 /** A Rift tool: schema, policy descriptor (ADR-0010 §0) and implementation. */
-export interface RiftTool<S extends z.ZodType = z.ZodType> {
+export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
   name: string;
   description: string;
   input: S;
-  policy: PolicyDescriptor<z.infer<S>>;
-  run(ctx: ToolContext, args: z.infer<S>): Promise<ToolResult>;
+  /**
+   * Runs after validation and before the policy decision, and changes nothing: resolves which
+   * account to use and looks up facts the policy needs that the model can't be trusted to state
+   * (an event's guests). Without it the tool sees its validated input.
+   */
+  prepare?(ctx: ToolContext, args: z.infer<S>): Promise<Prepared<P>>;
+  policy: PolicyDescriptor<P>;
+  /**
+   * A stricter descriptor for some arguments (e.g. a calendar change that notifies guests is
+   * `calendar.invite`, not `calendar.write_own`). Chosen by code from the prepared arguments.
+   */
+  stricter?: { when(args: P): boolean; policy: PolicyDescriptor<P> };
+  /**
+   * The approval card, rendered by code from the exact prepared arguments, never by the model
+   * (ADR-0010 §4). Required for tools that can reach other people.
+   */
+  card?(args: P): string;
+  run(ctx: ToolContext, args: P): Promise<ToolResult>;
 }
 
-/** Refuses tools without a valid descriptor (rule 1: no descriptor, no tool). */
-export function riftTool<S extends z.ZodType>(tool: RiftTool<S>): RiftTool<S> {
-  defineTool<z.infer<S>, ToolDefinition<z.infer<S>>>({
-    name: tool.name,
-    description: tool.description,
-    policy: tool.policy,
-  });
+/**
+ * Refuses tools without a valid descriptor (rule 1: no descriptor, no tool), a `stricter`
+ * descriptor that is looser, or an outward tool without an approval card.
+ */
+export function riftTool<S extends z.ZodType>(
+  tool: RiftTool<S, z.infer<S>> & { prepare?: undefined },
+): RiftTool<S, z.infer<S>>;
+export function riftTool<S extends z.ZodType, P>(
+  tool: RiftTool<S, P> & { prepare: NonNullable<RiftTool<S, P>["prepare"]> },
+): RiftTool<S, P>;
+export function riftTool<S extends z.ZodType, P>(tool: RiftTool<S, P>): RiftTool<S, P> {
+  const descriptors = [tool.policy, ...(tool.stricter ? [tool.stricter.policy] : [])];
+  for (const policy of descriptors)
+    defineTool<P, ToolDefinition<P>>({ name: tool.name, description: tool.description, policy });
+  if (tool.stricter && effectRank(tool.stricter.policy.effect) < effectRank(tool.policy.effect))
+    throw new Error(`Tool "${tool.name}": its stricter descriptor is looser than its default`);
+  if (descriptors.some((d) => reachesOthers(d.effect)) && !tool.card)
+    throw new Error(`Tool "${tool.name}" reaches other people but has no approval card`);
   return tool;
 }
 
-export function actionHash(tool: string, args: unknown): string {
-  return createHash("sha256")
-    .update(`${tool}\n${JSON.stringify(args)}`)
-    .digest("hex");
-}
-
-/** The decision context for a turn. Grants and tiers for others come with later tools. */
-function decisionContext(ctx: ToolContext, hash: string): DecisionContext {
-  const run: DecisionContext["run"] =
-    ctx.claims.run.kind === "interactive"
-      ? { kind: "interactive", chatId: ctx.claims.conversationId }
-      : {
-          kind: "automation",
-          mode: ctx.claims.run.mode,
-          routineId: ctx.claims.run.routineId,
-          routineVersion: 0,
-          manifest: (ctx.manifest ?? []).flatMap((c) => {
-            const parsed = CapabilitySchema.safeParse(c);
-            return parsed.success ? [{ capability: parsed.data, target: {} }] : [];
-          }),
-          preview: false,
-        };
-  return {
-    now: ctx.now.getTime(),
-    actor: { tier: "owner", verified: true },
-    run,
-    taint: { tainted: ctx.claims.tainted, typedSlotsOnly: false },
-    actionHash: hash,
-    grants: [],
-  };
+/** The descriptor that applies to these prepared arguments. */
+export function descriptorFor<P>(tool: RiftTool<z.ZodType, P>, args: P): PolicyDescriptor<P> {
+  return tool.stricter?.when(args) ? tool.stricter.policy : tool.policy;
 }
 
 /** Tools that talk to the user in the chat; routine runs use routine_report instead. */
 export const CHAT_ONLY: ReadonlySet<string> = new Set(["send_to_user", "react_to_message"]);
 
+/** Validates and prepares the arguments of a call, or says what was wrong. */
+export async function prepareCall(
+  tool: RiftTool,
+  rawArgs: unknown,
+  ctx: ToolContext,
+): Promise<Prepared<unknown>> {
+  const parsed = tool.input.safeParse(rawArgs);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: `Invalid arguments for ${tool.name}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`,
+    };
+  }
+  return tool.prepare ? tool.prepare(ctx, parsed.data) : { ok: true, args: parsed.data };
+}
+
 /**
  * Validates arguments, asks the policy engine, and runs the tool only if the decision allows it.
- * Every tool call goes through here, from the box (MCP) and from Rift's own model alike.
+ * Every tool call goes through here, from the box (MCP) and from Rift's own model alike. An
+ * action that needs the user's OK becomes an approval card in their private chat.
  */
 export async function callTool(
   tools: ReadonlyMap<string, RiftTool>,
   name: string,
   rawArgs: unknown,
-  ctx: ToolContext,
+  context: ToolContext,
 ): Promise<ToolResult> {
   const tool = tools.get(name);
   if (!tool) return fail(`Unknown tool "${name}".`);
+  const ctx: ToolContext = { ...context, tools };
   // Routine runs speak only through routine_report and the notification gate (updates-and-pages §3.4).
   const automation = ctx.claims.run.kind === "automation";
   if (automation && CHAT_ONLY.has(name))
     return fail("Routines can't message the user directly. Use routine_report.");
   if (!automation && name === "routine_report")
     return fail("routine_report is only for routine runs. Use send_to_user.");
-  const parsed = tool.input.safeParse(rawArgs);
-  if (!parsed.success) {
-    return fail(
-      `Invalid arguments for ${name}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`,
-    );
-  }
-  const decision = decide(
-    tool.policy,
-    parsed.data,
-    decisionContext(ctx, actionHash(name, parsed.data)),
-  );
+  const prepared = await prepareCall(tool, rawArgs, ctx);
+  if (!prepared.ok) return fail(prepared.error);
+  const args = prepared.args;
+  const descriptor = descriptorFor(tool, args);
+  const hash = actionHash(name, args);
+  const decision = decide(descriptor, args, decisionContext(ctx, hash));
   if (decision.outcome === "deny")
     return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+  if (decision.outcome === "ask" && tool.card)
+    return requestApproval(ctx, {
+      tool: name,
+      capability: descriptor.capability,
+      hash,
+      input: rawArgs,
+      card: tool.card(args),
+    });
   if (decision.outcome === "ask" || decision.outcome === "draft") {
     return fail(
       `This needs the user's OK first (${decision.reason}). Ask them in plain words before trying again.`,
     );
   }
-  return tool.run(ctx, parsed.data);
+  return tool.run(ctx, args);
 }
 
 export function toolMap(tools: readonly RiftTool[]): ReadonlyMap<string, RiftTool> {

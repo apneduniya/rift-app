@@ -1,0 +1,282 @@
+import { uuidv7 } from "@rift/core";
+import { finishApproval, schema, settleApproval, type Tx, withUser } from "@rift/db";
+import { type Capability, decide, type Grant, type PolicyDescriptor } from "@rift/policy";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { fail, ok, type ToolContext, type ToolResult, type TriggerMessage } from "./context.js";
+import { actionHash, decisionContext } from "./policy-context.js";
+import { descriptorFor, prepareCall } from "./registry.js";
+
+/**
+ * Approval cards (ADR-0010 §4 "consent is decided by code"). An action the policy says needs the
+ * user's OK becomes a card in their private chat: what will happen, rendered by code, with Yes /
+ * No. A later explicit "yes" from the verified user, answering the newest open card in that chat
+ * before it expires, runs exactly that action once; the execution is recorded with the approval
+ * id as its idempotency key, so a retry can never act twice.
+ */
+export const APPROVAL_TTL_MS = 24 * 3_600_000;
+
+const YES = new Set([
+  "1",
+  "yes",
+  "y",
+  "yes please",
+  "yes go ahead",
+  "yes send it",
+  "yes do it",
+  "yes book it",
+  "go ahead",
+  "send it",
+  "do it",
+  "approve",
+  "approved",
+  "confirm",
+  "confirmed",
+]);
+
+/** An explicit yes in words (or "1", the card's Yes). "ok", "sure" and 👍 are not enough. */
+export function isExplicitYes(text: string): boolean {
+  const t = text
+    .toLowerCase()
+    .replace(/[.!,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return YES.has(t);
+}
+
+const ownWords = (t: TriggerMessage) => t.fromUser && !t.reaction && !t.revisionOf;
+
+interface CardRequest {
+  tool: string;
+  capability: Capability;
+  hash: string;
+  /** The model's validated input, prepared again when the user answers. */
+  input: unknown;
+  card: string;
+}
+
+interface Preview {
+  card: string;
+  input: unknown;
+  conversationId: string;
+}
+
+const conversationOf = (conversationId: string) =>
+  sql`${schema.approvalRequests.preview}->>'conversationId' = ${conversationId}`;
+
+/** Creates (or finds the identical open) card and queues it in the user's private chat. */
+export async function requestApproval(ctx: ToolContext, req: CardRequest): Promise<ToolResult> {
+  if (ctx.claims.scope.kind !== "private" || ctx.claims.run.kind !== "interactive") {
+    return fail(
+      "This needs the user's OK, which can only be given in their private chat with Rift. Tell them what you'd do and ask them to message Rift directly.",
+    );
+  }
+  const { userId, conversationId, turnId } = ctx.claims;
+  const id = await withUser(ctx.db, userId, async (tx) => {
+    const [open] = await tx
+      .select({ id: schema.approvalRequests.id })
+      .from(schema.approvalRequests)
+      .where(
+        and(
+          eq(schema.approvalRequests.state, "pending"),
+          eq(schema.approvalRequests.actionHash, req.hash),
+          gt(schema.approvalRequests.expiresAt, ctx.now),
+          conversationOf(conversationId),
+        ),
+      )
+      .limit(1);
+    if (open) return open.id;
+    const created = uuidv7();
+    const preview: Preview = { card: req.card, input: req.input, conversationId };
+    await tx.insert(schema.approvalRequests).values({
+      id: created,
+      userId,
+      capability: req.capability,
+      tool: req.tool,
+      actionHash: req.hash,
+      preview,
+      turnId,
+      expiresAt: new Date(ctx.now.getTime() + APPROVAL_TTL_MS),
+    });
+    await tx
+      .insert(schema.outboxMessages)
+      .values({
+        id: uuidv7(),
+        userId,
+        conversationId,
+        idempotencyKey: `approval:${created}`,
+        payload: {
+          text: `${req.card}\n\nShall I go ahead? Reply *yes* or *no*.`,
+          choices: [
+            { id: "1", label: "Yes" },
+            { id: "2", label: "No" },
+          ],
+        },
+      })
+      .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+    return created;
+  });
+  return ok({
+    needs_approval: true,
+    approval_id: id,
+    card_sent: true,
+    next: "The user now has a card with exactly what will happen and Yes/No. Don't repeat it or do it another way. When they answer in a later message, call approval_answer with this approval_id.",
+  });
+}
+
+type Row = typeof schema.approvalRequests.$inferSelect;
+
+async function loadCard(tx: Tx, id: string): Promise<Row | undefined> {
+  const [row] = await tx
+    .select()
+    .from(schema.approvalRequests)
+    .where(eq(schema.approvalRequests.id, id));
+  return row;
+}
+
+/** The newest open card in this chat: the only one a bare "yes" can answer. */
+async function newestOpen(tx: Tx, conversationId: string, now: Date): Promise<string | undefined> {
+  const [row] = await tx
+    .select({ id: schema.approvalRequests.id })
+    .from(schema.approvalRequests)
+    .where(
+      and(
+        eq(schema.approvalRequests.state, "pending"),
+        gt(schema.approvalRequests.expiresAt, now),
+        conversationOf(conversationId),
+      ),
+    )
+    .orderBy(desc(schema.approvalRequests.createdAt), desc(schema.approvalRequests.id))
+    .limit(1);
+  return row?.id;
+}
+
+const SETTLED: Record<string, string> = {
+  executed: "This was already done. Don't do it again.",
+  declined: "The user already said no to this.",
+  failed:
+    "This was tried once and failed; it won't be retried. Offer to try again with a new card.",
+  approved: "This is already being done.",
+  expired: "This card has expired. Make a new one by calling the tool again if they still want it.",
+};
+
+/**
+ * Settles a card from the user's answer in this turn and, on yes, runs the action once. Every
+ * check is code: verified sender, explicit words, newest open card in this chat, a later turn
+ * than the card, unchanged action hash, and the policy again with a once-grant for this hash.
+ */
+export async function answerApproval(
+  ctx: ToolContext,
+  approvalId: string,
+  answer: "yes" | "no",
+): Promise<ToolResult> {
+  const { userId, conversationId, turnId } = ctx.claims;
+  if (ctx.claims.scope.kind !== "private" || ctx.claims.run.kind !== "interactive")
+    return fail("Approvals are only answered in the user's private chat with Rift.");
+  const card = await withUser(ctx.db, userId, (tx) => loadCard(tx, approvalId));
+  const preview = card?.preview as Preview | undefined;
+  if (!card || !preview || preview.conversationId !== conversationId)
+    return fail("No such approval in this chat.");
+  if (card.state !== "pending") return fail(SETTLED[card.state] ?? "This card is closed.");
+  if (card.expiresAt <= ctx.now) return fail(SETTLED["expired"] ?? "Expired.");
+  if (card.turnId === turnId)
+    return fail("The user hasn't answered yet. Wait for their reply in a new message.");
+  const said = ctx.triggers.filter(ownWords);
+  if (said.length === 0) return fail("Only the user's own reply can answer a card.");
+
+  if (answer === "no") {
+    await withUser(ctx.db, userId, (tx) =>
+      settleApproval(tx, { approvalId, actionHash: card.actionHash, approve: false, via: "chat" }),
+    );
+    return ok({ cancelled: true, tell_user: "Say briefly that you won't do it." });
+  }
+
+  if (!said.some((t) => isExplicitYes(t.text)))
+    return fail(
+      'That isn\'t a clear yes. Ask them to reply "yes" to go ahead (a 👍 or "ok" doesn\'t count for this).',
+    );
+  const newest = await withUser(ctx.db, userId, (tx) => newestOpen(tx, conversationId, ctx.now));
+  if (newest !== approvalId)
+    return fail(
+      "A newer card is waiting in this chat, so a bare yes answers that one. Ask which they meant.",
+    );
+
+  const tool = ctx.tools?.get(card.tool);
+  if (!tool) return fail("That action isn't available any more.");
+  // Prepare again: if anything the card showed has changed (say, the event's guests), the hash
+  // no longer matches and the user must see a new card.
+  const prepared = await prepareCall(tool, preview.input, ctx);
+  if (!prepared.ok) return fail(prepared.error);
+  const hash = actionHash(card.tool, prepared.args);
+  if (hash !== card.actionHash)
+    return fail(
+      `Something changed since the card was sent. Call ${card.tool} again to show them a fresh card.`,
+    );
+  const descriptor = descriptorFor(tool, prepared.args);
+  const once: Grant = {
+    id: approvalId,
+    capability: descriptor.capability,
+    kind: "once",
+    ...scopeAccount(descriptor, prepared.args),
+    target: {},
+    actionHash: hash,
+    createdAt: ctx.now.getTime(),
+    expiresAt: card.expiresAt.getTime(),
+    uses: 0,
+    createdVia: "chat",
+    revoked: false,
+  };
+  const decision = decide(descriptor, prepared.args, decisionContext(ctx, hash, [once]));
+  if (decision.outcome !== "auto" && decision.outcome !== "auto_notify")
+    return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+
+  const executionId = uuidv7();
+  const started = await withUser(ctx.db, userId, async (tx) => {
+    if (!(await settleApproval(tx, { approvalId, actionHash: hash, approve: true, via: "chat" })))
+      return false;
+    await tx.insert(schema.actionExecutions).values({
+      id: executionId,
+      userId,
+      idempotencyKey: `approval:${approvalId}`,
+      approvalId,
+      capability: descriptor.capability,
+      tool: card.tool,
+      actionHash: hash,
+    });
+    return true;
+  });
+  if (!started) return fail("This card was answered already. Don't do it again.");
+
+  let result: ToolResult;
+  try {
+    result = await tool.run(ctx, prepared.args);
+  } catch {
+    result = fail("The app didn't respond. Nothing more will be tried automatically.");
+  }
+  await withUser(ctx.db, userId, async (tx) => {
+    await tx
+      .update(schema.actionExecutions)
+      .set({ status: result.ok ? "succeeded" : "failed", evidence: evidenceOf(result) })
+      .where(eq(schema.actionExecutions.id, executionId));
+    await finishApproval(tx, approvalId, result.ok);
+  });
+  return result.ok ? ok({ approved: true, done: result.data }) : result;
+}
+
+function scopeAccount<P>(
+  descriptor: PolicyDescriptor<P>,
+  args: P,
+): { account: string } | undefined {
+  try {
+    const account = descriptor.scope(args).account;
+    return account ? { account } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Delivery evidence only: the provider's id for what was sent or created, never content. */
+function evidenceOf(result: ToolResult): { id: string } | null {
+  if (!result.ok) return null;
+  const id = (result.data as { id?: unknown } | null)?.id;
+  return typeof id === "string" ? { id: id.slice(0, 300) } : null;
+}
