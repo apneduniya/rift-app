@@ -2,6 +2,7 @@ import { uuidv7 } from "@rift/core";
 import { finishApproval, schema, settleApproval, type Tx, withUser } from "@rift/db";
 import { type Capability, decide, type Grant, type PolicyDescriptor } from "@rift/policy";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { describeAction, evidenceOf } from "./actions.js";
 import { fail, ok, type ToolContext, type ToolResult, type TriggerMessage } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
 import { descriptorFor, prepareCall } from "./registry.js";
@@ -58,6 +59,8 @@ interface Preview {
   card: string;
   input: unknown;
   conversationId: string;
+  /** The turn that made the card had untrusted content (cards from before 2026-10-18: unknown). */
+  tainted?: boolean;
 }
 
 const conversationOf = (conversationId: string) =>
@@ -91,7 +94,12 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
       return open.id;
     }
     const created = uuidv7();
-    const preview: Preview = { card: req.card, input: req.input, conversationId };
+    const preview: Preview = {
+      card: req.card,
+      input: req.input,
+      conversationId,
+      tainted: ctx.claims.tainted,
+    };
     await tx.insert(schema.approvalRequests).values({
       id: created,
       userId,
@@ -274,6 +282,23 @@ export async function answerApproval(
     );
   }
 
+  return executeApproval(ctx, card, "chat");
+}
+
+/**
+ * The one way an approved card runs, whichever channel the yes came from (chat or the portal's
+ * Approvals page): prepare again, check the hash is unchanged, ask the policy again with a
+ * once-grant for this hash, settle the card and claim the execution in one transaction (so only
+ * one channel can win), run once, record the outcome.
+ */
+export async function executeApproval(
+  ctx: ToolContext,
+  card: Row,
+  via: "chat" | "portal",
+): Promise<ToolResult> {
+  const { userId } = ctx.claims;
+  const approvalId = card.id;
+  const preview = card.preview as Preview;
   const tool = ctx.tools?.get(card.tool);
   if (!tool) return fail("That action isn't available any more.");
   // Prepare again: if anything the card showed has changed (say, the event's guests), the hash
@@ -296,7 +321,7 @@ export async function answerApproval(
     createdAt: ctx.now.getTime(),
     expiresAt: card.expiresAt.getTime(),
     uses: 0,
-    createdVia: "chat",
+    createdVia: via,
     revoked: false,
   };
   const decision = decide(descriptor, prepared.args, decisionContext(ctx, hash, [once]));
@@ -304,8 +329,10 @@ export async function answerApproval(
     return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
 
   const executionId = uuidv7();
+  const summary =
+    describeAction(tool, prepared.args, ok(null)).summary ?? preview.card.slice(0, 300);
   const started = await withUser(ctx.db, userId, async (tx) => {
-    if (!(await settleApproval(tx, { approvalId, actionHash: hash, approve: true, via: "chat" })))
+    if (!(await settleApproval(tx, { approvalId, actionHash: hash, approve: true, via })))
       return false;
     await tx.insert(schema.actionExecutions).values({
       id: executionId,
@@ -315,6 +342,8 @@ export async function answerApproval(
       capability: descriptor.capability,
       tool: card.tool,
       actionHash: hash,
+      // Approved actions reach other people (guests are told, mail is sent): no undo.
+      summary,
     });
     return true;
   });
@@ -348,9 +377,98 @@ function scopeAccount<P>(
   }
 }
 
-/** Delivery evidence only: the provider's id for what was sent or created, never content. */
-function evidenceOf(result: ToolResult): { id: string } | null {
-  if (!result.ok) return null;
-  const id = (result.data as { id?: unknown } | null)?.id;
-  return typeof id === "string" ? { id: id.slice(0, 300) } : null;
+/** What the portal shows after an answer, and what Otie says in the chat the card was sent to. */
+export interface PortalAnswer {
+  outcome: "done" | "declined" | "failed" | "closed";
+  message: string;
+}
+
+/**
+ * Yes or No on the portal's Approvals page (ADR-0010 §4: an authenticated portal session counts as
+ * the user). The portal only names the card and the answer; the card, its action and the policy
+ * are loaded and checked here, and the action runs through `executeApproval`, the same path as a
+ * yes in chat, so answering in both places can run it at most once. `contextFor` builds the
+ * context of the card's own private chat.
+ */
+export async function answerFromPortal(
+  db: ToolContext["db"],
+  userId: string,
+  approvalId: string,
+  answer: "yes" | "no",
+  now: Date,
+  contextFor: (conversationId: string, tainted: boolean) => Promise<ToolContext>,
+): Promise<PortalAnswer> {
+  const card = await withUser(db, userId, (tx) => loadCard(tx, approvalId));
+  const preview = card?.preview as Preview | undefined;
+  if (!card || !preview) return { outcome: "closed", message: "That request isn't here any more." };
+  if (card.state !== "pending")
+    return { outcome: "closed", message: CLOSED[card.state] ?? "That request is closed." };
+  if (card.expiresAt <= now)
+    return { outcome: "closed", message: "That request expired. Ask Otie again in your chat." };
+  // Cards from before the taint was stored count as tainted (the stricter choice).
+  const ctx = await contextFor(preview.conversationId, preview.tainted ?? true);
+  const short = firstLine(preview.card);
+  // Not `approval:<id>:…`: those keys are the card's own showings (see `cardIsLatest`).
+  const noteKey = `portal-answer:${approvalId}`;
+
+  if (answer === "no") {
+    const declined = await withUser(db, userId, (tx) =>
+      settleApproval(tx, {
+        approvalId,
+        actionHash: card.actionHash,
+        approve: false,
+        via: "portal",
+      }),
+    );
+    if (!declined) return { outcome: "closed", message: "That request was already answered." };
+    await withUser(db, userId, (tx) =>
+      queueNote(tx, ctx, noteKey, `Cancelled from your Approvals page: ${short}`),
+    );
+    return { outcome: "declined", message: "Cancelled. Otie won't do it." };
+  }
+
+  const result = await executeApproval(ctx, card, "portal");
+  if (result.ok) {
+    await withUser(db, userId, (tx) =>
+      queueNote(tx, ctx, noteKey, `Done, from your Approvals page: ${short}`),
+    );
+    return { outcome: "done", message: "Done." };
+  }
+  const after = await withUser(db, userId, (tx) => loadCard(tx, approvalId));
+  if (after?.state === "failed") {
+    await withUser(db, userId, (tx) =>
+      queueNote(tx, ctx, noteKey, `That didn't work: ${short}\nAsk me again if you still want it.`),
+    );
+    return { outcome: "failed", message: "That didn't work. Ask Otie again in your chat." };
+  }
+  if (after && after.state !== "pending")
+    return { outcome: "closed", message: CLOSED[after.state] ?? "That request is closed." };
+  return {
+    outcome: "closed",
+    message: "Something changed since Otie asked. Ask Otie again in your chat for a fresh request.",
+  };
+}
+
+const CLOSED: Record<string, string> = {
+  executed: "Already done.",
+  approved: "Already being done.",
+  declined: "You already said no.",
+  failed: "This was tried once and didn't work.",
+  expired: "That request expired. Ask Otie again in your chat.",
+};
+
+const firstLine = (card: string) => (card.split("\n")[0] ?? "").replace(/\?$/, "").slice(0, 200);
+
+/** A short note in the card's chat after a portal answer, once per card. */
+async function queueNote(tx: Tx, ctx: ToolContext, key: string, text: string): Promise<void> {
+  await tx
+    .insert(schema.outboxMessages)
+    .values({
+      id: uuidv7(),
+      userId: ctx.claims.userId,
+      conversationId: ctx.claims.conversationId,
+      idempotencyKey: key,
+      payload: { text },
+    })
+    .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
 }

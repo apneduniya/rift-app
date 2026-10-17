@@ -7,6 +7,7 @@ import {
   type ToolDefinition,
 } from "@rift/policy";
 import type { z } from "zod";
+import { recordAuto } from "./actions.js";
 import { requestApproval } from "./approvals.js";
 import { fail, type ToolContext, type ToolResult } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
@@ -38,7 +39,32 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
    * (ADR-0010 §4). Required for tools that can reach other people.
    */
   card?(args: P): string;
+  /**
+   * Writes worth listing on the person's Home ("what Otie did"): one line rendered by code, and
+   * the inverse call that undoes it, if there is one (ADR-0010 §0 `undo: compensate`). Without
+   * this, an automatic write is not recorded.
+   */
+  record?: {
+    summary(args: P): string;
+    undo?(args: P, data: unknown): UndoCall | null;
+  };
   run(ctx: ToolContext, args: P): Promise<ToolResult>;
+}
+
+/** A tool call that reverses a recorded action; run later through the policy like any call. */
+export interface UndoCall {
+  tool: string;
+  input: Record<string, unknown>;
+}
+
+export interface CallOptions {
+  /** Record an automatic write on Home (default true; false for an undo itself). */
+  record?: boolean;
+  /**
+   * What to do when the action needs the user's OK: send a card in their chat (default), or
+   * refuse (the portal, which can't show one).
+   */
+  onAsk?: "card" | "refuse";
 }
 
 /**
@@ -96,6 +122,7 @@ export async function callTool(
   name: string,
   rawArgs: unknown,
   context: ToolContext,
+  opts: CallOptions = {},
 ): Promise<ToolResult> {
   const tool = tools.get(name);
   if (!tool) return fail(`Unknown tool "${name}".`);
@@ -114,6 +141,8 @@ export async function callTool(
   const decision = decide(descriptor, args, decisionContext(ctx, hash));
   if (decision.outcome === "deny")
     return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+  if (decision.outcome === "ask" && opts.onAsk === "refuse")
+    return fail("This needs the user's OK in their chat with Otie.");
   if (decision.outcome === "ask" && tool.card)
     return requestApproval(ctx, {
       tool: name,
@@ -127,7 +156,10 @@ export async function callTool(
       `This needs the user's OK first (${decision.reason}). Ask them in plain words before trying again.`,
     );
   }
-  return tool.run(ctx, args);
+  const result = await tool.run(ctx, args);
+  if (result.ok && tool.record && opts.record !== false)
+    await recordAuto(ctx, { tool, name, args, hash, capability: descriptor.capability, result });
+  return result;
 }
 
 export function toolMap(tools: readonly RiftTool[]): ReadonlyMap<string, RiftTool> {

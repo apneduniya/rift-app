@@ -134,6 +134,17 @@ export const calendarAddEvent = riftTool({
   stricter: { when: withGuests, policy: outward<AddArgs>("calendar.invite", guestScope) },
   card: (a) =>
     `📅 Add “${a.title}” on ${describeTime(a)} to ${a.account}'s calendar and invite ${a.others.join(", ")}?`,
+  record: {
+    summary: (a) =>
+      `Added “${a.title}” on ${describeTime(a)} to ${a.account}${a.others.length > 0 ? `, invited ${a.others.join(", ")}` : ""}`,
+    // Undo removes it again, only for an event on the person's own calendar with nobody else on it.
+    undo: (a, data) => {
+      const id = (data as { id?: unknown } | null)?.id;
+      return a.others.length === 0 && typeof id === "string"
+        ? { tool: "calendar_delete_event", input: { event_id: id, account: a.account } }
+        : null;
+    },
+  },
   async run(ctx, a) {
     const apps = ctx.apps;
     if (!apps) return fail("Calendar isn't connected.");
@@ -264,6 +275,9 @@ async function findEvent(
 
 interface MoveArgs extends Omit<Found, "start" | "end"> {
   from: string;
+  /** Where it was, local "YYYY-MM-DDTHH:mm" (for undo); absent if the calendar didn't say. */
+  wasStart?: string;
+  wasEnd?: string;
   start: string;
   end: string;
   timeZone: string;
@@ -287,6 +301,12 @@ export const calendarMoveEvent = riftTool({
       args: {
         ...event,
         from: was ? formatLocal(was, ctx.timeZone) : "its current time",
+        ...(was && wasEnd
+          ? {
+              wasStart: toLocalIso(was, ctx.timeZone).slice(0, 16),
+              wasEnd: toLocalIso(wasEnd, ctx.timeZone).slice(0, 16),
+            }
+          : {}),
         start: args.start,
         end: toLocalIso(e, ctx.timeZone).slice(0, 16),
         timeZone: ctx.timeZone,
@@ -297,6 +317,17 @@ export const calendarMoveEvent = riftTool({
   stricter: { when: withGuests, policy: outward<MoveArgs>("calendar.invite", guestScope) },
   card: (a) =>
     `📅 Move “${a.title}” (${a.account}) from ${a.from} to ${describeTime(a)}?${guestLine(a)}`,
+  record: {
+    summary: (a) => `Moved “${a.title}” (${a.account}) from ${a.from} to ${describeTime(a)}`,
+    // Undo moves it back, only with nobody else on the event and the old time known.
+    undo: (a) =>
+      a.others.length === 0 && a.wasStart && a.wasEnd
+        ? {
+            tool: "calendar_move_event",
+            input: { event_id: a.event_id, account: a.account, start: a.wasStart, end: a.wasEnd },
+          }
+        : null,
+  },
   async run(ctx, a) {
     const apps = ctx.apps;
     if (!apps) return fail("Calendar isn't connected.");
@@ -352,6 +383,10 @@ export const calendarDeleteEvent = riftTool({
     policy: outward<Found & { when: string }>("calendar.invite", guestScope),
   },
   card: (a) => `🗑️ Remove “${a.title}” on ${a.when} from ${a.account}'s calendar?${guestLine(a)}`,
+  // Listed on Home without Undo: putting it back would be a new event, not the same one.
+  record: {
+    summary: (a) => `Removed “${a.title}”${a.when ? ` on ${a.when}` : ""} from ${a.account}`,
+  },
   async run(ctx, a) {
     const apps = ctx.apps;
     if (!apps) return fail("Calendar isn't connected.");

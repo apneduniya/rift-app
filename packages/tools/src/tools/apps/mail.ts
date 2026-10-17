@@ -288,6 +288,10 @@ export const mailSend = riftTool({
       "",
       m.body.length > 1500 ? `${m.body.slice(0, 1500)}…` : m.body,
     ].join("\n"),
+  // Sent mail can't be taken back: listed on Home as sent, without Undo.
+  record: {
+    summary: (m) => `Email to ${m.to.join(", ")} from ${m.account}: ${m.subject || "(no subject)"}`,
+  },
   async run(ctx, m) {
     if (!ctx.apps) return fail("Email isn't connected.");
     const outlook = m.toolkit === "outlook";

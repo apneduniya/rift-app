@@ -91,6 +91,42 @@ Sections: "done" (things finished or ticked off), "open" (reminders and list ite
 ${REPORT}`,
 };
 
+/**
+ * The daily summary (MVP scope Part 1 "Sends one summary at 6pm", Flow A step 9): one per person
+ * with their own chat, on by default, at their chosen time (6pm), kept in step with their
+ * settings by the worker. Silent when there is nothing worth saying.
+ */
+const dailySummary: Template = {
+  slug: "daily-summary",
+  version: 1,
+  name: "Daily summary",
+  summary: "One message in the evening: what's tomorrow, what needs you, what Otie did today.",
+  trigger: { rrule: "FREQ=DAILY", at: "18:00" },
+  quietIfEmpty: true,
+  defaultMode: "just_tell_me",
+  manifest: {
+    capabilities: ["calendar.read", "mail.read", "memory.read", "message.self"],
+    recipients: [],
+  },
+  needs: [],
+  managed: true,
+  output: {
+    sections: [
+      { key: "needs_you", title: "Needs you", maxItems: 5 },
+      { key: "tomorrow", title: "Tomorrow", maxItems: 6 },
+      { key: "today", title: "Today", maxItems: 4 },
+    ],
+    whatsappMaxLines: 12,
+  },
+  instructions: `Write this person's evening summary: one short message about their own day and tomorrow.
+1. If calendar is connected, use calendar_events for the rest of today and all of tomorrow.
+2. If mail is connected, use mail_recent for today and pick only what needs this person: replies they owe, forms, payments, deadlines in the next few days. Skip newsletters and promotions.
+3. Use reminder_list and memory_search for what's due tomorrow and who usually handles it.
+Sections: "needs_you" (things to do or answer, with the deadline), "tomorrow" (events in time order, with who it's for), "today" (only things that changed today or that Otie did for them). Leave out anything that doesn't concern this person.
+If nothing needs them and tomorrow has nothing worth a heads-up, report "nothing_to_report": no message is better than an empty one.
+${REPORT}`,
+};
+
 const custom: Template = {
   slug: "custom",
   version: 1,
@@ -116,8 +152,18 @@ export const TEMPLATES: readonly Template[] = [
   morningBrief,
   familyWeekAhead,
   weeklyReview,
+  dailySummary,
   custom,
 ].map((t) => TemplateSchema.parse(t));
+
+/** Templates the agent and the Automations page may offer (not the managed daily summary). */
+export const SUGGESTED: readonly Template[] = TEMPLATES.filter((t) => !t.managed);
+
+/**
+ * Added to the daily summary's instructions after the person replied "less" (Flow A step 9):
+ * fewer lines, only what needs them, and nothing at all on a quiet day.
+ */
+export const LESS_SUMMARY = `The person asked for less. Use only "needs_you" and at most 2 items of "tomorrow" that need preparing. If nothing needs them, report "nothing_to_report".`;
 
 export function template(slug: string): Template | undefined {
   return TEMPLATES.find((t) => t.slug === slug);

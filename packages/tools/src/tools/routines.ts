@@ -1,6 +1,6 @@
 import { firstOccurrence, uuidv7 } from "@rift/core";
 import { schema, withUser } from "@rift/db";
-import { template, TEMPLATES } from "@rift/templates";
+import { SUGGESTED, template } from "@rift/templates";
 import { and, asc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { fail, ok } from "../context.js";
@@ -9,7 +9,12 @@ import { formatLocal } from "../time.js";
 import { isGroupTurn, ownDescriptor, PRIVATE_ONLY } from "./common.js";
 
 const R = schema.routines;
-const SLUGS = TEMPLATES.map((t) => t.slug) as [string, ...string[]];
+const SLUGS = SUGGESTED.map((t) => t.slug) as [string, ...string[]];
+
+/** The daily summary follows the person's settings, so the agent never changes its routine. */
+const MANAGED =
+  'That is the daily summary. It follows their settings: they can reply "less" or "stop summaries", or change the time in Settings on the Otie website.';
+const managed = (slug: string) => template(slug)?.managed === true;
 
 const Schedule = z.strictObject({
   rrule: z
@@ -24,7 +29,7 @@ const Schedule = z.strictObject({
 
 export const routineUpsert = riftTool({
   name: "routine_upsert",
-  description: `Create or change a routine (something Otie does on a schedule and tells the user about). Templates: ${TEMPLATES.map((t) => `${t.slug} (${t.summary})`).join("; ")}. For anything else use "custom" with instructions. Confirm the name, time and what it does back to the user.`,
+  description: `Create or change a routine (something Otie does on a schedule and tells the user about). Templates: ${SUGGESTED.map((t) => `${t.slug} (${t.summary})`).join("; ")}. For anything else use "custom" with instructions. Confirm the name, time and what it does back to the user.`,
   input: z.strictObject({
     routine_id: z.string().uuid().optional(),
     template: z.enum(SLUGS).optional(),
@@ -52,6 +57,7 @@ export const routineUpsert = riftTool({
           )[0]
         : undefined;
       if (args.routine_id && !existing) return fail("No routine with that id. Use routine_list.");
+      if (existing && managed(existing.templateSlug)) return fail(MANAGED);
       const t = template(args.template ?? existing?.templateSlug ?? "custom");
       if (!t) return fail("Unknown template.");
       const instructions = args.instructions ?? existing?.instructions ?? null;
@@ -140,6 +146,7 @@ export const routineControl = riftTool({
         .from(R)
         .where(and(eq(R.id, args.routine_id), ne(R.status, "deleted")));
       if (!r) return fail("No routine with that id. Use routine_list.");
+      if (managed(r.templateSlug)) return fail(MANAGED);
       if (args.action === "pause")
         await tx.update(R).set({ status: "paused" }).where(eq(R.id, r.id));
       else if (args.action === "delete")

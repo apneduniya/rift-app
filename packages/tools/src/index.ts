@@ -40,7 +40,14 @@ export {
   riftTool,
   toolMap,
 } from "./registry.js";
-export { APPROVAL_TTL_MS, isExplicitYes } from "./approvals.js";
+export {
+  answerFromPortal,
+  APPROVAL_TTL_MS,
+  isExplicitYes,
+  type PortalAnswer,
+} from "./approvals.js";
+export { UNDO_WINDOW_MS, undoAction } from "./actions.js";
+export type { CallOptions, UndoCall } from "./registry.js";
 export { formatLocal, toUtc } from "./time.js";
 export {
   signTurnToken,

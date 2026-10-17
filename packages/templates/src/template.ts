@@ -45,6 +45,11 @@ export const TemplateSchema = z.strictObject({
       .min(1),
     whatsappMaxLines: z.number().int().min(4).max(30),
   }),
+  /**
+   * Created and scheduled from the person's settings (the daily summary), never by the agent or
+   * from the Automations page's suggestions.
+   */
+  managed: z.boolean().optional(),
   /** The playbook the agent follows on each run. */
   instructions: z.string().min(50).max(4000),
 });
