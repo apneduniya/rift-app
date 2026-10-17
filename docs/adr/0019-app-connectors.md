@@ -147,8 +147,15 @@ Locked on 16 Oct (MVP scope, Part 5 decision 4): Google and Microsoft from day o
   - set sharing;
   - remove: deletes each connection at Composio, then our rows; a connection Composio couldn't delete stays listed;
   - reconnect: `/api/apps/connect?app=…&another=1`.
-  - **Follow-up:** deleting what Rift already read from a removed account (flow E7 "deletes what it read").
+  - Deleting what Rift already read from a removed account (flow E7): see "Connections and Approvals pages" below.
 - **Teams** can be connected from chat (`app_connect_link` `teams`). It stays hidden in the portal catalog until the accounts step lists it.
+
+## As built: Connections and Approvals pages (feat/approvals-summary, 2026-10-18)
+
+- **`/connections`** (flow E7, MVP scope Part 6 C): each address with its apps, status, what the family sees, Reconnect, and Remove → a confirm screen (`/connections/remove`) that says what happens. Removing deletes the connections at Composio and our rows, calls `forgetAccountData`, and queues "Removed …. I stopped reading it and deleted what I read from it." in the person's chat. Connecting or reconnecting from the page returns there (the accounts step while signing up).
+- **Removing an account, stored data:** Otie stores nothing per account today (mail and calendars are read live; memory facts keep their source message, not the account), so `forgetAccountData` is an empty hook. When the calendar items cache for live pages lands (feat/family-week), it must delete that account's items in the same transaction, or queue a job that finishes within 24 hours; the confirm screen then says how many.
+- **AI plan:** the plans a person's turns can use (own, or shared by a parent), with "share with my family" on their own plan for the admin and co-admin (ADR-0005, ADR-0021; the `ai_plans_sharing` trigger enforces it too). How much of the plan is left (flow E4) is not shown: the CLIs report rate-limit windows to the agent driver (`RateLimits`), but nothing stores them yet. *Follow-up:* persist the last `rate_limits` event per plan from the box, then show it here and send the 85% / limit-reached messages.
+- **`/approvals` answers and Home's Undo run in the toolhost** (`POST /portal`, ADR-0010 as built 2026-10-18): the portal still never runs app actions. For local development, `TOOLHOST_DEV_FAKE_APPS=1` (never in production) lets actions on the portal's fake-connected accounts succeed without sending.
 
 ## References
 
