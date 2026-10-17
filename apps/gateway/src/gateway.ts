@@ -23,6 +23,7 @@ import {
   claimOutbox,
   confirmGroup,
   type Database,
+  failStaleMedia,
   finishOutbox,
   groupLeft,
   guessTimeZone,
@@ -43,7 +44,14 @@ import {
 } from "@rift/db";
 import { eq } from "drizzle-orm";
 import type { GatewayStats } from "./health.js";
-import { handOff, type MediaOutcome, needsHandoff, planMedia, withoutPending } from "./media.js";
+import {
+  handOff,
+  MEDIA_STALE_MS,
+  type MediaOutcome,
+  needsHandoff,
+  planMedia,
+  withoutPending,
+} from "./media.js";
 import { pageForLatestUpdate } from "./page-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
@@ -160,6 +168,7 @@ const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
  */
 export class Gateway {
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private mediaSweep: ReturnType<typeof setInterval> | undefined;
   private stopped = false;
   /** Script replies per number per day, in memory only (nothing is stored about strangers). */
   private readonly scriptCount = new Map<string, { day: string; n: number }>();
@@ -178,6 +187,15 @@ export class Gateway {
   }
 
   async start(): Promise<void> {
+    if (this.opts.media) {
+      const sweep = () =>
+        void this.sweepStaleMedia().catch((e: unknown) =>
+          this.opts.log?.(`media sweep: ${String(e)}`),
+        );
+      sweep();
+      this.mediaSweep = setInterval(sweep, 60_000);
+      this.mediaSweep.unref();
+    }
     this.stopped = false;
     await this.opts.adapter.start((event) => this.onInbound(event));
     this.schedulePoll(0);
@@ -186,6 +204,7 @@ export class Gateway {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
+    if (this.mediaSweep) clearInterval(this.mediaSweep);
     this.presence.stop();
     await this.opts.adapter.stop();
   }
@@ -293,6 +312,24 @@ export class Gateway {
     },
     deps: GatewayMedia,
   ): Promise<void> {
+    try {
+      await this.handleMedia(job, deps);
+    } catch (error: unknown) {
+      // Never silent: try a turn now; anything still pending is failed by the stale sweep.
+      this.opts.log?.(`media: ${String(error)}`);
+      const { conversationId, userId, messageId } = job.recorded;
+      await this.opts.enqueueTurn(conversationId, userId, `media:${messageId}`).catch(() => {});
+    }
+  }
+
+  private async handleMedia(
+    job: {
+      event: InboundEvent;
+      recorded: { messageId: string; conversationId: string; userId: string };
+      planned: StoredMedia[];
+    },
+    deps: GatewayMedia,
+  ): Promise<void> {
     const { event, recorded, planned } = job;
     const { db } = this.opts;
     let used: BoxEndpoint | null = null;
@@ -364,6 +401,19 @@ export class Gateway {
       recorded.userId,
       `media:${recorded.messageId}`,
     );
+  }
+
+  /**
+   * Attachments a lost hand-off left `pending` (a restart mid-transcription) would hold up every
+   * later message in that chat: fail them and give each its own turn (ADR-0014 as built).
+   */
+  async sweepStaleMedia(now = Date.now()): Promise<number> {
+    const stale = await withSystem(this.opts.db, (tx) =>
+      failStaleMedia(tx, this.opts.shard, new Date(now - MEDIA_STALE_MS)),
+    );
+    for (const s of stale)
+      if (s.userId) await this.opts.enqueueTurn(s.conversationId, s.userId, `media:${s.messageId}`);
+    return stale.length;
   }
 
   /** The conversation's group (Rift's id), or null for a private chat. */

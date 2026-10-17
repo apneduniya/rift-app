@@ -57,8 +57,21 @@ export interface MediaDeps {
   /** Local development: say how to set up transcription instead of "couldn't make it out". */
   devHints?: boolean;
   downloadTimeoutMs?: number;
+  /** The whole hand-off, box start and queue wait included (default `MEDIA_HANDOFF_MS`). */
+  deadlineMs?: number;
   fetch?: typeof fetch;
+  now?: () => number;
 }
+
+/**
+ * Every hand-off ends within this, then the note counts as not made out. Kept below the worker's
+ * `MEDIA_PENDING_MS` (20 minutes), after which turns stop waiting and the gateway's stale sweep
+ * fails what is left, so a slow note is never answered twice.
+ */
+export const MEDIA_HANDOFF_MS = 15 * 60_000;
+
+/** The gateway's stale sweep fails attachments still `pending` after this (a lost hand-off). */
+export const MEDIA_STALE_MS = MEDIA_HANDOFF_MS + 60_000;
 
 export interface MediaOutcome {
   media: StoredMedia[];
@@ -71,6 +84,9 @@ export interface MediaOutcome {
 }
 
 export async function handOff(job: MediaJob, deps: MediaDeps): Promise<MediaOutcome> {
+  const now = deps.now ?? Date.now;
+  const deadline = now() + (deps.deadlineMs ?? MEDIA_HANDOFF_MS);
+  const left = () => Math.max(1, deadline - now());
   const media = job.media.map((m) => ({ ...m }));
   let endpoint: BoxEndpoint | null | undefined;
   let transcript: string | undefined;
@@ -84,7 +100,10 @@ export async function handOff(job: MediaJob, deps: MediaDeps): Promise<MediaOutc
     }
     let data: Buffer;
     try {
-      data = await withTimeout(deps.download(handle), deps.downloadTimeoutMs ?? 60_000);
+      data = await withTimeout(
+        deps.download(handle),
+        Math.min(deps.downloadTimeoutMs ?? 60_000, left()),
+      );
     } catch {
       Object.assign(item, { state: "failed", reason: "download" });
       continue;
@@ -95,18 +114,23 @@ export async function handOff(job: MediaJob, deps: MediaDeps): Promise<MediaOutc
       continue;
     }
     try {
-      endpoint ??= await deps.box();
+      endpoint ??= await withTimeout(deps.box(), left());
       if (!endpoint) throw new Error("no box");
       const name = inboxName(job.messageId, verdict.ext, i);
       const fetchOpt = deps.fetch ? { fetch: deps.fetch } : {};
       const saved = await uploadToBox(
         endpoint,
         { folder: job.folder, name, mimeType: item.mimeType, data },
-        fetchOpt,
+        { ...fetchOpt, timeoutMs: Math.min(60_000, left()) },
       );
       Object.assign(item, { state: "saved", path: saved.path });
       if (verdict.class !== "audio") continue;
-      const t = await transcribeInBox(endpoint, { folder: job.folder, name }, fetchOpt);
+      // Closing the request at the deadline also drops the note from the box's queue.
+      const t = await transcribeInBox(
+        endpoint,
+        { folder: job.folder, name },
+        { ...fetchOpt, timeoutMs: left() },
+      );
       if ("seconds" in t && t.seconds !== undefined) item.seconds = Math.round(t.seconds);
       if (t.status === "ok") {
         transcript = t.text;

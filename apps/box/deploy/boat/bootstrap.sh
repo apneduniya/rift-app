@@ -46,6 +46,8 @@ sudo /opt/rift/node/bin/npm install --global --prefix /opt/rift/cli \
 
 # 2a. Voice notes: ffmpeg, pdftoppm, and whisper.cpp built for any x86-64 host with AVX2 (Boat may
 #     resume the template on another host, so no -march=native). Build tools are removed after.
+build_only=""
+for p in build-essential cmake git; do dpkg -s "$p" >/dev/null 2>&1 || build_only="$build_only $p"; done
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 build-essential cmake git
 tmp=$(mktemp -d)
@@ -63,7 +65,8 @@ echo "$WHISPER_SMALL_SHA256  $tmp/ggml-small.bin" | sha256sum -c -
 echo "$WHISPER_BASE_SHA256  $tmp/ggml-base.bin" | sha256sum -c -
 sudo install -m 644 "$tmp/ggml-small.bin" "$tmp/ggml-base.bin" /opt/rift/whisper/
 rm -rf "$tmp"
-sudo apt-get purge -y build-essential cmake git && sudo apt-get autoremove -y
+# Remove only the build tools this script added (Boat's base image may ship some of them).
+if [ -n "$build_only" ]; then sudo apt-get purge -y $build_only; fi
 
 # 3. The box agent bundle (pnpm deploy output), owned by root.
 sudo rm -rf /opt/rift/box && sudo mkdir -p /opt/rift/box

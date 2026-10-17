@@ -1,6 +1,6 @@
 # ADR-0014: Process voice notes, photos and PDFs in a media sub-workflow behind provider interfaces
 
-- **Status:** Accepted for voice notes, photos and PDFs as built (2026-10-17): whisper.cpp in the household box (decision record below). §1, §2, §3 and §5 of the original decision are superseded by "As built"; §4 and §4a still apply
+- **Status:** Speech-to-text engine Accepted (Adarsh, 2026-10-17: whisper.cpp in the household box, decision record below). The "As built" design, in particular the gateway holding box access and the box secret key, is **Proposed: needs Harshith's review** (security and runtime boundary, conventions §1). Once accepted, it supersedes §1, §2, §3 and §5 of the original decision; §4 and §4a still apply
 - **Date:** 2026-10-11 (as built 2026-10-17)
 - **Deciders:** Adarsh
 - **Related:** RIFT-4 (no spoofed transcription headers), RIFT-36 (forwarded documents), RIFT-41 (voice notes in), PRD IN-1, FT-1
@@ -22,7 +22,7 @@ Adarsh confirmed speech-to-text for voice notes:
 **Flow.**
 1. **Known users' messages to Otie only.** That means private messages from a linked user, and group messages that @-mention Otie from a member who is a user. Group chatter is never downloaded. View-once media is never opened (the channel adapter already drops it).
 2. **Recording.** The gateway records each attachment in `messages.media` as `pending`, or as `rejected` when the sender's metadata already breaks a limit. Turns stop before a `pending` message, so a text sent right after a voice note waits for it.
-3. **Hand-off.** A detached step does the rest, because a cold box start or a long note must never hold up the shard's inbound queue. "typing…" shows meanwhile. The step:
+3. **Hand-off.** A detached step does the rest, because a cold box start or a long note must never hold up the shard's inbound queue. "typing…" shows meanwhile. The whole step has a 15-minute deadline (box start and queue wait included; hanging up also drops the note from the box's queue or stops it). The step:
    - downloads the file and checks its real size;
    - uploads it to `POST /media/upload` into the turn folder's inbox: `members/<user id>/inbox/<message id>.<ext>`, or `groups/<group id>/inbox/…` for a group;
    - for audio, calls `POST /media/transcribe`.
@@ -76,7 +76,7 @@ Adarsh confirmed speech-to-text for voice notes:
 - §4a's per-user daily voice cap: there is only a per-box queue cap.
 - PDF page count is checked on the sender's metadata only.
 - A group member in another household mentioning Otie runs in their own box, where the uploader's file isn't.
-- After a gateway restart mid-hand-off, the note stays `pending` until turns treat it as not opened (20 minutes).
+- **A gateway restart mid-hand-off:** the note stays `pending`, and later messages in that chat wait behind it. Each minute the gateway's stale sweep (`gw_fail_stale_media`, migration 0045) marks attachments still pending after 16 minutes as failed and starts a turn for each, which sees "couldn't open it". Turns themselves stop waiting after 20 minutes. So the worst case is about 16 minutes of silence in that one chat after a crash.
 - "typing…" stops after 2 minutes even if a long note is still being transcribed.
 
 ## Context

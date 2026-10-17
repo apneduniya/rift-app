@@ -31,7 +31,7 @@ export interface BoxAgentOptions {
    */
   signInRoot?: string;
   /** Voice notes to text (ADR-0014). Absent: every transcription answers `unavailable`. */
-  transcriber?: Pick<Transcriber, "transcribe" | "pending">;
+  transcriber?: { transcribe: Transcriber["transcribe"]; readonly pending: number };
   /** How often a long transcription stream sends a keep-alive line (default 15 s). */
   keepAliveMs?: number;
 }
@@ -178,6 +178,11 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       // NDJSON like /turn: a queue line, keep-alives while waiting, then exactly one result.
       res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
       const t = opts.transcriber;
+      // The gateway gave up (its deadline) or went away: drop or stop this note.
+      const gone = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) gone.abort();
+      });
       res.write(`${JSON.stringify({ type: "queued", ahead: t?.pending ?? 0 })}\n`);
       const keepAlive = setInterval(
         () => res.write(`${JSON.stringify({ type: "working" })}\n`),
@@ -185,7 +190,7 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       );
       try {
         const result: TranscribeResult = t
-          ? await t.transcribe(file.absolute)
+          ? await t.transcribe(file.absolute, gone.signal)
           : { status: "unavailable" };
         res.write(`${JSON.stringify({ type: "result", ...result })}\n`);
       } finally {

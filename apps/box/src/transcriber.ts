@@ -75,11 +75,16 @@ export class Transcriber {
     return this.waiting;
   }
 
-  /** Transcribes `file` after every note queued before it; never two at once. */
-  transcribe(file: string): Promise<TranscribeResult> {
+  /**
+   * Transcribes `file` after every note queued before it; never two at once. `signal` (the caller
+   * hung up) drops a note still waiting and kills one running.
+   */
+  transcribe(file: string, signal?: AbortSignal): Promise<TranscribeResult> {
     if (this.waiting >= this.opts.maxQueue) return Promise.resolve({ status: "busy" });
     this.waiting++;
-    const job = this.chain.then(() => this.run(file));
+    const job = this.chain.then((): Promise<TranscribeResult> =>
+      signal?.aborted ? Promise.resolve({ status: "failed" }) : this.run(file, signal),
+    );
     this.chain = job.catch(() => undefined);
     return job
       .catch((): TranscribeResult => ({ status: "failed" }))
@@ -96,7 +101,7 @@ export class Transcriber {
     return (await exists(pick)) ? pick : null;
   }
 
-  private async run(file: string): Promise<TranscribeResult> {
+  private async run(file: string, signal?: AbortSignal): Promise<TranscribeResult> {
     const model = await this.model();
     if (!model) return { status: "unavailable" };
     const dir = await mkdtemp(join(tmpdir(), "otie-voice-"));
@@ -119,6 +124,7 @@ export class Transcriber {
           wav,
         ]),
         60_000,
+        signal,
       );
       if (conv.code === "missing") return { status: "unavailable" };
       if (conv.code !== 0) return { status: "failed" };
@@ -132,6 +138,7 @@ export class Transcriber {
         this.opts.whisperBin,
         [...args, "-np", "-nt", "-oj", "-of", out],
         timeout,
+        signal,
       );
       if (w.code === "missing") return { status: "unavailable" };
       if (w.code === "timeout") return { status: "timeout", seconds };
@@ -170,9 +177,17 @@ async function exists(path: string): Promise<boolean> {
 type RunCode = number | "missing" | "timeout";
 
 /** Runs a binary with no shell, a time limit (SIGKILL) and bounded stderr, which is never logged. */
-function run(bin: string, args: string[], timeoutMs: number): Promise<{ code: RunCode }> {
+function run(
+  bin: string,
+  args: string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ code: RunCode }> {
   return new Promise((resolve) => {
-    const child = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(bin, args, {
+      stdio: ["ignore", "ignore", "pipe"],
+      ...(signal ? { signal, killSignal: "SIGKILL" as const } : {}),
+    });
     let stderr = 0;
     let done = false;
     const finish = (code: RunCode) => {
@@ -191,7 +206,7 @@ function run(bin: string, args: string[], timeoutMs: number): Promise<{ code: Ru
     });
     child.on("error", (error: NodeJS.ErrnoException) =>
       finish(error.code === "ENOENT" || error.code === "EACCES" ? "missing" : 1),
-    );
+    ); // an abort arrives here as AbortError: a plain failure
     child.on("close", (code) => finish(code ?? 1));
   });
 }

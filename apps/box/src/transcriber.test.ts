@@ -118,6 +118,21 @@ describe("Transcriber (ADR-0014: whisper.cpp in the box)", () => {
     expect(r.status === "ok" && r.text).toBe("heard x on ggml-base.bin");
   });
 
+  it("drops a waiting note and stops a running one when the caller hangs up", async () => {
+    const t = make({ timeoutMs: () => 30_000 });
+    const running = new AbortController();
+    const waiting = new AbortController();
+    const first = t.transcribe(note("5 hang"), running.signal);
+    const second = t.transcribe(note("5 b"), waiting.signal);
+    waiting.abort();
+    await new Promise((r) => setTimeout(r, 300));
+    running.abort();
+    expect(await first).toMatchObject({ status: "failed" });
+    expect(await second).toEqual({ status: "failed" });
+    rmSync(join(dir, "running"), { force: true });
+    expect(t.pending).toBe(0);
+  });
+
   it("caps the queue", async () => {
     const t = make({ maxQueue: 1 });
     const first = t.transcribe(note("2 a"));

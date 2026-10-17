@@ -65,6 +65,7 @@ export {
   recordEdit,
   recordInbound,
   redactInbound,
+  failStaleMedia,
   type MessageMedia,
   setMessageMedia,
 } from "./gateway.js";

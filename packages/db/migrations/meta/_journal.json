@@ -316,6 +316,13 @@
       "when": 1792251507991,
       "tag": "0044_message_media",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1792253152426,
+      "tag": "0045_stale_media",
+      "breakpoints": true
     }
   ]
 }

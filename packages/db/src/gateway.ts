@@ -205,6 +205,25 @@ export async function setMessageMedia(tx: Tx, m: MessageMedia): Promise<boolean>
   return r.rows[0]?.["ok"] === true;
 }
 
+/**
+ * Attachments on this shard still `pending` since before `before` (the gateway lost them): marked
+ * failed and returned, so each message can get a turn (ADR-0014 as built).
+ */
+export async function failStaleMedia(
+  tx: Tx,
+  shard: number,
+  before: Date,
+): Promise<Array<{ messageId: string; conversationId: string; userId: string | null }>> {
+  const r = await tx.execute(
+    sql`select * from app_private.gw_fail_stale_media(${shard}, ${before.toISOString()}::timestamptz)`,
+  );
+  return r.rows.map((row) => ({
+    messageId: row["message_id"] as string,
+    conversationId: row["conversation_id"] as string,
+    userId: (row["user_id"] as string | null) ?? null,
+  }));
+}
+
 /** Due reminders across users (ids only); each is then handled in its user's transaction. */
 export async function dueReminders(
   tx: Tx,

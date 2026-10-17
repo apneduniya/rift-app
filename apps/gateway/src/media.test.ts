@@ -9,7 +9,7 @@ import type {
   SendTarget,
 } from "@rift/channels";
 import { uuidv7 } from "@rift/core";
-import { createDatabase, schema, withUser } from "@rift/db";
+import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -179,6 +179,17 @@ describe("handing attachments to the box", () => {
     });
   });
 
+  it("gives up at the hand-off deadline (a box that never comes up)", async () => {
+    const stuck = await handOff(
+      job([voice]),
+      deps({ box: () => new Promise<never>(() => {}), deadlineMs: 50 }),
+    );
+    expect(stuck).toMatchObject({
+      media: [{ state: "failed", reason: "box" }],
+      reply: MEDIA_REPLIES.unclear,
+    });
+  });
+
   it("never stays silent when the download or the box fails", async () => {
     const lost = await handOff(
       job([photo]),
@@ -288,9 +299,32 @@ describe("gateway media step (ADR-0014 as built)", () => {
     expect(enqueued.length).toBe(before);
   });
 
+  it("fails an attachment a lost hand-off left pending and gives it a turn", async () => {
+    // A message recorded pending whose hand-off never finished (the gateway restarted).
+    await withSystem(db, (tx) =>
+      recordInbound(tx, {
+        channel: "whatsapp",
+        shard: 4,
+        sender: MIRA,
+        channelMessageId: "lost1",
+        text: "",
+        media: [{ kind: "audio", mimeType: "audio/ogg", voice: true, state: "pending" }],
+        forwarded: false,
+        addressedToRift: true,
+        sentAt: new Date(Date.now() - 17 * 60_000),
+      }),
+    );
+    expect(await gateway.sweepStaleMedia()).toBe(1);
+    const r = await row("lost1");
+    expect(r?.media).toEqual([expect.objectContaining({ state: "failed", reason: "timeout" })]);
+    expect(enqueued.at(-1)).toEqual([r?.conversationId, mira, `media:${r?.id}`]);
+    expect(await gateway.sweepStaleMedia()).toBe(0);
+  });
+
   it("keeps a photo with a caption for the turn", async () => {
+    const before = enqueued.length;
     await gateway.onInbound(inbound("p1", [photo], "bill"));
-    await until(() => enqueued.at(-1)?.[2]?.startsWith("media:") === true && enqueued.length >= 2);
+    await until(() => enqueued.length > before);
     const r = await row("p1");
     expect(r?.media).toEqual([
       expect.objectContaining({ state: "saved", path: `inbox/${r?.id}.jpg` }),

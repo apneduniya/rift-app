@@ -5,6 +5,7 @@ import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
 import {
   claimOutbox,
+  failStaleMedia,
   finishOutbox,
   hasMessagedRift,
   recordInbound,
@@ -162,6 +163,29 @@ describe("gateway entry points (ADR-0002)", () => {
         ),
       ),
     ).toMatch(/permission denied/);
+  });
+
+  it("fails attachments left pending by a lost hand-off, once, on its own shard", async () => {
+    const pending = { kind: "image", mimeType: "image/jpeg", state: "pending" };
+    const old = new Date(Date.now() - 30 * 60_000);
+    const rec = await withSystem(db, (tx) =>
+      recordInbound(tx, { ...inbound(PRIYA, "st1", ""), media: [pending], sentAt: old }),
+    );
+    expect(await withSystem(db, (tx) => failStaleMedia(tx, 8, new Date()))).toEqual([]);
+    const failed = await withSystem(db, (tx) =>
+      failStaleMedia(tx, 7, new Date(Date.now() - 60_000)),
+    );
+    expect(failed).toEqual([
+      { messageId: rec?.messageId, conversationId: rec?.conversationId, userId: priya },
+    ]);
+    const [row] = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(messages)
+        .where(eq(messages.id, rec?.messageId ?? "")),
+    );
+    expect(row?.media).toEqual([{ ...pending, state: "failed", reason: "timeout" }]);
+    expect(await withSystem(db, (tx) => failStaleMedia(tx, 7, new Date()))).toEqual([]);
   });
 
   it("does not let a user queue messages into someone else's chat", async () => {
