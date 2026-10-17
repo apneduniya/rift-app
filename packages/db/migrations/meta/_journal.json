@@ -323,6 +323,20 @@
       "when": 1792253152426,
       "tag": "0045_stale_media",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1792264242774,
+      "tag": "0046_live_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1792264278165,
+      "tag": "0047_live_pages_security",
+      "breakpoints": true
     }
   ]
 }

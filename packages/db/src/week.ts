@@ -1,0 +1,350 @@
+import { sql } from "drizzle-orm";
+import type { Tx } from "./dal.js";
+import { FamilyError } from "./family.js";
+
+/**
+ * Live pages and Family Week (ADR-0022): typed wrappers over the `app_private` week functions.
+ * "Current user" functions run inside `withUser` and check membership themselves; the rest are
+ * system entry points for the worker, the toolhost and the gateway.
+ */
+
+/** One calendar event as the refresher read it (times are instants). */
+export interface WeekEventInput {
+  id: string;
+  title: string | null;
+  location: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  allDay: boolean;
+}
+
+/** An item as the current member may see it. */
+export interface WeekItemRow {
+  id: string;
+  ownerMemberId: string;
+  sourceMemberId: string;
+  /** The owner before a handover in the last 24 hours ("was Maya's"). */
+  previousOwnerMemberId: string | null;
+  ownerChangedAt: Date | null;
+  /** Null for busy blocks. */
+  title: string | null;
+  location: string | null;
+  busy: boolean;
+  startsAt: Date;
+  endsAt: Date;
+  allDay: boolean;
+  toolkit: string;
+  /** The account's address, only on the member's own items. */
+  account: string | null;
+  mine: boolean;
+  otieSource: string | null;
+  changedAt: Date;
+  seenAt: Date;
+  removedAt: Date | null;
+  /** Its source's last read failed: this is the last snapshot. */
+  stale: boolean;
+}
+
+export interface WeekSourceRow {
+  memberId: string;
+  toolkit: string;
+  account: string | null;
+  mine: boolean;
+  lastOkAt: Date | null;
+  lastErrorAt: Date | null;
+}
+
+export interface WeekState {
+  revision: number;
+  refreshedAt: Date | null;
+  refreshRequestedAt: Date | null;
+}
+
+const date = (v: unknown): Date | null =>
+  v === null || v === undefined ? null : new Date(v as string);
+
+/** Turns `RAISE EXCEPTION 'family: <reason>'` into a `FamilyError` (as family.ts does). */
+async function guarded<T>(run: Promise<T>): Promise<T> {
+  try {
+    return await run;
+  } catch (error) {
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    const m = cause instanceof Error ? /family: (\w+)/.exec(cause.message) : null;
+    if (m?.[1]) throw new FamilyError(m[1]);
+    throw error;
+  }
+}
+
+/** Current user (the account's owner): store one account's read; returns items changed. */
+export async function storeWeekAccount(
+  tx: Tx,
+  input: {
+    toolkit: string;
+    account: string;
+    from: Date;
+    to: Date;
+    ok: boolean;
+    events: readonly WeekEventInput[];
+  },
+): Promise<number> {
+  const items = input.events.map((e) => ({
+    id: e.id,
+    title: e.title,
+    location: e.location,
+    starts_at: e.startsAt.toISOString(),
+    ends_at: e.endsAt.toISOString(),
+    all_day: e.allDay,
+  }));
+  const r = await guarded(
+    tx.execute(
+      sql`select app_private.week_store_account(${input.toolkit}, ${input.account}, ${input.from.toISOString()}::timestamptz, ${input.to.toISOString()}::timestamptz, ${input.ok}, ${JSON.stringify(items)}::jsonb) as n`,
+    ),
+  );
+  return Number(r.rows[0]?.["n"] ?? 0);
+}
+
+/** Current user: their family's items overlapping [from, to), redacted for them. */
+export async function weekItems(tx: Tx, from: Date, to: Date): Promise<WeekItemRow[]> {
+  const r = await guarded(
+    tx.execute(
+      sql`select * from app_private.week_items(${from.toISOString()}::timestamptz, ${to.toISOString()}::timestamptz)`,
+    ),
+  );
+  return r.rows.map((row) => ({
+    id: row["id"] as string,
+    ownerMemberId: row["owner_member_id"] as string,
+    sourceMemberId: row["source_member_id"] as string,
+    previousOwnerMemberId: (row["previous_owner_member_id"] as string | null) ?? null,
+    ownerChangedAt: date(row["owner_changed_at"]),
+    title: (row["title"] as string | null) ?? null,
+    location: (row["location"] as string | null) ?? null,
+    busy: row["busy"] === true,
+    startsAt: new Date(row["starts_at"] as string),
+    endsAt: new Date(row["ends_at"] as string),
+    allDay: row["all_day"] === true,
+    toolkit: row["toolkit"] as string,
+    account: (row["account"] as string | null) ?? null,
+    mine: row["mine"] === true,
+    otieSource: (row["otie_source"] as string | null) ?? null,
+    changedAt: new Date(row["changed_at"] as string),
+    seenAt: new Date(row["seen_at"] as string),
+    removedAt: date(row["removed_at"]),
+    stale: row["stale"] === true,
+  }));
+}
+
+/** Current user: the page's revision and refresh state (doesn't mark it seen). */
+export async function weekState(tx: Tx): Promise<WeekState> {
+  const r = await guarded(tx.execute(sql`select * from app_private.week_state()`));
+  const row = r.rows[0] ?? {};
+  return {
+    revision: Number(row["revision"] ?? 0),
+    refreshedAt: date(row["refreshed_at"]),
+    refreshRequestedAt: date(row["refresh_requested_at"]),
+  };
+}
+
+/** Current user: opening the page. Returns the earlier view the "changed" strip compares with. */
+export async function openWeek(tx: Tx): Promise<Date | null> {
+  const r = await guarded(tx.execute(sql`select app_private.week_open() as previous`));
+  return date(r.rows[0]?.["previous"]);
+}
+
+/** Current user: their family's calendar sources and how their last reads went. */
+export async function weekSources(tx: Tx): Promise<WeekSourceRow[]> {
+  const r = await guarded(tx.execute(sql`select * from app_private.week_sources_state()`));
+  return r.rows.map((row) => ({
+    memberId: row["member_id"] as string,
+    toolkit: row["toolkit"] as string,
+    account: (row["account"] as string | null) ?? null,
+    mine: row["mine"] === true,
+    lastOkAt: date(row["last_ok_at"]),
+    lastErrorAt: date(row["last_error_at"]),
+  }));
+}
+
+/** Current user: ask for fresh data (at most once a minute takes effect). */
+export async function requestWeekRefresh(tx: Tx): Promise<void> {
+  await guarded(tx.execute(sql`select app_private.week_request_refresh()`));
+}
+
+/** Current user (admin, co-admin or the item's owner): give an item to another member. */
+export async function setWeekOwner(tx: Tx, itemId: string, memberId: string): Promise<boolean> {
+  const r = await guarded(
+    tx.execute(sql`select app_private.week_set_owner(${itemId}::uuid, ${memberId}::uuid) as ok`),
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
+export type HandoverAsk =
+  | "asked"
+  | "assigned"
+  | "not_found"
+  | "busy_item"
+  | "not_allowed"
+  | "bad_member"
+  | "same_owner"
+  | "no_chat";
+
+/** Current user: ask a member to take an item (queues `payload` in their own chat). */
+export async function askWeekHandover(
+  tx: Tx,
+  input: { id: string; itemId: string; toMemberId: string; outboxId: string; payload: unknown },
+): Promise<HandoverAsk> {
+  const r = await guarded(
+    tx.execute(
+      sql`select app_private.week_ask_handover(${input.id}::uuid, ${input.itemId}::uuid, ${input.toMemberId}::uuid, ${input.outboxId}::uuid, ${JSON.stringify(input.payload)}::jsonb) as outcome`,
+    ),
+  );
+  return r.rows[0]?.["outcome"] as HandoverAsk;
+}
+
+export interface OpenHandover {
+  id: string;
+  title: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  allDay: boolean;
+  fromName: string | null;
+  askedBy: string | null;
+  askerName: string | null;
+  timeZone: string;
+}
+
+/** Gateway: the newest open ask to this person, if any. */
+export async function openWeekHandover(tx: Tx, userId: string): Promise<OpenHandover | null> {
+  const r = await tx.execute(sql`select * from app_private.week_open_handover(${userId}::uuid)`);
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    id: row["id"] as string,
+    title: (row["title"] as string | null) ?? null,
+    startsAt: new Date(row["starts_at"] as string),
+    endsAt: new Date(row["ends_at"] as string),
+    allDay: row["all_day"] === true,
+    fromName: (row["from_name"] as string | null) ?? null,
+    askedBy: (row["asked_by"] as string | null) ?? null,
+    askerName: (row["asker_name"] as string | null) ?? null,
+    timeZone: row["time_zone"] as string,
+  };
+}
+
+/** Gateway: the person's yes or no; tells the asker with `payload`. False if no longer open. */
+export async function answerWeekHandover(
+  tx: Tx,
+  input: { userId: string; handoverId: string; yes: boolean; outboxId: string; payload: unknown },
+): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.week_answer_handover(${input.userId}::uuid, ${input.handoverId}::uuid, ${input.yes}, ${input.outboxId}::uuid, ${JSON.stringify(input.payload)}::jsonb) as ok`,
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
+/** Worker: families whose week is due a refresh, claimed for a few minutes. */
+export async function dueWeekRefreshes(tx: Tx, limit: number): Promise<string[]> {
+  const r = await tx.execute(sql`select * from app_private.week_due_refreshes(${limit})`);
+  return r.rows.map((row) => row["household_id"] as string);
+}
+
+/** Toolhost: the family's members with accounts, admin first. */
+export async function weekRefreshMembers(
+  tx: Tx,
+  householdId: string,
+): Promise<Array<{ userId: string; timeZone: string }>> {
+  const r = await tx.execute(
+    sql`select * from app_private.week_refresh_members(${householdId}::uuid)`,
+  );
+  return r.rows.map((row) => ({
+    userId: row["user_id"] as string,
+    timeZone: row["time_zone"] as string,
+  }));
+}
+
+/** Toolhost: a refresh of this family finished. */
+export async function weekRefreshed(tx: Tx, householdId: string): Promise<void> {
+  await tx.execute(sql`select app_private.week_refreshed(${householdId}::uuid)`);
+}
+
+/** Worker: accepted handovers whose calendar move is due, claimed for a few minutes. */
+export async function dueHandoverSyncs(tx: Tx, limit: number): Promise<string[]> {
+  const r = await tx.execute(sql`select * from app_private.week_due_handover_syncs(${limit})`);
+  return r.rows.map((row) => row["id"] as string);
+}
+
+export interface HandoverSyncInfo {
+  itemId: string;
+  sourceUserId: string;
+  toolkit: string;
+  account: string;
+  externalId: string;
+  title: string | null;
+  location: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  allDay: boolean;
+  newUserId: string;
+  newConversationId: string | null;
+  newTimeZone: string;
+  oldConversationId: string | null;
+  oldTimeZone: string;
+}
+
+/** Toolhost: what moving a handed-over event needs. */
+export async function handoverSyncInfo(
+  tx: Tx,
+  handoverId: string,
+): Promise<HandoverSyncInfo | null> {
+  const r = await tx.execute(
+    sql`select * from app_private.week_handover_sync_info(${handoverId}::uuid)`,
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    itemId: row["item_id"] as string,
+    sourceUserId: row["source_user_id"] as string,
+    toolkit: row["toolkit"] as string,
+    account: row["account"] as string,
+    externalId: row["external_id"] as string,
+    title: (row["title"] as string | null) ?? null,
+    location: (row["location"] as string | null) ?? null,
+    startsAt: new Date(row["starts_at"] as string),
+    endsAt: new Date(row["ends_at"] as string),
+    allDay: row["all_day"] === true,
+    newUserId: row["new_user_id"] as string,
+    newConversationId: (row["new_conversation_id"] as string | null) ?? null,
+    newTimeZone: row["new_time_zone"] as string,
+    oldConversationId: (row["old_conversation_id"] as string | null) ?? null,
+    oldTimeZone: row["old_time_zone"] as string,
+  };
+}
+
+/** Toolhost: the move ran (with the new event, if one was made) or failed. */
+export async function handoverSynced(
+  tx: Tx,
+  input: {
+    handoverId: string;
+    ok: boolean;
+    moved?: { toolkit: string; account: string; externalId: string };
+  },
+): Promise<void> {
+  const m = input.moved;
+  await tx.execute(
+    sql`select app_private.week_handover_synced(${input.handoverId}::uuid, ${input.ok}, ${m?.toolkit ?? null}, ${m?.account ?? null}, ${m?.externalId ?? null})`,
+  );
+}
+
+/** Current user: an event Otie just added, with its source and (by first name) its owner. */
+export async function noteOtieEvent(
+  tx: Tx,
+  input: {
+    toolkit: string;
+    account: string;
+    externalId: string;
+    source: string;
+    ownerName: string | null;
+  },
+): Promise<void> {
+  await tx.execute(
+    sql`select app_private.week_note_otie_event(${input.toolkit}, ${input.account}, ${input.externalId}, ${input.source}, ${input.ownerName})`,
+  );
+}
