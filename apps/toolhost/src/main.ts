@@ -24,6 +24,9 @@ createToolhost({
         },
       }
     : {}),
+  ...(process.env["PORTAL_ACTION_KEY"]
+    ? { portalActionKey: process.env["PORTAL_ACTION_KEY"] }
+    : {}),
   ...(process.env["COMPOSIO_API_KEY"]
     ? { apps: ComposioApps.withKey(process.env["COMPOSIO_API_KEY"], db) }
     : {}),

@@ -8,11 +8,13 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { connectLinkUrl } from "@rift/core";
+import { connectLinkUrl, uuidv7, verifyPortalAction } from "@rift/core";
 import { type Database, schema, withUser } from "@rift/db";
 import {
+  answerFromPortal,
   CHAT_ONLY,
   callTool,
+  undoAction,
   type AppsClient,
   type RiftTool,
   type ToolContext,
@@ -20,7 +22,7 @@ import {
   type TurnClaims,
   verifyTurnToken,
 } from "@rift/tools";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { TurnState } from "./turn-state.js";
 
@@ -35,6 +37,8 @@ export interface ToolhostOptions {
   apps?: AppsClient;
   /** Portal base URL and signing key for one-tap connect links in chat; absent = no links. */
   connectLinks?: { baseUrl: string; key: string };
+  /** Key the portal signs Approvals answers and Undo with (`/portal`); absent = not offered. */
+  portalActionKey?: string;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -56,6 +60,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.url === "/health")
       return void res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+    if (req.url === "/portal") return portal(req, res);
     if (req.url !== "/mcp") return void res.writeHead(404).end();
     if (Number(req.headers["content-length"] ?? 0) > MAX_BODY_BYTES)
       return void res.writeHead(413).end();
@@ -79,6 +84,68 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     // SDK boundary: its Transport type predates exactOptionalPropertyTypes.
     await server.connect(transport as unknown as Transport);
     await transport.handleRequest(req, res);
+  }
+
+  /**
+   * The portal acting for a signed-in person (ADR-0010 §4, as built 2026-10-18): Yes or No on an
+   * approval, or Undo of a recorded action. The signed token names only the person, the row and
+   * the answer; everything else is loaded here under their RLS and goes through the same code
+   * (and policy) as the chat. Replies `{ ok, message }`.
+   */
+  async function portal(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const key = opts.portalActionKey;
+    if (!key || req.method !== "POST") return void res.writeHead(404).end();
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    const action = token ? verifyPortalAction(token, key, now().getTime()) : null;
+    if (!action) return void res.writeHead(401, { "www-authenticate": "Bearer" }).end();
+    req.resume(); // no body: the token says everything
+    const send = (ok: boolean, message: string, extra: object = {}) =>
+      void res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ ok, message, ...extra }));
+    const { userId } = action;
+    const contextFor = async (conversationId: string, tainted: boolean): Promise<ToolContext> => ({
+      ...(await toolContext({
+        userId,
+        turnId: uuidv7(),
+        conversationId,
+        scope: { kind: "private" },
+        tainted,
+        run: { kind: "interactive" },
+      })),
+      tools: opts.tools,
+    });
+
+    if (action.op === "approval") {
+      const r = await answerFromPortal(
+        opts.db,
+        userId,
+        action.approvalId,
+        action.answer,
+        now(),
+        contextFor,
+      );
+      return send(r.outcome === "done" || r.outcome === "declined", r.message, {
+        outcome: r.outcome,
+      });
+    }
+
+    const conversationId = await withUser(opts.db, userId, async (tx) => {
+      const [c] = await tx
+        .select({ id: schema.conversations.id })
+        .from(schema.conversations)
+        .where(isNotNull(schema.conversations.userId))
+        .orderBy(desc(schema.conversations.lastMessageAt))
+        .limit(1);
+      return c?.id ?? null;
+    });
+    if (!conversationId) return send(false, "Message Otie first, then try again.");
+    // Undo is the person's own click: an untainted, interactive call through the policy.
+    const ctx = await contextFor(conversationId, false);
+    const r = await undoAction(ctx, action.executionId, (tool, input) =>
+      callTool(opts.tools, tool, input, ctx, { record: false, onAsk: "refuse" }),
+    );
+    return r.ok ? send(true, "Undone.") : send(false, r.error);
   }
 
   function mcpServer(claims: TurnClaims): Server {
