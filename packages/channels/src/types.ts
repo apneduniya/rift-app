@@ -96,6 +96,11 @@ export interface ChannelAdapter {
    * the adapter was built to send read receipts. The gateway decides when (ADR-0002 as built).
    */
   markRead?(target: SendTarget, messageIds: string[]): Promise<void>;
+  /**
+   * Can `send` reach the channel right now? The gateway drains the outbox only while this is true,
+   * so queued messages stay queued through a reconnect or while unpaired. Absent = always.
+   */
+  isConnected?(): boolean;
 }
 
 /**

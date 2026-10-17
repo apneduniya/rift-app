@@ -1,10 +1,11 @@
 import { Composio, ComposioMultipleConnectedAccountsError } from "@composio/core";
+import { APP_TOOLKIT_VERSIONS, APP_TOOLKITS, profileEmail } from "@rift/core";
 
 /**
  * Connecting apps through Composio (ADR-0019), server-side only. Composio's user id is the Rift
  * user id. Composio holds the app's tokens; Rift keeps only the toolkit and Composio's connected
  * account id. Connected account objects from the SDK can carry credentials, so only `id`,
- * `status` and `toolkit.slug` are ever read from them — nothing else is stored or logged.
+ * `status`, `createdAt` and `toolkit.slug` are ever read from them — nothing else is stored or logged.
  */
 export type AppStatus = "ok" | "needs_reauth" | "revoked" | "pending";
 
@@ -12,11 +13,30 @@ export type ConnectStart =
   | { kind: "redirect"; url: string; externalAccountId: string }
   | { kind: "connected"; externalAccountId: string };
 
+export interface LiveAccount {
+  toolkit: string;
+  status: AppStatus;
+  /** When Composio created the connection (ISO), to tell a new account from older ones. */
+  createdAt?: string;
+}
+
 export interface AppConnector {
-  /** Starts a connection for this user and toolkit; Composio returns to `callbackUrl`. */
-  start(userId: string, toolkit: string, callbackUrl: string): Promise<ConnectStart>;
+  /**
+   * Starts a connection for this user and toolkit; Composio returns to `callbackUrl`. With
+   * `another`, a further account of a toolkit already connected (or a reconnect).
+   */
+  start(
+    userId: string,
+    toolkit: string,
+    callbackUrl: string,
+    opts?: { another?: boolean },
+  ): Promise<ConnectStart>;
   /** Live status of this user's Composio accounts, by connected account id. */
-  statuses(userId: string): Promise<Map<string, { toolkit: string; status: AppStatus }>>;
+  statuses(userId: string): Promise<Map<string, LiveAccount>>;
+  /** The connection's own address, from the app's read-only profile action; null if unknown. */
+  address(userId: string, externalAccountId: string, toolkit: string): Promise<string | null>;
+  /** Deletes the connection at Composio (revoking its tokens there). */
+  remove(externalAccountId: string): Promise<void>;
 }
 
 export function mapStatus(s: string): AppStatus {
@@ -48,14 +68,24 @@ export class ComposioConnector implements AppConnector {
      */
     private readonly allowManaged: boolean,
   ) {
-    this.client = new Composio({ apiKey, allowTracking: false });
+    this.client = new Composio({
+      apiKey,
+      allowTracking: false,
+      toolkitVersions: { ...APP_TOOLKIT_VERSIONS },
+    });
   }
 
-  async start(userId: string, toolkit: string, callbackUrl: string): Promise<ConnectStart> {
+  async start(
+    userId: string,
+    toolkit: string,
+    callbackUrl: string,
+    opts: { another?: boolean } = {},
+  ): Promise<ConnectStart> {
     const authConfigId = await this.authConfigFor(toolkit);
     try {
       const request = await this.client.connectedAccounts.link(userId, authConfigId, {
         callbackUrl,
+        ...(opts.another ? { allowMultiple: true } : {}),
       });
       if (!request.redirectUrl) throw new Error("Composio returned no sign-in link");
       return { kind: "redirect", url: request.redirectUrl, externalAccountId: request.id };
@@ -73,11 +103,34 @@ export class ComposioConnector implements AppConnector {
     }
   }
 
-  async statuses(userId: string): Promise<Map<string, { toolkit: string; status: AppStatus }>> {
+  async statuses(userId: string): Promise<Map<string, LiveAccount>> {
     const list = await this.client.connectedAccounts.list({ userIds: [userId], limit: 100 });
     return new Map(
-      list.items.map((a) => [a.id, { toolkit: a.toolkit.slug, status: mapStatus(a.status) }]),
+      list.items.map((a) => [
+        a.id,
+        { toolkit: a.toolkit.slug, status: mapStatus(a.status), createdAt: a.createdAt },
+      ]),
     );
+  }
+
+  async address(userId: string, externalAccountId: string, toolkit: string) {
+    const profile = APP_TOOLKITS[toolkit]?.profile;
+    if (!profile) return null;
+    try {
+      const r = await this.client.tools.execute(
+        profile.action,
+        { userId, connectedAccountId: externalAccountId, arguments: profile.args },
+        { signal: AbortSignal.timeout(10_000) },
+      );
+      // Only the address is read from the profile; nothing else is kept or logged.
+      return r.successful ? profileEmail(r.data) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async remove(externalAccountId: string): Promise<void> {
+    await this.client.connectedAccounts.delete(externalAccountId);
   }
 
   /** The configured auth config for a toolkit; in dev/staging a Composio-managed one if unset. */
@@ -109,9 +162,15 @@ export class FakeConnector implements AppConnector {
     return { kind: "connected", externalAccountId: `fake_${toolkit}_${crypto.randomUUID()}` };
   }
 
-  async statuses(): Promise<Map<string, { toolkit: string; status: AppStatus }>> {
+  async statuses(): Promise<Map<string, LiveAccount>> {
     return new Map();
   }
+
+  async address(): Promise<string | null> {
+    return null;
+  }
+
+  async remove(): Promise<void> {}
 }
 
 /**
@@ -123,7 +182,15 @@ export class UnavailableConnector implements AppConnector {
     throw new Error("Composio is not configured (COMPOSIO_API_KEY)");
   }
 
-  async statuses(): Promise<Map<string, { toolkit: string; status: AppStatus }>> {
+  async statuses(): Promise<Map<string, LiveAccount>> {
     return new Map();
+  }
+
+  async address(): Promise<string | null> {
+    return null;
+  }
+
+  async remove(): Promise<void> {
+    throw new Error("Composio is not configured (COMPOSIO_API_KEY)");
   }
 }

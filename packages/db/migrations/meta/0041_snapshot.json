@@ -1,5 +1,5 @@
 {
-  "id": "563db123-90cc-4a7b-857d-45fdd7270dae",
+  "id": "def5be2d-667d-41f7-b680-1729820b91ba",
   "prevId": "79bafd91-3008-499a-bea1-6b585a620216",
   "version": "7",
   "dialect": "postgresql",
@@ -472,12 +472,6 @@
       "name": "household_members",
       "schema": "app",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
         "household_id": {
           "name": "household_id",
           "type": "uuid",
@@ -488,53 +482,15 @@
           "name": "user_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "role": {
           "name": "role",
-          "type": "member_role",
+          "type": "household_role",
           "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "display_name": {
-          "name": "display_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "colour": {
-          "name": "colour",
-          "type": "member_colour",
-          "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "style": {
-          "name": "style",
-          "type": "chat_style",
-          "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "age": {
-          "name": "age",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "school_level": {
-          "name": "school_level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "daily_summary": {
-          "name": "daily_summary",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": true
+          "default": "'adult'"
         },
         "joined_at": {
           "name": "joined_at",
@@ -545,79 +501,11 @@
         }
       },
       "indexes": {
-        "household_members_user_uq": {
-          "name": "household_members_user_uq",
+        "household_members_user_idx": {
+          "name": "household_members_user_idx",
           "columns": [
             {
               "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "household_members_one_admin_uq": {
-          "name": "household_members_one_admin_uq",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"app\".\"household_members\".\"role\" = 'admin'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "household_members_one_co_admin_uq": {
-          "name": "household_members_one_co_admin_uq",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"app\".\"household_members\".\"role\" = 'co_admin'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "household_members_colour_uq": {
-          "name": "household_members_colour_uq",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "colour",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "household_members_household_idx": {
-          "name": "household_members_household_idx",
-          "columns": [
-            {
-              "expression": "household_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -659,7 +547,15 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "household_members_household_id_user_id_pk": {
+          "name": "household_members_household_id_user_id_pk",
+          "columns": [
+            "household_id",
+            "user_id"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {
         "household_members_member_read": {
@@ -670,40 +566,9 @@
             "public"
           ],
           "using": "\"app\".\"household_members\".\"household_id\" in (select app_private.my_household_ids())"
-        },
-        "household_members_self_update": {
-          "name": "household_members_self_update",
-          "as": "PERMISSIVE",
-          "for": "UPDATE",
-          "to": [
-            "public"
-          ],
-          "using": "\"app\".\"household_members\".\"user_id\" = app_private.current_user_id()",
-          "withCheck": "\"app\".\"household_members\".\"user_id\" = app_private.current_user_id()"
         }
       },
-      "checkConstraints": {
-        "household_members_profile_shape": {
-          "name": "household_members_profile_shape",
-          "value": "(\"app\".\"household_members\".\"role\" = 'child_profile') = (\"app\".\"household_members\".\"user_id\" is null)"
-        },
-        "household_members_profile_named": {
-          "name": "household_members_profile_named",
-          "value": "\"app\".\"household_members\".\"role\" <> 'child_profile' or length(btrim(\"app\".\"household_members\".\"display_name\")) between 1 and 40"
-        },
-        "household_members_age": {
-          "name": "household_members_age",
-          "value": "\"app\".\"household_members\".\"age\" is null or \"app\".\"household_members\".\"age\" between 0 and 30"
-        },
-        "household_members_school_level": {
-          "name": "household_members_school_level",
-          "value": "\"app\".\"household_members\".\"school_level\" is null or length(\"app\".\"household_members\".\"school_level\") between 1 and 40"
-        },
-        "household_members_study_buddy": {
-          "name": "household_members_study_buddy",
-          "value": "\"app\".\"household_members\".\"style\" <> 'study_buddy' or \"app\".\"household_members\".\"role\" in ('child', 'child_profile')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "app.households": {
@@ -902,12 +767,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "failure": {
-          "name": "failure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -956,10 +815,6 @@
         "link_codes_expiry_after_creation": {
           "name": "link_codes_expiry_after_creation",
           "value": "\"app\".\"link_codes\".\"expires_at\" > \"app\".\"link_codes\".\"created_at\""
-        },
-        "link_codes_failure_known": {
-          "name": "link_codes_failure_known",
-          "value": "\"app\".\"link_codes\".\"failure\" is null or \"app\".\"link_codes\".\"failure\" in ('expired', 'taken')"
         }
       },
       "isRLSEnabled": true
@@ -1012,11 +867,11 @@
         },
         "onboarding_step": {
           "name": "onboarding_step",
-          "type": "signup_step",
+          "type": "onboarding_step",
           "typeSchema": "app",
           "primaryKey": false,
           "notNull": false,
-          "default": "'whatsapp'"
+          "default": "'plan'"
         },
         "onboarding_activity_at": {
           "name": "onboarding_activity_at",
@@ -2861,6 +2716,14 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'personal'"
+        },
+        "sharing": {
+          "name": "sharing",
+          "type": "account_sharing",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'busy_free'"
         },
         "scopes": {
           "name": "scopes",
@@ -6350,232 +6213,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": true
-    },
-    "app.household_invites": {
-      "name": "household_invites",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "member_role",
-          "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invitee_name": {
-          "name": "invitee_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invited_by": {
-          "name": "invited_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "replaced_by": {
-          "name": "replaced_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "used_by": {
-          "name": "used_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "renewal_requested_at": {
-          "name": "renewal_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "renewal_answered_at": {
-          "name": "renewal_answered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "household_invites_token_hash_uq": {
-          "name": "household_invites_token_hash_uq",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "household_invites_household_idx": {
-          "name": "household_invites_household_idx",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "household_invites_household_id_households_id_fk": {
-          "name": "household_invites_household_id_households_id_fk",
-          "tableFrom": "household_invites",
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "household_invites_member_id_household_members_id_fk": {
-          "name": "household_invites_member_id_household_members_id_fk",
-          "tableFrom": "household_invites",
-          "tableTo": "household_members",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "household_invites_invited_by_users_id_fk": {
-          "name": "household_invites_invited_by_users_id_fk",
-          "tableFrom": "household_invites",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "invited_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "household_invites_used_by_users_id_fk": {
-          "name": "household_invites_used_by_users_id_fk",
-          "tableFrom": "household_invites",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "used_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "household_invites_manager_read": {
-          "name": "household_invites_manager_read",
-          "as": "PERMISSIVE",
-          "for": "SELECT",
-          "to": [
-            "public"
-          ],
-          "using": "\"app\".\"household_invites\".\"household_id\" in (select app_private.my_managed_household_ids())"
-        }
-      },
-      "checkConstraints": {
-        "household_invites_role": {
-          "name": "household_invites_role",
-          "value": "\"app\".\"household_invites\".\"role\" in ('co_admin', 'child')"
-        },
-        "household_invites_profile_is_child": {
-          "name": "household_invites_profile_is_child",
-          "value": "\"app\".\"household_invites\".\"member_id\" is null or \"app\".\"household_invites\".\"role\" = 'child'"
-        },
-        "household_invites_name": {
-          "name": "household_invites_name",
-          "value": "length(btrim(\"app\".\"household_invites\".\"invitee_name\")) between 1 and 40"
-        },
-        "household_invites_expiry": {
-          "name": "household_invites_expiry",
-          "value": "\"app\".\"household_invites\".\"expires_at\" > \"app\".\"household_invites\".\"created_at\""
-        }
-      },
-      "isRLSEnabled": true
     }
   },
   "enums": {
@@ -6600,30 +6237,11 @@
         "telegram"
       ]
     },
-    "app.chat_style": {
-      "name": "chat_style",
-      "schema": "app",
-      "values": [
-        "direct",
-        "warm",
-        "playful",
-        "study_buddy"
-      ]
-    },
     "app.household_role": {
       "name": "household_role",
       "schema": "app",
       "values": [
         "adult"
-      ]
-    },
-    "app.onboarding_step": {
-      "name": "onboarding_step",
-      "schema": "app",
-      "values": [
-        "plan",
-        "apps",
-        "whatsapp"
       ]
     },
     "app.link_code_purpose": {
@@ -6633,42 +6251,13 @@
         "whatsapp_link"
       ]
     },
-    "app.member_colour": {
-      "name": "member_colour",
+    "app.onboarding_step": {
+      "name": "onboarding_step",
       "schema": "app",
       "values": [
-        "cinnamon",
-        "sage",
-        "coral",
-        "plum",
-        "sky",
-        "teal",
-        "gold",
-        "rose"
-      ]
-    },
-    "app.member_role": {
-      "name": "member_role",
-      "schema": "app",
-      "values": [
-        "admin",
-        "co_admin",
-        "child",
-        "child_profile"
-      ]
-    },
-    "app.signup_step": {
-      "name": "signup_step",
-      "schema": "app",
-      "values": [
-        "whatsapp",
-        "accounts",
-        "ai",
-        "profile",
-        "personality",
-        "sharing",
-        "family",
-        "school"
+        "plan",
+        "apps",
+        "whatsapp"
       ]
     },
     "app.time_zone_source": {
@@ -6864,6 +6453,14 @@
         "composio"
       ]
     },
+    "app.account_sharing": {
+      "name": "account_sharing",
+      "schema": "app",
+      "values": [
+        "family_items",
+        "busy_free"
+      ]
+    },
     "app.account_status": {
       "name": "account_status",
       "schema": "app",
@@ -6988,8 +6585,7 @@
       "schema": "app",
       "values": [
         "google",
-        "email",
-        "microsoft"
+        "email"
       ]
     },
     "app.routine_mode": {

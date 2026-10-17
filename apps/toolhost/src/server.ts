@@ -15,6 +15,7 @@ import {
   callTool,
   type AppsClient,
   type RiftTool,
+  type ToolContext,
   type TriggerMessage,
   type TurnClaims,
   verifyTurnToken,
@@ -178,26 +179,34 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   }
 
   /** Only for a person's own chat with Rift (never groups or routine runs). */
-  function connectLinkFor(claims: TurnClaims): { connectLink?: (app: string) => string } {
+  function connectLinkFor(claims: TurnClaims): Pick<ToolContext, "connectLink"> {
     const links = opts.connectLinks;
     if (!links || claims.scope.kind !== "private" || claims.run.kind === "automation") return {};
     return {
-      connectLink: (app) =>
+      connectLink: (app, o) =>
         connectLinkUrl(
           links.baseUrl,
           links.key,
-          { userId: claims.userId, app, conversationId: claims.conversationId },
+          {
+            userId: claims.userId,
+            app,
+            conversationId: claims.conversationId,
+            ...(o?.another ? { another: true as const } : {}),
+          },
           now().getTime(),
         ),
     };
   }
 }
 
+/** Only in a person's own chat with Rift: connecting apps and answering approval cards. */
+const PRIVATE_CHAT_ONLY: ReadonlySet<string> = new Set(["app_connect_link", "approval_answer"]);
+
 /** Routine runs report through routine_report; chats talk through send_to_user (§3.4). */
 function offered(name: string, claims: TurnClaims): boolean {
   const automation = claims.run.kind === "automation";
   if (CHAT_ONLY.has(name)) return !automation;
   if (name === "routine_report") return automation;
-  if (name === "app_connect_link") return !automation && claims.scope.kind === "private";
+  if (PRIVATE_CHAT_ONLY.has(name)) return !automation && claims.scope.kind === "private";
   return true;
 }

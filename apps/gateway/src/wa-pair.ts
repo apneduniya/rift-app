@@ -4,14 +4,14 @@
  *   pnpm --filter @rift/gateway wa:pair -- --qr
  *   pnpm --filter @rift/gateway wa:pair -- --code +<the number being linked>
  *
- * Saves the encrypted credentials in Postgres and exits; a running gateway picks them up within a
- * few seconds. See docs/engineering/whatsapp-live.md.
+ * Takes the shard's lease first and refuses if a gateway holds it (a waiting, unpaired gateway does
+ * not). Saves the encrypted credentials in Postgres and exits; a running gateway picks them up
+ * within a few seconds, once the lease is free. See docs/engineering/whatsapp-live.md.
  */
 import { parseArgs } from "node:util";
 import { createAuthState, isPaired, type WhatsAppConnectionState } from "@rift/channels";
 import QRCode from "qrcode";
 import { cliAdapter, openStore, say } from "./whatsapp/cli.js";
-import { PAIRING_LOCK_KEY } from "./whatsapp/live-adapter.js";
 
 const TIMEOUT_MS = 5 * 60_000;
 
@@ -29,7 +29,7 @@ if (phone !== undefined && !/^\+\d{6,15}$/.test(phone)) {
   process.exit(2);
 }
 
-const { store, close } = openStore();
+const { store, close } = await openStore();
 if (isPaired((await createAuthState(store)).state.creds)) {
   say("This number is already paired. To link again: wa:unpair first, then wa:pair.");
   await close();
@@ -37,10 +37,9 @@ if (isPaired((await createAuthState(store)).state.creds)) {
 }
 // Start clean: a half-finished earlier attempt would make Baileys try to log in instead of pair.
 await store.clear();
-await store.set({ [PAIRING_LOCK_KEY]: String(Date.now()) });
 
 const { promise: done, resolve: finish } = Promise.withResolvers<boolean>();
-// Ctrl-C still cleans up, so a waiting gateway isn't held back by a stale pairing lock.
+// Ctrl-C still cleans up: nothing half-paired is kept, and the lease is given back.
 process.once("SIGINT", () => {
   say("Cancelled.");
   finish(false);
@@ -79,8 +78,8 @@ const ok = (await done) && isPaired(authState.state.creds);
 clearTimeout(timer);
 if (ok) await adapter.flushCreds();
 await adapter.stop();
+// Clear a failed attempt before the lease goes, so a waiting gateway never sees half a pairing.
 if (!ok) await store.clear();
-await store.delete([PAIRING_LOCK_KEY]);
 await close();
 say(
   ok

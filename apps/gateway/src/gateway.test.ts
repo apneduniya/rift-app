@@ -1,4 +1,10 @@
-import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "@rift/channels";
+import {
+  type ChannelAdapter,
+  type InboundEvent,
+  type OutboundMessage,
+  type SendTarget,
+  WhatsAppNotConnected,
+} from "@rift/channels";
 import { uuidv7 } from "@rift/core";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -14,9 +20,11 @@ import {
   householdInvitePreview,
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { Gateway, LINK_REPLIES, RecentSenders, replyFirstGate } from "./gateway.js";
+import { GatewayStats } from "./health.js";
+import { DailySendCap } from "./send-cap.js";
 
 const KEY = "test-only-code-hash-key-0123456789ab";
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -37,7 +45,16 @@ class FakeAdapter implements ChannelAdapter {
   constructor(private readonly gate: (t: SendTarget) => Promise<{ allowed: boolean }>) {}
   start = async () => undefined;
   stop = async () => undefined;
+  /** Off = unpaired or reconnecting. `dropOnSend` = the connection drops during the next send. */
+  connected = true;
+  dropOnSend = false;
+  isConnected = () => this.connected;
   async send(target: SendTarget, message: OutboundMessage): Promise<{ messageId: string }> {
+    if (this.dropOnSend) {
+      this.dropOnSend = false;
+      this.connected = false;
+      throw new WhatsAppNotConnected();
+    }
     if (!(await this.gate(target)).allowed)
       throw Object.assign(new Error("blocked"), { name: "ReplyFirstViolation" });
     this.sent.push({ target, message });
@@ -64,6 +81,7 @@ const enqueued: Array<[string, string]> = [];
 const timers = new Map<number, { fn: () => void; ms: number }>();
 let timerSeq = 0;
 const recentSenders = new RecentSenders();
+const stats = new GatewayStats();
 const adapter = new FakeAdapter(replyFirstGate(db, recentSenders));
 const gateway = new Gateway({
   db,
@@ -77,6 +95,7 @@ const gateway = new Gateway({
   recentSenders,
   riftNumber: RIFT,
   enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+  stats,
   // Read/typing timers run only when a test calls `runTimers()` (presence.test.ts covers timing).
   presence: {
     setTimer: (fn, ms) => {
@@ -186,6 +205,8 @@ describe("gateway (ADR-0002 §2)", () => {
     );
     const mark = adapter.events.length;
     expect(await gateway.drainOutbox()).toBe(1);
+    expect(stats.lastInboundAt).not.toBeNull();
+    expect(stats.lastOutboundAt).not.toBeNull();
     expect(adapter.sent.at(-1)).toMatchObject({
       target: { to: PRIYA },
       message: { text: "Done: I'll remind you." },
@@ -197,6 +218,90 @@ describe("gateway (ADR-0002 §2)", () => {
       true,
     );
     expect(await gateway.drainOutbox()).toBe(0);
+  });
+
+  it("leaves the outbox queued while the adapter is not connected, then sends", async () => {
+    const conversationId = enqueued.at(-1)?.[0] ?? "";
+    const ids = [uuidv7(), uuidv7()];
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values(
+        ids.map((id, i) => ({
+          id,
+          userId: priya,
+          conversationId,
+          idempotencyKey: id,
+          payload: { text: `queued ${i}` },
+        })),
+      ),
+    );
+    const status = async () => {
+      const r = await withUser(db, priya, (tx) =>
+        tx.select().from(schema.outboxMessages).where(inArray(schema.outboxMessages.id, ids)),
+      );
+      return r.map((o) => o.status).toSorted();
+    };
+    adapter.connected = false;
+    expect(await gateway.drainOutbox()).toBe(0);
+    expect(await status()).toEqual(["queued", "queued"]);
+
+    // Connected, but the link drops on the first send: both rows go back to the queue.
+    adapter.connected = true;
+    adapter.dropOnSend = true;
+    expect(await gateway.drainOutbox()).toBe(0);
+    expect(await status()).toEqual(["queued", "queued"]);
+
+    adapter.connected = true;
+    expect(await gateway.drainOutbox()).toBe(2);
+    expect(await status()).toEqual(["sent", "sent"]);
+  });
+
+  it("over the daily soft cap fails proactive rows with daily_cap and still sends replies", async () => {
+    const conversationId = enqueued.at(-1)?.[0] ?? "";
+    const capped = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://rift.example.com/start", supportEmail: "help@rift.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async () => undefined,
+      sendCap: new DailySendCap(() => undefined, { soft: 0, hard: 100, warnAt: 0.8 }),
+    });
+    const [brief, answer] = [uuidv7(), uuidv7()];
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values([
+        {
+          id: brief,
+          userId: priya,
+          conversationId,
+          idempotencyKey: brief,
+          payload: { text: "Your morning brief" },
+          proactive: true,
+        },
+        {
+          id: answer,
+          userId: priya,
+          conversationId,
+          idempotencyKey: answer,
+          payload: { text: "Sure, done." },
+        },
+      ]),
+    );
+    expect(await capped.drainOutbox()).toBe(2);
+    await capped.stop();
+    const rows = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(schema.outboxMessages)
+        .where(inArray(schema.outboxMessages.id, [brief, answer])),
+    );
+    expect(rows.find((r) => r.id === brief)).toMatchObject({
+      status: "failed",
+      error: "daily_cap",
+    });
+    expect(rows.find((r) => r.id === answer)).toMatchObject({ status: "sent" });
+    expect(capped.sentToday).toBe(1);
   });
 });
 

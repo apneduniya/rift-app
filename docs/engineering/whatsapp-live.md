@@ -1,6 +1,6 @@
 # Testing with real WhatsApp
 
-> Status: **Draft** · 2026-10-12 · Owner: Adarsh · How to run the local stack on a real WhatsApp number instead of the simulator (ADR-0002 as built).
+> Status: **Draft** · 2026-10-17 · Owner: Adarsh · How to run the local stack on a real WhatsApp number instead of the simulator (ADR-0002 as built).
 
 The gateway talks to WhatsApp through Baileys when `WA_DRIVER=baileys`. Everything after the gateway (setup script, link codes, turns, the outbox, reply-first) works the same as with the simulator.
 
@@ -78,7 +78,7 @@ pnpm --filter @rift/gateway wa:pair -- --qr
 pnpm --filter @rift/gateway wa:pair -- --code +99900000000   # the number being linked
 ```
 
-`wa:pair` refuses if the number is already paired. It handles the restart WhatsApp requests right after linking (code 515), saves the encrypted credentials, and exits. It gives up after 5 minutes or on Ctrl-C, and keeps nothing.
+`wa:pair` refuses if the number is already paired, or if a connected gateway holds the number's lease. A gateway that is waiting to be paired doesn't hold it. It handles the restart WhatsApp requests right after linking (code 515), saves the encrypted credentials, and exits. It gives up after 5 minutes or on Ctrl-C, and keeps nothing.
 
 ## Chat
 
@@ -99,26 +99,74 @@ Worth trying on a real phone, because the simulator only fakes them:
 - **Edit** a message (long-press > Edit). Before Rift has picked it up, the stored text is just replaced. After Rift has answered it, the new text arrives as `[edited: "…"]` against the original, and Rift acts on the correction.
 - **Delete for everyone**. Rift's stored copy is wiped (text and media, plus any edited copy), and the prompt shows `[deleted]`. Deletes are applied even when they come from the offline backlog, and even after Rift has left the group.
 
-## Disconnects and unpairing
+## One gateway per number (the lease)
 
-- Ordinary disconnects reconnect with backoff.
-- If the device is removed on the phone, the gateway gets a 401 ("logged out"). It stops, and logs that re-pairing is needed.
-- If another session takes the number (440), or WhatsApp refuses the connection (403), it also stops and logs it.
+Only one process may hold a number's socket at a time. That process holds a Postgres advisory lock for the shard (ADR-0002 §2, as built):
+
+- A gateway takes the lease only once the number is paired. If another gateway already holds it, the log says `shard 0 is held by another gateway or by wa:pair/wa:unpair; standing by`. That gateway waits, sends nothing, and takes over within about 5 seconds of the holder going away (stopped, crashed, or its database connection gone).
+- If the holder loses its lock connection, it logs `LEASE LOST`, stops writing auth state, closes the socket and exits with code 1. A process supervisor should restart it; it will then stand by or take over. `pnpm dev:up` does not restart it: check `.dev/logs/gateway.log` and run `pnpm dev:down && pnpm dev:up`.
+- `wa:pair`, `wa:unpair` and `wa:resume` take the lease first. If a connected gateway holds it, they print `Shard 0 is in use…` and exit without touching anything: stop the gateway first. A gateway that is unpaired or halted does not hold the lease, so these commands run while it waits.
+
+## Health
+
+The gateway serves `GET http://127.0.0.1:4600/health` (port from `WA_HEALTH_PORT`; localhost only):
+
+```bash
+curl -s http://127.0.0.1:4600/health
+# {"driver":"baileys","connected":true,"paired":true,"leaseHeld":true,"halted":false,
+#  "lastInboundAt":"…","lastOutboundAt":"…","reconnects":0,"decryptFailures":0,
+#  "transactionFailures":0,"sentToday":12}
+```
+
+It holds states, times and counts only: no numbers, ids or text. Counts start at zero when the process starts. `paired`, `leaseHeld` and `halted` are `null` with the simulator. If the port is taken, for example by a second gateway on the same machine, the log says `health: not listening…` and the gateway runs without it.
+
+What to look for:
+
+- `connected: false` with `leaseHeld: false` and `halted: false`: either unpaired or standing by. The log says which.
+- `reconnects` climbing: the link keeps dropping. The backoff now grows to 60 s and resets only after a minute of stable connection.
+- `decryptFailures` or `transactionFailures` climbing: Baileys could not decrypt messages. A few after a restart are normal; a steady rise means sessions are out of sync.
+
+## Daily send cap
+
+Sends per number are counted per UTC day, in memory (`apps/gateway/src/send-cap.ts`):
+
+- At 400 sends (80% of the soft cap of 500) the log warns.
+- Above 500, proactive messages (routines and reminders) are not sent. Their outbox rows end `failed` with error `daily_cap`. Replies to people who just wrote in still go.
+- At 1,000 every send is blocked until 00:00 UTC, and the log says `HARD daily send ceiling reached`.
+
+These are Rift's own conservative numbers, not WhatsApp limits.
+
+## Disconnects, halts and unpairing
+
+- Ordinary disconnects reconnect with backoff (1 s, doubling to 60 s). Queued outbox messages wait for the reconnect; they are not failed.
+- If the device is removed on the phone (401), another session takes the number (440), or WhatsApp refuses the connection (403), the gateway **halts**:
+  - It logs one `whatsapp: HALTED (…)` line saying what happened and what to do.
+  - It stores a halt marker next to the auth state, closes the socket and gives the lease back.
+  - It does not reconnect, even after a restart, so it never keeps knocking on WhatsApp. `/health` shows `halted: true`.
+
+What to do on a halt:
+
+- **401 logged out:** re-pair. Run `wa:unpair`, then `wa:pair`. The waiting gateway picks up the new pairing by itself.
+- **440 replaced:** find what else used the number, such as another gateway, the channel-layer harness, or an old process. Stop it, then run `pnpm --filter @rift/gateway wa:resume`.
+- **403 forbidden:** the number may be restricted or banned. Look at the phone first, and run `wa:resume` only if WhatsApp works there. If it does not, follow the ban response in ADR-0002 §5.
+
+`wa:resume` clears only the halt marker and keeps the pairing. A waiting gateway reconnects within a few seconds.
 
 To unlink and forget the session:
 
 ```bash
-pnpm dev:down     # stop the gateway first, or its session is replaced and it stops
 source .dev/env.sh
-pnpm --filter @rift/gateway wa:unpair
+pnpm --filter @rift/gateway wa:unpair   # refuses while a connected gateway holds the lease: pnpm dev:down first
 ```
 
-`wa:unpair` logs the device out (it disappears from Linked devices) and clears `app.wa_auth`. If WhatsApp can't be reached, it still clears the stored state; remove the device on the phone yourself. Then remove the `WA_DRIVER=baileys` line, or set it back to `sim`.
+`wa:unpair` logs the device out (it disappears from Linked devices) and clears `app.wa_auth`, halt marker included. If WhatsApp can't be reached, it still clears the stored state; remove the device on the phone yourself. Then remove the `WA_DRIVER=baileys` line, or set it back to `sim`.
 
 ## Known limits
 
 - Baileys warns that disabling history sync (which Rift does, ADR-0002 §3) can leave LID↔phone mappings unknown. An allowlisted contact whose message arrives with only a LID is then dropped (fail closed), and the log says `inbound dropped (unmapped_lid)`. Ask them to message again. The mapping is often learned after the first exchange.
-- There is no single-owner lease yet (ADR-0002 §2). Run one gateway per number.
+- The lease is a session-level advisory lock, so the gateway needs a direct (or session-mode pooled) Postgres connection; behind a transaction-mode pooler it would not hold.
+- The lease covers one number per process, and failover takes up to about 5 s once the holder's session is gone. A holder cut off by a silent network drop may take up to about 20 s to notice and exit. Keep stop-before-start deploys.
+- The daily send count is in memory, so a restart starts it again at zero.
 - Every key write calls the key provider. Locally that is cheap. With KMS, roughly every message sent or received (each Signal session update) costs a `GenerateDataKey` call.
 - "Delete for everyone" wipes only Rift's message store. Anything the model already did with the text (a saved memory fact, the CLI session transcript in the box) is not touched.
 - Admin deletes in groups are honoured, whoever deleted the message.

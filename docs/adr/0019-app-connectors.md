@@ -81,9 +81,79 @@ Pipedream's per-credit pricing makes chatty agent workloads expensive unless a B
   - `/c/<token>` for `"plan"` opens `/reconnect/<token>`. That page runs the onboarding sign-in rows (`PlanConnect`) through Server Actions bound to the token. The token is accepted for 15 minutes past expiry, because sign-in can take up to 10 minutes.
   - On success Rift says "✅ Claude is reconnected. I'm back.", adds a `[connected: Claude]` note and enqueues a turn, so whatever arrived while it was signed out gets answered.
 
+## As built: accounts, Microsoft and writes (feat/connectors-rw, 2026-10-17)
+
+Locked on 16 Oct (MVP scope, Part 5 decision 4): Google and Microsoft from day one; mail read and send, calendars read and write, Teams meetings and messages; several accounts per person; per account, what the family sees.
+
+- **Several accounts per person.**
+  - One account is an address; it has one `connected_accounts` row per toolkit (Gmail and Google Calendar; Outlook and Teams).
+  - The existing `email` column is the account's **label**. It is filled once from the app's own read-only profile action and never silently replaced. Microsoft profiles are asked only for `mail` and `userPrincipalName`, because they otherwise return birthday, phone and street address.
+  - Until the address is known, the label is a stand-in such as "Outlook account 1a2b".
+  - The toolhost fills a missing label when it lists accounts. The portal also runs the same read-only profile action when a connection is made, so the confirmation and the Connections page show the address. This is a narrow exception to decision 3 (only the toolhost runs actions): only the address is read from the result, and nothing is logged.
+  - The model sees labels only, from `app_accounts` or any read result. Tools take an optional `account`; the toolhost maps label to Composio connection, newest first. Composio ids and tokens never reach the model.
+  - **Reads** cover every account and name each item's `account`. One failing account doesn't fail the read; it is listed under `not_read`.
+  - **Writes** use the named account, or the only one. With several and none named, the tool asks the model to pick the account the item came from, or to ask the user.
+  - Connecting another account uses Composio's `allowMultiple`. Chat links carry `another: true` in the signed claims, so `/c/<token>` doesn't short-circuit to the connected account and `/done` only accepts a connection Rift doesn't have yet.
+  - A **reconnect** is a fresh connection for the same address; once labelled, it retires (deletes at Composio and here) the older connection for that address and app. Composio's `refresh` is deprecated.
+- **Sharing choice** per account: `sharing` = `family_items` | `busy_free`. The default is `busy_free`, the more private choice. It is set for every app on an address, and a new connection for a known address takes that address's choice.
+  - **Not yet enforced:** nothing reads another member's calendar yet. Family Week must apply it when it is built.
+- **Read tools** (untrusted output, fenced, taints the run):
+  - `calendar_events`: Google and Outlook merged in time order, with `event_id`. Teams meetings are Outlook events flagged `teams_meeting`, because Graph has no "list my Teams meetings": `MICROSOFT_TEAMS_LIST_ONLINE_MEETINGS` needs an id filter.
+  - `mail_recent`: Gmail and Outlook, newest first. Graph can't combine `$search` with a date filter, so Outlook searches alone and the window is applied in code.
+  - `teams_chats`: recent chats with `chat_id`.
+  - `app_accounts`: addresses, apps and sharing. Its output is not untrusted.
+- **Write tools, through the action policy (ADR-0010):**
+
+  | Tool | Capability | Default |
+  |---|---|---|
+  | `calendar_add_event` (no guests) | `calendar.write_own` | done, then told |
+  | `calendar_add_event` with `invite` | `calendar.invite` (recipients = guests) | card |
+  | `calendar_move_event`, `calendar_delete_event` | `calendar.write_own`, or `calendar.invite` if anyone else is on the event | done, or card |
+  | `mail_draft` | `draft.write` | done |
+  | `mail_send` | `email.send` | card, every time for now |
+  | `teams_send_message` | `apps.send` (recipients = chat members) | card |
+
+  - Who is on an existing event, or in a Teams chat, is **looked up by code** in the tool's `prepare` step before the decision. It is never taken from the model.
+  - A tool can carry a **stricter descriptor** chosen from the prepared arguments (`calendar.write_own` → `calendar.invite`). The registry refuses a stricter descriptor that is looser, and refuses an outward tool without an approval card.
+- **Approval cards (the minimal ADR-0010 §4 round trip).**
+  - When the decision is *ask* in a private, interactive turn, the toolhost creates an `approval_requests` row and queues the card in the chat. The row holds the hash of the exact prepared action, plus the model's input to prepare again. The card text is rendered by code: account, recipients, subject and body, or the event and its guests, with choices 1 Yes / 2 No.
+  - An identical open card is reused, not duplicated.
+  - When the user answers in a later turn, the model calls `approval_answer`. Code then checks all of the following:
+    - the answer is the verified user's own words, not a reaction, a forward or an edit;
+    - it is an explicit yes: "yes", "1", "go ahead", "send it"… ("ok" and 👍 are not);
+    - the card is the newest open card in that chat, and wasn't sent this same turn;
+    - the card is the last thing Rift asked in the chat. Reactions, and plain words sent in the card's own turn, don't count. If Rift asked anything since (say, a numbered "which day?"), a "1" or "yes" may be about that, so `approval_answer` shows the card again and waits;
+    - the action, prepared again, still has the card's hash (if the event's guests changed, a fresh card is needed).
+  - Then the policy runs again with a once-grant for that hash: `settle_approval`, then an `action_executions` row keyed `approval:<id>` before calling the app, the call itself, then the evidence (the provider's id only) and `finish_approval`. A second yes or a retry can't act twice. "No" declines the card.
+  - Cards live 24 h (§2 "once"). Never in groups or routine runs: those keep the old "needs the user's OK" message, and routine drafts stay a follow-up.
+- **Toolkit versions** (pinned in `@rift/core` `APP_TOOLKITS`, shared by the toolhost and the portal):
+
+  | Toolkit | Version |
+  |---|---|
+  | `googlecalendar` | `20261010_00` |
+  | `gmail` | `20261010_00` |
+  | `outlook` | `20261014_00` |
+  | `microsoft_teams` | `20261014_00` |
+
+  Action slugs and arguments were checked against Composio's API at those versions on 2026-10-17:
+  - Google Calendar: `GOOGLECALENDAR_EVENTS_LIST`, `_EVENTS_GET`, `_CREATE_EVENT`, `_PATCH_EVENT`, `_DELETE_EVENT`, `_GET_CURRENT_USER`.
+  - Gmail: `GMAIL_FETCH_EMAILS`, `_CREATE_EMAIL_DRAFT`, `_SEND_EMAIL`, `_GET_PROFILE`.
+  - Outlook: `OUTLOOK_GET_CALENDAR_VIEW`, `_GET_EVENT`, `_CALENDAR_CREATE_EVENT`, `_UPDATE_CALENDAR_EVENT`, `_DELETE_CALENDAR_EVENT`, `_LIST_MESSAGES`, `_CREATE_DRAFT`, `_SEND_EMAIL`, `_GET_PROFILE`.
+  - Teams: `MICROSOFT_TEAMS_CHATS_GET_ALL_CHATS`, `_GET_CHAT`, `_TEAMS_POST_CHAT_MESSAGE`, `_GET_MY_PROFILE`.
+
+  Read-only live runs passed for the Google profile and event reads. No Microsoft account was connected to the dev key, so the Outlook and Teams actions are schema-checked only.
+- **Connections page data** (`apps/web/lib/connections.ts`; no UI in this change):
+  - accounts by address, with apps, worst status and sharing;
+  - set sharing;
+  - remove: deletes each connection at Composio, then our rows; a connection Composio couldn't delete stays listed;
+  - reconnect: `/api/apps/connect?app=…&another=1`.
+  - **Follow-up:** deleting what Rift already read from a removed account (flow E7 "deletes what it read").
+- **Teams** can be connected from chat (`app_connect_link` `teams`). It stays hidden in the portal catalog until the accounts step lists it.
+
 ## References
 
-- [Composio pricing](https://composio.dev/pricing) · [Composio security](https://docs.composio.dev/docs/security/overview) · [Token custody](https://docs.composio.dev/docs/security/token-custody) · [Multiple accounts](https://docs.composio.dev/docs/authentication/managing-multiple-connected-accounts)
+- [Composio pricing](https://composio.dev/pricing) · [Composio security](https://docs.composio.dev/docs/security/overview) · [Token custody](https://docs.composio.dev/docs/security/token-custody) · [Multiple accounts](https://docs.composio.dev/docs/managing-multiple-connected-accounts) · [Toolkit versioning](https://docs.composio.dev/docs/toolkit-versioning)
+- Toolkits used (actions and arguments checked through Composio's v3 API, `GET /api/v3/tools/{slug}?version=…`): [Gmail](https://docs.composio.dev/toolkits/gmail) · [Google Calendar](https://docs.composio.dev/toolkits/googlecalendar) · [Outlook](https://docs.composio.dev/toolkits/outlook) · [Microsoft Teams](https://docs.composio.dev/toolkits/microsoft_teams)
 - [Pipedream pricing](https://pipedream.com/pricing) · [Connect overview](https://pipedream.com/docs/connect) · [Connected accounts](https://pipedream.com/docs/connect/managed-auth/users) · [MCP for developers](https://pipedream.com/docs/connect/mcp/developers)
 - [Workday–Pipedream announcement](https://newsroom.workday.com/2025-11-19-Workday-Signs-Definitive-Agreement-to-Acquire-Pipedream) (deal closed 2025-12-04 per Pipedream's announcement)
 - [vault-import-research.md](../research/vault-import-research.md) (vendor region notes)

@@ -29,7 +29,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   let started;
   try {
-    started = await connector().start(userId, app.toolkit, `${c.publicUrl}${APPS_CALLBACK_PATH}`);
+    // ?another=1: add a further account of this app, or reconnect one (Connections page).
+    started = await connector().start(userId, app.toolkit, `${c.publicUrl}${APPS_CALLBACK_PATH}`, {
+      another: request.nextUrl.searchParams.get("another") === "1",
+    });
   } catch {
     return back(`?error=unavailable&app=${app.id}`);
   }

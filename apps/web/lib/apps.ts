@@ -56,6 +56,16 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     boostDomains: ["outlook.com", "hotmail.com", "live.com", "msn.com"],
   },
   {
+    // Connected from chat (app_connect_link) until the portal's accounts step shows it.
+    id: "teams",
+    name: "Teams",
+    oneLine: "Teams meetings and messages.",
+    provider: "composio",
+    toolkit: "microsoft_teams",
+    status: "hidden",
+    rank: 7,
+  },
+  {
     id: "notion",
     name: "Notion",
     oneLine: "Read and add to pages you choose.",
@@ -94,15 +104,22 @@ export function appsFor(signInEmail: string | null): CatalogApp[] {
   );
 }
 
-/** An app that can be connected now through Composio, by catalog id. */
-export function connectableApp(id: string | null): (CatalogApp & { toolkit: string }) | null {
+/**
+ * An app that can be connected now through Composio, by catalog id. Chat links (`fromChat`) may
+ * also connect apps the portal doesn't list yet (status "hidden").
+ */
+export function connectableApp(
+  id: string | null,
+  opts: { fromChat?: boolean } = {},
+): (CatalogApp & { toolkit: string }) | null {
   const app = APP_CATALOG.find((a) => a.id === id);
-  return app && app.status === "available" && app.provider === "composio" && app.toolkit
+  const offered = app?.status === "available" || (opts.fromChat && app?.status === "hidden");
+  return app && offered && app.provider === "composio" && app.toolkit
     ? { ...app, toolkit: app.toolkit }
     : null;
 }
 
 /** Toolkits the catalog can connect now (for adopting connections Composio finished later). */
 export const CONNECTABLE_TOOLKITS: ReadonlySet<string> = new Set(
-  APP_CATALOG.flatMap((a) => (a.status === "available" && a.toolkit ? [a.toolkit] : [])),
+  APP_CATALOG.flatMap((a) => (a.status !== "soon" && a.toolkit ? [a.toolkit] : [])),
 );

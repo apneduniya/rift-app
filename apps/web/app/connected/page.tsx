@@ -43,7 +43,9 @@ async function Connected({
 }) {
   const sp = await searchParams;
   const state = typeof sp["state"] === "string" && sp["state"] in COPY ? sp["state"] : "expired";
-  const app = connectableApp(typeof sp["app"] === "string" ? sp["app"] : null)?.name ?? "The app";
+  const app =
+    connectableApp(typeof sp["app"] === "string" ? sp["app"] : null, { fromChat: true })?.name ??
+    "The app";
   const copy = COPY[state as keyof typeof COPY](app);
   const c = config();
   const back = whatsAppLink({ riftNumber: c.whatsappNumber, simUrl: c.waSimUrl });

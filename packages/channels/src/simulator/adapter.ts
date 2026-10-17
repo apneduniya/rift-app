@@ -1,7 +1,7 @@
 import { type BackoffOptions, backoffDelay, DEFAULT_BACKOFF } from "../backoff.js";
 import { BoundedMap } from "../bounded-map.js";
 import { WhatsAppNotConnected } from "../errors.js";
-import { OutboundGate } from "../outbound.js";
+import { OutboundGate, PresenceGate } from "../outbound.js";
 import type { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type { ChannelAdapter, InboundEvent, OutboundMessage, SendTarget } from "../types.js";
@@ -84,10 +84,12 @@ export class SimulatorAdapter implements ChannelAdapter {
   /** Sender or group → simulator chat id, for typing indicators. */
   private readonly chats = new BoundedMap<string, string>(1000);
   private readonly gate: OutboundGate;
+  private readonly presenceGate: PresenceGate;
   private opened = Promise.withResolvers<void>();
 
   constructor(private readonly opts: SimulatorAdapterOptions) {
     this.gate = new OutboundGate({ canMessage: opts.canMessage, pacer: opts.pacer });
+    this.presenceGate = new PresenceGate(opts.canMessage);
     this.opened.promise.catch(() => undefined);
   }
 
@@ -120,6 +122,10 @@ export class SimulatorAdapter implements ChannelAdapter {
     this.failPending(new WhatsAppNotConnected("Simulator adapter stopped"));
     this.emit({ status: "stopped" });
     return Promise.resolve();
+  }
+
+  isConnected(): boolean {
+    return this.self !== undefined && !this.stopped;
   }
 
   send(
@@ -176,7 +182,7 @@ export class SimulatorAdapter implements ChannelAdapter {
 
   async typing(target: SendTarget, state: "composing" | "paused" = "composing"): Promise<void> {
     const chatId = this.chats.get(target.groupId ?? target.to);
-    if (chatId) this.sendTyping(chatId, state);
+    if (chatId && (await this.presenceGate.allows(target))) this.sendTyping(chatId, state);
   }
 
   sendTyping(chatId: string, state: "composing" | "paused"): void {
@@ -187,6 +193,7 @@ export class SimulatorAdapter implements ChannelAdapter {
   async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
     const chatId = this.chats.get(target.groupId ?? target.to);
     if (!this.opts.sendReadReceipts || !chatId || messageIds.length === 0) return;
+    if (!(await this.presenceGate.allows(target))) return;
     this.fire({ type: "read", chatId, messageIds });
   }
 

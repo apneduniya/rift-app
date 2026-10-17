@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { uuidv7 } from "@rift/core";
+import { uuidv7, verifyConnectLink } from "@rift/core";
 import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { signTurnToken, type TurnClaims, v1Tools } from "@rift/tools";
@@ -109,6 +109,9 @@ describe("toolhost (ADR-0016 §1)", () => {
     expect(names).toContain("routine_report");
     expect(names).not.toContain("send_to_user");
     expect(names).not.toContain("react_to_message");
+    // Approvals and connect links belong to the person's own chat, never a routine run.
+    expect(names).not.toContain("approval_answer");
+    expect(names).not.toContain("app_connect_link");
     await c.close();
   });
 
@@ -163,6 +166,14 @@ describe("toolhost (ADR-0016 §1)", () => {
       arguments: { app: "google-calendar" },
     });
     expect(JSON.stringify(link.content)).toContain("https://rift.example.com/c/");
+    const another = await c.callTool({
+      name: "app_connect_link",
+      arguments: { app: "outlook", another: true },
+    });
+    const url = /\/c\/([^"\\]+)/.exec(JSON.stringify(another.content))?.[1] ?? "";
+    expect(
+      verifyConnectLink(url, "test-only-connect-link-key-0123456789", Date.now()),
+    ).toMatchObject({ app: "outlook", another: true, userId: claims.userId });
     await c.close();
   });
 

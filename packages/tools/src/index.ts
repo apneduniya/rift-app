@@ -1,6 +1,15 @@
 import type { RiftTool } from "./registry.js";
 import { toolMap } from "./registry.js";
-import { appConnectLink, calendarEvents, mailRecent } from "./tools/apps.js";
+import { approvalAnswer } from "./tools/approval.js";
+import { calendarEvents } from "./tools/apps/calendar.js";
+import {
+  calendarAddEvent,
+  calendarDeleteEvent,
+  calendarMoveEvent,
+} from "./tools/apps/calendar-write.js";
+import { appAccounts, appConnectLink } from "./tools/apps/connect.js";
+import { mailDraft, mailRecent, mailSend } from "./tools/apps/mail.js";
+import { teamsChats, teamsSendMessage } from "./tools/apps/teams.js";
 import { setTimeZone } from "./tools/profile.js";
 import { listAdd, listCheck, listShow } from "./tools/lists.js";
 import { memoryForget, memorySearch, memoryWrite } from "./tools/memory.js";
@@ -13,6 +22,8 @@ import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js"
 import { sendToUser } from "./tools/send.js";
 
 export {
+  type AppAccount,
+  type AppResult,
   type AppsClient,
   fail,
   ok,
@@ -20,7 +31,16 @@ export {
   type ToolResult,
   type TriggerMessage,
 } from "./context.js";
-export { actionHash, CHAT_ONLY, callTool, type RiftTool, riftTool, toolMap } from "./registry.js";
+export {
+  actionHash,
+  CHAT_ONLY,
+  callTool,
+  type Prepared,
+  type RiftTool,
+  riftTool,
+  toolMap,
+} from "./registry.js";
+export { APPROVAL_TTL_MS, isExplicitYes } from "./approvals.js";
 export { formatLocal, toUtc } from "./time.js";
 export {
   signTurnToken,
@@ -54,6 +74,15 @@ export const V1_TOOLS: readonly RiftTool[] = [
   calendarEvents,
   mailRecent,
   appConnectLink,
+  appAccounts,
+  calendarAddEvent,
+  calendarMoveEvent,
+  calendarDeleteEvent,
+  mailDraft,
+  mailSend,
+  teamsChats,
+  teamsSendMessage,
+  approvalAnswer,
   setTimeZone,
 ] as readonly RiftTool[];
 

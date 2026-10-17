@@ -101,9 +101,39 @@ We will **not** use the WhatsApp Cloud API for the general assistant while §4.7
   - **Edits** (`protocolMessage` `MESSAGE_EDIT`, top-level or inside `editedMessage`): author only, through `gw_edit_inbound`. A message no turn has taken is updated in place. An answered message keeps its original text, and the new text is stored as a separate row (`revision_of`) that starts a turn. A group edit is addressed only if the edit itself mentions Rift.
   - **Deletes for everyone** (`REVOKE`): `gw_redact_inbound` wipes the text and media of the message and of its edited copies, and sets `deleted_at`. It is not gated on verification or group state, it honours admin deletes in groups, and it is let through from the offline backlog. The prompt shows `[deleted]`, and deleted messages never start a turn.
   - **Simulator:** additive protocol events `reaction`, `edited` and `deleted`, plus the command `react` (still version 1). They are not queued while the bot is offline.
-- **Disconnects.** Ordinary closes reconnect with backoff. 401 (logged out) stops, with a re-pair message in the log. 440 (replaced) and 403 (forbidden) also stop.
+- **Disconnects.** Ordinary closes reconnect with exponential backoff (1 s doubling to 60 s, less up to 20% jitter). The attempt counter resets only after a connection has stayed open for 60 s (`STABLE_CONNECTION_MS`). Before this, it reset on every `open`, so a link that opened and dropped again (408/428) retried about once a second; the live log showed about 30 reconnects. 401, 403 and 440 halt the gateway (see below).
+- **Hardening** (feat/wa-hardening-2, 2026-10-17):
+  - **Single-owner lease (§2).** It is `pg_try_advisory_lock(WA_LEASE_KEY, shard)` held on a dedicated `pg.Client` with TCP keepalive (`apps/gateway/src/whatsapp/lease.ts`). `WA_LEASE_KEY` is `0x52494654`, "RIFT". It is a session lock, so it needs a direct or session-mode pooled connection, never a transaction-mode pooler.
+    - The gateway takes it in this order: paired check, lease, then the creds are read again under the lease. If the number is no longer paired by then, it gives the lease back.
+    - An unpaired gateway never holds the lease, so `wa:pair` can take it. A second gateway logs that it is standing by, polls every 5 s, and takes over when the holder's session ends.
+    - The holder runs a heartbeat every 10 s that checks `pg_locks`. A failed heartbeat, or an `error`/`end` on the lock connection, counts as losing the lease. The gateway then fences the auth store in-process (auth writes go through the pool, not the lock connection), closes the socket without flushing creds, and exits 1.
+    - Remaining window: between the lock connection dying and the gateway noticing (immediately for a terminated backend; up to heartbeat + query timeout, about 20 s, for a silent network drop), the old process can still write keys. Stop-before-start deploys stay the rule.
+    - `wa:pair`, `wa:unpair` and `wa:resume` take the lease first and exit at once if it is held. This replaces the `lock/pairing` row that `wa:pair` used to write; the gateway still never pairs by itself.
+  - **Outbox drain only while connected.** `ChannelAdapter.isConnected()` is optional: Baileys reports its `open` state, the simulator whether it is logged in, the live adapter false while unpaired, halted or standing by. The gateway claims outbox rows only while it is true, so rows stay `queued` through a reconnect or on a standby. Before this they were finished `failed`. If the link drops mid-batch, the failed row and the rest of the batch go back to `queued`.
+  - **Halt on 401/403/440.** The gateway stores a halt marker (`rift/halt`, encrypted like the auth state, holding the status, code and time), logs one `HALTED` line saying what to do, closes the socket and gives the lease back.
+    - While the marker is there no gateway connects, even after a restart, so nothing keeps knocking on WhatsApp.
+    - `wa:pair` and `wa:unpair` clear it with the rest of the store. `wa:resume` clears only the marker, for 440/403 once a human has checked why it happened. A waiting gateway connects again by itself.
+  - **Presence gate.** `typing()` and `markRead()` used to bypass reply-first. Baileys and the simulator now check the same `canMessage` as sends (reply-first, plus the allowlist in allowlist mode) through `PresenceGate`. An allowed chat is remembered for 10 min; a refusal is not remembered. It does not go through the pacer.
+  - **`/health`** is served on `127.0.0.1:${WA_HEALTH_PORT:-4600}`. It returns `driver`, `connected`, `paired`, `leaseHeld`, `halted`, `lastInboundAt`, `lastOutboundAt`, `reconnects`, `decryptFailures`, `transactionFailures` and `sentToday`: states, times and counts only.
+    - Problems are counted through the quiet Baileys logger's `onProblem`.
+    - `paired`, `leaseHeld` and `halted` are `null` for the simulator.
+    - A port already in use is logged and does not stop the gateway.
+  - **Daily send cap** (`apps/gateway/src/send-cap.ts`). Sends are counted per number per UTC day, in memory.
+    - At 80% of the soft cap (500) the log warns.
+    - Above the soft cap, proactive outbox rows (`outbox_messages.proactive`, set by routines and reminders) are finished `failed` with `daily_cap`. Replies still go.
+    - At the hard ceiling (1,000) every send is blocked, with a loud log, until 00:00 UTC.
+    - These are Rift's own conservative numbers. WhatsApp publishes no limit for linked devices.
+  - **History sync stays off** (`syncFullHistory: false`, `shouldSyncHistoryMessage: () => false`). LID↔PN mappings still arrive without it (Baileys 7.0.0-rc14, `lib/`):
+    - message alt JIDs (`participantAlt`/`remoteJidAlt`, from the stanza's `senderAlt`), stored in `Socket/messages-recv.js`;
+    - `LID_MIGRATION_MAPPING_SYNC` protocol messages, handled in `Utils/process-message.js`;
+    - `NotificationLinkedProfilesUpdates` notifications (`Socket/messages-recv.js`);
+    - `lid-mapping.update` events from app-state sync (`Socket/chats.js`, `Utils/sync-action-utils.js`);
+    - USync lookups for unknown PNs (`Signal/lid-mapping.js` `getLIDsForPNs`; `Socket/messages-send.js`);
+    - Rift's own LID at login (`Socket/socket.js`).
+
+    History sync would add only the mappings in its payload (`Utils/process-message.js`, `HISTORY_SYNC_NOTIFICATION`), along with the chat backlog Rift must not process.
+  - **"transaction failed, rolling back"** is Baileys logging an error thrown inside `keys.transaction` (`Utils/auth-utils.js`, `addTransactionCapability`), such as a decrypt failure or a dropped connection while handling a message (`Socket/messages-recv.js`). It is not a `PgAuthStore` fault. `makeCacheableSignalKeyStore` and the per-key transaction mutex already serialise writes. The log line carries a fixed cause and `/health` counts it.
 - **Not yet built:**
-  - The advisory-lock single-owner lease (§2).
   - Number warm-up.
 - **Developer guide:** [whatsapp-live.md](../engineering/whatsapp-live.md).
 

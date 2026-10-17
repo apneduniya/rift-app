@@ -8,7 +8,7 @@ import {
 import { e164ToJid, jidToE164 } from "../phone.js";
 import { BoundedMap } from "../bounded-map.js";
 import { WhatsAppNotConnected } from "../errors.js";
-import { OutboundGate } from "../outbound.js";
+import { OutboundGate, PresenceGate } from "../outbound.js";
 import type { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type {
@@ -89,6 +89,11 @@ export interface BaileysAdapterOptions {
 }
 
 const MEDIA_ENTRIES = 500;
+/**
+ * The backoff attempt counter is reset only after a connection has stayed open this long. A link
+ * that opens and then drops again (408/428) keeps backing off instead of retrying every second.
+ */
+export const STABLE_CONNECTION_MS = 60_000;
 const RECENT_ENTRIES = 1_000;
 
 /** WhatsApp channel over Baileys. One instance owns one number's socket (single-owner lease). */
@@ -101,9 +106,12 @@ export class BaileysAdapter implements ChannelAdapter {
   private stopped = true;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Resets `attempt` once the connection has been open for `STABLE_CONNECTION_MS`. */
+  private stableTimer: ReturnType<typeof setTimeout> | undefined;
   private onInbound: ((event: InboundEvent) => Promise<void>) | undefined;
   private inbound: Promise<void> = Promise.resolve();
   private readonly gate: OutboundGate;
+  private readonly presenceGate: PresenceGate;
   private readonly media = new BoundedMap<string, WAMessage>(MEDIA_ENTRIES);
   /** Recently handled inbound messages by id, so a reply can quote them (a quote needs the original). */
   private readonly recent = new BoundedMap<string, WAMessage>(RECENT_ENTRIES);
@@ -114,6 +122,7 @@ export class BaileysAdapter implements ChannelAdapter {
     this.logger = opts.logger ?? silentLogger;
     this.makeSocket = opts.makeSocket ?? makeBaileysSocket;
     this.gate = new OutboundGate({ canMessage: opts.canMessage, pacer: opts.pacer });
+    this.presenceGate = new PresenceGate(opts.canMessage);
   }
 
   start(onInbound: (event: InboundEvent) => Promise<void>): Promise<void> {
@@ -129,12 +138,17 @@ export class BaileysAdapter implements ChannelAdapter {
     this.open = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    this.clearStable();
     const sock = this.sock;
     this.sock = undefined;
     // `end`, never `logout`: logout would unlink the Rift number's device.
     sock?.end(undefined);
     this.emit({ status: "stopped" });
     return Promise.resolve();
+  }
+
+  isConnected(): boolean {
+    return this.open && !this.stopped;
   }
 
   send(
@@ -181,6 +195,7 @@ export class BaileysAdapter implements ChannelAdapter {
     this.stopped = true;
     this.open = false;
     if (this.timer) clearTimeout(this.timer);
+    this.clearStable();
     this.sock = undefined;
     await sock.logout();
     this.emit({ status: "stopped" });
@@ -206,7 +221,7 @@ export class BaileysAdapter implements ChannelAdapter {
    */
   async typing(target: SendTarget, state: "composing" | "paused" = "composing"): Promise<void> {
     const sock = this.sock;
-    if (!sock || !this.open) return;
+    if (!sock || !this.open || !(await this.mayShowPresence(target))) return;
     await sock.sendPresenceUpdate(state, this.jidOf(target));
   }
 
@@ -218,6 +233,7 @@ export class BaileysAdapter implements ChannelAdapter {
   async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
     const sock = this.sock;
     if (!this.opts.sendReadReceipts || !sock || !this.open) return;
+    if (!(await this.mayShowPresence(target))) return;
     const jid = this.jidOf(target);
     const keys: WAMessageKey[] = [];
     for (const id of messageIds) {
@@ -226,6 +242,13 @@ export class BaileysAdapter implements ChannelAdapter {
       else if (!isJidGroup(jid)) keys.push({ remoteJid: jid, id, fromMe: false });
     }
     if (keys.length > 0) await sock.readMessages(keys);
+  }
+
+  /** Read receipts and "typing…" only where Rift may message (reply-first, allowlist). */
+  private async mayShowPresence(target: SendTarget): Promise<boolean> {
+    if (await this.presenceGate.allows(target)) return true;
+    this.logger.warn({}, "whatsapp: presence skipped, Rift may not message this chat");
+    return false;
   }
 
   private async wireSend(
@@ -298,7 +321,11 @@ export class BaileysAdapter implements ChannelAdapter {
       }
       if (update.connection === "open") {
         this.open = true;
-        this.attempt = 0;
+        this.clearStable();
+        this.stableTimer = setTimeout(() => {
+          this.stableTimer = undefined;
+          this.attempt = 0;
+        }, STABLE_CONNECTION_MS);
         this.emit({ status: "open" });
       } else if (update.connection === "close") {
         this.onClose(disconnectCode(update.lastDisconnect?.error));
@@ -316,6 +343,7 @@ export class BaileysAdapter implements ChannelAdapter {
 
   private onClose(code: number | undefined): void {
     this.open = false;
+    this.clearStable();
     if (this.stopped) return;
     const action = classifyClose(code);
     const withCode = code === undefined ? {} : { code };
@@ -415,6 +443,11 @@ export class BaileysAdapter implements ChannelAdapter {
   private async lookupLid(sock: WhatsAppSocket, lid: string): Promise<string | null> {
     const pn = await sock.signalRepository?.lidMapping.getPNForLID(lid);
     return pn ? jidToE164(pn) : null;
+  }
+
+  private clearStable(): void {
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = undefined;
   }
 
   private emit(state: WhatsAppConnectionState): void {

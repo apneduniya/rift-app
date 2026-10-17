@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { connectableApp } from "@/lib/apps";
 import { config } from "@/lib/config";
+import { settleNewConnection } from "@/lib/connections";
 import { connector } from "@/lib/connector";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -52,5 +53,9 @@ export async function GET(): Promise<NextResponse> {
     externalAccountId: pending.account,
     status: "ok",
   });
+  // Label it by address; a reconnect retires the connection it replaces. Best effort.
+  await settleNewConnection(db(), connector(), userId, app.toolkit, pending.account).catch(
+    () => null,
+  );
   return back();
 }

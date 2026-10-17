@@ -7,6 +7,7 @@ import {
   type SendDecision,
   type SendTarget,
   timeZoneForNumber,
+  WhatsAppNotConnected,
 } from "@rift/channels";
 import { createHash, randomBytes } from "node:crypto";
 import { connectLinkUrl, findLinkCodes, looksLikeLinkMessage, uuidv7 } from "@rift/core";
@@ -29,7 +30,9 @@ import {
   syncGroup,
   withSystem,
 } from "@rift/db";
+import type { GatewayStats } from "./health.js";
 import { pageForLatestUpdate } from "./page-reply.js";
+import { DailyCapReached, DailySendCap } from "./send-cap.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
 import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
 
@@ -101,6 +104,10 @@ export interface GatewayOptions {
   log?: (line: string) => void;
   /** Read-receipt and "typing…" pacing; real timers and `PRESENCE_TIMING` by default. */
   presence?: PresenceOptions;
+  /** Daily send cap; `DAILY_SEND_CAP` by default. */
+  sendCap?: DailySendCap;
+  /** `/health` counters (last inbound and outbound times). */
+  stats?: GatewayStats;
 }
 
 /** Linking replies (ADR-0015): said once, in the sender's own chat, never to anyone else. */
@@ -129,8 +136,11 @@ export class Gateway {
 
   /** Blue ticks and "typing…", paced per chat; replies wait only for a read still pending. */
   private readonly presence: ChatPresence;
+  /** Sends per UTC day for this number (ban hygiene). */
+  private readonly cap: DailySendCap;
 
   constructor(private readonly opts: GatewayOptions) {
+    this.cap = opts.sendCap ?? new DailySendCap(opts.log);
     this.presence = new ChatPresence(opts.adapter, {
       ...(opts.log ? { log: opts.log } : {}),
       ...opts.presence,
@@ -152,6 +162,7 @@ export class Gateway {
 
   async onInbound(event: InboundEvent): Promise<void> {
     const { db, shard } = this.opts;
+    this.opts.stats?.inbound();
     if (event.revision) return this.onRevision(event, event.revision);
     // A reaction is never a link code, an answer to "stay in the group?" or a reason to send the
     // setup script, the "page" reply or "typing…": it is only stored and, if addressed, a turn.
@@ -235,10 +246,14 @@ export class Gateway {
     target: SendTarget,
     message: OutboundMessage,
     idempotencyKey: string,
+    proactive = false,
   ): Promise<{ messageId: string }> {
+    this.cap.check(proactive);
     const typing = await this.presence.beforeReply(target);
     try {
       const sent = await this.opts.adapter.send(target, message, idempotencyKey);
+      this.opts.stats?.outbound();
+      this.cap.record();
       if (typing && message.reaction) this.presence.paused(target);
       return sent;
     } catch (error: unknown) {
@@ -462,10 +477,26 @@ export class Gateway {
     }, delay);
   }
 
+  /** Whether the adapter can send now (adapters without the method are always connected). */
+  /** Sends so far this UTC day (for `/health`). */
+  get sentToday(): number {
+    return this.cap.sentToday;
+  }
+
+  private connected(): boolean {
+    return this.opts.adapter.isConnected?.() ?? true;
+  }
+
+  /**
+   * Sends queued messages, only while the adapter is connected: unpaired, reconnecting or standing
+   * by, rows stay `queued`. If the connection drops mid-batch, the rest of the batch goes back to
+   * `queued` too, never `failed`.
+   */
   async drainOutbox(): Promise<number> {
     const { db, shard } = this.opts;
+    if (!this.connected()) return 0;
     const batch = await withSystem(db, (tx) => claimOutbox(tx, shard, 10));
-    for (const item of batch) {
+    for (const [i, item] of batch.entries()) {
       const target: SendTarget = item.groupExternalId
         ? { channel: item.channel, shard, to: item.groupExternalId, groupId: item.groupExternalId }
         : { channel: item.channel, shard, to: item.to ?? "" };
@@ -474,11 +505,26 @@ export class Gateway {
           target,
           item.payload as OutboundMessage,
           item.idempotencyKey,
+          item.proactive,
         );
         await withSystem(db, (tx) =>
           finishOutbox(tx, item.id, { status: "sent", channelMessageId: messageId }),
         );
       } catch (error: unknown) {
+        if (error instanceof WhatsAppNotConnected && !this.connected()) {
+          for (const rest of batch.slice(i)) {
+            await withSystem(db, (tx) =>
+              finishOutbox(tx, rest.id, { status: "queued", error: "not_connected" }),
+            );
+          }
+          return i;
+        }
+        if (error instanceof DailyCapReached) {
+          await withSystem(db, (tx) =>
+            finishOutbox(tx, item.id, { status: "failed", error: "daily_cap" }),
+          );
+          continue;
+        }
         const blocked = error instanceof Error && error.name === "ReplyFirstViolation";
         await withSystem(db, (tx) =>
           finishOutbox(tx, item.id, {

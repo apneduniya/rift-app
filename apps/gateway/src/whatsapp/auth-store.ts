@@ -24,6 +24,8 @@ import { WhatsAppConfigError } from "./config.js";
  * Plaintext creds and Signal keys exist only in this process.
  */
 export class PgAuthStore implements KeyValueStore {
+  private fenced = false;
+
   constructor(
     private readonly db: Database,
     private readonly shard: number,
@@ -40,20 +42,37 @@ export class PgAuthStore implements KeyValueStore {
     return ct === undefined ? null : decrypt(this.keys, ct, this.context(key));
   }
 
+  /**
+   * Refuses every later write. Called when the single-owner lease is lost: writes go through the
+   * pool, not the lock connection, so without this a deposed gateway could still overwrite the
+   * new owner's creds and keys in the moments before it exits.
+   */
+  fence(): void {
+    this.fenced = true;
+  }
+
+  private writable(): void {
+    if (this.fenced) throw new WhatsAppConfigError("WhatsApp lease lost; auth state is read-only");
+  }
+
   async set(entries: Readonly<Record<string, string>>): Promise<void> {
+    this.writable();
     const sealed = new Map<string, string>();
     for (const [key, value] of Object.entries(entries)) {
       sealed.set(key, await encrypt(this.keys, value, this.context(key)));
     }
+    this.writable();
     await withSystem(this.db, (tx) => waAuthSet(tx, this.shard, sealed));
   }
 
   async delete(keys: readonly string[]): Promise<void> {
+    this.writable();
     await withSystem(this.db, (tx) => waAuthDelete(tx, this.shard, keys));
   }
 
   /** Forgets this number's pairing entirely. */
   async clear(): Promise<number> {
+    this.writable();
     return withSystem(this.db, (tx) => waAuthClear(tx, this.shard));
   }
 }

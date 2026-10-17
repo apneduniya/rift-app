@@ -1,16 +1,39 @@
 import type { Database } from "@rift/db";
+import type { RiftTool } from "./registry.js";
 import type { TurnClaims } from "./turn-token.js";
 
+/** One connected account as the agent sees it: a label, never Composio's ids or tokens. */
+export interface AppAccount {
+  /** The account's address (or a stand-in until known): what the model passes as `account`. */
+  label: string;
+  provider: "google" | "microsoft";
+  /** Composio toolkit slug, e.g. "gmail", "outlook". */
+  toolkit: string;
+  /** What the family sees from this account. */
+  sharing: "family_items" | "busy_free";
+}
+
+export type AppResult =
+  { ok: true; data: unknown } | { ok: false; error: string; notConnected?: boolean };
+
 /**
- * Runs an app action for a user through the connector (Composio in the toolhost, ADR-0019). Keys
- * and the user's tokens never reach the tool; only the action's result data.
+ * Runs app actions for a user through the connector (Composio in the toolhost, ADR-0019). Keys,
+ * tokens and Composio's account ids never reach the tool: accounts are chosen by label and mapped
+ * to the connection server-side.
  */
 export interface AppsClient {
+  /** The user's working connections for these toolkits, oldest first. */
+  accounts(userId: string, toolkits: readonly string[]): Promise<AppAccount[]>;
+  /**
+   * Runs `action` with the connection labelled `account` for the action's toolkit; without a
+   * label, the most recently connected one.
+   */
   execute(
     userId: string,
     action: string,
     args: Record<string, unknown>,
-  ): Promise<{ ok: true; data: unknown } | { ok: false; error: string; notConnected?: boolean }>;
+    account?: string,
+  ): Promise<AppResult>;
 }
 
 /** A message from the user that triggered this turn; used for grounding checks (ADR-0008). */
@@ -44,7 +67,9 @@ export interface ToolContext {
   /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */
   pageBaseUrl?: string;
   /** A signed one-tap link to connect an app for this user and chat; absent = not available. */
-  connectLink?: (app: string) => string;
+  connectLink?: (app: string, opts?: { another?: boolean }) => string;
+  /** The tool set of this call, so an approved action can run (set by `callTool`). */
+  tools?: ReadonlyMap<string, RiftTool>;
 }
 
 /** Tool results are written for the model: what happened, or what failed and what to try. */

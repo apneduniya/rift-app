@@ -5,7 +5,7 @@ import { OutboundPacer } from "../rate-limit.js";
 import type { SendDecision } from "../reply-first.js";
 import type { DropReason, InboundPolicy } from "./inbound-filter.js";
 import type { InboundEvent, MembershipEvent, SendTarget } from "../types.js";
-import { BaileysAdapter, type WhatsAppConnectionState } from "./adapter.js";
+import { BaileysAdapter, STABLE_CONNECTION_MS, type WhatsAppConnectionState } from "./adapter.js";
 import { createAuthState, InMemoryKeyValueStore } from "./auth-store.js";
 import { ReplyFirstViolation } from "./errors.js";
 import type { SocketInit, WhatsAppSocket } from "./socket.js";
@@ -176,13 +176,36 @@ describe("BaileysAdapter connection lifecycle", () => {
   afterEach(() => vi.useRealTimers());
 
   it("reconnects with backoff after an ordinary disconnect", async () => {
-    const { sock, makeSocket, states } = await setup();
+    const { adapter, sock, makeSocket, states } = await setup();
+    expect(adapter.isConnected()).toBe(true);
     sock.close(428);
+    expect(adapter.isConnected()).toBe(false);
     expect(states.at(-1)).toEqual({ status: "reconnecting", delayMs: 1_000, code: 428 });
     await vi.advanceTimersByTimeAsync(999);
     expect(makeSocket).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(makeSocket).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps backing off when a connection opens and drops again, until it stays up a minute", async () => {
+    const { sockets, states } = await setup();
+    const delays: number[] = [];
+    // Each new socket opens, then drops after 5 s: the delay must grow, not reset to 1 s.
+    for (let i = 0; i < 4; i++) {
+      const sock = sockets.at(-1)!;
+      await vi.advanceTimersByTimeAsync(5_000);
+      sock.close(408);
+      const last = states.at(-1);
+      if (last?.status === "reconnecting") delays.push(last.delayMs);
+      await vi.advanceTimersByTimeAsync(last?.status === "reconnecting" ? last.delayMs : 0);
+      sockets.at(-1)!.emit("connection.update", { connection: "open" });
+    }
+    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000]);
+
+    // Open for a full minute: the next drop starts again from the first delay.
+    await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS);
+    sockets.at(-1)!.close(428);
+    expect(states.at(-1)).toEqual({ status: "reconnecting", delayMs: 1_000, code: 428 });
   });
 
   it("stops for good when logged out (re-pairing is a runbook step)", async () => {
@@ -484,6 +507,28 @@ describe("BaileysAdapter groups and typing", () => {
     expect(sock.sendPresenceUpdate).toHaveBeenCalledWith("composing", "6581234567@s.whatsapp.net");
     await adapter.typing({ ...TARGET, groupId: GROUP }, "paused");
     expect(sock.sendPresenceUpdate).toHaveBeenLastCalledWith("paused", GROUP);
+  });
+
+  it("sends no read receipt or typing where Rift may not message, checking once per chat", async () => {
+    let allowed = false;
+    const canMessage = vi.fn(() =>
+      Promise.resolve<SendDecision>(
+        allowed ? { allowed: true } : { allowed: false, reason: "never_messaged" },
+      ),
+    );
+    const { adapter, sock } = await setup({ canMessage, sendReadReceipts: true });
+    await adapter.typing(TARGET);
+    await adapter.markRead(TARGET, ["X1"]);
+    expect(sock.sendPresenceUpdate).not.toHaveBeenCalled();
+    expect(sock.readMessages).not.toHaveBeenCalled();
+
+    allowed = true;
+    canMessage.mockClear();
+    await adapter.markRead(TARGET, ["X1"]);
+    for (let i = 0; i < 5; i++) await adapter.typing(TARGET);
+    expect(sock.readMessages).toHaveBeenCalledTimes(1);
+    expect(sock.sendPresenceUpdate).toHaveBeenCalledTimes(5);
+    expect(canMessage).toHaveBeenCalledTimes(1); // remembered for the chat, not asked per refresh
   });
 
   it("marks read only when asked and only with sendReadReceipts, using the cached keys", async () => {
