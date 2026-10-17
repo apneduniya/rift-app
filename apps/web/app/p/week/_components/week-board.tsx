@@ -151,15 +151,19 @@ function Item({
         <div className="min-w-0">
           <p className={`font-semibold text-ink ${card.busy ? "text-muted" : ""}`}>{card.title}</p>
           <p className="text-muted">{card.time}</p>
+          {compact && card.was && <p className="text-muted">was {card.was.name}&rsquo;s</p>}
         </div>
-        <p className={`shrink-0 text-right font-semibold ${text(card.owner)}`}>
-          {card.owner.name}
-          {card.was && (
-            <span className="block text-[13px] font-normal text-muted">
-              was {card.was.name}&rsquo;s
-            </span>
-          )}
-        </p>
+        {/* In the grid the row names the owner; the colour bar still shows it. */}
+        {!compact && (
+          <p className={`shrink-0 text-right font-semibold ${text(card.owner)}`}>
+            {card.owner.name}
+            {card.was && (
+              <span className="block text-[13px] font-normal text-muted">
+                was {card.was.name}&rsquo;s
+              </span>
+            )}
+          </p>
+        )}
       </div>
       {!compact && (
         <p className="mt-1 text-[13px] text-muted">
