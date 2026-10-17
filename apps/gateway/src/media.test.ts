@@ -275,7 +275,11 @@ describe("gateway media step (ADR-0014 as built)", () => {
   it("asks to split a long note and starts no turn", async () => {
     const before = enqueued.length;
     await gateway.onInbound(inbound("v2", [{ ...voice, seconds: 900 }]));
-    await until(() => sent.length > 0);
+    // The fixed reply goes through the outbox, so later turns see it in the history.
+    for (let i = 0; i < 100 && sent.length === 0; i++) {
+      await gateway.drainOutbox();
+      await new Promise((r) => setTimeout(r, 20));
+    }
     expect(sent.at(-1)).toMatchObject({
       target: { to: MIRA },
       message: { text: MEDIA_REPLIES.tooLong, replyTo: "v2" },

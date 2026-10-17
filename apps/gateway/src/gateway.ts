@@ -297,12 +297,13 @@ export class Gateway {
     const { db } = this.opts;
     let used: BoxEndpoint | null = null;
     let outcome: MediaOutcome;
+    const groupId = await this.groupOf(recorded.userId, recorded.conversationId);
     try {
-      const folder = await this.turnFolder(recorded.userId, recorded.conversationId);
       outcome = await handOff(
         {
           messageId: recorded.messageId,
-          folder,
+          // The folder the conversation's turns run in (ADR-0016 §1a).
+          folder: groupId ? `groups/${groupId}` : `members/${recorded.userId}`,
           text: event.text,
           media: planned,
           handles: event.media.map((m) => m.handle),
@@ -337,18 +338,24 @@ export class Gateway {
     );
     if (!stored) return; // deleted for everyone meanwhile: nothing to answer
     if (outcome.reply) {
-      const target: SendTarget = event.groupId
-        ? {
-            channel: event.channel,
-            shard: this.opts.shard,
-            to: event.groupId,
-            groupId: event.groupId,
-          }
-        : this.privateTo(event);
-      await this.reply(
-        target,
-        { text: outcome.reply, replyTo: event.messageId },
-        `${event.messageId}:media`,
+      // Through the outbox, so the reply is in the conversation history later turns see.
+      const reply = outcome.reply;
+      const scope = groupId ? { kind: "group" as const, groupId } : undefined;
+      await withUser(
+        db,
+        recorded.userId,
+        (tx) =>
+          tx
+            .insert(schema.outboxMessages)
+            .values({
+              id: uuidv7(),
+              userId: recorded.userId,
+              conversationId: recorded.conversationId,
+              idempotencyKey: `${recorded.messageId}:media`,
+              payload: { text: reply, replyTo: event.messageId },
+            })
+            .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey }),
+        scope,
       );
       return;
     }
@@ -359,15 +366,15 @@ export class Gateway {
     );
   }
 
-  /** The folder the conversation's turns run in (ADR-0016 §1a): the member's, or the group's. */
-  private async turnFolder(userId: string, conversationId: string): Promise<string> {
+  /** The conversation's group (Rift's id), or null for a private chat. */
+  private async groupOf(userId: string, conversationId: string): Promise<string | null> {
     const [conv] = await withUser(this.opts.db, userId, (tx) =>
       tx
         .select({ groupId: schema.conversations.groupId })
         .from(schema.conversations)
         .where(eq(schema.conversations.id, conversationId)),
     );
-    return conv?.groupId ? `groups/${conv.groupId}` : `members/${userId}`;
+    return conv?.groupId ?? null;
   }
 
   /**
