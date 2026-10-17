@@ -6,7 +6,7 @@ import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { emailSignIn } from "@/lib/email-signin";
 import { RETURN_PAGES, returnPage } from "@/lib/names";
-import { getProgress, pathFor } from "@/lib/onboarding";
+import { getProgress, landingPath } from "@/lib/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
 import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
 
@@ -32,7 +32,7 @@ async function SignIn({
   if (userId) {
     if (next) redirect(RETURN_PAGES[next]);
     const progress = await getProgress(db(), userId);
-    if (progress) redirect(pathFor(progress));
+    if (progress) redirect(landingPath(progress));
   }
   const error = params["error"];
   const notice =

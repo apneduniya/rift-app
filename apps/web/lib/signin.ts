@@ -3,7 +3,7 @@ import { clearSignupCookies, getPendingJoin, startSession } from "./dal";
 import { db } from "./db";
 import { acceptInvite } from "./family";
 import { RETURN_PAGES, type ReturnPage } from "./names";
-import { getProgress, pathFor, type SignInIdentity, signIn, startMyFamily } from "./onboarding";
+import { getProgress, landingPath, type SignInIdentity, signIn, startMyFamily } from "./onboarding";
 
 /**
  * The end of a Google or Microsoft sign-in, shared by both callbacks: one account per person
@@ -35,5 +35,5 @@ export async function finishSignIn(
   // A live page the person was opening (the link in their chat) comes first; it checks access.
   if (next) return RETURN_PAGES[next];
   const progress = await getProgress(db(), result.userId);
-  return progress ? pathFor(progress) : "/";
+  return progress ? landingPath(progress) : "/";
 }

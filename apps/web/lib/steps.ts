@@ -62,6 +62,19 @@ export function pathFor(p: { status: string; step: Step | null; role: Role | nul
   return STEP_PATH[after ?? steps[0] ?? "whatsapp"];
 }
 
+/** Home, for people whose setup is done. */
+export const HOME_PATH = "/home";
+
+/**
+ * Where signing in (or opening the portal signed in) lands: the step they are on while setting
+ * up, Home once setup is done. `/start/done` ends sign-up; it is never a landing page (Adarsh,
+ * 2026-10-18).
+ */
+export function landingPath(p: { status: string; step: Step | null; role: Role | null }): string {
+  const path = pathFor(p);
+  return path === DONE_PATH ? HOME_PATH : path;
+}
+
 /** The step a saved step resolves to for this role (see `pathFor`); null once done. */
 export function currentStep(p: {
   status: string;

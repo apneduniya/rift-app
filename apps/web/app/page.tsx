@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { getProgress, pathFor } from "@/lib/onboarding";
+import { getProgress, landingPath } from "@/lib/onboarding";
 import {
   actionsClass,
   ButtonLink,
@@ -85,6 +85,6 @@ async function SignedInRedirect() {
   const userId = await currentUserId();
   if (!userId) return null;
   const progress = await getProgress(db(), userId);
-  if (progress) redirect(pathFor(progress));
+  if (progress) redirect(landingPath(progress));
   return null;
 }

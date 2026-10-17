@@ -20,7 +20,13 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { planEligible, type Provider } from "./box";
 import { randomToken, sha256 } from "./seal";
-import { nextStep, pathFor as stepPath, type Role, type Step } from "./steps";
+import {
+  landingPath as stepLanding,
+  nextStep,
+  pathFor as stepPath,
+  type Role,
+  type Step,
+} from "./steps";
 
 /**
  * Otie sign-up (ADR-0015 as built 2026-10-17) as plain functions over the database, so they can
@@ -374,6 +380,11 @@ export async function getProgress(db: Database, userId: string): Promise<Progres
 /** Where a signed-in person belongs right now (resume where they left off). */
 export function pathFor(p: Pick<Progress, "status" | "step" | "role">): string {
   return stepPath(p);
+}
+
+/** Where signing in lands: their current step while setting up, else Home. */
+export function landingPath(p: Pick<Progress, "status" | "step" | "role">): string {
+  return stepLanding(p);
 }
 
 type Tx = Parameters<Parameters<typeof withUser>[2]>[0];

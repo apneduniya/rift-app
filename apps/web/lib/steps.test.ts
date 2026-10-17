@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentStep, nextStep, pathFor, stepNumber, stepsFor } from "./steps";
+import { currentStep, landingPath, nextStep, pathFor, stepNumber, stepsFor } from "./steps";
 
 const at = (step: "ai" | "family" | "sharing", role: "child" | "admin" | "co_admin") => ({
   status: "onboarding",
@@ -43,6 +43,13 @@ describe("sign-up steps per role", () => {
     expect(pathFor(at("sharing", "admin"))).toBe("/start/whatsapp");
     expect(pathFor(at("family", "co_admin"))).toBe("/start/sharing");
     expect(pathFor({ status: "active", step: null, role: "admin" })).toBe("/start/done");
+  });
+
+  it("land people whose setup is done on Home, everyone else on their step", () => {
+    expect(landingPath({ status: "active", step: null, role: "admin" })).toBe("/home");
+    expect(landingPath({ status: "active", step: null, role: "child" })).toBe("/home");
+    expect(landingPath(at("family", "admin"))).toBe("/start/family");
+    expect(landingPath(at("ai", "child"))).toBe("/start/personality");
   });
 
   it("number screens with sign-in first and the first page last", () => {
