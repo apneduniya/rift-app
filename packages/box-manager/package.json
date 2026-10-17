@@ -1,0 +1,25 @@
+{
+  "name": "@rift/box-manager",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Provider-neutral box manager: one agent box per household, created, woken, routed and stopped on demand (ADR-0016).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*"
+  }
+}

@@ -155,7 +155,11 @@ export class ClaudeCliDriver implements AgentDriver {
     try {
       const args = buildClaudeTurnArgs(request, files, {
         settingSources: this.options.settingSources,
-        denyPaths: [this.options.configDir, ...(this.options.extraDenyPaths ?? [])],
+        denyPaths: [
+          this.options.configDir,
+          ...(this.options.extraDenyPaths ?? []),
+          ...(request.denyPaths ?? []),
+        ],
       });
       transport = new ClaudeCliTransport(args, {
         runtime: this.runtime,

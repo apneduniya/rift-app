@@ -1,0 +1,109 @@
+import type { BoxRecord, BoxRecordPatch, BoxSecrets, BoxStore } from "@rift/box-manager";
+import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
+import {
+  type BoxRow,
+  boxForTurn,
+  boxSignedIn,
+  type Database,
+  ensureMyBox,
+  getBox,
+  idleBoxes,
+  saveBox,
+  staleBoxes,
+  touchBox,
+  withSystem,
+  withUser,
+} from "@rift/db";
+import { uuidv7 } from "@rift/core";
+import { z } from "zod";
+
+const Secrets = z.object({
+  agentToken: z.string().min(24),
+  query: z.record(z.string(), z.string()).optional(),
+});
+
+/**
+ * Boxes in Postgres (`app.boxes`, system-only, ADR-0016 §1a). Box secrets are `@rift/crypto`
+ * envelopes bound to the row id; plaintext exists only in this process's memory.
+ */
+export class DbBoxStore implements BoxStore {
+  constructor(
+    private readonly db: Database,
+    private readonly keys: KeyProvider,
+  ) {}
+
+  async ensureMine(
+    userId: string,
+    driver: string,
+    newSecrets: () => BoxSecrets,
+  ): Promise<BoxRecord> {
+    const id = uuidv7();
+    const secretEnvelope = await this.seal(id, newSecrets());
+    const row = await withUser(this.db, userId, (tx) =>
+      ensureMyBox(tx, { id, driver, secretEnvelope }),
+    );
+    return this.open(row);
+  }
+
+  async forTurn(userId: string, provider: "claude" | "codex") {
+    const target = await withUser(this.db, userId, (tx) => boxForTurn(tx, provider));
+    if (!target) return null;
+    const box = target.boxId ? await this.get(target.boxId) : null;
+    return { account: target.accountUserId, box };
+  }
+
+  async get(id: string): Promise<BoxRecord | null> {
+    const row = await withSystem(this.db, (tx) => getBox(tx, id));
+    return row ? this.open(row) : null;
+  }
+
+  async save(id: string, patch: BoxRecordPatch): Promise<void> {
+    const { secrets, ...rest } = patch;
+    const secretEnvelope = secrets ? await this.seal(id, secrets) : undefined;
+    await withSystem(this.db, (tx) =>
+      saveBox(tx, id, {
+        ...(rest.status ? { status: rest.status } : {}),
+        ...(rest.externalId ? { externalId: rest.externalId } : {}),
+        ...(rest.endpoint ? { endpoint: rest.endpoint } : {}),
+        ...(rest.workspaceRoot ? { workspaceRoot: rest.workspaceRoot } : {}),
+        ...(secretEnvelope ? { secretEnvelope } : {}),
+      }),
+    );
+  }
+
+  async touch(id: string): Promise<void> {
+    await withSystem(this.db, (tx) => touchBox(tx, id));
+  }
+
+  async idle(before: Date): Promise<BoxRecord[]> {
+    const rows = await withSystem(this.db, (tx) => idleBoxes(tx, before));
+    return Promise.all(rows.map((r) => this.open(r)));
+  }
+
+  async stale(before: Date): Promise<BoxRecord[]> {
+    const rows = await withSystem(this.db, (tx) => staleBoxes(tx, before));
+    return Promise.all(rows.map((r) => this.open(r)));
+  }
+
+  async signedIn(id: string): Promise<boolean> {
+    return withSystem(this.db, (tx) => boxSignedIn(tx, id));
+  }
+
+  private seal(id: string, secrets: BoxSecrets): Promise<string> {
+    return encrypt(this.keys, JSON.stringify(secrets), { table: "boxes", id });
+  }
+
+  private async open(row: BoxRow): Promise<BoxRecord> {
+    const plain = await decrypt(this.keys, row.secretEnvelope, { table: "boxes", id: row.id });
+    return {
+      id: row.id,
+      driver: row.driver,
+      externalId: row.externalId,
+      status: row.status,
+      endpoint: row.endpoint,
+      workspaceRoot: row.workspaceRoot,
+      secrets: Secrets.parse(JSON.parse(plain)),
+      lastUsedAt: row.lastUsedAt,
+    };
+  }
+}

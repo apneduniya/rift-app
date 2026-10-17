@@ -1,0 +1,31 @@
+{
+  "name": "@rift/box-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Wires the box manager for a service: picks the box provider from the environment (BOX_MODE), stores boxes in Postgres with envelope-encrypted secrets.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-kms": "^3.1149.0",
+    "@rift/box-manager": "workspace:*",
+    "@rift/box-provider-boat": "workspace:*",
+    "@rift/box-provider-local": "workspace:*",
+    "@rift/core": "workspace:*",
+    "@rift/crypto": "workspace:*",
+    "@rift/db": "workspace:*",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*"
+  }
+}

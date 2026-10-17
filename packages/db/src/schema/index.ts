@@ -12,3 +12,4 @@ export * from "./web.js";
 export * from "./email.js";
 export * from "./routines.js";
 export * from "./whatsapp.js";
+export * from "./boxes.js";

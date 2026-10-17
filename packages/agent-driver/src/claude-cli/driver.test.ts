@@ -181,7 +181,9 @@ describe("ClaudeCliDriver.turn", () => {
       },
       { extraDenyPaths: ["/workspace/members/u-other"] },
     );
-    await collect(driver.turn(request("t1")));
+    await collect(
+      driver.turn({ ...request("t1"), denyPaths: ["/workspace/accounts", "/workspace/groups/g1"] }),
+    );
     expect(deny).toEqual(
       expect.arrayContaining([
         "Read(//workspace/.claude/**)",
@@ -190,6 +192,8 @@ describe("ClaudeCliDriver.turn", () => {
         `Read(/${argDir}/**)`,
         `Glob(/${argDir}/**)`,
         "Read(//workspace/members/u-other/**)",
+        "Read(//workspace/accounts/**)",
+        "Grep(//workspace/groups/g1/**)",
       ]),
     );
     // Cleanup runs once the process is gone, just after the terminal event.

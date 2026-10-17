@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import type { AgentDriver, DriverEvent, TurnRequest } from "@rift/agent-driver";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -36,10 +36,14 @@ const fake: AgentDriver = {
   close: async () => undefined,
 };
 
+const accounts: string[] = [];
 const server = createBoxAgent({
   token: TOKEN,
   workspaceRoot: tmpRoot,
-  drivers: { claude: fake },
+  drivers: (account) => {
+    accounts.push(account);
+    return { claude: fake };
+  },
 });
 let base = "";
 beforeAll(async () => {
@@ -123,5 +127,40 @@ describe("box agent (ADR-0016 §2)", () => {
       body: JSON.stringify({ provider: "claude", turnId: "01a12c9a-3c49-7125-be96-9a19350e659b" }),
     });
     expect(fake.cancel).toHaveBeenCalled();
+  });
+
+  it("uses each member's own sign-in and confines turns to their folder (ADR-0016 §1a)", async () => {
+    const asha = "01a12c9a-3c49-7125-be96-9a19350e0001";
+    const ravi = "01a12c9a-3c49-7125-be96-9a19350e0002";
+    mkdirSync(join(tmpRoot, "members", ravi), { recursive: true });
+    mkdirSync(join(tmpRoot, "groups", "g1"), { recursive: true });
+    accounts.length = 0;
+    await call(`/auth/status?provider=claude&account=${asha}`);
+    await call("/auth/start", {
+      method: "POST",
+      body: JSON.stringify({ provider: "claude", account: ravi }),
+    });
+    expect(accounts).toEqual([asha, ravi]);
+    // Ravi's turn on Asha's shared sign-in, in Ravi's folder.
+    const res = await call("/turn", {
+      method: "POST",
+      body: JSON.stringify(turn({ account: asha, cwd: join(tmpRoot, "members", ravi) })),
+    });
+    await res.text();
+    expect(accounts.at(-1)).toBe(asha);
+    const deny = seen.at(-1)?.denyPaths ?? [];
+    expect(deny).toEqual(
+      expect.arrayContaining([join(tmpRoot, "accounts"), join(tmpRoot, "groups", "g1")]),
+    );
+    expect(deny).not.toContain(join(tmpRoot, "members", ravi));
+    expect((await call("/auth/status?provider=claude&account=not-a-uuid")).status).toBe(404);
+    // Only members' and groups' folders are turn folders.
+    const bad = turn({ cwd: join(tmpRoot, "accounts", asha) });
+    expect((await call("/turn", { method: "POST", body: JSON.stringify(bad) })).status).toBe(400);
+  });
+
+  it("also accepts the token in X-Rift-Box-Token (for proxies that consume Authorization)", async () => {
+    const res = await fetch(`${base}/health`, { headers: { "x-rift-box-token": TOKEN } });
+    expect(res.status).toBe(200);
   });
 });

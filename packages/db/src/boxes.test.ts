@@ -1,0 +1,194 @@
+import { uuidv7 } from "@rift/core";
+import { afterAll, describe, expect, inject, it } from "vitest";
+import {
+  boxForTurn,
+  boxSignedIn,
+  ensureMyBox,
+  getBox,
+  idleBoxes,
+  saveBox,
+  staleBoxes,
+  touchBox,
+} from "./boxes.js";
+import { createDatabase } from "./client.js";
+import { withSystem, withUser } from "./dal.js";
+import { boxes } from "./schema/index.js";
+import { pgErrorOf } from "./test/fixtures.js";
+import { seed, seedUser } from "./testing.js";
+
+const adminUrl = inject("adminUrl");
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+
+const ENVELOPE = '{"v":1,"k":"dev-local","w":"","i":"","c":"","t":""}';
+const ensure = (userId: string) =>
+  withUser(db, userId, (tx) =>
+    ensureMyBox(tx, { id: uuidv7(), driver: "local", secretEnvelope: ENVELOPE }),
+  );
+
+/** A household with the given members (first is the adult who made it). */
+async function household(...members: string[]): Promise<string> {
+  const id = uuidv7();
+  await seed(adminUrl, [
+    ["insert into app.households (id) values ($1)", [id]],
+    ...members.map((m): [string, unknown[]] => [
+      "insert into app.household_members (household_id, user_id) values ($1, $2)",
+      [id, m],
+    ]),
+  ]);
+  return id;
+}
+
+async function plan(
+  owner: string,
+  provider: "claude" | "codex",
+  opts: { householdId?: string; shared?: boolean; status?: string } = {},
+): Promise<void> {
+  await seed(adminUrl, [
+    [
+      `insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, signed_in_at)
+       values ($1, $2, $3, $4, $5, $6, now())`,
+      [
+        uuidv7(),
+        owner,
+        opts.householdId ?? null,
+        provider,
+        opts.status ?? "connected",
+        opts.shared ?? false,
+      ],
+    ],
+  ]);
+}
+
+describe("household boxes (ADR-0016 §1a)", () => {
+  it("gives every household one box, created on demand, shared by its members", async () => {
+    const asha = await seedUser(adminUrl, "Asha");
+    const ravi = await seedUser(adminUrl, "Ravi");
+    const home = await household(asha, ravi);
+    const a = await ensure(asha);
+    const r = await ensure(ravi);
+    expect(a.id).toBe(r.id);
+    expect(a.householdId).toBe(home);
+    expect(a.status).toBe("new");
+
+    // Someone without a household gets one, and their own box.
+    const solo = await seedUser(adminUrl, "Solo");
+    const s = await ensure(solo);
+    expect(s.id).not.toBe(a.id);
+    expect(s.householdId).not.toBe(home);
+  });
+
+  it("records status, endpoint and last use through system paths", async () => {
+    const meera = await seedUser(adminUrl, "Meera");
+    const box = await ensure(meera);
+    await withSystem(db, (tx) =>
+      saveBox(tx, box.id, {
+        status: "running",
+        externalId: "local-1",
+        endpoint: "http://127.0.0.1:4910",
+        workspaceRoot: "/tmp/ws",
+      }),
+    );
+    await withSystem(db, (tx) => saveBox(tx, box.id, { status: "stopped" }));
+    const got = await withSystem(db, (tx) => getBox(tx, box.id));
+    expect(got).toMatchObject({
+      status: "stopped",
+      externalId: "local-1",
+      endpoint: "http://127.0.0.1:4910",
+      workspaceRoot: "/tmp/ws",
+    });
+
+    await withSystem(db, (tx) => saveBox(tx, box.id, { status: "running" }));
+    const future = new Date(Date.now() + 60_000);
+    expect((await withSystem(db, (tx) => idleBoxes(tx, future))).map((b) => b.id)).toContain(
+      box.id,
+    );
+    await withSystem(db, (tx) => touchBox(tx, box.id));
+    const past = new Date(Date.now() - 60_000);
+    expect((await withSystem(db, (tx) => idleBoxes(tx, past))).map((b) => b.id)).not.toContain(
+      box.id,
+    );
+  });
+
+  it("routes a turn to the member's own plan first, else the household's shared plan", async () => {
+    const owner = await seedUser(adminUrl, "Kavya");
+    const member = await seedUser(adminUrl, "Dev");
+    const outsider = await seedUser(adminUrl, "Outsider");
+    const home = await household(owner, member);
+    await household(outsider);
+    const box = await ensure(owner);
+    await plan(owner, "claude", { householdId: home, shared: true });
+
+    expect(await withUser(db, owner, (tx) => boxForTurn(tx, "claude"))).toEqual({
+      accountUserId: owner,
+      boxId: box.id,
+    });
+    // The member uses the owner's shared sign-in in the same household box.
+    expect(await withUser(db, member, (tx) => boxForTurn(tx, "claude"))).toEqual({
+      accountUserId: owner,
+      boxId: box.id,
+    });
+    expect(await withUser(db, outsider, (tx) => boxForTurn(tx, "claude"))).toBeNull();
+    expect(await withUser(db, member, (tx) => boxForTurn(tx, "codex"))).toBeNull();
+
+    // The member's own plan wins over the shared one.
+    await plan(member, "claude", { householdId: home });
+    expect(await withUser(db, member, (tx) => boxForTurn(tx, "claude"))).toEqual({
+      accountUserId: member,
+      boxId: box.id,
+    });
+  });
+
+  it("does not share a plan that isn't shared, and ignores signed-out plans", async () => {
+    const owner = await seedUser(adminUrl, "Nila");
+    const member = await seedUser(adminUrl, "Ishan");
+    const home = await household(owner, member);
+    await plan(owner, "codex", { householdId: home, shared: false });
+    expect(await withUser(db, member, (tx) => boxForTurn(tx, "codex"))).toBeNull();
+    // No box yet for the household: the sign-in is known, the box id is not.
+    expect(await withUser(db, owner, (tx) => boxForTurn(tx, "codex"))).toEqual({
+      accountUserId: owner,
+      boxId: null,
+    });
+
+    const other = await seedUser(adminUrl, "Tara");
+    await plan(other, "claude", { status: "signed_out" });
+    expect(await withUser(db, other, (tx) => boxForTurn(tx, "claude"))).toBeNull();
+  });
+
+  it("knows which boxes hold a sign-in and wakes only those when stale", async () => {
+    const signed = await seedUser(adminUrl, "Signed");
+    const empty = await seedUser(adminUrl, "Empty");
+    await household(signed);
+    await household(empty);
+    const a = await ensure(signed);
+    const b = await ensure(empty);
+    await plan(signed, "claude");
+    for (const id of [a.id, b.id])
+      await withSystem(db, (tx) => saveBox(tx, id, { status: "stopped" }));
+    expect(await withSystem(db, (tx) => boxSignedIn(tx, a.id))).toBe(true);
+    expect(await withSystem(db, (tx) => boxSignedIn(tx, b.id))).toBe(false);
+    const stale = await withSystem(db, (tx) => staleBoxes(tx, new Date(Date.now() + 60_000)));
+    expect(stale.map((s) => s.id)).toContain(a.id);
+    expect(stale.map((s) => s.id)).not.toContain(b.id);
+  });
+
+  it("is not readable or writable by the app role directly", async () => {
+    const someone = await seedUser(adminUrl, "Direct");
+    expect(await pgErrorOf(withUser(db, someone, (tx) => tx.select().from(boxes)))).toMatch(
+      /permission denied/,
+    );
+    expect(
+      await pgErrorOf(
+        withSystem(db, (tx) =>
+          tx.insert(boxes).values({
+            id: uuidv7(),
+            householdId: uuidv7(),
+            driver: "local",
+            secretEnvelope: ENVELOPE,
+          }),
+        ),
+      ),
+    ).toMatch(/permission denied/);
+  });
+});

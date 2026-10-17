@@ -171,6 +171,12 @@ importers:
       '@dbos-inc/dbos-sdk':
         specifier: ^5.2.11
         version: 5.2.11
+      '@rift/box-manager':
+        specifier: workspace:*
+        version: link:../../packages/box-manager
+      '@rift/box-runtime':
+        specifier: workspace:*
+        version: link:../../packages/box-runtime
       '@rift/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -244,6 +250,12 @@ importers:
       '@dbos-inc/dbos-sdk':
         specifier: ^5.2.11
         version: 5.2.11
+      '@rift/box-manager':
+        specifier: workspace:*
+        version: link:../../packages/box-manager
+      '@rift/box-runtime':
+        specifier: workspace:*
+        version: link:../../packages/box-runtime
       '@rift/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -272,6 +284,9 @@ importers:
       '@rift/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@rift/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
       '@testcontainers/postgresql':
         specifier: ^12.2.0
         version: 12.2.0
@@ -280,6 +295,66 @@ importers:
         version: 4.23.15
 
   packages/agent-driver:
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
+
+  packages/box-manager:
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
+
+  packages/box-provider-boat:
+    dependencies:
+      '@rift/box-manager':
+        specifier: workspace:*
+        version: link:../box-manager
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
+
+  packages/box-provider-local:
+    dependencies:
+      '@rift/box-manager':
+        specifier: workspace:*
+        version: link:../box-manager
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
+
+  packages/box-runtime:
+    dependencies:
+      '@aws-sdk/client-kms':
+        specifier: ^3.1149.0
+        version: 3.1149.0
+      '@rift/box-manager':
+        specifier: workspace:*
+        version: link:../box-manager
+      '@rift/box-provider-boat':
+        specifier: workspace:*
+        version: link:../box-provider-boat
+      '@rift/box-provider-local':
+        specifier: workspace:*
+        version: link:../box-provider-local
+      '@rift/core':
+        specifier: workspace:*
+        version: link:../core
+      '@rift/crypto':
+        specifier: workspace:*
+        version: link:../crypto
+      '@rift/db':
+        specifier: workspace:*
+        version: link:../db
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
     devDependencies:
       '@rift/config':
         specifier: workspace:*

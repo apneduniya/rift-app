@@ -1,6 +1,8 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
+import { boxesFromEnv } from "@rift/box-runtime";
 import { createDatabase } from "@rift/db";
 import { pickSender } from "@rift/email";
+import { boxSweep } from "./box-sweep.js";
 import { configureReminders, reminderSweep } from "./reminders.js";
 import { configureSetupReminders, setupReminderSweep } from "./setup-reminders.js";
 import { routineSweep } from "./routines.js";
@@ -19,8 +21,8 @@ configureWorker({
   db,
   turnTokenKey: required("TURN_TOKEN_KEY"),
   toolhostUrl: required("TOOLHOST_MCP_URL"),
-  box: { url: required("BOX_AGENT_URL"), token: required("BOX_AGENT_TOKEN") },
-  workspaceRoot: required("BOX_WORKSPACE_ROOT"),
+  // BOX_MODE: shared (developer's one box), local (a box per household here) or boat.
+  boxes: boxesFromEnv(db, process.env),
   ...(devProvider === "claude" || devProvider === "codex" ? { devProvider } : {}),
   maxTurns: 12,
   // Sonnet for chat turns for now (Adarsh, 2026-10-12): faster replies than the plan's default Opus.
@@ -65,6 +67,7 @@ await DBOS.applySchedules([
       ]
     : []),
   { scheduleName: "routine-sweep", workflowFn: routineSweep, schedule: "*/30 * * * * *" },
+  { scheduleName: "box-sweep", workflowFn: boxSweep, schedule: "0 * * * * *" },
 ]);
 process.stdout.write(
   `worker running${setupReminders ? "" : " (setup reminder emails off: set PUBLIC_URL, EMAIL_LINK_KEY and RESEND_API_KEY)"}\n`,

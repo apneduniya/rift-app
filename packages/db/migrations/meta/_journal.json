@@ -274,6 +274,20 @@
       "when": 1791806747337,
       "tag": "0038_app_connected_note",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1792245957588,
+      "tag": "0039_boxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1792245963313,
+      "tag": "0040_boxes_security",
+      "breakpoints": true
     }
   ]
 }

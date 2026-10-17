@@ -39,10 +39,10 @@ export async function startPlan(provider: unknown): Promise<StartResult> {
 }
 
 export async function submitPlanCode(code: unknown): Promise<{ ok: boolean }> {
-  await userAt("plan");
+  const userId = await userAt("plan");
   const parsed = z.string().trim().min(4).max(400).safeParse(code);
   if (!parsed.success) return { ok: false };
-  return { ok: await sendPlanCode(parsed.data) };
+  return { ok: await sendPlanCode(userId, parsed.data) };
 }
 
 /** Development only (RIFT_DEV_FAKE_PLAN=1): mark the plan connected without a box. */

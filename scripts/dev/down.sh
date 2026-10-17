@@ -8,4 +8,10 @@ for f in *.pid; do [ -f "$f" ] && { killtree "$(cat "$f")"; rm -f "$f"; }; done
 for port in 3000 4700 4800 4900; do
   for pid in $(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null); do kill "$pid" 2>/dev/null; done
 done
+# Household boxes (BOX_MODE=local): one detached box agent per box, its own process group.
+for f in ../.box-dev/boxes/*/agent.json; do
+  [ -f "$f" ] || continue
+  pid=$(sed -E 's/.*"pid":([0-9]+).*/\1/' "$f")
+  [ -n "$pid" ] && { kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null; }
+done
 echo "Rift is down."

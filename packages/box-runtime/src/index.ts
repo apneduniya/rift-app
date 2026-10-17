@@ -1,0 +1,53 @@
+import { KMSClient } from "@aws-sdk/client-kms";
+import { type Boxes, BoxManager, type BoxProvider, SharedBoxes } from "@rift/box-manager";
+import { BoatBoxProvider } from "@rift/box-provider-boat";
+import { LocalBoxProvider } from "@rift/box-provider-local";
+import { CachingKeyProvider, DevKeyProvider, type KeyProvider, KmsKeyProvider } from "@rift/crypto";
+import type { Database } from "@rift/db";
+import { type BoxConfig, type KeyConfig, parseBoxConfig } from "./config.js";
+import { DbBoxStore } from "./store.js";
+
+export { type BoxConfig, BoxConfigError, parseBoxConfig } from "./config.js";
+export { DbBoxStore } from "./store.js";
+
+/** The box provider a config names. Adding a substrate (Fly.io, own fleet) is one more case. */
+export function providerFor(config: Exclude<BoxConfig, { mode: "shared" }>): BoxProvider {
+  switch (config.mode) {
+    case "local":
+      return new LocalBoxProvider({
+        root: config.root,
+        agentEntry: config.agentEntry,
+        ports: config.ports,
+      });
+    case "boat":
+      return new BoatBoxProvider({
+        apiKey: config.apiKey,
+        ...(config.apiBase ? { baseUrl: config.apiBase } : {}),
+        template: config.template,
+        machineType: config.machineType,
+        org: config.org,
+      });
+  }
+}
+
+export function keyProviderFor(keys: KeyConfig): KeyProvider {
+  return "kmsKeyId" in keys
+    ? new CachingKeyProvider(new KmsKeyProvider(new KMSClient({}), keys.kmsKeyId))
+    : new DevKeyProvider(new Uint8Array(Buffer.from(keys.devKey, "hex")));
+}
+
+/** The boxes a service (portal, worker) uses, from its environment. */
+export function boxesFromEnv(
+  db: Database,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Boxes {
+  const config = parseBoxConfig(env);
+  if (config.mode === "shared") return new SharedBoxes(config.shared);
+  return new BoxManager({
+    provider: providerFor(config),
+    store: new DbBoxStore(db, keyProviderFor(config.keys)),
+    ...(config.mode === "local" && config.fallback
+      ? { fallback: { ...config.fallback, boxId: null } }
+      : {}),
+  });
+}
