@@ -26,14 +26,14 @@ const ensure = (userId: string) =>
     ensureMyBox(tx, { id: uuidv7(), driver: "local", secretEnvelope: ENVELOPE }),
   );
 
-/** A household with the given members (first is the adult who made it). */
+/** A household with the given members (the admin who made it, then the co-admin, then children). */
 async function household(...members: string[]): Promise<string> {
   const id = uuidv7();
   await seed(adminUrl, [
     ["insert into app.households (id) values ($1)", [id]],
-    ...members.map((m): [string, unknown[]] => [
-      "insert into app.household_members (household_id, user_id) values ($1, $2)",
-      [id, m],
+    ...members.map((m, i): [string, unknown[]] => [
+      "insert into app.household_members (id, household_id, user_id, role) values (uuidv7(), $1, $2, $3)",
+      [id, m, i === 0 ? "admin" : i === 1 ? "co_admin" : "child"],
     ]),
   ]);
   return id;

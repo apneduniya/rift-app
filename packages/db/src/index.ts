@@ -12,6 +12,9 @@ export {
   holdInvite,
   issueEmailCode,
   issueLinkCode,
+  type LinkOutcome,
+  linkWhatsApp,
+  myLinkFailure,
   redeemEmailCode,
   redeemLinkCode,
   resolveAuthIdentity,
@@ -22,6 +25,29 @@ export {
   touchWebSession,
 } from "./identity.js";
 export * as schema from "./schema/index.js";
+export {
+  answerInviteRenewal,
+  askInviteRenewal,
+  type ChatStyle,
+  createHouseholdInvite,
+  FamilyError,
+  householdInvitePreview,
+  type InvitePreview,
+  type InviteRole,
+  type InviteStatus,
+  type FamilyMemberRow,
+  MEMBER_COLOURS,
+  myFamily,
+  type MemberColour,
+  type MemberRole,
+  redeemHouseholdInvite,
+  type RedeemOutcome,
+  removeHouseholdMember,
+  resendHouseholdInvite,
+  revokeHouseholdInvite,
+  saveChildProfile,
+  setHouseholdName,
+} from "./family.js";
 export {
   type ChangeTarget,
   type ClaimedOutbox,
@@ -41,7 +67,7 @@ export {
   redactInbound,
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
-export { hasConnectedPlan } from "./accounts-dal.js";
+export { hasConnectedPlan, isSettingUp } from "./accounts-dal.js";
 export {
   claimEmailSend,
   type DueSetupReminder,

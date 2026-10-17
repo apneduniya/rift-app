@@ -41,21 +41,46 @@ export async function issueLinkCode(
   );
 }
 
-/** Consumes a link code from an inbound message and binds the sender. Null if not accepted. */
+export type LinkOutcome = "linked" | "unknown" | "expired" | "taken";
+
+/**
+ * A link code from an inbound message (`app_private.link_whatsapp`): binds the sender to the
+ * code's user (`linked`), or says why not — `unknown` (no live code), `expired`, or `taken` (the
+ * number belongs to someone else). The last two are recorded for the portal to show.
+ */
+export async function linkWhatsApp(
+  tx: Tx,
+  input: { codeHash: string; channel: Channel; externalId: string; identityId: string },
+): Promise<{ userId: string | null; outcome: LinkOutcome }> {
+  const r = await tx.execute(
+    sql`select * from app_private.link_whatsapp(${input.codeHash}, ${input.channel}::app.channel, ${input.externalId}, ${input.identityId}::uuid)`,
+  );
+  const row = r.rows[0];
+  return {
+    userId: (row?.["user_id"] as string | null | undefined) ?? null,
+    outcome: (row?.["outcome"] as LinkOutcome | undefined) ?? "unknown",
+  };
+}
+
+/** Like `linkWhatsApp`, but only the user id when the number was linked (null otherwise). */
 export async function redeemLinkCode(
   tx: Tx,
   input: { codeHash: string; channel: Channel; externalId: string; identityId: string },
 ): Promise<string | null> {
-  const r = await tx.execute(
-    sql`select app_private.redeem_link_code(${input.codeHash}, ${input.channel}::app.channel, ${input.externalId}, ${input.identityId}::uuid) as user_id`,
-  );
-  return firstValue<string>(r.rows, "user_id");
+  const r = await linkWhatsApp(tx, input);
+  return r.outcome === "linked" ? r.userId : null;
+}
+
+/** Why the current user's latest WhatsApp code failed, if it did (call inside `withUser`). */
+export async function myLinkFailure(tx: Tx): Promise<"expired" | "taken" | null> {
+  const r = await tx.execute(sql`select app_private.my_link_failure() as failure`);
+  return firstValue<"expired" | "taken">(r.rows, "failure");
 }
 
 /** Sign-in identity (Google subject or lower-case email) → user id, or null. Safe to call before any session exists. */
 export async function resolveAuthIdentity(
   tx: Tx,
-  provider: "google" | "email",
+  provider: "google" | "email" | "microsoft",
   subject: string,
 ): Promise<string | null> {
   const r = await tx.execute(
@@ -120,7 +145,7 @@ export type SignInOutcome = "existing" | "linked" | "created";
 export async function signInIdentity(
   tx: Tx,
   input: {
-    provider: "google" | "email";
+    provider: "google" | "email" | "microsoft";
     subject: string;
     email: string;
     emailVerified: boolean;

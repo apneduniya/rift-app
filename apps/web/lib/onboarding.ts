@@ -1,15 +1,16 @@
-import { randomInt } from "node:crypto";
-import { generateLinkCode, normalizeLinkCode, uuidv7 } from "@rift/core";
+import { generateLinkCode, linkCodeMessage, normalizeLinkCode, uuidv7 } from "@rift/core";
 import {
+  type ChatStyle,
   type Database,
   ensureMyHousehold,
   hashCode,
   hitRateLimit,
-  issueEmailCode,
   issueLinkCode,
-  redeemEmailCode,
+  type MemberColour,
+  myLinkFailure,
   resolveAuthIdentity,
   schema,
+  setHouseholdName,
   signInIdentity,
   type SignInOutcome,
   touchWebSession,
@@ -19,18 +20,18 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { planEligible, type Provider } from "./box";
 import { randomToken, sha256 } from "./seal";
+import { nextStep, pathFor as stepPath, type Role, type Step } from "./steps";
 
 /**
- * Web sign-up (ADR-0015 §2a, open sign-up 2026-10-12) as plain functions over the database, so
- * they can be tested without Next.js. Steps: (1) you — first name, then Google or email sign-in;
- * (2) connect your AI (Claude and/or ChatGPT); (3) connect apps (optional); (4) say hi on
- * WhatsApp. Every user-scoped query runs inside `withUser` (RLS); the only cross-user lookups are
- * the SECURITY DEFINER entry points in @rift/db.
+ * Otie sign-up (ADR-0015 as built 2026-10-17) as plain functions over the database, so they can
+ * be tested without Next.js. The steps per role are in `steps.ts`. Every user-scoped query runs
+ * inside `withUser` (RLS); the only cross-user lookups are the SECURITY DEFINER entry points in
+ * @rift/db.
  */
 
-export type Step = "plan" | "apps" | "whatsapp";
+export type { Step } from "./steps";
 
-/** First name from step 1: trimmed, 1–40 characters, no control characters. */
+/** A display name from a sign-in: trimmed, 1–40 characters, no control characters. */
 export function cleanName(input: string): string | null {
   const name = input.replace(/\p{C}/gu, "").replace(/\s+/g, " ").trim();
   return name.length >= 1 && name.length <= 40 ? name : null;
@@ -46,21 +47,26 @@ export function normalizeEmail(input: string): string | null {
   return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
 }
 
+export type SignInProvider = "google" | "microsoft";
+
 /**
- * A finished sign-in. Email: the address was proven by a code. Google: `emailVerified` only where
- * Google is authoritative for the address (see `googleAuthoritative`), or after an email code.
+ * A finished Google or Microsoft sign-in. `emailVerified` only where the provider vouches for the
+ * address (Google: verified Gmail or Workspace; Microsoft: `xms_edov`), so it may link accounts.
  */
-export type SignInIdentity =
-  | { provider: "google"; subject: string; email: string; emailVerified: boolean }
-  | { provider: "email"; email: string };
+export interface SignInIdentity {
+  provider: SignInProvider;
+  subject: string;
+  email: string;
+  emailVerified: boolean;
+}
 
 export type SignInResult = { kind: SignInOutcome; userId: string };
 
 /**
- * Google or email sign-in finished — one account per person. A known identity signs in; a new
- * identity whose verified address an account already has joins that account ("linked"); anything
- * else creates the account (status onboarding, step "plan") with the first name from step 1. An
- * unverified address never links. Null if the account was deleted.
+ * Sign-in finished — one account per person. A known identity signs in; a new identity whose
+ * verified address an account already has joins that account ("linked"); anything else creates
+ * the account (status onboarding, first step WhatsApp). An unverified address never links and is
+ * never claimed. Null if the account was deleted.
  */
 export async function signIn(
   db: Database,
@@ -71,9 +77,9 @@ export async function signIn(
   const r = await withSystem(db, (tx) =>
     signInIdentity(tx, {
       provider: identity.provider,
-      subject: identity.provider === "google" ? identity.subject : email,
+      subject: identity.subject,
       email,
-      emailVerified: identity.provider === "email" ? true : identity.emailVerified,
+      emailVerified: identity.emailVerified,
       newUserId: uuidv7(),
       identityId: uuidv7(),
       displayName: name,
@@ -82,23 +88,24 @@ export async function signIn(
   return r ? { kind: r.outcome, userId: r.userId } : null;
 }
 
-/** Is this Google account already someone's sign-in? (Before deciding to confirm its email.) */
-export async function knownGoogleAccount(db: Database, subject: string): Promise<boolean> {
-  return (await withSystem(db, (tx) => resolveAuthIdentity(tx, "google", subject))) !== null;
+/** Is this Google or Microsoft account already someone's sign-in? */
+export async function knownAccount(
+  db: Database,
+  provider: SignInProvider,
+  subject: string,
+): Promise<boolean> {
+  return (await withSystem(db, (tx) => resolveAuthIdentity(tx, provider, subject))) !== null;
 }
 
 /**
- * Sign-in rate limits (per keyed hash of the IP or the address; fixed windows in Postgres).
- * Generous enough for a family sharing one IP, tight enough to stop guessing and mail bombing.
+ * Sign-in rate limits (per keyed hash of the IP; fixed windows in Postgres). Generous enough for a
+ * family sharing one IP, tight enough to stop abuse. `inviteAsk`: "Ask for a new invitation".
  */
 export const RATE_LIMITS = {
-  /** Code emails per IP (per address it is 5 an hour, in issue_email_code). */
-  codeSendIp: { windowSeconds: 15 * 60, max: 10 },
-  /** Code checks per IP and per address (each code also dies after 5 wrong tries). */
-  codeVerifyIp: { windowSeconds: 15 * 60, max: 30 },
-  codeVerifyEmail: { windowSeconds: 60 * 60, max: 15 },
-  /** Google sign-in completions per IP. */
-  googleIp: { windowSeconds: 15 * 60, max: 30 },
+  /** Google or Microsoft sign-in completions per IP. */
+  oauthIp: { windowSeconds: 15 * 60, max: 30 },
+  /** Opening invite links and asking for new ones, per IP. */
+  inviteIp: { windowSeconds: 15 * 60, max: 30 },
 } as const;
 
 export async function allowAttempt(
@@ -112,48 +119,9 @@ export async function allowAttempt(
   return withSystem(db, (tx) => hitRateLimit(tx, bucket, windowSeconds, max));
 }
 
-export const EMAIL_CODE_TTL_SECONDS = 10 * 60;
-
-const emailHash = (email: string, key: string) => hashCode(`email:${email}`, key);
-
-/**
- * Email sign-in, part 1: a 6-digit code for this address (stored as a keyed hash; the caller
- * emails it). Null when the address has asked too often.
- */
-export async function startEmailSignIn(
-  db: Database,
-  email: string,
-  key: string,
-): Promise<{ code: string } | null> {
-  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const ok = await withSystem(db, (tx) =>
-    issueEmailCode(tx, {
-      id: uuidv7(),
-      emailHash: emailHash(email, key),
-      codeHash: hashCode(`email-code:${code}`, key),
-      ttlSeconds: EMAIL_CODE_TTL_SECONDS,
-    }),
-  );
-  return ok ? { code } : null;
-}
-
-/** Email sign-in, part 2: the code the person typed. True once for the right code. */
-export async function verifyEmailCode(
-  db: Database,
-  email: string,
-  code: string,
-  key: string,
-): Promise<boolean> {
-  const digits = code.replace(/\D/g, "");
-  if (digits.length !== 6) return false;
-  return withSystem(db, (tx) =>
-    redeemEmailCode(tx, emailHash(email, key), hashCode(`email-code:${digits}`, key)),
-  );
-}
-
 /**
  * Session lifetime: absolute 7 days from sign-in, and ended after 24 hours without use. The
- * portal only does setup and account controls; signing in again is one tap or one code.
+ * portal only does setup and family controls; signing in again is one tap.
  */
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const SESSION_IDLE_SECONDS = 24 * 60 * 60;
@@ -217,9 +185,9 @@ async function audit(
 }
 
 /**
- * "Download my data" (ADR-0015 §8, first cut): the account, its sign-in methods, connected AI
- * plans and apps (no tokens — Rift never holds them here) and WhatsApp link. Memory is reviewed
- * and exported in chat (ADR-0011: portal memory is import-only).
+ * "Download my data" (ADR-0015 §8, first cut): the account, its sign-in methods, family role,
+ * connected AI plans and apps (no tokens — Otie never holds them here) and WhatsApp link. Memory
+ * is reviewed and exported in chat (ADR-0011: portal memory is import-only).
  */
 export async function exportMyData(db: Database, userId: string): Promise<Record<string, unknown>> {
   return withUser(db, userId, async (tx) => {
@@ -232,6 +200,15 @@ export async function exportMyData(db: Database, userId: string): Promise<Record
       })
       .from(schema.authIdentities)
       .where(eq(schema.authIdentities.userId, userId));
+    const [member] = await tx
+      .select({
+        role: schema.householdMembers.role,
+        colour: schema.householdMembers.colour,
+        style: schema.householdMembers.style,
+        joinedAt: schema.householdMembers.joinedAt,
+      })
+      .from(schema.householdMembers)
+      .where(eq(schema.householdMembers.userId, userId));
     const plans = await tx
       .select({
         provider: schema.aiPlans.provider,
@@ -271,10 +248,11 @@ export async function exportMyData(db: Database, userId: string): Promise<Record
           }
         : null,
       signInMethods: identities,
+      family: member ?? null,
       aiPlans: plans,
       apps,
       chat: channels,
-      memory: "Ask Rift in WhatsApp to show or export what it remembers.",
+      memory: "Ask Otie in WhatsApp to show or export what it remembers.",
     };
   });
 }
@@ -289,18 +267,31 @@ export interface ConnectedPlan {
 }
 
 export interface SignInMethod {
-  provider: "google" | "email";
+  provider: "google" | "email" | "microsoft";
   email: string;
+}
+
+export interface Membership {
+  memberId: string;
+  householdId: string;
+  householdName: string | null;
+  role: Role;
+  colour: MemberColour | null;
+  style: ChatStyle | null;
+  dailySummary: boolean;
 }
 
 export interface Progress {
   userId: string;
   displayName: string | null;
   email: string | null;
-  /** How this person can sign in (Google and/or an emailed code). */
+  /** How this person can sign in (Google and/or Microsoft). */
   signInMethods: SignInMethod[];
   status: "onboarding" | "active" | "paused" | "deleted";
   step: Step | null;
+  /** Their place in a family; null until they start one or join one. */
+  member: Membership | null;
+  role: Role | null;
   plans: ConnectedPlan[];
   /** Apps connected through Composio, by toolkit slug (best status if several accounts). */
   apps: Record<string, AppRowStatus>;
@@ -316,6 +307,11 @@ export async function getProgress(db: Database, userId: string): Promise<Progres
       .from(schema.authIdentities)
       .where(eq(schema.authIdentities.userId, userId))
       .orderBy(schema.authIdentities.createdAt);
+    const [m] = await tx
+      .select({ member: schema.householdMembers, householdName: schema.households.name })
+      .from(schema.householdMembers)
+      .innerJoin(schema.households, eq(schema.households.id, schema.householdMembers.householdId))
+      .where(eq(schema.householdMembers.userId, userId));
     const plans = await tx
       .select()
       .from(schema.aiPlans)
@@ -341,6 +337,17 @@ export async function getProgress(db: Database, userId: string): Promise<Progres
       const prev = apps[a.toolkit];
       if (!prev || RANK[a.status] < RANK[prev]) apps[a.toolkit] = a.status;
     }
+    const member: Membership | null = m
+      ? {
+          memberId: m.member.id,
+          householdId: m.member.householdId,
+          householdName: m.householdName,
+          role: m.member.role,
+          colour: m.member.colour,
+          style: m.member.style,
+          dailySummary: m.member.dailySummary,
+        }
+      : null;
     return {
       userId,
       displayName: u.displayName,
@@ -348,6 +355,8 @@ export async function getProgress(db: Database, userId: string): Promise<Progres
       signInMethods: identities,
       status: u.status,
       step: u.onboardingStep,
+      member,
+      role: member?.role ?? null,
       plans: plans
         .map((p) => ({ provider: p.provider, planType: p.planType, shared: p.sharedWithHousehold }))
         .toSorted((a, b) => a.provider.localeCompare(b.provider)),
@@ -358,21 +367,141 @@ export async function getProgress(db: Database, userId: string): Promise<Progres
 }
 
 /** Where a signed-in person belongs right now (resume where they left off). */
-export function pathFor(p: Pick<Progress, "status" | "step">): string {
-  if (p.status !== "onboarding" || p.step === null) return "/onboarding/done";
-  return {
-    plan: "/onboarding/ai",
-    apps: "/onboarding/apps",
-    whatsapp: "/onboarding/whatsapp",
-  }[p.step];
+export function pathFor(p: Pick<Progress, "status" | "step" | "role">): string {
+  return stepPath(p);
+}
+
+type Tx = Parameters<Parameters<typeof withUser>[2]>[0];
+
+/**
+ * Moves the person past `from` (only if they are there): to the next step for their role, or,
+ * after the last one, sign-up is complete (status active).
+ */
+async function advance(tx: Tx, userId: string, from: Step): Promise<void> {
+  const [m] = await tx
+    .select({ role: schema.householdMembers.role })
+    .from(schema.householdMembers)
+    .where(eq(schema.householdMembers.userId, userId));
+  const to = nextStep(m?.role ?? null, from);
+  await tx
+    .update(schema.users)
+    .set(
+      to
+        ? { onboardingStep: to, onboardingActivityAt: new Date() }
+        : { onboardingStep: null, status: "active", onboardingActivityAt: new Date() },
+    )
+    .where(
+      and(
+        eq(schema.users.id, userId),
+        eq(schema.users.status, "onboarding"),
+        eq(schema.users.onboardingStep, from),
+      ),
+    );
+}
+
+/** Setup activity: setup reminder emails count from the last one. */
+async function touchOnboarding(tx: Tx, userId: string): Promise<void> {
+  await tx
+    .update(schema.users)
+    .set({ onboardingActivityAt: new Date() })
+    .where(and(eq(schema.users.id, userId), eq(schema.users.status, "onboarding")));
+}
+
+/**
+ * The parent who starts a family (not someone joining through an invite) gets their family at
+ * sign-in, as its admin. Idempotent.
+ */
+export async function startMyFamily(db: Database, userId: string): Promise<string> {
+  return withUser(db, userId, (tx) => ensureMyHousehold(tx));
+}
+
+export const LINK_CODE_TTL_SECONDS = 15 * 60;
+
+/** Step 2: a fresh reverse-OTP code; the previous one is retired. Shown once, stored hashed. */
+export async function issueWhatsAppCode(
+  db: Database,
+  userId: string,
+  key: string,
+): Promise<{ code: string; expiresAt: number }> {
+  const code = generateLinkCode();
+  const normalized = normalizeLinkCode(code);
+  if (!normalized) throw new Error("generateLinkCode produced an invalid code");
+  await withUser(db, userId, (tx) =>
+    issueLinkCode(tx, {
+      id: uuidv7(),
+      codeHash: hashCode(normalized, key),
+      ttlSeconds: LINK_CODE_TTL_SECONDS,
+    }),
+  );
+  return { code, expiresAt: Date.now() + LINK_CODE_TTL_SECONDS * 1000 };
+}
+
+/** "Hi Otie, link my family. Code OT-K7QM-4F2X" — the message the person sends. */
+export function whatsAppMessage(code: string): string {
+  return linkCodeMessage(code);
+}
+
+export type WhatsAppState =
+  { linked: true } | { linked: false; failure: "expired" | "taken" | null };
+
+/**
+ * Step 2, polled by the page: once the gateway has bound the number, the person moves on (also
+ * when they come back later with the tab closed). Otherwise why the last code failed, if it did.
+ */
+export async function settleWhatsAppStep(db: Database, userId: string): Promise<WhatsAppState> {
+  return withUser(db, userId, async (tx) => {
+    const [wa] = await tx
+      .select({ id: schema.channelIdentities.id })
+      .from(schema.channelIdentities)
+      .where(
+        and(
+          eq(schema.channelIdentities.userId, userId),
+          eq(schema.channelIdentities.channel, "whatsapp"),
+          isNotNull(schema.channelIdentities.verifiedAt),
+        ),
+      )
+      .limit(1);
+    if (wa) {
+      await advance(tx, userId, "whatsapp");
+      return { linked: true };
+    }
+    return { linked: false, failure: await myLinkFailure(tx) };
+  });
+}
+
+/** Toolkits that count as "mail and calendars" for the accounts step. */
+export const MAIL_CALENDAR_TOOLKITS: ReadonlySet<string> = new Set([
+  "gmail",
+  "googlecalendar",
+  "outlook",
+]);
+
+/** "Continue" on step 3: at least one mail or calendar account connected. */
+export async function finishAccountsStep(db: Database, userId: string): Promise<boolean> {
+  return withUser(db, userId, async (tx) => {
+    const rows = await tx
+      .select({ id: schema.connectedAccounts.id })
+      .from(schema.connectedAccounts)
+      .where(
+        and(
+          eq(schema.connectedAccounts.userId, userId),
+          eq(schema.connectedAccounts.status, "ok"),
+          inArray(schema.connectedAccounts.toolkit, [...MAIL_CALENDAR_TOOLKITS]),
+        ),
+      )
+      .limit(1);
+    if (rows.length === 0) return false;
+    await advance(tx, userId, "accounts");
+    return true;
+  });
 }
 
 export type PlanOutcome =
   { kind: "connected"; planType: string | null } | { kind: "ineligible"; planType: string };
 
 /**
- * The box reports a provider's CLI signed in (step 2). Records that plan as connected; a person
- * may connect Claude, ChatGPT or both. Plans that can't run Rift (Free, Go) are not recorded.
+ * The box reports a provider's CLI signed in. Records that plan as connected; a person may connect
+ * Claude, ChatGPT or both. Plans that can't run Otie (Free, Go) are not recorded.
  */
 export async function recordConnectedPlan(
   db: Database,
@@ -403,9 +532,14 @@ export async function recordConnectedPlan(
   return { kind: "connected", planType };
 }
 
+/** Only the parents who run the family may share their plan with it (ADR-0005, 2026-10-17). */
+export function maySharePlan(role: Role | null): boolean {
+  return role === "admin" || role === "co_admin";
+}
+
 /**
- * "Continue" on step 2: needs at least one connected plan. The household-sharing choice (off by
- * default) applies to every plan the person connected.
+ * "Continue" on the AI step: needs at least one connected plan. "Share with my family" (off by
+ * default, parents only) applies to every plan the person connected.
  */
 export async function finishPlanStep(
   db: Database,
@@ -418,38 +552,109 @@ export async function finishPlanStep(
       .from(schema.aiPlans)
       .where(and(eq(schema.aiPlans.ownerUserId, userId), eq(schema.aiPlans.status, "connected")));
     if (plans.length === 0) return false;
-    const householdId = share ? await ensureMyHousehold(tx) : undefined;
+    const [m] = await tx
+      .select({
+        householdId: schema.householdMembers.householdId,
+        role: schema.householdMembers.role,
+      })
+      .from(schema.householdMembers)
+      .where(eq(schema.householdMembers.userId, userId));
+    const sharing = share && m && maySharePlan(m.role);
     for (const plan of plans) {
       await tx
         .update(schema.aiPlans)
-        .set(share ? { sharedWithHousehold: true, householdId } : { sharedWithHousehold: false })
+        .set(
+          sharing
+            ? { sharedWithHousehold: true, householdId: m.householdId }
+            : { sharedWithHousehold: false },
+        )
         .where(eq(schema.aiPlans.id, plan.id));
     }
-    await advance(tx, userId, "plan", "apps");
+    await advance(tx, userId, "ai");
     return true;
   });
 }
 
-type Tx = Parameters<Parameters<typeof withUser>[2]>[0];
-
-async function advance(tx: Tx, userId: string, from: Step, to: Step): Promise<void> {
-  await tx
-    .update(schema.users)
-    .set({ onboardingStep: to, onboardingActivityAt: new Date() })
-    .where(and(eq(schema.users.id, userId), eq(schema.users.onboardingStep, from)));
+/** Steps without data of their own yet ("What I learned", the sharing review, school logins). */
+export async function finishSimpleStep(
+  db: Database,
+  userId: string,
+  step: "profile" | "sharing" | "school",
+): Promise<void> {
+  await withUser(db, userId, (tx) => advance(tx, userId, step));
 }
 
-/** Setup activity: setup reminder emails count from the last one. */
-async function touchOnboarding(tx: Tx, userId: string): Promise<void> {
-  await tx
-    .update(schema.users)
-    .set({ onboardingActivityAt: new Date() })
-    .where(and(eq(schema.users.id, userId), eq(schema.users.status, "onboarding")));
+export const STYLES_FOR: Record<"parent" | "child", readonly ChatStyle[]> = {
+  parent: ["direct", "warm", "playful"],
+  child: ["direct", "study_buddy", "playful"],
+};
+
+export type PersonalityResult = { ok: true } | { ok: false; error: "colour_taken" | "invalid" };
+
+/**
+ * How Otie talks to this person and their colour on the family calendar (Flow A step 6, Flow C
+ * step 4). Each person's own choice; a colour someone else in the family has is refused. Moves
+ * on from the personality step when they are there.
+ */
+export async function savePersonality(
+  db: Database,
+  userId: string,
+  input: { style: ChatStyle; colour: MemberColour },
+): Promise<PersonalityResult> {
+  try {
+    return await withUser(db, userId, async (tx) => {
+      const [m] = await tx
+        .select({ role: schema.householdMembers.role })
+        .from(schema.householdMembers)
+        .where(eq(schema.householdMembers.userId, userId));
+      if (!m) return { ok: false, error: "invalid" } as const;
+      const allowed = STYLES_FOR[m.role === "child" ? "child" : "parent"];
+      if (!allowed.includes(input.style)) return { ok: false, error: "invalid" } as const;
+      await tx
+        .update(schema.householdMembers)
+        .set({ style: input.style, colour: input.colour })
+        .where(eq(schema.householdMembers.userId, userId));
+      await advance(tx, userId, "personality");
+      return { ok: true } as const;
+    });
+  } catch (error) {
+    if (pgCode(error) === "23505") return { ok: false, error: "colour_taken" };
+    throw error;
+  }
+}
+
+/** The family step: its name (optional), then on to school logins. */
+export async function finishFamilyStep(
+  db: Database,
+  userId: string,
+  familyName: string | null,
+): Promise<void> {
+  await withUser(db, userId, async (tx) => {
+    if (familyName !== null) await setHouseholdName(tx, familyName);
+    await advance(tx, userId, "family");
+  });
+}
+
+/** The 6pm summary in this person's chat (on by default). */
+export async function setDailySummary(db: Database, userId: string, on: boolean): Promise<void> {
+  await withUser(db, userId, (tx) =>
+    tx
+      .update(schema.householdMembers)
+      .set({ dailySummary: on })
+      .where(eq(schema.householdMembers.userId, userId)),
+  );
+}
+
+/** The Postgres error code under drizzle's wrapper ("23505" for a unique violation). */
+export function pgCode(error: unknown): string | null {
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+  const code = (cause as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : null;
 }
 
 /**
- * An app connected through Composio (step 3, ADR-0019): records Composio's connected account id
- * and toolkit for this user. No token: Composio holds it.
+ * An app connected through Composio (ADR-0019): records Composio's connected account id and
+ * toolkit for this user. No token: Composio holds it.
  */
 export async function recordAppConnection(
   db: Database,
@@ -531,36 +736,6 @@ export async function syncAppStatuses(
   }
 }
 
-/** "Continue" or "Skip for now" on step 3. */
-export async function finishAppsStep(db: Database, userId: string): Promise<void> {
-  await withUser(db, userId, (tx) => advance(tx, userId, "apps", "whatsapp"));
-}
-
-export const LINK_CODE_TTL_SECONDS = 15 * 60;
-
-/** Step 4: a fresh reverse-OTP code; the previous one is retired. Shown once, stored hashed. */
-export async function issueWhatsAppCode(
-  db: Database,
-  userId: string,
-  key: string,
-): Promise<{ code: string; expiresAt: number }> {
-  const code = generateLinkCode();
-  const normalized = normalizeLinkCode(code);
-  if (!normalized) throw new Error("generateLinkCode produced an invalid code");
-  await withUser(db, userId, (tx) =>
-    issueLinkCode(tx, {
-      id: uuidv7(),
-      codeHash: hashCode(normalized, key),
-      ttlSeconds: LINK_CODE_TTL_SECONDS,
-    }),
-  );
-  return { code, expiresAt: Date.now() + LINK_CODE_TTL_SECONDS * 1000 };
-}
-
-export function whatsAppMessage(code: string): string {
-  return `Hi Rift! My code is ${code}`;
-}
-
 /**
  * The simulator person who plays this user (development only): first name plus a short id, so
  * two people called Maya don't share one fake phone.
@@ -588,13 +763,25 @@ export function whatsAppLink(input: {
     : `https://wa.me/${digits}`;
 }
 
-/** "You can sign in with Google (maya@gmail.com) or a code sent to maya@gmail.com." */
+/** wa.me share link with no number: the person picks who to send it to (an invite link). */
+export function whatsAppShareLink(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+const PROVIDER_NAME: Record<SignInMethod["provider"], string> = {
+  google: "Google",
+  microsoft: "Microsoft",
+  email: "an emailed code",
+};
+
+/** "You sign in with Google (maya@gmail.com) or Microsoft (maya@example.com)." */
 export function describeSignIn(methods: readonly SignInMethod[]): string | null {
   const parts = methods.map((m) =>
-    m.provider === "google" ? `Google (${m.email})` : `a code sent to ${m.email}`,
+    m.provider === "email" ? null : `${PROVIDER_NAME[m.provider]} (${m.email})`,
   );
-  if (parts.length === 0) return null;
-  return `You can sign in with ${parts.join(" or ")}.`;
+  const shown = parts.filter((p): p is string => p !== null);
+  if (shown.length === 0) return null;
+  return `You sign in with ${shown.join(" or ")}.`;
 }
 
 /** Browser-detected zone: replaces the default or a phone-number guess, never one the person set. */

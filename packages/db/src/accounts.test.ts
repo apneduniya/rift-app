@@ -23,7 +23,7 @@ beforeAll(async () => {
   await seed(adminUrl, [
     ["insert into app.households (id) values ($1)", [home]],
     [
-      "insert into app.household_members (household_id, user_id) values ($1, $2), ($1, $3)",
+      "insert into app.household_members (id, household_id, user_id, role) values (uuidv7(), $1, $2, 'admin'), (uuidv7(), $1, $3, 'co_admin')",
       [home, priya, arjun],
     ],
   ]);

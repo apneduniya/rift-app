@@ -1,14 +1,15 @@
 import type { OutboundMessage } from "@rift/channels";
 
 /**
- * The fixed setup script (pre-plan-chat §3): what Rift says to people who haven't finished setup.
+ * The fixed setup script (pre-plan-chat §3): what Otie says to people who haven't finished setup.
  * Plain code and canned copy, no model, so it costs no tokens (ADR-0005 §0). Sign-up is open
  * (Adarsh, 2026-10-12): anyone who messages gets the setup link.
  */
 export type ScriptState =
   /** Number not linked to any account. Only the generic setup link (it starts with sign-in). */
   | { kind: "new" }
-  /** Linked account with no AI plan connected (or it was removed). */
+  /** Number linked, sign-up not finished in the portal yet: `resumeUrl` signs in and resumes. */
+  | { kind: "needs_setup"; resumeUrl: string }
   /** Set up, but their AI plan isn't connected (signed out): `reconnectUrl` goes straight there. */
   | { kind: "needs_ai"; firstName: string | null; reconnectUrl?: string };
 
@@ -58,40 +59,45 @@ export function scriptReply(
       text: "I work on your own AI account: Claude (from Anthropic) or ChatGPT (from OpenAI). You connect it once during setup, in your browser. It takes about 3 minutes.",
     };
   }
-  if (text === "2" || has(text, ["what is rift", "what can you do", "what do you do", "help"])) {
+  if (text === "2" || has(text, ["what is otie", "what can you do", "what do you do", "help"])) {
     return {
-      text: "I help run family life from WhatsApp: reminders, lists, your calendar and school emails, and a short morning update. It all starts once setup is done.",
+      text: "I help run family life from WhatsApp: who does what this week, school, and trips, with one chat for each of you. It all starts once setup is done.",
     };
   }
   if (text === "3" || has(text, ["human", "person", "support", "contact"])) {
     return {
-      text: `You can reach the Rift team at ${links.supportEmail}. We usually reply within a day.`,
+      text: `You can reach the Otie team at ${links.supportEmail}. We usually reply within a day.`,
     };
   }
   if (
     has(text, ["link", "setup", "set up", "start", "continue", "sign up", "hi", "hello", "hey"]) ||
     repliesToday === 0
   ) {
-    return state.kind === "new"
-      ? {
-          text: `Hi, I'm Rift. I help families keep track of everything, right here on WhatsApp.\n\nSetup takes about 3 minutes in your browser: ${links.setupUrl}`,
-          choices: [
-            { id: "1", label: "How does it work?" },
-            { id: "2", label: "What can you do?" },
-            { id: "3", label: "Talk to a person" },
-          ],
-        }
-      : {
-          text: `${state.firstName ? `Hi ${state.firstName}. ` : ""}I need your AI account connected before I can help. It takes about a minute: ${state.reconnectUrl ?? links.setupUrl}`,
-        };
+    if (state.kind === "new")
+      return {
+        text: `Hi, I'm Otie. I help families keep track of everything, right here on WhatsApp.\n\nSetup takes about five minutes in your browser: ${links.setupUrl}`,
+        choices: [
+          { id: "1", label: "How does it work?" },
+          { id: "2", label: "What can you do?" },
+          { id: "3", label: "Talk to a person" },
+        ],
+      };
+    if (state.kind === "needs_setup")
+      return {
+        text: `Your number is linked. Finish setting up in your browser and I'm ready: ${state.resumeUrl}`,
+      };
+    return {
+      text: `${state.firstName ? `Hi ${state.firstName}. ` : ""}I need your AI account connected before I can help. It takes about a minute: ${state.reconnectUrl ?? links.setupUrl}`,
+    };
   }
+  const finish = state.kind === "needs_setup" ? state.resumeUrl : links.setupUrl;
   if (inbound.hasMedia) {
     return {
-      text: `I can't open voice notes or photos until setup is done. Here's where to finish: ${links.setupUrl}`,
+      text: `I can't open voice notes or photos until setup is done. Here's where to finish: ${finish}`,
     };
   }
   return repliesToday <= 1
-    ? { text: `I can help with that once setup is done. Pick up here: ${links.setupUrl}` }
+    ? { text: `I can help with that once setup is done. Pick up here: ${finish}` }
     : {
         text: 'Until setup is done I can only help with getting set up. Say "link" for the setup link, or 3 to reach a person.',
       };

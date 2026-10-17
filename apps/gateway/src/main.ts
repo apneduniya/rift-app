@@ -1,5 +1,5 @@
 import { type ChannelAdapter, OutboundPacer } from "@rift/channels";
-import { createDatabase, hasConnectedPlan } from "@rift/db";
+import { createDatabase, hasConnectedPlan, isSettingUp } from "@rift/db";
 import { dbosTurnEnqueuer } from "./enqueue.js";
 import { Gateway, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
@@ -45,9 +45,10 @@ const gateway = new Gateway({
   riftNumber: process.env["WA_RIFT_NUMBER"] ?? "+99900000000",
   links: {
     setupUrl: process.env["SIGNUP_URL"] ?? "http://localhost:3000/start",
-    supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@rift.example.com",
+    supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@otie.example.com",
   },
   hasAiPlan: (userId) => hasConnectedPlan(db, userId),
+  isSettingUp: (userId) => isSettingUp(db, userId),
   ...(process.env["PUBLIC_URL"] && process.env["CONNECT_LINK_KEY"]
     ? {
         connectLinks: {

@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { requireProgress } from "@/lib/dal";
 import { describeSignIn } from "@/lib/onboarding";
 import { buttonClass, Lead, Loading, Screen, Title } from "../_components/ui";
-import { SignOut } from "../onboarding/_components/signout";
+import { SignOut } from "../start/_components/signout";
 
 export const metadata: Metadata = { title: "Your account" };
 

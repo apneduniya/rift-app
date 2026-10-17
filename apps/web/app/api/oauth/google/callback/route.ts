@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { config } from "@/lib/config";
-import { getSignupName, requestIp, setPendingGoogle, startSession } from "@/lib/dal";
+import { requestIp } from "@/lib/dal";
 import { db } from "@/lib/db";
 import {
   CALLBACK_PATH,
@@ -11,17 +11,18 @@ import {
   type OAuthState,
 } from "@/lib/google";
 import { cookieName, expiredCookie, OAUTH_COOKIE } from "@/lib/names";
-import { allowAttempt, getProgress, knownGoogleAccount, pathFor, signIn } from "@/lib/onboarding";
+import { allowAttempt } from "@/lib/onboarding";
 import { safeEqual, unseal } from "@/lib/seal";
+import { finishSignIn } from "@/lib/signin";
 
 /**
  * Google's redirect back after sign-in (ADR-0011: verify, persist, move on). Only the Google
- * account's id, email and name are used; no Google token is kept. The redirect URI is fixed
- * from `PUBLIC_URL` (never taken from the request) and must match the one registered at Google.
+ * account's id, email and name are used; no Google token is kept. The redirect URI is fixed from
+ * `PUBLIC_URL` (never taken from the request) and must match the one registered at Google.
  *
- * One account per person: a Google account Google vouches for (verified Gmail or Workspace
- * address) signs in to — or joins — the account with that verified address. A new Google
- * account whose address Google doesn't vouch for must first confirm it with an email code.
+ * One account per person: an address Google vouches for (verified Gmail or Workspace) signs in to
+ * — or joins — the account with that verified address. Any other address can sign in and sign up,
+ * but never links to or claims an existing account.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const jar = await cookies();
@@ -31,14 +32,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const oauthCookie = cookieName(OAUTH_COOKIE, c.secureCookies, true);
   const oauth = unseal<OAuthState>(jar.get(oauthCookie)?.value, c.cookieKey);
   jar.set(expiredCookie(oauthCookie, c.secureCookies, "/api/oauth"));
-  const name = await getSignupName();
-  const fail = (reason: "cancelled" | "failed") =>
-    to(`${name ? "/start" : "/signin"}?error=${reason}`);
+  const fail = (reason: "cancelled" | "failed") => to(`/signin?error=${reason}&via=google`);
 
   const params = request.nextUrl.searchParams;
   const state = params.get("state");
   if (!oauth || !state || !safeEqual(state, oauth.state)) return fail("failed");
-  if (!(await allowAttempt(db(), c.codeHashKey, "googleIp", await requestIp())))
+  if (!(await allowAttempt(db(), c.codeHashKey, "oauthIp", await requestIp())))
     return fail("failed");
   if (params.get("error"))
     return fail(params.get("error") === "access_denied" ? "cancelled" : "failed");
@@ -63,23 +62,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
   if (!google) return fail("failed");
 
-  const firstName = name ?? google.name?.split(" ")[0] ?? null;
-  if (!google.emailVerified && !(await knownGoogleAccount(db(), google.subject))) {
-    await setPendingGoogle({ subject: google.subject, email: google.email, name: firstName });
-    return to("/start/email?confirm=google");
-  }
-  const result = await signIn(
-    db(),
+  const next = await finishSignIn(
     {
       provider: "google",
       subject: google.subject,
       email: google.email,
       emailVerified: google.emailVerified,
     },
-    firstName,
+    google.name?.split(" ")[0] ?? null,
   );
-  if (!result) return fail("failed");
-  await startSession(result.userId);
-  const progress = await getProgress(db(), result.userId);
-  return to(progress ? pathFor(progress) : "/");
+  return next ? to(next) : fail("failed");
 }

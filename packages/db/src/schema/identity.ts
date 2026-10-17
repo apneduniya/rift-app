@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
   pgPolicy,
-  primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -15,10 +16,28 @@ import { app, currentUserId, id, timestamps } from "./common.js";
 export const userStatus = app.enum("user_status", ["onboarding", "active", "paused", "deleted"]);
 
 /**
- * Where an incomplete account stopped (web sign-up, ADR-0015 §2a): connect an AI plan, connect
- * apps (optional), say hi on WhatsApp. Null once complete.
+ * The pre-Otie sign-up steps. Kept only so the type is not dropped under existing data; no column
+ * uses it since migration 0039 (see `onboardingStep`).
  */
-export const onboardingStep = app.enum("onboarding_step", ["plan", "apps", "whatsapp"]);
+export const legacyOnboardingStep = app.enum("onboarding_step", ["plan", "apps", "whatsapp"]);
+
+/**
+ * Where an incomplete account stopped (Otie sign-up, ADR-0015 as built 2026-10-17). Which steps a
+ * person goes through depends on their role in the family (apps/web/lib/steps.ts): link WhatsApp,
+ * connect accounts, bring an AI plan, what Otie learned, personality and colour, the sharing review
+ * (second parent), family invites and school logins (the parent who starts the family). Null once
+ * complete.
+ */
+export const onboardingStep = app.enum("signup_step", [
+  "whatsapp",
+  "accounts",
+  "ai",
+  "profile",
+  "personality",
+  "sharing",
+  "family",
+  "school",
+]);
 
 /**
  * Where `time_zone` came from, best last: the default, a guess from the WhatsApp number's country,
@@ -36,7 +55,7 @@ export const users = app
       timeZoneSource: timeZoneSource("time_zone_source").notNull().default("default"),
       locale: text("locale").notNull().default("en"),
       status: userStatus("status").notNull().default("onboarding"),
-      onboardingStep: onboardingStep("onboarding_step").default("plan"),
+      onboardingStep: onboardingStep("onboarding_step").default("whatsapp"),
       /** Last sign-in or setup step while onboarding; setup reminder emails count from here. */
       onboardingActivityAt: timestamp("onboarding_activity_at", { withTimezone: true })
         .notNull()
@@ -74,27 +93,93 @@ export const households = app
   )
   .enableRLS();
 
+/** The pre-Otie role type ("adult"); kept only so the type is not dropped (see `memberRole`). */
 export const householdRole = app.enum("household_role", ["adult"]);
 
+/**
+ * A family member's role (Otie, 2026-10-17): one admin (the parent who started the family), at
+ * most one co-admin (the second parent), children with their own phone and chat, and young
+ * children without a phone, who are profiles the parents manage (no sign-in, no chat).
+ */
+export const memberRole = app.enum("member_role", ["admin", "co_admin", "child", "child_profile"]);
+
+/** Colours a member picks for the family calendar and pages; unique within a family. */
+export const memberColour = app.enum("member_colour", [
+  "cinnamon",
+  "sage",
+  "coral",
+  "plum",
+  "sky",
+  "teal",
+  "gold",
+  "rose",
+]);
+
+/** How Otie talks to this person in their own chat (the worker prompt's style section). */
+export const chatStyle = app.enum("chat_style", ["direct", "warm", "playful", "study_buddy"]);
+
+/**
+ * Family members (ADR-0021). A member with `user_id` signs in and has their own chat; a child
+ * profile has none and is managed by the parents. A person belongs to at most one family. Rows
+ * change only through `app_private` functions, except a member's own colour, style and summary
+ * choice (column grants).
+ */
 export const householdMembers = app
   .table(
     "household_members",
     {
+      id: id(),
       householdId: uuid("household_id")
         .notNull()
         .references(() => households.id, { onDelete: "cascade" }),
-      userId: uuid("user_id")
-        .notNull()
-        .references(() => users.id, { onDelete: "cascade" }),
-      role: householdRole("role").notNull().default("adult"),
+      userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+      role: memberRole("role").notNull(),
+      /** A child profile's name; members who sign in use their own `users.display_name`. */
+      displayName: text("display_name"),
+      colour: memberColour("colour"),
+      style: chatStyle("style"),
+      /** Optional, for children: age in years and/or school level ("P4", "Sec 2", "K2"). */
+      age: smallint("age"),
+      schoolLevel: text("school_level"),
+      /** The 6pm summary in this person's chat (on by default; sending it comes later). */
+      dailySummary: boolean("daily_summary").notNull().default(true),
       joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [
-      primaryKey({ columns: [t.householdId, t.userId] }),
-      index("household_members_user_idx").on(t.userId),
+      uniqueIndex("household_members_user_uq").on(t.userId),
+      uniqueIndex("household_members_one_admin_uq")
+        .on(t.householdId)
+        .where(sql`${t.role} = 'admin'`),
+      uniqueIndex("household_members_one_co_admin_uq")
+        .on(t.householdId)
+        .where(sql`${t.role} = 'co_admin'`),
+      uniqueIndex("household_members_colour_uq").on(t.householdId, t.colour),
+      index("household_members_household_idx").on(t.householdId),
+      check(
+        "household_members_profile_shape",
+        sql`(${t.role} = 'child_profile') = (${t.userId} is null)`,
+      ),
+      check(
+        "household_members_profile_named",
+        sql`${t.role} <> 'child_profile' or length(btrim(${t.displayName})) between 1 and 40`,
+      ),
+      check("household_members_age", sql`${t.age} is null or ${t.age} between 0 and 30`),
+      check(
+        "household_members_school_level",
+        sql`${t.schoolLevel} is null or length(${t.schoolLevel}) between 1 and 40`,
+      ),
+      check(
+        "household_members_study_buddy",
+        sql`${t.style} <> 'study_buddy' or ${t.role} in ('child', 'child_profile')`,
+      ),
       pgPolicy("household_members_member_read", {
         for: "select",
         using: sql`${t.householdId} in (select app_private.my_household_ids())`,
+      }),
+      pgPolicy("household_members_self_update", {
+        for: "update",
+        using: sql`${t.userId} = ${currentUserId}`,
+        withCheck: sql`${t.userId} = ${currentUserId}`,
       }),
     ],
   )
@@ -172,11 +257,20 @@ export const linkCodes = app
       purpose: linkCodePurpose("purpose").notNull(),
       expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
       consumedAt: timestamp("consumed_at", { withTimezone: true }),
+      /**
+       * Why the last try with this code failed, for the portal to show: `expired` (sent after it
+       * ran out) or `taken` (the number is already linked to someone else).
+       */
+      failure: text("failure"),
       createdAt: timestamps.createdAt,
     },
     (t) => [
       uniqueIndex("link_codes_code_hash_uq").on(t.codeHash),
       check("link_codes_expiry_after_creation", sql`${t.expiresAt} > ${t.createdAt}`),
+      check(
+        "link_codes_failure_known",
+        sql`${t.failure} is null or ${t.failure} in ('expired', 'taken')`,
+      ),
     ],
   )
   .enableRLS();

@@ -25,7 +25,7 @@ export function LegalPage({
           launch.
         </Notice>
         <section
-          className="mt-8 rounded-2xl border border-line bg-surface p-5"
+          className="mt-8 rounded-2xl border border-line bg-subtle p-5"
           aria-labelledby="summary"
         >
           <h2 id="summary" className="text-[15px] font-semibold">

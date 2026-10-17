@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { planLabel } from "@/lib/box";
+import { Check, MessageCircle, Users } from "lucide-react";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
 import { describeSignIn, simPersonName, whatsAppLink } from "@/lib/onboarding";
-import { Check, MessageCircle } from "lucide-react";
+import { stepNumber } from "@/lib/steps";
 import {
   buttonClass,
   ChatBubble,
@@ -15,10 +15,15 @@ import {
   Title,
 } from "../../_components/ui";
 import { SignOut } from "../_components/signout";
+import { SummaryToggle } from "./summary-toggle";
 
 export const metadata: Metadata = { title: "You're all set" };
 
-/** S8 (minimal for v1): you're connected, carry on in WhatsApp. */
+/**
+ * Flow A step 9 (and the end of B and C): sign-up is done. The first live page (Family Week) comes
+ * with Phase 2; until then this links WhatsApp and the family page, and the 6pm summary choice
+ * (on by default) is saved for when summaries ship.
+ */
 export default function DonePage() {
   return (
     <Suspense fallback={<Loading />}>
@@ -27,11 +32,7 @@ export default function DonePage() {
   );
 }
 
-const TRY = [
-  "Remind me to pay the school fees on Friday",
-  "What's on this week?",
-  "Add milk and eggs to the shopping list",
-];
+const TRY = ["What does this week look like?", "How is Aarav doing at school?"];
 
 async function Done() {
   const p = await requireStep("done");
@@ -44,6 +45,7 @@ async function Done() {
   });
   return (
     <Screen
+      step={p.status === "onboarding" ? stepNumber(p.role, "done") : undefined}
       header={<SignOut />}
       actions={
         <a href={open} target="_blank" rel="noopener noreferrer" className={buttonClass.primary}>
@@ -60,22 +62,24 @@ async function Done() {
       </span>
       <Title>You&rsquo;re all set{first ? `, ${first}` : ""}</Title>
       <Lead>
-        Carry on in WhatsApp. Rift is ready to help
-        {p.plans[0] ? `, using your ${planLabel(p.plans[0].provider, p.plans[0].planType)}` : ""}.
+        Carry on in WhatsApp. Your Family Week page is on its way: Otie sends the link in your chat
+        as soon as it&rsquo;s ready.
       </Lead>
-      <ChatPreview label="Things to try" subtitle="Things to try" className="mt-8">
+      <ChatPreview label="Things to ask Otie" subtitle="Things to ask" className="mt-8">
         {TRY.map((t) => (
           <ChatBubble key={t} from="me">
             {t}
           </ChatBubble>
         ))}
       </ChatPreview>
+      {p.member && <SummaryToggle defaultOn={p.member.dailySummary} />}
+      <a href="/family" className={`${buttonClass.secondary} mt-6`}>
+        <Users aria-hidden className="size-5" />
+        Family and access
+      </a>
       <p className="mt-5 text-[14px] leading-relaxed text-muted">
-        Want to change what Rift can see? Just ask it in chat, or come back here.
-      </p>
-      <p className="mt-3 text-[14px] leading-relaxed text-muted">
         {describeSignIn(p.signInMethods)}{" "}
-        <a className="font-medium text-brand underline underline-offset-4" href="/account">
+        <a className="font-medium text-ink underline underline-offset-4" href="/account">
           Your account
         </a>
       </p>

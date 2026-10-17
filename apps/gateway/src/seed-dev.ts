@@ -24,9 +24,8 @@ const people = process.argv.slice(2).map((arg) => {
 const client = new pg.Client({ connectionString: url });
 await client.connect();
 const household = uuidv7();
-await client.query("insert into app.households (id, name) values ($1, 'Dev household')", [
-  household,
-]);
+await client.query("insert into app.households (id, name) values ($1, 'Dev family')", [household]);
+let seeded = 0;
 for (const p of people) {
   const existing = await client.query(
     "select user_id from app.channel_identities where channel = 'whatsapp' and external_id = $1",
@@ -45,10 +44,13 @@ for (const p of people) {
     "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
     [uuidv7(), id, p.phone],
   );
-  await client.query("insert into app.household_members (household_id, user_id) values ($1, $2)", [
-    household,
-    id,
-  ]);
+  // The first person seeded runs the family (admin); the next one is the co-admin, then children.
+  const role = seeded === 0 ? "admin" : seeded === 1 ? "co_admin" : "child";
+  seeded += 1;
+  await client.query(
+    "insert into app.household_members (id, household_id, user_id, role) values ($1, $2, $3, $4)",
+    [uuidv7(), household, id, role],
+  );
   // The local box runs Claude Code with the developer's own sign-in, so mark a plan connected.
   await client.query(
     "insert into app.ai_plans (id, owner_user_id, provider, plan_type, status, signed_in_at) values ($1, $2, 'claude', 'dev', 'connected', now())",

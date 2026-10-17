@@ -49,7 +49,7 @@ const ONBOARDING: PlanConnectActions = {
     return (await res.json()) as { kind: string; planType?: string };
   },
   ineligibleHref: (provider, planType) =>
-    `/onboarding/ai?ineligible=${encodeURIComponent(planType || "free")}&provider=${provider}`,
+    `/start/ai?ineligible=${encodeURIComponent(planType || "free")}&provider=${provider}`,
 };
 
 export function PlanConnect({
@@ -156,7 +156,7 @@ export function PlanConnect({
       {failed && (
         <Notice role="alert" className="mt-4">
           {phase.kind === "unavailable"
-            ? "We can't reach your Rift workspace right now. Try again in a few minutes."
+            ? "We can't reach your Otie workspace right now. Try again in a few minutes."
             : "That sign-in took too long and expired. No problem, just try again."}
         </Notice>
       )}

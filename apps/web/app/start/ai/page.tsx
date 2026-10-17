@@ -6,7 +6,8 @@ import { Suspense } from "react";
 import { planLabel, type Provider } from "@/lib/box";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
-import type { ConnectedPlan } from "@/lib/onboarding";
+import { type ConnectedPlan, maySharePlan } from "@/lib/onboarding";
+import { stepNumber } from "@/lib/steps";
 import {
   actionsClass,
   buttonClass,
@@ -22,7 +23,7 @@ import {
 import { finishPlan } from "../actions";
 import { DevConnect, PlanConnect } from "./plan-connect";
 
-export const metadata: Metadata = { title: "Connect your AI" };
+export const metadata: Metadata = { title: "Bring your AI plan" };
 
 /**
  * Official marks from the providers' press kits (public/logos), shown at their own
@@ -59,10 +60,12 @@ function tier(plan: ConnectedPlan): string {
 }
 
 /**
- * Step 2 — Connect your AI: Anthropic (Claude) and/or OpenAI (ChatGPT). At least one is needed
- * (ADR-0005 §0); each signs in through the CLI in the user's box (ADR-0016 §3).
+ * Flow A step 4 — Bring your AI plan: Anthropic (Claude) and/or OpenAI (ChatGPT). At least one is
+ * needed (ADR-0005 §0); each signs in through the CLI in the family's box (ADR-0016 §3). No model
+ * or reasoning choice. Only the admin and co-admin may share their plan with the family; children
+ * skip this step and run on a parent's shared plan (ADR-0005, 2026-10-17).
  */
-export default function AiPage({ searchParams }: PageProps<"/onboarding/ai">) {
+export default function AiPage({ searchParams }: PageProps<"/start/ai">) {
   return (
     <Suspense fallback={<Loading />}>
       <Ai searchParams={searchParams} />
@@ -75,7 +78,7 @@ async function Ai({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const progress = await requireStep("plan");
+  const progress = await requireStep("ai");
   const sp = await searchParams;
   const fakePlan = config().fakePlan;
   const ineligible =
@@ -88,7 +91,7 @@ async function Ai({
 
   return (
     <Screen
-      step={2}
+      step={stepNumber(progress.role, "ai")}
       dev={
         fakePlan && notConnected.length > 0
           ? notConnected.map((p) => <DevConnect key={p.id} provider={p.id} />)
@@ -96,8 +99,11 @@ async function Ai({
       }
     >
       <TimeZoneSync />
-      <Title>Connect your AI</Title>
-      <Lead>Rift runs on your own paid Claude or ChatGPT plan. Connect one, or both.</Lead>
+      <Title>Bring your AI plan</Title>
+      <Lead>
+        Otie works on your own plan: your chats, your scheduled jobs and its tools, such as images
+        and search. Connect Claude or ChatGPT, or both.
+      </Lead>
 
       <Group className="mt-8">
         {PROVIDERS.map((p) => (
@@ -112,11 +118,13 @@ async function Ai({
 
       <p className="mt-4 flex items-center gap-2 text-[14px] text-muted">
         <Lock aria-hidden className="size-4 shrink-0" />
-        You sign in on their page. Rift never sees your password.
+        You sign in on their page. Otie never sees your password.
       </p>
 
       <form action={finishPlan} className="mt-6 flex flex-1 flex-col">
-        {connected.length > 0 && <ShareToggle defaultOn={connected.some((c) => c.shared)} />}
+        {connected.length > 0 && maySharePlan(progress.role) && (
+          <ShareToggle defaultOn={connected.some((c) => c.shared)} />
+        )}
 
         <details className="group mt-2">
           <summary className="-mx-2 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[15px] font-medium text-muted hover:text-ink">
@@ -128,7 +136,9 @@ async function Ai({
           </summary>
           <div className="mt-1 space-y-2 rounded-xl bg-subtle p-4 text-[14px] leading-relaxed text-muted">
             <p>
-              Rift&rsquo;s work counts towards your plan&rsquo;s usage, just like your own chats.
+              Otie picks the model and settings for each task. Its work counts towards your
+              plan&rsquo;s usage, just like your own chats, and you get a heads-up before your plan
+              runs out.
             </p>
             <p>
               Don&rsquo;t want your chats used for training? In Claude&rsquo;s settings, turn off
@@ -136,7 +146,7 @@ async function Ai({
               &ldquo;Improve the model for everyone&rdquo;.
             </p>
             <p>
-              Rift isn&rsquo;t made by or affiliated with Anthropic or OpenAI. Their names and logos
+              Otie isn&rsquo;t made by or affiliated with Anthropic or OpenAI. Their names and logos
               belong to them.
             </p>
           </div>
@@ -201,7 +211,7 @@ function ProviderRow({
       {ineligible && !plan && (
         <Notice role="alert" className="mt-4">
           This account is on {planLabel(provider.id, ineligible).replace(/ plan$/, "")}, which
-          doesn&rsquo;t include what Rift needs.{" "}
+          doesn&rsquo;t include what Otie needs.{" "}
           <a
             className="font-medium underline underline-offset-4"
             href={provider.pricing}
@@ -220,10 +230,10 @@ function ShareToggle({ defaultOn }: { defaultOn: boolean }) {
   return (
     <label className="mb-4 flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-line p-4">
       <span>
-        <span className="block text-base font-medium">Share with my household</span>
+        <span className="block text-base font-medium">Share with my family</span>
         <span className="mt-0.5 block text-[14px] leading-relaxed text-muted">
-          Family members you add can use it too. You&rsquo;ll see that they do, not what they ask.
-          You can stop any time.
+          Your children and anyone in the family without their own plan can use it. You&rsquo;ll see
+          that they do, not what they ask. You can stop any time.
         </span>
       </span>
       <input type="checkbox" name="share" defaultChecked={defaultOn} className="peer sr-only" />

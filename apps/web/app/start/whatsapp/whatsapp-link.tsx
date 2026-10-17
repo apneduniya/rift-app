@@ -17,17 +17,21 @@ import { CopyButton } from "../../_components/copy-button";
 const POLL_MS = 2500;
 
 /**
- * Step 4 body: the prefilled message, "Open WhatsApp" and a quiet waiting state; on larger
- * screens a QR card sits beside it for scanning with a phone. `children` is the intro.
+ * The WhatsApp step's body: the prefilled message, "Open WhatsApp" and a quiet waiting state; on
+ * larger screens a QR card sits beside it for scanning with a phone. Moves on by itself once the
+ * gateway has linked the number. Errors: the code ran out (new code), the number is already
+ * linked to someone else. `children` is the intro.
  */
 export function WhatsAppLink({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [issued, setIssued] = useState<IssuedCode | null>(null);
   const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<"expired" | "taken" | null>(null);
   const started = useRef(false);
 
   const fetchCode = useCallback(() => {
     setFailed(false);
+    setProblem(null);
     issueCode()
       .then(setIssued)
       .catch(() => setFailed(true));
@@ -55,8 +59,9 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
     const tick = async () => {
       try {
         const res = await fetch("/api/onboarding/whatsapp-status", { cache: "no-store" });
-        const body = (await res.json()) as { linked?: boolean };
-        if (body.linked) return router.replace("/onboarding/done");
+        const body = (await res.json()) as { linked?: boolean; failure?: "expired" | "taken" };
+        if (body.linked) return router.refresh();
+        if (body.failure) setProblem(body.failure);
       } catch {
         // keep waiting
       }
@@ -87,6 +92,23 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
           </>
         ) : (
           <>
+            {problem && (
+              <Notice role="alert" className="mt-6">
+                {problem === "expired" ? (
+                  <>
+                    That code ran out before it arrived.{" "}
+                    <button
+                      className="font-medium underline underline-offset-4"
+                      onClick={fetchCode}
+                    >
+                      New code
+                    </button>
+                  </>
+                ) : (
+                  "That number is already linked to another Otie account. Send the message from your own WhatsApp number."
+                )}
+              </Notice>
+            )}
             <ChatPreview
               label="The message you'll send"
               subtitle="You'll send this message"
@@ -120,7 +142,13 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
               </div>
             </div>
             <p className="mt-4 text-[13px] leading-relaxed text-muted">
-              Rift only messages you after you message it. The code works once, for 15 minutes.
+              Otie only messages you after you message it. The code works once, for 15 minutes.{" "}
+              <button
+                className="font-medium text-ink underline underline-offset-4"
+                onClick={fetchCode}
+              >
+                New code
+              </button>
             </p>
           </>
         )}

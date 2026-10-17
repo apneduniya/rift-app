@@ -12,8 +12,9 @@ import {
   holdInvite,
   issueEmailCode,
   issueLinkCode,
+  linkWhatsApp,
+  myLinkFailure,
   redeemEmailCode,
-  redeemLinkCode,
   resolveAuthIdentity,
   resolveWebSession,
   signInIdentity,
@@ -213,46 +214,57 @@ describe("household for sharing a plan (ADR-0005)", () => {
   });
 });
 
-describe("finishing web sign-up on WhatsApp (ADR-0015 §2a)", () => {
-  it("activates an account waiting at the WhatsApp step when its code arrives", async () => {
+const phone = () => `+9998${Math.floor(Math.random() * 1e7)}`;
+const link = (codeHash: string, externalId: string) =>
+  withSystem(db, (tx) =>
+    linkWhatsApp(tx, { codeHash, channel: "whatsapp", externalId, identityId: uuidv7() }),
+  );
+
+describe("linking WhatsApp during Otie sign-up (ADR-0015 as built 2026-10-17)", () => {
+  it("binds the number without finishing sign-up (WhatsApp is the first step now)", async () => {
     const maya = await seedUser(adminUrl, "Maya");
-    await withUser(db, maya, (tx) =>
-      tx.update(users).set({ onboardingStep: "whatsapp" }).where(eq(users.id, maya)),
-    );
     const h = code();
     await withUser(db, maya, (tx) =>
       issueLinkCode(tx, { id: uuidv7(), codeHash: h, ttlSeconds: 900 }),
     );
-    await withSystem(db, (tx) =>
-      redeemLinkCode(tx, {
-        codeHash: h,
-        channel: "whatsapp",
-        externalId: `+9998${Math.floor(Math.random() * 1e7)}`,
-        identityId: uuidv7(),
-      }),
-    );
+    expect(await link(h, phone())).toEqual({ userId: maya, outcome: "linked" });
     const [u] = await withUser(db, maya, (tx) => tx.select().from(users).where(eq(users.id, maya)));
-    expect(u?.status).toBe("active");
-    expect(u?.onboardingStep).toBeNull();
+    expect(u?.status).toBe("onboarding");
+    expect(u?.onboardingStep).toBe("whatsapp");
+    expect(await withUser(db, maya, (tx) => myLinkFailure(tx))).toBeNull();
+    // Used once: a second try reveals nothing.
+    expect(await link(h, phone())).toEqual({ userId: null, outcome: "unknown" });
   });
 
-  it("leaves an account that hasn't reached that step as it is", async () => {
+  it("records an expired code and a number that belongs to someone else", async () => {
     const ravi = await seedUser(adminUrl, "Ravi");
-    const h = code();
+    const sara = await seedUser(adminUrl, "Sara");
+    const saraPhone = phone();
+    const hs = code();
+    await withUser(db, sara, (tx) =>
+      issueLinkCode(tx, { id: uuidv7(), codeHash: hs, ttlSeconds: 900 }),
+    );
+    expect((await link(hs, saraPhone)).outcome).toBe("linked");
+
+    const taken = code();
     await withUser(db, ravi, (tx) =>
-      issueLinkCode(tx, { id: uuidv7(), codeHash: h, ttlSeconds: 900 }),
+      issueLinkCode(tx, { id: uuidv7(), codeHash: taken, ttlSeconds: 900 }),
     );
-    await withSystem(db, (tx) =>
-      redeemLinkCode(tx, {
-        codeHash: h,
-        channel: "whatsapp",
-        externalId: `+9998${Math.floor(Math.random() * 1e7)}`,
-        identityId: uuidv7(),
-      }),
+    expect(await link(taken, saraPhone)).toEqual({ userId: ravi, outcome: "taken" });
+    expect(await withUser(db, ravi, (tx) => myLinkFailure(tx))).toBe("taken");
+
+    const late = code();
+    await withUser(db, ravi, (tx) =>
+      issueLinkCode(tx, { id: uuidv7(), codeHash: late, ttlSeconds: 900 }),
     );
-    const [u] = await withUser(db, ravi, (tx) => tx.select().from(users).where(eq(users.id, ravi)));
-    expect(u?.status).toBe("onboarding");
-    expect(u?.onboardingStep).toBe("plan");
+    await seed(adminUrl, [
+      [
+        "update app.link_codes set created_at = now() - interval '20 minutes', expires_at = now() - interval '5 minutes' where code_hash = $1",
+        [late],
+      ],
+    ]);
+    expect(await link(late, phone())).toEqual({ userId: ravi, outcome: "expired" });
+    expect(await link(code(), phone())).toEqual({ userId: null, outcome: "unknown" });
   });
 });
 

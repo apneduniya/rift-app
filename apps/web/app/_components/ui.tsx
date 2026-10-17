@@ -14,7 +14,7 @@ const press =
   "transition-[background-color,border-color,color,transform,box-shadow] duration-150 ease-(--ease-out-strong) active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100";
 
 export const buttonClass = {
-  primary: `inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-brand px-5 text-base font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_1px_2px_rgb(18_121_187/0.25)] hover:bg-brand-hover disabled:bg-mist disabled:text-muted disabled:shadow-none ${press}`,
+  primary: `inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-brand px-5 text-base font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_1px_2px_rgb(62_43_34/0.25)] hover:bg-brand-hover disabled:bg-mist disabled:text-muted disabled:shadow-none ${press}`,
   secondary: `inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-line-strong bg-white px-5 text-base font-medium text-ink hover:border-[#a1a1aa] hover:bg-subtle disabled:opacity-60 ${press}`,
   quiet:
     "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 text-[15px] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline",
@@ -23,7 +23,7 @@ export const buttonClass = {
 } as const;
 
 export const inputClass =
-  "block min-h-12 w-full rounded-xl border border-line-strong bg-white px-4 text-[17px] text-ink shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow] duration-150 placeholder:text-placeholder hover:border-[#a1a1aa] focus:border-brand focus:shadow-[0_0_0_3px_rgb(18_121_187/0.15)] focus:outline-none aria-invalid:border-danger disabled:bg-subtle";
+  "block min-h-12 w-full rounded-xl border border-line-strong bg-white px-4 text-[17px] text-ink shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow] duration-150 placeholder:text-placeholder hover:border-[#a1a1aa] focus:border-brand focus:shadow-[0_0_0_3px_rgb(181_116_70/0.25)] focus:outline-none aria-invalid:border-danger disabled:bg-subtle";
 
 export const labelClass = "block text-[15px] font-medium text-ink";
 
@@ -32,9 +32,13 @@ export const labelClass = "block text-[15px] font-medium text-ink";
  * in normal flow after the content on larger screens.
  */
 export const actionsClass =
-  "sticky bottom-0 z-10 -mx-5 mt-auto bg-gradient-to-t from-white from-70% to-white/0 px-5 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:bg-none md:px-0 md:pt-10 md:pb-0";
+  "sticky bottom-0 z-10 -mx-5 mt-auto bg-gradient-to-t from-paper from-70% to-paper/0 px-5 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:bg-none md:px-0 md:pt-10 md:pb-0";
 
-const STEP_LABELS = { 1: "You", 2: "Your AI", 3: "Apps", 4: "WhatsApp" } as const;
+/** Where this screen is in sign-up ("2 of 9"); see lib/steps.ts. */
+export interface StepInfo {
+  n: number;
+  of: number;
+}
 
 /**
  * One screen: logo header (with step progress during sign-up), the content column, the
@@ -50,7 +54,7 @@ export function Screen({
   wide = false,
   prose = false,
 }: {
-  step?: 1 | 2 | 3 | 4 | undefined;
+  step?: StepInfo | undefined;
   header?: ReactNode;
   children: ReactNode;
   actions?: ReactNode;
@@ -69,12 +73,12 @@ export function Screen({
     <div className="flex min-h-dvh flex-col">
       <header className={`mx-auto w-full ${column} px-5 pt-3 md:pt-6`}>
         <div className="flex min-h-11 items-center justify-between gap-4">
-          <Link href="/" className="-mx-1.5 rounded-md px-1.5 py-2" aria-label="Rift home">
-            <Image src="/rift-logo.svg" alt="Rift" width={52} height={18} priority />
+          <Link href="/" className="-mx-1.5 rounded-md px-1.5 py-2" aria-label="Otie home">
+            <Image src="/brand/otie-lockup.svg" alt="Otie" width={76} height={24} priority />
           </Link>
           {step ? (
             <span className="text-[13px] font-medium text-muted tabular-nums" aria-hidden>
-              Step {step} of 4
+              {step.n} of {step.of}
             </span>
           ) : (
             header
@@ -90,7 +94,7 @@ export function Screen({
         </main>
         {actions && (
           <div
-            className={`sticky bottom-0 z-10 mx-auto w-full ${column} bg-gradient-to-t from-white from-70% to-white/0 px-5 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:bg-none md:pt-2 md:pb-0`}
+            className={`sticky bottom-0 z-10 mx-auto w-full ${column} bg-gradient-to-t from-paper from-70% to-paper/0 px-5 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:bg-none md:pt-2 md:pb-0`}
           >
             {actions}
           </div>
@@ -101,18 +105,19 @@ export function Screen({
   );
 }
 
-export function Progress({ step }: { step: 1 | 2 | 3 | 4 }) {
+export function Progress({ step }: { step: StepInfo }) {
   return (
     <div
-      className="mt-2 grid grid-cols-4 gap-1.5"
+      className="mt-2 grid gap-1.5"
+      style={{ gridTemplateColumns: `repeat(${step.of}, minmax(0, 1fr))` }}
       role="img"
-      aria-label={`Step ${step} of 4: ${STEP_LABELS[step]}`}
+      aria-label={`Step ${step.n} of ${step.of}`}
     >
-      {[1, 2, 3, 4].map((n) => (
+      {Array.from({ length: step.of }, (_, i) => i + 1).map((n) => (
         <span
           key={n}
           aria-hidden
-          className={`h-[3px] rounded-full transition-colors duration-300 ${n <= step ? "bg-brand" : "bg-mist"}`}
+          className={`h-[3px] rounded-full transition-colors duration-300 ${n <= step.n ? "bg-cinnamon" : "bg-mist"}`}
         />
       ))}
     </div>
@@ -120,7 +125,7 @@ export function Progress({ step }: { step: 1 | 2 | 3 | 4 }) {
 }
 
 export function Eyebrow({ children }: { children: ReactNode }) {
-  return <p className="mb-3 text-[13px] font-medium text-brand">{children}</p>;
+  return <p className="mb-3 text-[13px] font-medium text-accent">{children}</p>;
 }
 
 export function Title({ children, id }: { children: ReactNode; id?: string }) {
@@ -183,7 +188,7 @@ export function Group({
   );
 }
 
-/** A 40 px tile holding a third-party or Rift logo (decorative; the row names it). */
+/** A 40 px tile holding a third-party or Otie logo (decorative; the row names it). */
 export function LogoTile({ children }: { children: ReactNode }) {
   return (
     <span
@@ -232,7 +237,7 @@ export function Steps({ items }: { items: ReactNode[] }) {
         <li key={i} className="flex gap-3 text-[15px] leading-relaxed">
           <span
             aria-hidden
-            className="mt-px flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-tint text-[13px] font-semibold text-brand tabular-nums"
+            className="mt-px flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-tint text-[13px] font-semibold text-ink tabular-nums"
           >
             {i + 1}
           </span>
@@ -252,8 +257,8 @@ export function Waiting({ children, className = "" }: { children: ReactNode; cla
       aria-live="polite"
     >
       <span aria-hidden className="relative flex size-2.5">
-        <span className="rift-dot absolute inset-0 rounded-full bg-brand/40" />
-        <span className="relative m-auto size-1.5 rounded-full bg-brand" />
+        <span className="rift-dot absolute inset-0 rounded-full bg-cinnamon/40" />
+        <span className="relative m-auto size-1.5 rounded-full bg-cinnamon" />
       </span>
       {children}
     </p>
@@ -262,7 +267,7 @@ export function Waiting({ children, className = "" }: { children: ReactNode; cla
 
 /**
  * A WhatsApp-style chat preview (an illustration in a neutral frame, not WhatsApp's UI or
- * logo): Rift's header, then messages. `me` bubbles are outgoing.
+ * logo): Otie's header, then messages. `me` bubbles are outgoing.
  */
 export function ChatPreview({
   subtitle,
@@ -281,14 +286,15 @@ export function ChatPreview({
       className={`overflow-hidden rounded-[20px] border border-line bg-wa-wall shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-16px_rgb(0_0_0/0.18)] ${className}`}
     >
       <div className="flex items-center gap-3 border-b border-black/5 bg-white px-4 py-3">
-        <span
-          aria-hidden
-          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink"
-        >
-          <Image src="/rift-mark-white.svg" alt="" width={18} height={18} />
-        </span>
+        <Image
+          src="/brand/otie-avatar.svg"
+          alt=""
+          width={36}
+          height={36}
+          className="size-9 shrink-0 rounded-full"
+        />
         <span className="min-w-0">
-          <span className="block text-[15px] leading-tight font-semibold">Rift</span>
+          <span className="block text-[15px] leading-tight font-semibold">Otie</span>
           <span className="block truncate text-[13px] leading-tight text-muted">{subtitle}</span>
         </span>
       </div>
@@ -302,7 +308,7 @@ export function ChatBubble({
   time,
   children,
 }: {
-  from: "me" | "rift";
+  from: "me" | "otie";
   time?: string;
   children: ReactNode;
 }) {
@@ -355,5 +361,38 @@ export function Loading() {
       <div className="mt-8 h-32 w-full animate-pulse rounded-2xl bg-subtle" />
       <div className="mt-8 h-12 w-full animate-pulse rounded-xl bg-subtle" />
     </div>
+  );
+}
+
+/** Member colours (`MEMBER_COLOURS` in @rift/db), as Tailwind classes; text is AA on white. */
+export const memberColourClass: Record<string, { bg: string; text: string }> = {
+  cinnamon: { bg: "bg-member-cinnamon", text: "text-member-cinnamon" },
+  sage: { bg: "bg-member-sage", text: "text-member-sage" },
+  coral: { bg: "bg-member-coral", text: "text-member-coral" },
+  plum: { bg: "bg-member-plum", text: "text-member-plum" },
+  sky: { bg: "bg-member-sky", text: "text-member-sky" },
+  teal: { bg: "bg-member-teal", text: "text-member-teal" },
+  gold: { bg: "bg-member-gold", text: "text-member-gold" },
+  rose: { bg: "bg-member-rose", text: "text-member-rose" },
+};
+
+/** A member's initial in their colour (decorative; the row names them). */
+export function MemberAvatar({
+  name,
+  colour,
+  size = "md",
+}: {
+  name: string;
+  colour: string | null;
+  size?: "md" | "lg";
+}) {
+  const c = colour ? memberColourClass[colour] : undefined;
+  return (
+    <span
+      aria-hidden
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${c?.bg ?? "bg-sage"} ${size === "lg" ? "size-11 text-[17px]" : "size-9 text-[15px]"}`}
+    >
+      {name.trim().slice(0, 1).toUpperCase() || "?"}
+    </span>
   );
 }

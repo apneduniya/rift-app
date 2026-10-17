@@ -3,10 +3,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { config } from "@/lib/config";
 import { CALLBACK_PATH, encodeFakeCode } from "@/lib/google";
+import { MICROSOFT_CALLBACK_PATH } from "@/lib/microsoft";
 
 /**
- * Development only: the fake Google screen's answer, as a plain form POST answered with a
- * redirect to the callback (like Google). Refused unless fake Google is on.
+ * Development only: the fake sign-in screen's answer, as a plain form POST answered with a
+ * redirect to the Google or Microsoft callback (like the real ones). Refused unless that fake is on.
  */
 const Answer = z.object({
   state: z.string().min(8).max(200),
@@ -20,8 +21,10 @@ const Answer = z.object({
 
 export async function POST(request: Request): Promise<NextResponse> {
   const c = config();
-  if (!c.fakeGoogle) return new NextResponse("Not found", { status: 404 });
   const form = await request.formData();
+  const microsoft = form.get("provider") === "microsoft";
+  if (microsoft ? !c.fakeMicrosoft : !c.fakeGoogle)
+    return new NextResponse("Not found", { status: 404 });
   const state = z.string().min(8).max(200).safeParse(form.get("state"));
   if (!state.success) return new NextResponse("Bad request", { status: 400 });
   const back = new URLSearchParams({ state: state.data });
@@ -45,7 +48,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       }),
     );
   }
-  return NextResponse.redirect(new URL(`${CALLBACK_PATH}?${back.toString()}`, c.publicUrl), 303);
+  const callback = microsoft ? MICROSOFT_CALLBACK_PATH : CALLBACK_PATH;
+  return NextResponse.redirect(new URL(`${callback}?${back.toString()}`, c.publicUrl), 303);
 }
 
 /** A stable fake Google id per fictional email, so signing in again finds the same person. */
