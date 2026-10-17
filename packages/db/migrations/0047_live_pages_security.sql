@@ -536,7 +536,7 @@ CREATE FUNCTION app_private.week_member_reachable(p_member uuid) RETURNS boolean
 CREATE FUNCTION app_private.week_open_handover(p_user uuid)
   RETURNS TABLE (id uuid, title text, starts_at timestamptz, ends_at timestamptz,
                  all_day boolean, from_name text, asked_by uuid, asker_name text,
-                 time_zone text)
+                 to_name text, time_zone text)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
   AS $$
   #variable_conflict use_column
@@ -544,7 +544,8 @@ CREATE FUNCTION app_private.week_open_handover(p_user uuid)
     RETURN QUERY
       SELECT h.id, i.title, i.starts_at, i.ends_at, i.all_day,
              coalesce(fm.display_name, fu.display_name), h.asked_by,
-             coalesce(am.display_name, au.display_name), u.time_zone
+             coalesce(am.display_name, au.display_name), coalesce(tm.display_name, u.display_name),
+             u.time_zone
       FROM app.week_handovers h
       JOIN app.household_members tm ON tm.id = h.to_member_id AND tm.user_id = p_user
       JOIN app.week_items i ON i.id = h.item_id AND i.removed_at IS NULL

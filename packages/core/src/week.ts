@@ -123,3 +123,39 @@ export function agoText(then: Date | null, now: Date): string {
 
 /** Older than this, a page asks for fresh data when someone opens or asks about it. */
 export const WEEK_STALE_MS = 15 * 60_000;
+
+const dayLabel = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone,
+  }).format(d);
+const timeLabel = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hour12: true, timeZone })
+    .format(d)
+    .replace(":00", "");
+
+export function whenText(
+  i: { startsAt: Date; endsAt: Date; allDay: boolean },
+  timeZone: string,
+): string {
+  const day = dayLabel(i.startsAt, timeZone);
+  return i.allDay
+    ? `${day}, all day`
+    : `${day}, ${timeLabel(i.startsAt, timeZone)} to ${timeLabel(i.endsAt, timeZone)}`;
+}
+
+/** The ask in the other person's chat (Family Week handover). Its text is how the gateway knows a short "yes" is for it. */
+export const HANDOVER_ASK = "Can you take it?";
+
+export function handoverAskMessage(asker: string, owner: string, title: string, when: string) {
+  const whose = asker === owner ? "" : ` (${owner}'s)`;
+  return {
+    text: `${asker} asks: “${title}”${whose}, ${when}. ${HANDOVER_ASK}`,
+    choices: [
+      { id: "take", label: "Take it" },
+      { id: "not-now", label: "Not now" },
+    ],
+  };
+}

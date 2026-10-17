@@ -216,6 +216,8 @@ export interface OpenHandover {
   fromName: string | null;
   askedBy: string | null;
   askerName: string | null;
+  /** The person asked (who is answering). */
+  toName: string | null;
   timeZone: string;
 }
 
@@ -233,6 +235,7 @@ export async function openWeekHandover(tx: Tx, userId: string): Promise<OpenHand
     fromName: (row["from_name"] as string | null) ?? null,
     askedBy: (row["asked_by"] as string | null) ?? null,
     askerName: (row["asker_name"] as string | null) ?? null,
+    toName: (row["to_name"] as string | null) ?? null,
     timeZone: row["time_zone"] as string,
   };
 }

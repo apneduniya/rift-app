@@ -49,7 +49,6 @@ export {
   signServiceToken,
   verifyServiceToken,
 } from "./service-token.js";
-export { HANDOVER_ASK, handoverAsk, whenText } from "./tools/week.js";
 export { refreshFamilyWeek, type RefreshResult, refreshWindow } from "./week/refresh.js";
 export { type RunTool, type SyncOutcome, syncHandover } from "./week/handover-sync.js";
 export {

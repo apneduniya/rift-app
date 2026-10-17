@@ -10,6 +10,8 @@ import {
   WEEK_STALE_MS,
   type WeekMember,
   weekFlags,
+  whenText,
+  handoverAskMessage,
 } from "@rift/core";
 import {
   askWeekHandover,
@@ -36,28 +38,6 @@ import { NOTICE, outward, untrusted } from "./apps/shared.js";
  * chat after the asker's yes on a card (`whatsapp.send`, ADR-0010).
  */
 const DAY = 86_400_000;
-
-const dayLabel = (d: Date, timeZone: string) =>
-  new Intl.DateTimeFormat("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone,
-  }).format(d);
-const timeLabel = (d: Date, timeZone: string) =>
-  new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hour12: true, timeZone })
-    .format(d)
-    .replace(":00", "");
-
-export function whenText(
-  i: { startsAt: Date; endsAt: Date; allDay: boolean },
-  timeZone: string,
-): string {
-  const day = dayLabel(i.startsAt, timeZone);
-  return i.allDay
-    ? `${day}, all day`
-    : `${day}, ${timeLabel(i.startsAt, timeZone)} to ${timeLabel(i.endsAt, timeZone)}`;
-}
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
@@ -239,7 +219,7 @@ export const familyWeekAskHandover = riftTool({
         itemId: a.item_id,
         toMemberId: a.to_member_id,
         outboxId: uuidv7(),
-        payload: handoverAsk(askerName, a.owner_name, a.title, a.when),
+        payload: handoverAskMessage(askerName, a.owner_name, a.title, a.when),
       }),
     );
     switch (outcome) {
@@ -267,17 +247,3 @@ export const familyWeekAskHandover = riftTool({
     }
   },
 });
-
-/** The ask in the other person's chat. Its text is how the gateway knows a short "yes" is for it. */
-export const HANDOVER_ASK = "Can you take it?";
-
-export function handoverAsk(asker: string, owner: string, title: string, when: string) {
-  const whose = asker === owner ? "" : ` (${owner}'s)`;
-  return {
-    text: `${asker} asks: “${title}”${whose}, ${when}. ${HANDOVER_ASK}`,
-    choices: [
-      { id: "take", label: "Take it" },
-      { id: "not-now", label: "Not now" },
-    ],
-  };
-}

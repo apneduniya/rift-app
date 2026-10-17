@@ -5,7 +5,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { uuidv7, verifyConnectLink } from "@rift/core";
 import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
-import { signTurnToken, type TurnClaims, v1Tools } from "@rift/tools";
+import { signServiceToken, signTurnToken, type TurnClaims, v1Tools } from "@rift/tools";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createToolhost } from "./server.js";
@@ -182,5 +182,23 @@ describe("toolhost (ADR-0016 §1)", () => {
     const r = await c.callTool({ name: "reminder_set", arguments: { text: "x", at: "yesterday" } });
     expect(r.isError).toBe(true);
     await c.close();
+  });
+});
+
+const post = (token?: string) =>
+  fetch(`${base}/jobs`, {
+    method: "POST",
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+
+describe("background jobs (ADR-0022)", () => {
+  it("refuses a missing token and a turn token", async () => {
+    expect((await post()).status).toBe(401);
+    expect((await post(await signTurnToken(claims, KEY))).status).toBe(401);
+  });
+
+  it("needs the app connector for a valid job", async () => {
+    const token = await signServiceToken({ job: "week_refresh", householdId: uuidv7() }, KEY);
+    expect((await post(token)).status).toBe(503);
   });
 });

@@ -55,6 +55,8 @@ export { addDays, localDate, toLocalIso, toUtc } from "./time.js";
 export {
   agoText,
   freeParents,
+  HANDOVER_ASK,
+  handoverAskMessage,
   isPickup,
   WEEK_STALE_MS,
   type WeekEntry,
@@ -63,4 +65,5 @@ export {
   type WeekRole,
   weekDays,
   weekFlags,
+  whenText,
 } from "./week.js";

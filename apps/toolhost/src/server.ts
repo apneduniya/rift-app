@@ -13,6 +13,10 @@ import { type Database, schema, withUser } from "@rift/db";
 import {
   CHAT_ONLY,
   callTool,
+  refreshFamilyWeek,
+  type ServiceJob,
+  syncHandover,
+  verifyServiceToken,
   type AppsClient,
   type RiftTool,
   type ToolContext,
@@ -35,6 +39,8 @@ export interface ToolhostOptions {
   apps?: AppsClient;
   /** Portal base URL and signing key for one-tap connect links in chat; absent = no links. */
   connectLinks?: { baseUrl: string; key: string };
+  /** The portal's base URL (PUBLIC_URL), for live page links such as /p/week. */
+  portalUrl?: string;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -56,6 +62,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.url === "/health")
       return void res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+    if (req.url === "/jobs" && req.method === "POST") return jobs(req, res);
     if (req.url !== "/mcp") return void res.writeHead(404).end();
     if (Number(req.headers["content-length"] ?? 0) > MAX_BODY_BYTES)
       return void res.writeHead(413).end();
@@ -79,6 +86,40 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     // SDK boundary: its Transport type predates exactOptionalPropertyTypes.
     await server.connect(transport as unknown as Transport);
     await transport.handleRequest(req, res);
+  }
+
+  /**
+   * The worker's background jobs (ADR-0022): refresh a family's week, or write an accepted
+   * handover through to the calendars. Authorised by a service token (its own audience; a turn
+   * token is refused), which names the one family or handover. No model is involved.
+   */
+  async function jobs(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    req.resume(); // the token says everything; no body is read
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    let job: ServiceJob;
+    try {
+      if (!token) throw new Error("missing token");
+      job = await verifyServiceToken(token, opts.turnTokenKey, now().getTime());
+    } catch {
+      return void res.writeHead(401, { "www-authenticate": "Bearer" }).end();
+    }
+    const apps = opts.apps;
+    if (!apps) return void res.writeHead(503).end();
+    const result =
+      job.job === "week_refresh"
+        ? await refreshFamilyWeek(opts.db, apps, job.householdId, now())
+        : {
+            outcome: await syncHandover(
+              {
+                db: opts.db,
+                apps,
+                run: async (claims, tool, args) =>
+                  callTool(opts.tools, tool, args, await toolContext(claims)),
+              },
+              job.handoverId,
+            ),
+          };
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
   }
 
   function mcpServer(claims: TurnClaims): Server {
@@ -174,6 +215,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       ...(manifest ? { manifest } : {}),
       ...(opts.apps ? { apps: opts.apps } : {}),
       ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
+      ...(opts.portalUrl ? { portalUrl: opts.portalUrl } : {}),
       ...connectLinkFor(claims),
     };
   }
