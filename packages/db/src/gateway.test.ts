@@ -1,8 +1,16 @@
 import { uuidv7 } from "@rift/core";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
-import { claimOutbox, finishOutbox, hasMessagedRift, recordInbound } from "./gateway.js";
+import {
+  claimOutbox,
+  finishOutbox,
+  hasMessagedRift,
+  recordInbound,
+  redactInbound,
+  setMessageMedia,
+} from "./gateway.js";
 import { messages, outboxMessages } from "./schema/index.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
@@ -112,6 +120,48 @@ describe("gateway entry points (ADR-0002)", () => {
     expect(
       await pgErrorOf(withUser(db, priya, (tx) => tx.insert(outboxMessages).values(row()))),
     ).toMatch(/duplicate key|outbox_idempotency_uq/);
+  });
+
+  it("records a voice note's transcript and box path, never for deleted messages (ADR-0014)", async () => {
+    const voice = { kind: "audio", mimeType: "audio/ogg", voice: true, state: "pending" };
+    const rec = await withSystem(db, (tx) =>
+      recordInbound(tx, { ...inbound(PRIYA, "v1", ""), media: [voice] }),
+    );
+    const id = rec?.messageId ?? "";
+    const saved = [{ ...voice, state: "saved", path: `inbox/${id}.ogg`, seconds: 42 }];
+    expect(
+      await withSystem(db, (tx) =>
+        setMessageMedia(tx, { messageId: id, media: saved, text: "swim on Tuesday" }),
+      ),
+    ).toBe(true);
+    const row = async () =>
+      (await withUser(db, priya, (tx) => tx.select().from(messages))).find((m) => m.id === id);
+    expect(await row()).toMatchObject({
+      text: "swim on Tuesday",
+      media: saved,
+      addressedToRift: true,
+    });
+    // A fixed reply already answered it: no turn waits for it any more.
+    await withSystem(db, (tx) =>
+      setMessageMedia(tx, { messageId: id, media: saved, answered: true }),
+    );
+    expect(await row()).toMatchObject({ text: "swim on Tuesday", addressedToRift: false });
+    // Deleted for everyone: a late transcript must not bring the text back.
+    await withSystem(db, (tx) =>
+      redactInbound(tx, { channel: "whatsapp", shard: 7, sender: PRIYA, channelMessageId: "v1" }),
+    );
+    expect(
+      await withSystem(db, (tx) => setMessageMedia(tx, { messageId: id, media: saved, text: "x" })),
+    ).toBe(false);
+    expect((await row())?.text).toBe("");
+    // The app role still can't change message text directly.
+    expect(
+      await pgErrorOf(
+        withUser(db, priya, (tx) =>
+          tx.update(messages).set({ text: "x" }).where(eq(messages.id, id)),
+        ),
+      ),
+    ).toMatch(/permission denied/);
   });
 
   it("does not let a user queue messages into someone else's chat", async () => {

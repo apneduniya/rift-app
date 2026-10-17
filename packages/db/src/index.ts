@@ -65,6 +65,8 @@ export {
   recordEdit,
   recordInbound,
   redactInbound,
+  type MessageMedia,
+  setMessageMedia,
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export { hasConnectedPlan, isSettingUp, lastPrivateOutbound } from "./accounts-dal.js";

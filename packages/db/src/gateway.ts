@@ -184,6 +184,27 @@ export async function finishOutbox(tx: Tx, id: string, result: OutboxResult): Pr
     ${channelMessageId}, ${error}, ${uuidv7()}::uuid)`);
 }
 
+export interface MessageMedia {
+  /** Rift's message id (`RecordedInbound.messageId`). */
+  messageId: string;
+  /** The whole `media` array: each attachment's state and box path, never its bytes. */
+  media: unknown[];
+  /** New message text, e.g. a voice note's transcript; absent keeps the text. */
+  text?: string;
+  /** Otie already replied with a fixed message, so no turn is needed for it. */
+  answered?: boolean;
+}
+
+/**
+ * Records what the gateway did with an inbound message's attachments (ADR-0014 as built). False
+ * when the message is gone or was deleted for everyone in the meantime.
+ */
+export async function setMessageMedia(tx: Tx, m: MessageMedia): Promise<boolean> {
+  const r = await tx.execute(sql`select app_private.gw_set_message_media(${m.messageId}::uuid,
+    ${JSON.stringify(m.media)}::jsonb, ${m.text ?? null}, ${m.answered ?? false}) as ok`);
+  return r.rows[0]?.["ok"] === true;
+}
+
 /** Due reminders across users (ids only); each is then handled in its user's transaction. */
 export async function dueReminders(
   tx: Tx,
