@@ -1,23 +1,28 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DBOS } from "@dbos-inc/dbos-sdk";
+import { type Boxes, BoxManager, SharedBoxes } from "@rift/box-manager";
+import { FakeBoxProvider } from "@rift/box-manager/testing";
+import { DbBoxStore } from "@rift/box-runtime";
 import { uuidv7 } from "@rift/core";
 import {
   createDatabase,
   recordEdit,
   recordInbound,
   redactInbound,
+  saveBox,
   schema,
   withSystem,
   withUser,
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
+import { DevKeyProvider } from "@rift/crypto";
 import { verifyTurnToken } from "@rift/tools";
 import { eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 import { routineRun } from "./routines.js";
-import { callBox, configureWorker, conversationTurn } from "./turn.js";
+import { callBox, cfg, configureWorker, conversationTurn, sessionScope } from "./turn.js";
 
 const KEY = "test-only-turn-token-key-0123456789";
 const BOX_TOKEN = "test-only-box-agent-token-0123";
@@ -79,8 +84,11 @@ beforeAll(async () => {
     db,
     turnTokenKey: KEY,
     toolhostUrl: "http://127.0.0.1:4700/mcp",
-    box: { url: `http://127.0.0.1:${(box.address() as AddressInfo).port}`, token: BOX_TOKEN },
-    workspaceRoot: "/workspace",
+    boxes: new SharedBoxes({
+      url: `http://127.0.0.1:${(box.address() as AddressInfo).port}`,
+      token: BOX_TOKEN,
+      workspaceRoot: "/workspace",
+    }),
     devProvider: "claude",
     maxTurns: 8,
     wallClockMs: 60_000,
@@ -184,6 +192,149 @@ describe("conversation turn (ADR-0006, ADR-0016 §4)", () => {
     });
     expect(outcome).toMatchObject({ status: "interrupted", errorCode: "recovered" });
     expect(received).toHaveLength(before);
+  });
+});
+
+/** A turn row already marked dispatched, then the box call for it. */
+async function dispatchedTurn(userId: string) {
+  const turnId = uuidv7();
+  const conversationId = uuidv7();
+  const adminUrl = inject("adminUrl");
+  await seed(adminUrl, [
+    [
+      "insert into app.conversations (id, user_id, channel, external_chat_id) values ($1, $2, 'whatsapp', $3)",
+      [conversationId, userId, `test-${conversationId}`],
+    ],
+    [
+      "insert into app.turns (id, user_id, conversation_id, provider, status) values ($1, $2, $3, 'claude', 'dispatched')",
+      [turnId, userId, conversationId],
+    ],
+  ]);
+  return callBox(userId, {
+    turnId,
+    conversationId,
+    scope: { kind: "private" },
+    scopeKey: "me",
+    provider: "claude",
+    resumeId: null,
+    prompt: "hello",
+    tainted: false,
+    resumable: true,
+  });
+}
+
+describe("household boxes (ADR-0016 §1a, ADR-0005 plan scope)", () => {
+  /** One fake box agent serving every box at /b/<box id>/…, recording who called which box. */
+  const hits: Array<{ boxId: string; token: string; body: Record<string, unknown> }> = [];
+  const agents = createServer((req: IncomingMessage, res) => {
+    let body = "";
+    req.on("data", (c: Buffer) => (body += c.toString()));
+    req.on("end", () => {
+      const boxId = /^\/b\/([^/]+)\//.exec(req.url ?? "")?.[1] ?? "";
+      const token = String(req.headers.authorization ?? "").replace(/^Bearer /, "");
+      const parsed = JSON.parse(body) as Record<string, unknown>;
+      hits.push({ boxId, token, body: parsed });
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.end(
+        `${JSON.stringify({ type: "result", turnId: parsed["turnId"], subtype: "success", isError: false })}\n`,
+      );
+    });
+  });
+  let provider: FakeBoxProvider;
+  let original: Boxes;
+  const byUser = (u: string) => hits.find((h) => String(h.body["cwd"]).endsWith(u));
+
+  beforeAll(async () => {
+    await new Promise<void>((r) => agents.listen(0, r));
+    const port = (agents.address() as AddressInfo).port;
+    provider = new FakeBoxProvider((boxId) => `http://127.0.0.1:${port}/b/${boxId}`);
+    original = cfg().boxes;
+    cfg().boxes = new BoxManager({
+      provider,
+      store: new DbBoxStore(db, new DevKeyProvider(new Uint8Array(32).fill(9))),
+      healthy: async () => true,
+    });
+  });
+  afterAll(async () => {
+    cfg().boxes = original;
+    await new Promise<void>((r) => agents.close(() => r()));
+  });
+
+  it("runs each member's turn in their household's box on the right sign-in", async () => {
+    const adminUrl = inject("adminUrl");
+    const kavya = await seedUser(adminUrl, "Kavya");
+    const dev = await seedUser(adminUrl, "Dev");
+    const zoe = await seedUser(adminUrl, "Zoe");
+    const home = uuidv7();
+    const other = uuidv7();
+    await seed(adminUrl, [
+      ["insert into app.households (id) values ($1), ($2)", [home, other]],
+      [
+        "insert into app.household_members (household_id, user_id) values ($1, $2), ($1, $3), ($4, $5)",
+        [home, kavya, dev, other, zoe],
+      ],
+      [
+        `insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, signed_in_at)
+         values ($1, $2, $3, 'claude', 'connected', true, now()), ($4, $5, $6, 'claude', 'connected', false, now())`,
+        [uuidv7(), kavya, home, uuidv7(), zoe, other],
+      ],
+    ]);
+    // Boxes come into being at sign-in.
+    const homeBox = await cfg().boxes.forSignIn(kavya);
+    const zoeBox = await cfg().boxes.forSignIn(zoe);
+
+    for (const user of [kavya, dev, zoe])
+      expect(await dispatchedTurn(user)).toMatchObject({ status: "success" });
+    // Dev has no plan of his own: Kavya's shared sign-in, in Dev's own folder, same box.
+    expect(byUser(dev)).toMatchObject({
+      boxId: homeBox.boxId,
+      body: { account: kavya, cwd: `/workspace-${homeBox.boxId}/members/${dev}` },
+    });
+    expect(byUser(kavya)).toMatchObject({ boxId: homeBox.boxId, body: { account: kavya } });
+    expect(byUser(zoe)).toMatchObject({ boxId: zoeBox.boxId, body: { account: zoe } });
+    // Each box has its own agent token.
+    expect(byUser(kavya)?.token).toBe(homeBox.token);
+    expect(byUser(zoe)?.token).toBe(zoeBox.token);
+    expect(homeBox.token).not.toBe(zoeBox.token);
+
+    // CLI sessions belong to a sign-in in a box: Dev continues his session on Kavya's sign-in…
+    await seed(adminUrl, [
+      [
+        "insert into app.cli_sessions (id, user_id, provider, scope, resume_id) values ($1, $2, 'claude', $3, 'sess-shared')",
+        [uuidv7(), dev, sessionScope("me", homeBox.boxId, kavya)],
+      ],
+    ]);
+    await dispatchedTurn(dev);
+    expect(hits.at(-1)?.body).toMatchObject({ account: kavya, resumeId: "sess-shared" });
+    // …and starts fresh once he connects his own plan (that session isn't in his sign-in).
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, signed_in_at) values ($1, $2, $3, 'claude', 'connected', now())",
+        [uuidv7(), dev, home],
+      ],
+    ]);
+    await dispatchedTurn(dev);
+    expect(hits.at(-1)?.body["account"]).toBe(dev);
+    expect(hits.at(-1)?.body["resumeId"]).toBeUndefined();
+  });
+
+  it("wakes a stopped box when a turn arrives", async () => {
+    const adminUrl = inject("adminUrl");
+    const asha = await seedUser(adminUrl, "Asha");
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, provider, status, signed_in_at) values ($1, $2, 'claude', 'connected', now())",
+        [uuidv7(), asha],
+      ],
+    ]);
+    const ashaBox = await cfg().boxes.forSignIn(asha);
+    await withSystem(db, (tx) => saveBox(tx, ashaBox.boxId ?? "", { status: "stopped" }));
+    for (const [id] of provider.state) provider.state.set(id, "stopped");
+    expect(await dispatchedTurn(asha)).toMatchObject({ status: "success" });
+    expect(provider.calls.filter((c) => c.boxId === ashaBox.boxId).map((c) => c.op)).toEqual([
+      "create",
+      "start",
+    ]);
   });
 });
 

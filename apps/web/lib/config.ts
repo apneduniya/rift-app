@@ -25,8 +25,6 @@ const Env = z.object({
   RIFT_DEV_FAKE_APPS: z.string().optional(),
   /** "production" refuses Composio-managed auth (Rift's own OAuth apps only). */
   RIFT_ENV: z.string().optional(),
-  BOX_AGENT_URL: z.string().url().optional(),
-  BOX_AGENT_TOKEN: z.string().optional(),
   RIFT_WHATSAPP_NUMBER: z.string().default("+99900000000"),
   RIFT_WA_SIM_URL: z.string().url().optional(),
   /** Email (Resend, decided 2026-10-12). Without a key: dev outbox outside production. */
@@ -60,7 +58,6 @@ export interface Config {
   devEmailCodes: boolean;
   composio: { apiKey: string; authConfigs: Record<string, string>; allowManaged: boolean } | null;
   fakeApps: boolean;
-  box: { url: string; token: string } | null;
   whatsappNumber: string;
   waSimUrl: string | null;
   email: {
@@ -118,10 +115,6 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
       : null,
     fakeApps:
       !deployed && (env.RIFT_DEV_FAKE_APPS === "1" || (!env.COMPOSIO_API_KEY && !production)),
-    box:
-      env.BOX_AGENT_URL && env.BOX_AGENT_TOKEN
-        ? { url: env.BOX_AGENT_URL.replace(/\/$/, ""), token: env.BOX_AGENT_TOKEN }
-        : null,
     whatsappNumber: `+${digits}`,
     waSimUrl: env.RIFT_WA_SIM_URL?.replace(/\/$/, "") ?? null,
     email: {

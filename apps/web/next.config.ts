@@ -29,7 +29,8 @@ const nextConfig: NextConfig = {
   // Docker images build with NEXT_OUTPUT=standalone (ADR-0011); local `next start` doesn't.
   ...(process.env["NEXT_OUTPUT"] === "standalone" ? { output: "standalone" as const } : {}),
   poweredByHeader: false,
-  serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk"],
+  // The box runtime spawns local box agents and talks to KMS: plain Node require, not bundled.
+  serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk", "@rift/box-runtime"],
   async headers() {
     return [
       {

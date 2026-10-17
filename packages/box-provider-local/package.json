@@ -1,0 +1,24 @@
+{
+  "name": "@rift/box-provider-local",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Development box provider: one box agent process per household box on this machine, each with its own sign-ins and workspace.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rift/box-manager": "workspace:*"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*"
+  }
+}

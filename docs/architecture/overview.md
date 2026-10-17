@@ -5,7 +5,7 @@
 
 ## 1. Architecture at a glance
 
-Rift is a **thin-client, thick-server** agent system. Channels (WhatsApp in v1; web chat or Telegram later) are thin adapters that turn platform events into normalised messages and render one kind of output. Everything else — triggers, memory, tools, routines, approvals — runs in Rift's **control plane** as **durable workflows on Postgres**. Each user's main agent runs inside their own **box**: an ephemeral Firecracker micro-VM running the unmodified Claude Code or Codex CLI signed in to the user's own plan, over a durable per-user workspace ([ADR-0016](../adr/0016-agent-box-runtime.md)). The box can act only through Rift's **toolhost** (an MCP server), where credentials and the action policy live. Control-plane compute is stateless; all Rift state lives in Postgres and S3, so any worker can resume any conversation and any box can be rebuilt.
+Rift is a **thin-client, thick-server** agent system. Channels (WhatsApp in v1; web chat or Telegram later) are thin adapters that turn platform events into normalised messages and render one kind of output. Everything else — triggers, memory, tools, routines, approvals — runs in Rift's **control plane** as **durable workflows on Postgres**. Each household's agents run inside the household's own **box**: a micro-VM running the unmodified Claude Code or Codex CLI, where every member signs in to their own plan in their own folder, over a durable workspace ([ADR-0016](../adr/0016-agent-box-runtime.md) §1a; Boat in v1, self-hosted Firecracker later). The box can act only through Rift's **toolhost** (an MCP server), where credentials and the action policy live. Control-plane compute is stateless; all Rift state lives in Postgres and S3, so any worker can resume any conversation and any box can be rebuilt.
 
 Deployable units:
 
@@ -13,11 +13,11 @@ Deployable units:
 |---|---|---|---|
 | **web** | Portal UI, sign-in, OAuth callbacks, webhook intake (Gmail/Calendar push) | Next.js 16.4 (App Router), Better Auth | [0011](../adr/0011-portal-web-app.md) |
 | **gateway** | Owns WhatsApp sessions (Baileys). Receives messages, stores them, enqueues turns; delivers outbound messages from the outbox with ban-safe rate limits | Node 26, Baileys v7 | [0002](../adr/0002-messaging-channel.md) |
-| **worker** | Runs durable workflows: turns, routines, connector sync, approvals, memory extraction; includes the **box manager** (provision, wake, route, reap boxes) and the Rift-key harness for onboarding and fast tasks | Node 26, DBOS Transact, Vercel AI SDK | [0004](../adr/0004-agent-runtime.md), [0006](../adr/0006-durable-execution.md), [0016](../adr/0016-agent-box-runtime.md) |
+| **worker** | Runs durable workflows: turns, routines, connector sync, approvals, memory extraction; uses the **box manager** (`@rift/box-manager`: provision, wake, route, idle-stop household boxes; the portal uses it for plan sign-in) and the Rift-key harness for onboarding and fast tasks | Node 26, DBOS Transact, Vercel AI SDK | [0004](../adr/0004-agent-runtime.md), [0006](../adr/0006-durable-execution.md), [0016](../adr/0016-agent-box-runtime.md) |
 | **toolhost** | Rift's MCP server: the only way a box acts. Enforces turn tokens, RLS, action policy and idempotency; holds Google credentials server-side | Node 26, MCP (Streamable HTTP) | [0010](../adr/0010-action-policy-and-approvals.md), [0016](../adr/0016-agent-box-runtime.md) |
 | **vault** | Stores logins and personal details encrypted per item under its own KMS key; serves the secure form; delivers secrets only to a browser VM filler; keeps the use log | Node 26 | [0017](../adr/0017-vault.md) |
 | **browser VMs** | One Firecracker micro-VM per browser task (headless Chromium + controller), separate from the agent box; fills secrets by code and redacts them from everything returned | Same fleet as boxes | [0018](../adr/0018-agent-browser.md) |
-| **boxes** | One ephemeral micro-VM per active user running the unmodified Claude Code or Codex CLI + a tiny box agent; per-user durable workspace holds the provider sign-in | Self-hosted Firecracker + jailer on an EC2 nested-virtualization fleet in the Rift VPC (`boxd` host daemon, egress proxy) | [0016](../adr/0016-agent-box-runtime.md) |
+| **boxes** | One VM per household running the unmodified Claude Code or Codex CLI + a tiny box agent; the durable workspace holds each member's own provider sign-in and folder | v1: Boat sandboxes (ADR-0016 §6a) behind the provider-neutral box manager; later: self-hosted Firecracker + jailer on an EC2 nested-virtualization fleet (§7). Development: one local box agent process per household | [0016](../adr/0016-agent-box-runtime.md) |
 | **Postgres** | System of record: users, households, messages, memory (pgvector), routines, approvals, tokens (encrypted), usage; DBOS system tables | Amazon RDS for PostgreSQL | [0007](../adr/0007-data-platform.md) |
 | **S3** | Media (voice notes, photos, PDFs), exports | S3 + SSE-KMS | [0007](../adr/0007-data-platform.md) |
 
@@ -53,7 +53,7 @@ flowchart TB
 
     subgraph Rift["Rift (AWS ap-southeast-1)"]
         SYS["Rift platform"]
-        BXS["Box fleet<br/>(Firecracker micro-VMs, one per active user)"]
+        BXS["Box fleet<br/>(one VM per household)"]
     end
 
     WA["WhatsApp network<br/>(Rift number via linked-device protocol)"]
@@ -98,7 +98,7 @@ flowchart LR
         KMS["KMS<br/>(envelope keys)"]
         SM["Secrets Manager"]
         subgraph BXS["Box host fleet · EC2 nested virtualization"]
-            BOX["box per active user<br/>unmodified Claude Code / Codex<br/>(Firecracker + jailer)"]
+            BOX["box per household<br/>unmodified Claude Code / Codex<br/>(Firecracker + jailer)"]
             WSP[("workspace cache<br/>(NVMe, synced to S3)")]
             EGP["egress proxy<br/>(SNI allowlist)"]
             BRV["browser VM per task<br/>Chromium + controller"]
@@ -148,7 +148,7 @@ flowchart LR
     ECS -. "secrets at start" .-> SM
 ```
 
-**Why boxes are separate from the control plane:** a box runs a powerful agent signed in to one user's plan. Keeping it in its own Firecracker micro-VM on dedicated hosts, with egress limited (through the host's proxy) to the provider and the toolhost, means a compromised or confused agent can reach only that user's data, and only through policy-checked tools.
+**Why boxes are separate from the control plane:** a box runs powerful agents signed in to one household's plans. Keeping it in its own Firecracker micro-VM on dedicated hosts, with egress limited (through the host's proxy) to the provider and the toolhost, means a compromised or confused agent can reach only that user's data, and only through policy-checked tools.
 
 **Why separate services:** the gateway holds long-lived WhatsApp sockets and must run exactly one owner per number (a second socket for the same number gets the session kicked). It deploys and scales differently from the stateless worker and the request/response web tier. Everything else is shared code in the monorepo ([ADR-0003](../adr/0003-monorepo-and-stack.md)).
 
@@ -226,7 +226,7 @@ sequenceDiagram
 ```
 
 Notes:
-- **Box path (ADR-0016):** for a connected user, the `agent loop` above runs inside the user's box: the worker ensures the box is up, sends the turn prompt to the box agent, and the CLI calls Rift tools through the toolhost; the final reply arrives only via `send_to_user`. Before the user connects a plan, the loop runs in-process on the onboarding model.
+- **Box path (ADR-0016):** for a connected user, the `agent loop` above runs inside their household's box, on their own sign-in (or the plan shared with the household): the worker asks the box manager for the box (starting it if it is stopped), sends the turn prompt to the box agent, and the CLI calls Rift tools through the toolhost; the final reply arrives only via `send_to_user`. Before the user connects a plan, the loop runs in-process on the onboarding model.
 - A new user message arriving mid-turn cancels lower-priority background work for that user and is batched into the next turn ([ADR-0006](../adr/0006-durable-execution.md)).
 - Each tool call is a DBOS step, so a crash after a calendar write does not redo it.
 - Turn latency budget: ingest < 150 ms, context load < 300 ms, first model token is the dominant cost (Notion's OpenClaw measurements were 3–5 s simple, 16–25 s with email reads — our target is p50 < 4 s for no-tool replies).
@@ -606,7 +606,7 @@ flowchart LR
         KMS["KMS"]
     end
     subgraph MAR["Boat (managed VMs, EU)"]
-        BOX["user boxes<br/>(unmodified Claude Code / Codex)"]
+        BOX["household boxes<br/>(unmodified Claude Code / Codex)"]
         BRV["browser VMs per task"]
     end
     WK -- "provision · wake · turn (concurrency-capped)" --> BOX

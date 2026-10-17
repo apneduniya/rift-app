@@ -1,25 +1,43 @@
 import { timingSafeEqual } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver } from "@rift/agent-driver";
 import { z } from "zod";
 
 /**
- * The box agent (ADR-0016 §2): a tiny HTTP server inside the user's box that drives the unmodified
- * CLI through @rift/agent-driver. Only the box manager may call it (shared per-box secret). It never
- * reads, logs or returns credential files, and never logs prompts.
+ * The box agent (ADR-0016 §2): a tiny HTTP server inside a household's box that drives the
+ * unmodified CLI through @rift/agent-driver. Only the box manager may call it (per-box secret).
+ * It never reads, logs or returns credential files, and never logs prompts.
+ *
+ * One box serves a household (§1a): every member who connects a plan has their own sign-in
+ * (`account`, their user id) with its own CLI config folders, and every turn runs in the member's
+ * or group's own folder with file tools denied everywhere else in the workspace.
  */
+export type Provider = "claude" | "codex";
+export type DriverSet = Partial<Record<Provider, AgentDriver>>;
+
 export interface BoxAgentOptions {
   token: string;
   /** Turn working directories must be inside this folder (ADR-0016 §1a). */
   workspaceRoot: string;
-  drivers: Partial<Record<"claude" | "codex", AgentDriver>>;
+  /** The CLI drivers signed in as `account` (a household member's user id). */
+  drivers: (account: string) => DriverSet;
+  /**
+   * Folders a turn's file tools never touch besides other members' and groups' folders: the
+   * sign-in folders of every account. Defaults to `<workspaceRoot>/accounts`.
+   */
+  signInRoot?: string;
 }
 
-const Provider = z.enum(["claude", "codex"]);
+/** Turns and sign-ins without an account (an older control plane) use this one. */
+export const DEFAULT_ACCOUNT = "default";
+
+const ProviderSchema = z.enum(["claude", "codex"]);
+const Account = z.string().uuid().optional();
 const TurnBody = z.strictObject({
-  provider: Provider,
+  provider: ProviderSchema,
+  account: Account,
   turnId: z.string().uuid(),
   prompt: z.string().min(1).max(200_000),
   mode: z.enum(["queue", "steer"]),
@@ -36,22 +54,44 @@ const TurnBody = z.strictObject({
   model: z.string().min(1).optional(),
 });
 const MAX_BODY = 512 * 1024;
+/** Top-level folders that hold one folder per member or group (ADR-0016 §1a). */
+const SCOPED_FOLDERS = ["members", "groups"] as const;
 
 export function createBoxAgent(opts: BoxAgentOptions): Server {
   const expected = Buffer.from(opts.token);
   const root = resolve(opts.workspaceRoot);
+  const signInRoot = resolve(opts.signInRoot ?? join(root, "accounts"));
 
   const authorised = (req: IncomingMessage): boolean => {
-    const got = Buffer.from(/^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "");
+    const header = req.headers["x-rift-box-token"];
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    const got = Buffer.from(bearer ?? (typeof header === "string" ? header : ""));
     return got.length === expected.length && timingSafeEqual(got, expected);
   };
-  const insideWorkspace = (cwd: string): boolean => {
+  /** The turn's own folder (`members/<id>` or `groups/<id>`), or null if cwd is elsewhere. */
+  const ownFolder = (cwd: string): string | null => {
+    if (!isAbsolute(cwd)) return null;
     const rel = relative(root, resolve(cwd));
-    return isAbsolute(cwd) && rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null;
+    const [top, id] = rel.split(sep);
+    if (!top || !id || !(SCOPED_FOLDERS as readonly string[]).includes(top)) return null;
+    return join(root, top, id);
   };
-  const driver = (p: unknown): AgentDriver | undefined => {
-    const parsed = Provider.safeParse(p);
-    return parsed.success ? opts.drivers[parsed.data] : undefined;
+  /** Every other member's and group's folder, and all sign-ins (ADR-0016 §1a). */
+  const denyFor = async (own: string): Promise<string[]> => {
+    const deny = [signInRoot];
+    for (const top of SCOPED_FOLDERS) {
+      const entries = await readdir(join(root, top), { withFileTypes: true }).catch(() => []);
+      for (const e of entries)
+        if (e.isDirectory() && join(root, top, e.name) !== own) deny.push(join(root, top, e.name));
+    }
+    return deny;
+  };
+  const driverOf = (provider: unknown, account: unknown): AgentDriver | undefined => {
+    const p = ProviderSchema.safeParse(provider);
+    const a = Account.safeParse(account ?? undefined);
+    if (!p.success || !a.success) return undefined;
+    return opts.drivers(a.data ?? DEFAULT_ACCOUNT)[p.data];
   };
 
   return createServer((req, res) => {
@@ -68,36 +108,43 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
 
     if (method === "GET" && url.pathname === "/health") {
       const out: Record<string, unknown> = {};
-      for (const [name, d] of Object.entries(opts.drivers)) if (d) out[name] = await d.health();
+      for (const [name, d] of Object.entries(opts.drivers(DEFAULT_ACCOUNT)))
+        if (d) out[name] = await d.health();
       return json(res, 200, out);
     }
     if (method === "GET" && url.pathname === "/auth/status") {
-      const d = driver(url.searchParams.get("provider"));
+      const d = driverOf(url.searchParams.get("provider"), url.searchParams.get("account"));
       return d
         ? json(res, 200, await d.authStatus())
         : json(res, 404, { error: "unknown provider" });
     }
     if (method !== "POST") return json(res, 404, { error: "not found" });
-    const body = await readJson(req);
+    const body = (await readJson(req)) as Record<string, unknown>;
 
     if (url.pathname === "/auth/start") {
-      const d = driver((body as { provider?: unknown }).provider);
+      const d = driverOf(body["provider"], body["account"]);
       return d
         ? json(res, 200, await d.authStart())
         : json(res, 404, { error: "unknown provider" });
     }
     if (url.pathname === "/auth/code") {
       const code = z
-        .strictObject({ provider: z.literal("claude"), code: z.string().min(4).max(400) })
+        .strictObject({
+          provider: z.literal("claude"),
+          account: Account,
+          code: z.string().min(4).max(400),
+        })
         .safeParse(body);
-      const d = opts.drivers.claude;
+      const d = code.success ? driverOf("claude", code.data.account) : undefined;
       if (!code.success || !d) return json(res, 400, { error: "bad request" });
       await d.authCode(code.data.code);
       return json(res, 200, { ok: true });
     }
     if (url.pathname === "/cancel") {
-      const c = z.strictObject({ provider: Provider, turnId: z.string().uuid() }).safeParse(body);
-      const d = c.success ? opts.drivers[c.data.provider] : undefined;
+      const c = z
+        .strictObject({ provider: ProviderSchema, account: Account, turnId: z.string().uuid() })
+        .safeParse(body);
+      const d = c.success ? driverOf(c.data.provider, c.data.account) : undefined;
       if (!c.success || !d) return json(res, 400, { error: "bad request" });
       await d.cancel(c.data.turnId);
       return json(res, 200, { ok: true });
@@ -109,11 +156,15 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
           error: "bad request",
           issues: t.error.issues.map((i) => i.path.join(".")),
         });
-      const d = opts.drivers[t.data.provider];
+      const d = driverOf(t.data.provider, t.data.account);
       if (!d) return json(res, 404, { error: "unknown provider" });
-      if (!insideWorkspace(t.data.cwd))
-        return json(res, 400, { error: "cwd must be inside the workspace" });
-      const { provider: _provider, ...request } = t.data;
+      const own = ownFolder(t.data.cwd);
+      if (!own)
+        return json(res, 400, {
+          error: "cwd must be a member's or group's folder inside the workspace",
+        });
+      const { provider: _provider, account: _account, ...rest } = t.data;
+      const request = { ...rest, denyPaths: await denyFor(own) };
       await mkdir(request.cwd, { recursive: true, mode: 0o700 });
       // NDJSON: one event per line; the stream always ends with one `result` or `error`.
       res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
@@ -141,7 +192,8 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
   if (chunks.length === 0) return {};
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return typeof parsed === "object" && parsed !== null ? parsed : {};
   } catch {
     return {};
   }

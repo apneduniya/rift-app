@@ -27,9 +27,10 @@ export async function reconnectStart(token: unknown, provider: unknown): Promise
 }
 
 export async function reconnectCode(token: unknown, code: unknown): Promise<{ ok: boolean }> {
-  if (!claimsOf(token)) return { ok: false };
+  const claims = claimsOf(token);
+  if (!claims) return { ok: false };
   const parsed = z.string().trim().min(4).max(400).safeParse(code);
-  return { ok: parsed.success && (await sendPlanCode(parsed.data)) };
+  return { ok: parsed.success && (await sendPlanCode(claims.userId, parsed.data)) };
 }
 
 export async function reconnectStatus(

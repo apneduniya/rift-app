@@ -1,0 +1,76 @@
+import { SharedBoxes } from "@rift/box-manager";
+import { describe, expect, it } from "vitest";
+import { BoxConfigError, parseBoxConfig } from "./config.js";
+import { boxesFromEnv } from "./index.js";
+
+const DEV_KEY = "ab".repeat(32);
+const shared = {
+  BOX_AGENT_URL: "http://127.0.0.1:4900",
+  BOX_AGENT_TOKEN: "t".repeat(48),
+  BOX_WORKSPACE_ROOT: "/repo/.box-dev",
+};
+
+describe("box configuration", () => {
+  it("keeps the old single-box setup working (shared when only BOX_AGENT_URL is set)", () => {
+    expect(parseBoxConfig(shared)).toEqual({
+      mode: "shared",
+      shared: {
+        url: "http://127.0.0.1:4900",
+        token: shared.BOX_AGENT_TOKEN,
+        workspaceRoot: "/repo/.box-dev",
+      },
+    });
+    expect(boxesFromEnv({} as never, shared)).toBeInstanceOf(SharedBoxes);
+  });
+
+  it("local mode: per-household boxes, the shared box only as the development fallback", () => {
+    const local = {
+      ...shared,
+      BOX_MODE: "local",
+      BOX_LOCAL_ROOT: "/repo/.box-dev/boxes",
+      BOX_AGENT_ENTRY: "/repo/apps/box/dist/main.js",
+      BOX_LOCAL_PORTS: "4910-4920",
+      BOX_SECRET_DEV_KEY: DEV_KEY,
+    };
+    expect(parseBoxConfig(local)).toMatchObject({
+      mode: "local",
+      ports: { from: 4910, to: 4920 },
+      fallback: { url: "http://127.0.0.1:4900" },
+      keys: { devKey: DEV_KEY },
+    });
+    expect(parseBoxConfig({ ...local, BOX_DEV_FALLBACK: "0" })).toMatchObject({ fallback: null });
+    expect(() => parseBoxConfig({ ...local, BOX_LOCAL_ROOT: "relative" })).toThrow(/absolute/);
+    expect(() => parseBoxConfig({ ...local, BOX_SECRET_DEV_KEY: undefined })).toThrow(
+      BoxConfigError,
+    );
+  });
+
+  it("production runs on Boat with KMS-wrapped box secrets only", () => {
+    expect(() => parseBoxConfig({ ...shared, RIFT_ENV: "production" })).toThrow(/BOX_MODE=boat/);
+    const boat = {
+      RIFT_ENV: "production",
+      BOX_MODE: "boat",
+      BOAT_API_KEY: "boat_not_real",
+      BOAT_TEMPLATE: "rift-box-v1",
+    };
+    expect(() => parseBoxConfig({ ...boat, BOX_SECRET_DEV_KEY: DEV_KEY })).toThrow(/KMS/);
+    expect(parseBoxConfig({ ...boat, BOX_SECRET_KMS_KEY_ID: "alias/rift-boxes" })).toMatchObject({
+      mode: "boat",
+      machineType: "small",
+      keys: { kmsKeyId: "alias/rift-boxes" },
+    });
+    expect(() => parseBoxConfig({ ...boat, BOAT_TEMPLATE: undefined })).toThrow(/BOAT_TEMPLATE/);
+  });
+
+  it("never echoes secret values in configuration errors", () => {
+    const err = (() => {
+      try {
+        parseBoxConfig({ BOX_MODE: "local", BOX_SECRET_DEV_KEY: "not-hex-secret-value" });
+      } catch (e) {
+        return e as Error;
+      }
+      return null;
+    })();
+    expect(err?.message).not.toContain("not-hex-secret-value");
+  });
+});

@@ -1,0 +1,25 @@
+{
+  "name": "@rift/box-provider-boat",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Boat (boat.dev) box provider: one Boat sandbox per household box, driven through Boat's public REST API v1 (ADR-0016 §6a). Vendor code only; replaceable behind @rift/box-manager.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rift/box-manager": "workspace:*",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*"
+  }
+}

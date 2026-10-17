@@ -1,7 +1,10 @@
+import { type BoxEndpoint, boxHeaders, boxUrl } from "@rift/box-manager";
+
 /**
- * The box agent's sign-in endpoints (ADR-0016 §2), called server-side only with the box secret.
- * Results carry the provider's sign-in URL and, for Codex, the device code the user types on
- * OpenAI's page. Never a token; the pasted Claude code is passed through and never stored or logged.
+ * The box agent's sign-in endpoints (ADR-0016 §2), called server-side only with the box's own
+ * secret, for one member's sign-in (`account`) inside their household's box. Results carry the
+ * provider's sign-in URL and, for Codex, the device code the user types on OpenAI's page. Never a
+ * token; the pasted Claude code is passed through and never stored or logged.
  */
 export type Provider = "claude" | "codex";
 
@@ -19,30 +22,38 @@ export class BoxUnavailable extends Error {}
 
 export class BoxClient {
   constructor(
-    private readonly baseUrl: string,
-    private readonly token: string,
+    private readonly endpoint: BoxEndpoint,
+    private readonly account: string,
     private readonly f: typeof fetch = fetch,
   ) {}
 
   status(provider: Provider): Promise<BoxStatus> {
-    return this.call<BoxStatus>("GET", `/auth/status?provider=${provider}`);
+    return this.call<BoxStatus>("GET", "/auth/status", undefined, {
+      provider,
+      account: this.account,
+    });
   }
 
   start(provider: Provider): Promise<BoxStart> {
-    return this.call<BoxStart>("POST", "/auth/start", { provider });
+    return this.call<BoxStart>("POST", "/auth/start", { provider, account: this.account });
   }
 
   async code(code: string): Promise<void> {
-    await this.call("POST", "/auth/code", { provider: "claude", code });
+    await this.call("POST", "/auth/code", { provider: "claude", account: this.account, code });
   }
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    params?: Record<string, string>,
+  ): Promise<T> {
     let res: Response;
     try {
-      res = await this.f(`${this.baseUrl}${path}`, {
+      res = await this.f(boxUrl(this.endpoint, path, params), {
         method,
         headers: {
-          authorization: `Bearer ${this.token}`,
+          ...boxHeaders(this.endpoint),
           ...(body ? { "content-type": "application/json" } : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
@@ -52,7 +63,7 @@ export class BoxClient {
     } catch {
       throw new BoxUnavailable("box agent unreachable");
     }
-    if (!res.ok) throw new BoxUnavailable(`box agent ${path.split("?")[0]} → ${res.status}`);
+    if (!res.ok) throw new BoxUnavailable(`box agent ${path} → ${res.status}`);
     return (await res.json()) as T;
   }
 }

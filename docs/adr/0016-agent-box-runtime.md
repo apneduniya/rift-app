@@ -1,6 +1,6 @@
 # ADR-0016: Run each user's agent in a per-user "box" — unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace
 
-- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Boat** (boat.dev, §6a; Adarsh, 2026-10-12, using the team's credits) with the accepted risks listed there; the self-hosted fleet in §7 is the later target. Provider-terms review (Q1) deferred, not blocking
+- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Boat** (boat.dev, §6a; Adarsh, 2026-10-12, using the team's credits) with the accepted risks listed there; the self-hosted fleet in §7 is the later target. Provider-terms review (Q1) deferred, not blocking. §1a amended 2026-10-17 (Adarsh): **one box per household**, each member with their own sign-in inside it; needs a DEC entry in the Notion Decisions Log. As built: §8
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged
@@ -88,10 +88,10 @@ flowchart LR
 
 ### 1a. Workspace layout and shared household plans (Adarsh, 2026-10-12)
 
-A plan can be personal or shared with the household (ADR-0005). The CLI's sign-in lives in **one workspace per plan**, so a shared plan means one box serving several members. Isolation inside it:
+**One box per household (Adarsh, 2026-10-17, for scale; replaces one workspace per plan).** Every member who connects a plan signs in to their own CLI inside the household's box, in their own sign-in folder (`/workspace/accounts/<user_id>/.claude`, `.codex`). A plan shared with the household (ADR-0005) is just one member's sign-in that other members' turns may use. A user without a household gets one on first sign-in (as on the plan step). Isolation inside the box:
 - **Workspace layout (personal or shared):** `/workspace/members/<user_id>/` per member and `/workspace/groups/<group_id>/` per group, each with its own CLI session and its own `CLAUDE.md`/`AGENTS.md`. The workspace root holds no instruction files. A turn runs with its working directory in its own folder and per-turn permission rules deny file tools outside it (including other members' folders, group folders, CLI transcripts and the CLI config directories). Group turns never resume a private session, and vice versa (ADR-0008 Scope).
 - The turn token names the member, so the toolhost applies that member's memory, grants and tier; one member can never read another's private memory through tools.
-- Sign-in state is shared (it is the plan owner's) and is never readable by members' turns.
+- Sign-in folders (`/workspace/accounts/`) are never readable by any turn's file tools, including the owner's own; a shared plan's sign-in is used by other members' turns, never read by them.
 - The spike checks that the CLIs don't load instruction files from parent folders; if they do, member folders move to separate mount points.
 
 ### 2. Box contract (Rift's, modelled on Maritime/Cantelop)
@@ -191,7 +191,7 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 
 | Boundary | Rule |
 |---|---|
-| Compute | One Firecracker micro-VM per active user; never shared across users |
+| Compute | One micro-VM per household (§1a, 2026-10-17); never shared across households |
 | Host | Firecracker jailer: non-root VMM, per-VM chroot, cgroups |
 | Network | Default-deny egress; allow only the provider API endpoints, the provider auth endpoints, and Rift's toolhost; no inbound except from the box manager |
 | Resources | Per-box vCPU/RAM caps; per-user turn rate and wall-clock limits |
@@ -202,7 +202,7 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 Adarsh chose **Boat** ([boat.dev](https://boat.dev), Dedale AI, YC F26) for v1, using the team's credits; research and pricing in [boat-dev.md](../research/boat-dev.md), comparison in [box-substrate-alternatives.md](../research/box-substrate-alternatives.md). Maritime (decided 2026-10-11) is dropped: US hosting, an awake-machine cap that forces plan upgrades from ~30 users, a 30 s request limit shorter than our turns, and month-long billing for deleted machines.
 
 How Rift uses Boat, behind the same box-manager interface:
-- **One Boat machine per plan workspace** (personal or household, §1a), forked from Rift's box template (box agent + pinned, unmodified Claude Code and Codex). The workspace lives under `/home/user/workspace`, which Boat keeps across stops; `/workspace` paths in this ADR map there.
+- **One Boat machine per household** (§1a), created from Rift's box template (box agent + pinned, unmodified Claude Code and Codex). The workspace lives under `/home/user/workspace`, which Boat keeps across stops; `/workspace` paths in this ADR map there.
 - **Browser VMs** (ADR-0018) are separate machines forked from a browser template per task and deleted afterwards.
 - Driven through Boat's TypeScript SDK (`@boatdev/sdk`, MIT) from the box manager; schedules stay in Rift's DBOS. Machines are stopped when idle; the box manager **extends the auto-stop deadline on every turn** (exec doesn't).
 - **Fresh box:** Boat keeps the disk across stops, so the box manager re-forks from the template on a schedule (and on every image update), carrying over only the workspace folder.
@@ -299,6 +299,54 @@ flowchart TB
 2. `boxd` + box agent + workspace sync + leases; isolation and chaos tests.
 3. Fleet (ASG, image pipeline, draining), observability, runbook.
 4. Fallback trigger: if steps 1–2 miss the exit criteria by the end of M1, run the same box image on a managed provider behind the same interface.
+
+### 8. As built: the box manager (2026-10-17)
+
+How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/box-manager.md).
+
+**Packages.** Boxes are used by the worker (turns, schedules) and the portal (plan sign-in), so the box manager is a package, not part of the worker:
+
+| Package | What |
+|---|---|
+| `@rift/box-manager` | Provider-neutral. The `BoxProvider` interface (`create`, `start`, `stop`, `destroy`, `status`, `endpoint`, optional `keepAlive`), the `BoxManager` (one box per household, start on demand, idle stop, wake before disk expiry, never destroys on its own), `SharedBoxes`, and test doubles. No vendor types |
+| `@rift/box-provider-local` | Development: one box agent process per household box on this machine |
+| `@rift/box-provider-boat` | Vendor code: Boat's REST API v1 |
+| `@rift/box-runtime` | Picks the provider from `BOX_MODE` (`shared`, `local`, `boat`), stores boxes in Postgres with envelope-encrypted secrets. Another substrate (Fly.io, §7) is one more provider package and one more case here |
+
+**Data.** `app.boxes` (migrations 0039–0040): one live box per household (`household_id` unique where not `destroyed`), `driver`, the provider's `external_id`, `status` (`new`, `running`, `stopped`, `error`, `destroyed`), `endpoint` (no secrets), `workspace_root`, `last_used_at`, and `secret_envelope`: an `@rift/crypto` envelope bound to the row id holding the box agent's own token (one per box, never global) and any route secret (Boat's `_token`). System-only: RLS forced, no policies, no grants. `box_ensure_mine` and `box_for_turn` act for the current user; `box_get`, `box_save`, `box_touch`, `boxes_idle`, `boxes_stale`, `box_signed_in` are the manager's system paths. `ai_plans.box_id` is superseded by `boxes.household_id` and left unused.
+
+**Routing a turn.** `box_for_turn(provider)`: the member's own connected plan first, else one shared with a household they belong to (ADR-0005). Own plan → the member's household box; shared plan → the box of the household it is shared with. The box agent gets `account` (whose sign-in) and `cwd` (`members/<user_id>` or `groups/<group_id>`), and denies the turn's file tools on `accounts/` and every other member's and group's folder (`TurnRequest.denyPaths` in the driver).
+
+**Codex gap.** Path deny rules exist only in the Claude driver. Codex runs with a read-only sandbox that can still read the whole filesystem, so a Codex turn could read another member's folder or a sign-in folder. Its only mitigation today is that its shell tool is off. Fix before a household with more than one member uses Codex: a per-turn Codex sandbox or separate Unix users (below).
+
+**CLI sessions.** A session is keyed by conversation scope, box and sign-in (`me|<box id>|<account>`), because it lives in that sign-in's config folder. A member who moves from the household plan to their own, or a box rebuilt after losing its disk, starts a fresh session instead of resuming one that isn't there.
+
+**Lifecycle.**
+- Sign-in (`/onboarding/ai`, `/reconnect`) creates the household box on demand and starts it.
+- A turn starts a stopped box (cold start: local ≈ 0.15–0.5 s measured; Boat "a few seconds", unmeasured) inside the dispatched step, so a lost box is still never called twice.
+- The worker's `box-sweep` (every minute) stops boxes unused for 10 minutes (`IDLE_STOP_MS`) and wakes signed-in boxes stopped for 12 days (at most 2 per sweep, to keep Boat's start budget for turns), because Boat deletes a stopped sandbox's disk after 14 days ([pricing](https://docs.boat.dev/pricing.md); this replaces the "≈ 30 days" in the research).
+- Nothing destroys a box automatically; `BoxManager.destroy` refuses a box with a plan sign-in unless forced (runbook only).
+- Boat's own auto-stop TTL (30 min) is a safety net, pushed back with `PATCH ttlSeconds` on every use, since HTTP traffic doesn't extend it.
+
+**Boat driver (verified against [openapi.yaml](https://boat.dev/openapi.yaml) and docs.boat.dev, 2026-10-17).** `POST /sandboxes` with `from: <template>`, `type`, `noEnv: true`, `monitoring: false`, `ttlSeconds`, and `Idempotency-Key: <box id>`. Then `GET /sandboxes/{id}` until `ready`/`idle`/`running`. The box token goes in via `PUT /files` to `/tmp` plus a root helper run through `POST /commands`; the command text holds no secret. `POST /host {port: 4900, localhost: true}` gives a token-gated HTTPS route. Also `/resume`, `/stop`, `PATCH`, and `DELETE` with `X-Ascii-Confirm-Delete`. 402, 429 and 503 map to "capacity". The template is a Boat named snapshot built by `apps/box/deploy/boat/bootstrap.sh`, not a Docker image. Uses REST directly instead of `@boatdev/sdk`: one less dependency, and every call is checked against the spec and tested with a fake.
+
+**Unverified, isolated in the Boat driver (spike):**
+- whether Boat's route proxy forwards `Authorization` (the agent also accepts `X-Rift-Box-Token`);
+- how long the proxy keeps a streamed `/turn` open;
+- whether the `rift` user can traverse `/home/user`;
+- the exact egress host list;
+- real wake times.
+
+**Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled). Members are separated by sign-in folders and, for Claude, per-turn file-tool deny rules (see the Codex gap above). Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
+- Per-member Unix users would need the agent to switch users (root or a sudo rule per CLI binary).
+- A shared plan would also need the owner's sign-in readable by another member's user, or a broker.
+- The later step is one Unix user per *account* (sign-in owner), with member folders group-shared.
+
+**Development.**
+- `BOX_MODE=local` (the `pnpm dev:up` default) runs one box agent per household under `.box-dev/boxes/<box id>/` on ports 4910–4999, each with its own `HOME`, workspace and sign-ins.
+- Checked on macOS 2026-10-17: a fresh account in a fresh box reports Claude and Codex signed out, so the developer's own sign-in (and Keychain) is not inherited.
+- People without a household box (seeded simulator users, "Dev: I'm already connected") fall back to the shared box on :4900. `BOX_MODE=shared` puts everyone on that box again.
+- `apps/box/Dockerfile` builds the same box image for container runs.
 
 ## Consequences
 

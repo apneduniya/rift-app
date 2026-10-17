@@ -29,6 +29,12 @@ export interface TurnRequest {
   wallClockMs: number;
   /** Model override where the user's plan allows it; default is the plan's own default. */
   model?: string | undefined;
+  /**
+   * More absolute directories this turn's file tools must not touch: in a household box, the
+   * other members' and groups' folders and every sign-in folder (ADR-0016 §1a). Added to the
+   * driver's own deny list.
+   */
+  denyPaths?: readonly string[] | undefined;
 }
 
 export type HealthStatus =

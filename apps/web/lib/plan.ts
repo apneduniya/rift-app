@@ -1,16 +1,33 @@
 import "server-only";
+import { type Boxes, BoxUnavailable as NoBox } from "@rift/box-manager";
 import { BoxClient, BoxUnavailable, type Provider } from "./box";
-import { config } from "./config";
+import { boxes } from "./boxes";
 import { db } from "./db";
-import { recordConnectedPlan } from "./onboarding";
+import { type PlanOutcome, recordConnectedPlan } from "./onboarding";
 
 /**
- * S6 against the user's box (ADR-0016 §2–3). v1 has no box manager yet, so every user's sign-in
- * goes to the one box agent at BOX_AGENT_URL; a per-user box comes with the box manager.
+ * S6 against the person's own sign-in in their household's box (ADR-0016 §1a, §2–3). The box is
+ * created on first sign-in and started on demand by the box manager (BOX_MODE).
  */
-function box(): BoxClient | null {
-  const b = config().box;
-  return b ? new BoxClient(b.url, b.token) : null;
+export interface PlanDeps {
+  boxes: () => Boxes;
+  record: (userId: string, provider: Provider, planType: string | null) => Promise<PlanOutcome>;
+  fetch?: typeof fetch;
+}
+
+const defaults: PlanDeps = {
+  boxes,
+  record: (userId, provider, planType) => recordConnectedPlan(db(), userId, provider, planType),
+};
+
+async function clientFor(userId: string, deps: PlanDeps): Promise<BoxClient | null> {
+  try {
+    const endpoint = await deps.boxes().forSignIn(userId);
+    return new BoxClient(endpoint, userId, deps.fetch);
+  } catch (error) {
+    if (error instanceof NoBox) return null;
+    throw error;
+  }
 }
 
 export type StartResult =
@@ -20,16 +37,19 @@ export type StartResult =
   | { kind: "unavailable" };
 
 /**
- * Starts the CLI's own sign-in. If the box is already signed in to this provider (a reconnect,
- * or a developer's own sign-in on the local box), connects without starting a new sign-in.
+ * Starts the CLI's own sign-in for this person. If they are already signed in to this provider in
+ * their box (a reconnect after Rift lost track), connects without a new sign-in.
  */
-export async function startPlanSignIn(userId: string, provider: Provider): Promise<StartResult> {
-  const client = box();
+export async function startPlanSignIn(
+  userId: string,
+  provider: Provider,
+  deps: PlanDeps = defaults,
+): Promise<StartResult> {
+  const client = await clientFor(userId, deps);
   if (!client) return { kind: "unavailable" };
   try {
     const status = await client.status(provider);
-    if (status.signedIn)
-      return await recordConnectedPlan(db(), userId, provider, status.planType ?? null);
+    if (status.signedIn) return await deps.record(userId, provider, status.planType ?? null);
     const started = await client.start(provider);
     return { kind: "started", url: started.url, userCode: started.userCode ?? null };
   } catch (error) {
@@ -38,9 +58,13 @@ export async function startPlanSignIn(userId: string, provider: Provider): Promi
   }
 }
 
-/** Claude only: the code the user copied from Claude's page goes to the CLI, never stored. */
-export async function sendPlanCode(code: string): Promise<boolean> {
-  const client = box();
+/** Claude only: the code the user copied from Claude's page goes to their CLI, never stored. */
+export async function sendPlanCode(
+  userId: string,
+  code: string,
+  deps: PlanDeps = defaults,
+): Promise<boolean> {
+  const client = await clientFor(userId, deps);
   if (!client) return false;
   try {
     await client.code(code);
@@ -57,13 +81,17 @@ export type PollResult =
   | { kind: "ineligible"; planType: string }
   | { kind: "unavailable" };
 
-export async function pollPlan(userId: string, provider: Provider): Promise<PollResult> {
-  const client = box();
+export async function pollPlan(
+  userId: string,
+  provider: Provider,
+  deps: PlanDeps = defaults,
+): Promise<PollResult> {
+  const client = await clientFor(userId, deps);
   if (!client) return { kind: "unavailable" };
   try {
     const status = await client.status(provider);
     if (!status.signedIn) return { kind: "waiting" };
-    return await recordConnectedPlan(db(), userId, provider, status.planType ?? null);
+    return await deps.record(userId, provider, status.planType ?? null);
   } catch (error) {
     if (error instanceof BoxUnavailable) return { kind: "unavailable" };
     throw error;
