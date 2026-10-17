@@ -46,6 +46,7 @@ flowchart TD
 | Book with no payment | Restaurant table, doctor slot | **Asks the first time on that site** | Yes | Site |
 | Submit a web form that sends/posts/changes settings | Submit an enquiry form | **Asks, every time** | No | — |
 | Pay or buy | Pay a school fee | **Never** — Rift sends you the payment link | No | — |
+| Delete an event from your own calendar | Remove your dentist slot | **Ask each time** (no undo; added 2026-10-18) | No | — |
 | Delete something outside Rift | Delete an email, cancel a subscription | **Never** in v1 | No | — |
 | Change an account, password, or approve a login | Reset a password, OTP, CAPTCHA | **Never** — handed to you | No | — |
 | Change Rift's own permissions | "Let Rift always email Ms Tan" | Only from **you**, confirmed by a card | — | — |

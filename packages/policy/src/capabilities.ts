@@ -20,6 +20,7 @@ export const CAPABILITIES = [
   "draft.write",
   "message.self",
   "calendar.write_own",
+  "calendar.delete_own",
   "calendar.write_family",
   "calendar.invite",
   "email.send",
@@ -141,6 +142,12 @@ const SPECS: readonly CapabilitySpec[] = [
     "to_self",
     "auto_notify",
     "Write to the user's own calendar, no attendees",
+  ),
+  spec(
+    "calendar.delete_own",
+    "irreversible",
+    "ask_each",
+    "Delete an event from the user's own calendar (there is no undo, and a hostile email could ask for it)",
   ),
   spec(
     "calendar.write_family",
