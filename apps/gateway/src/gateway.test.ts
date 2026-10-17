@@ -660,6 +660,54 @@ describe("summary replies", () => {
     );
     expect(row).toEqual({ addressed: false, turnId: null });
   });
+
+  it("answers 'page' itself: no turn now, and no later turn picks it up", async () => {
+    const conversationId = enqueued.find(([, u]) => u === priya)?.[0] ?? "";
+    const routineId = uuidv7();
+    const runId = uuidv7();
+    await seed(inject("adminUrl"), [
+      [
+        `insert into app.routines (id, user_id, template_slug, template_version, name, time_zone, manifest, status)
+         values ($1, $2, 'daily-summary', 1, 'Daily summary', 'Asia/Singapore', '{}', 'active')`,
+        [routineId, priya],
+      ],
+      [
+        `insert into app.routine_runs (id, routine_id, user_id, scheduled_for, template_version, outcome, result)
+         values ($1, $2, $3, now(), 1, 'result', $4)`,
+        [runId, routineId, priya, JSON.stringify({ v: 1, title: "Your day", sections: [] })],
+      ],
+      [
+        `insert into app.outbox_messages (id, user_id, conversation_id, idempotency_key, payload, status, run_id)
+         values ($1, $2, $3, $4, '{"text":"Your day"}', 'sent', $5)`,
+        [uuidv7(), priya, conversationId, `run:${runId}`, runId],
+      ],
+    ]);
+    const paged = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://otie.example.com/start", supportEmail: "help@otie.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+      pageBaseUrl: "https://otie.example.com",
+    });
+    const turns = enqueued.length;
+    await paged.onInbound(event(PRIYA, "page-1", "page"));
+    expect(enqueued).toHaveLength(turns);
+    expect(adapter.sent.at(-1)?.message.text).toMatch(
+      /^Here it is: https:\/\/otie\.example\.com\/p\//,
+    );
+    const [row] = await withUser(db, priya, (tx) =>
+      tx
+        .select({ addressed: schema.messages.addressedToRift, turnId: schema.messages.turnId })
+        .from(schema.messages)
+        .where(eq(schema.messages.channelMessageId, "page-1")),
+    );
+    expect(row).toEqual({ addressed: false, turnId: null });
+    await paged.stop();
+  });
 });
 
 describe("Family Week handovers (ADR-0022)", () => {

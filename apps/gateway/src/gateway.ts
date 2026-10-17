@@ -267,7 +267,14 @@ export class Gateway {
     if (!event.groupId && this.opts.pageBaseUrl && /^page[.!]?$/i.test(event.text.trim())) {
       const reply = await pageForLatestUpdate(this.opts.db, recorded.userId, this.opts.pageBaseUrl);
       if (reply) {
-        await unplan();
+        // Answered here, like the summary shortcuts: no later turn answers it again.
+        await withSystem(db, (tx) =>
+          setMessageMedia(tx, {
+            messageId: recorded.messageId,
+            media: withoutPending(planned),
+            answered: true,
+          }),
+        );
         this.acknowledge(event, false);
         await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:page`);
         return;
