@@ -25,7 +25,7 @@ const MAILS: readonly FixtureMail[] = [
     hour: 8,
     sender: "Greenfield Primary School <office@greenfieldps.moe.edu.sg>",
     subject: "P5 Science excursion: consent needed by Friday",
-    body: "Dear Parents of 5 Kindness, the P5 cohort will visit the Science Centre next Thursday. Please give consent for Aarav Lim by this Friday. Pupils should bring a water bottle and wear PE attire.",
+    body: "Dear Parents of 5 Kindness, the P5 cohort will visit the Science Centre (the date is on the school calendar). Please give consent for Aarav Lim by Friday. Pupils should bring a water bottle and wear PE attire.",
   },
   {
     id: "m02",
@@ -33,7 +33,7 @@ const MAILS: readonly FixtureMail[] = [
     hour: 19,
     sender: "Parents Gateway <noreply@pg.moe.gov.sg>",
     subject: "Parents Gateway: P1 Mid-Year Parent-Teacher Meeting",
-    body: "Greenfield Primary School: Mira Lim (1 Joy). Please book a slot for the parent-teacher meeting next Wednesday between 2pm and 5pm.",
+    body: "Greenfield Primary School: Mira Lim (1 Joy). Please book a slot for the parent-teacher meeting; slots run from 2pm to 5pm.",
   },
   {
     id: "m03",
@@ -56,16 +56,16 @@ const MAILS: readonly FixtureMail[] = [
     daysAgo: 6,
     hour: 21,
     sender: "Kavitha Rao <kavitha.rao@example.com>",
-    subject: "Rohan's birthday party, Sunday 3pm",
-    body: "Hi! Rohan is turning 11 and we would love Aarav to come to his party on Sunday at 3pm at our place in Toa Payoh. Let me know by Thursday.",
+    subject: "Rohan's birthday party, 3pm",
+    body: "Hi! Rohan is turning 11 and we would love Aarav to come to his party at 3pm at our place in Toa Payoh. Let me know if he can make it.",
   },
   {
     id: "m06",
     daysAgo: 8,
     hour: 9,
     sender: "Smile Dental Clinic <appointments@smiledental.example.com>",
-    subject: "Reminder: Mira Lim, check-up on Thursday 4pm",
-    body: "This is a reminder of Mira's dental check-up with Dr Wong on Thursday at 4:00pm. Reply C to confirm.",
+    subject: "Reminder: Mira Lim, dental check-up at 4pm",
+    body: "This is a reminder of Mira's dental check-up with Dr Wong at 4:00pm, as booked. Reply C to confirm.",
   },
   {
     id: "m07",
