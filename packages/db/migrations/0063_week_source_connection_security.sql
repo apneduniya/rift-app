@@ -6,7 +6,7 @@
 -- 1. `week_store_account` takes the connection it read (checked to be the caller's own, of that
 --    app) and records it on the source and its items. A read under a new label for a connection
 --    first relabels what that connection stored (items, source, Otie's marks, suppressions, the
---    event an open handover covers removing), so the page never shows the same event twice.
+--    event a handover covers removing), so the page never shows the same event twice.
 -- 2. `week_forget_account` and `week_account_item_count` match the removed connections' ids, and
 --    the address for rows without one (before 0062, or a connection deleted some other way).
 -- 3. `week_repoint_connection`: a reconnect moves rows from the connections it retires to the new

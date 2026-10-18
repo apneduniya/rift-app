@@ -104,7 +104,7 @@ Adarsh's decisions of 2026-10-18, built in migrations 0050–0052. **Needs revie
 - **Removing an account** clears its Family Week items, sources and marks as soon as its calendar connection is gone (even if another app on the address couldn't be removed yet), and bumps the page.
 - **Keyed on the connection** (migrations 0062–0063, as for the profile scan in ADR-0023 §9). A calendar connected before its address was known is read under a stand-in label ("Google Calendar account 1a2b"), and the address fills in later. Matching on the label left those items behind when the account was removed. Now:
   - `week_sources` and `week_items` record the connection they were read from (`connected_account_id`, set null if the connection goes some other way). The refresh passes it to `week_store_account`, which accepts only the caller's own connection for that app.
-  - A read under a new label for the same connection first relabels what it stored: items, the source, Otie's marks, suppressions and the event an open handover covers removing. So the page never shows the same event twice, and owners and handovers carry over.
+  - A read under a new label for the same connection first relabels what it stored: items, the source, Otie's marks, suppressions and the event a handover covers removing. So the page never shows the same event twice, and owners and handovers carry over.
   - Removal (`week_forget_account`, before the connection rows go) and the confirm screen's count (`week_account_item_count`) match the removed connections' ids. Rows without one (before 0062) match by address. Otie's marks and suppressions go under every label those rows had.
   - A reconnect moves the rows from the connections it retires to the new one (`week_repoint_connection`).
 
