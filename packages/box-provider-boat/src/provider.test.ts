@@ -59,7 +59,11 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       ],
       [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
     });
-    const box = { boxId: "01a12c9a-3c49-7125-be96-9a19350e3001", agentToken: TOKEN };
+    const box = {
+      boxId: "01a12c9a-3c49-7125-be96-9a19350e3001",
+      agentToken: TOKEN,
+      size: "small" as const,
+    };
     expect(await p.create(box)).toEqual({ externalId: ID });
 
     const create = calls.find((c) => c.method === "POST" && c.path === "/sandboxes");
@@ -90,7 +94,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
       [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
     });
-    await p.create({ boxId: "box-1", agentToken: TOKEN, replaces: "bx_oldoldol" });
+    await p.create({ boxId: "box-1", agentToken: TOKEN, replaces: "bx_oldoldol", size: "small" });
     expect(calls[0]?.headers.get("idempotency-key")).toBe("box-1:bx_oldoldol");
   });
 
@@ -152,13 +156,15 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const { p } = provider({
       "POST /sandboxes": [[429, { ok: false, code: "rate_limited", message: "secret-ish" }]],
     });
-    const err = await p.create({ boxId: "b", agentToken: TOKEN }).catch((e: unknown) => e);
+    const err = await p
+      .create({ boxId: "b", agentToken: TOKEN, size: "small" })
+      .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BoxUnavailable);
     expect((err as BoxUnavailable).reason).toBe("capacity");
     expect((err as Error).message).toBe("Boat create failed: 429 rate_limited");
   });
 
-  it("maps size classes to Boat types on create and reports the size it got", async () => {
+  it("creates at the type of the class asked for, and never without one", async () => {
     const routes = {
       "POST /sandboxes": [[202, sandbox("provisioning")]] as Array<[number, unknown]>,
       [`GET /sandboxes/${ID}`]: [[200, typed("ready", "default")]] as Array<[number, unknown]>,
@@ -174,9 +180,56 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       size: "standard",
     });
     expect(calls[0]?.body).toMatchObject({ type: "default" });
+    await expect(p.create(box)).rejects.toThrow(/size/);
+    // The deprecated fixed type (BOAT_MACHINE_TYPE) applies to creates too.
+    const fixed = provider(routes, { machineType: "large" });
+    await fixed.p.create({ ...box, size: "small" });
+    expect(fixed.calls[0]?.body).toMatchObject({ type: "large" });
+  });
 
+  it("recovers a create whose lost response asked for another class (idempotency key bound to the body)", async () => {
+    // Boat: "reusing a key with a different body returns 409 idempotency_key_reused".
+    const boat = fakeBoat({
+      [`GET /sandboxes/${ID}`]: [[200, typed("ready", "small")]],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
+    });
+    const f = (async (input: string | URL, init?: RequestInit) => {
+      const body = init?.body ? (JSON.parse(String(init.body)) as { type?: string }) : {};
+      if (String(input).endsWith("/sandboxes") && body.type !== "small") {
+        await boat.f(input, init); // recorded
+        return new Response(JSON.stringify({ ok: false, code: "idempotency_key_reused" }), {
+          status: 409,
+        });
+      }
+      if (String(input).endsWith("/sandboxes")) {
+        await boat.f(input, init);
+        return new Response(JSON.stringify(sandbox("provisioning")), { status: 202 });
+      }
+      return boat.f(input, init);
+    }) as typeof fetch;
+    const p = new BoatBoxProvider({
+      apiKey: "boat_test_not_real",
+      template: "rift-box-v1",
+      fetch: f,
+      sleep: async () => undefined,
+    });
+    const created = await p.create({ boxId: "b", agentToken: TOKEN, size: "standard" });
+    // The earlier small create's sandbox, reported as what it is; the next start resizes it.
+    expect(created).toEqual({ externalId: ID, size: "small" });
+    const creates = boat.calls.filter((c) => c.method === "POST" && c.path === "/sandboxes");
+    expect(creates.map((c) => (c.body as { type: string }).type)).toEqual(["default", "small"]);
+    expect(new Set(creates.map((c) => c.headers.get("idempotency-key")))).toEqual(new Set(["b"]));
+  });
+
+  it("maps size classes to Boat types on resume", async () => {
+    const routes = {
+      [`GET /sandboxes/${ID}`]: [[200, typed("ready", "small")]] as Array<[number, unknown]>,
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]] as Array<[number, unknown]>,
+    };
     for (const [size, over, want] of [
       ["small", {}, "small"],
+      ["standard", {}, "default"],
       ["large", {}, "large"],
       // xlarge only when explicitly allowed by config.
       ["large", { largeType: "xlarge" }, "xlarge"],
@@ -184,8 +237,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       ["small", { machineType: "default" }, "default"],
     ] as const) {
       const run = provider(routes, over);
-      await run.p.create({ ...box, size });
-      expect(run.calls[0]?.body).toMatchObject({ type: want });
+      await run.p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN, size });
+      const resume = run.calls.find((c) => c.path.endsWith("/resume"));
+      expect(resume?.body).toEqual({ ttlSeconds: 1800, type: want });
     }
   });
 

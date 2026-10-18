@@ -103,20 +103,31 @@ export class BoatBoxProvider implements BoxProvider {
   }
 
   async create(spec: BoxSpec): Promise<{ externalId: string } & BoxStarted> {
-    const sandbox = await this.guard(() =>
-      this.api.create(
-        {
-          from: this.opts.template,
-          type: this.typeFor(spec.size) ?? "small",
-          ttlSeconds: this.ttl,
-          // No account secrets in a box users' agents run in; no command history kept at Boat.
-          noEnv: true,
-          monitoring: false,
-        },
-        // Same key, same body → Boat returns the same sandbox; a re-creation needs a new key.
-        spec.replaces ? `${spec.boxId}:${spec.replaces}` : spec.boxId,
-      ),
-    );
+    // The class decides the type; the manager always passes one.
+    const type = this.typeFor(spec.size);
+    if (!type) throw new Error("BoatBoxProvider.create needs spec.size (a size class)");
+    // Same key, same body → Boat returns the same sandbox; a re-creation needs a new key.
+    const key = spec.replaces ? `${spec.boxId}:${spec.replaces}` : spec.boxId;
+    const body = (t: MachineType) => ({
+      from: this.opts.template,
+      type: t,
+      ttlSeconds: this.ttl,
+      // No account secrets in a box users' agents run in; no command history kept at Boat.
+      noEnv: true as const,
+      monitoring: false as const,
+    });
+    let sandbox: BoatSandbox;
+    try {
+      sandbox = await this.api.create(body(type), key);
+    } catch (error) {
+      // Boat binds the key to the body: "reusing a key with a different body returns 409
+      // idempotency_key_reused" (openapi.yaml `IdempotencyKey`). That means an earlier create
+      // whose response was lost asked for another class: replay it with each other type under the
+      // same key; the one that matches returns that same sandbox (no second machine, no start).
+      if (!(error instanceof BoatApiError && error.code === "idempotency_key_reused"))
+        throw unavailable(error);
+      sandbox = await this.replayCreate(key, type, body);
+    }
     const up = await this.waitUp(sandbox.id);
     await this.installToken(sandbox.id, spec.agentToken);
     return { externalId: sandbox.id, ...sizeOf(up) };
@@ -173,6 +184,23 @@ export class BoatBoxProvider implements BoxProvider {
 
   async keepAlive(box: BoxHandle): Promise<void> {
     await this.guard(() => this.api.setTtl(box.externalId, this.ttl));
+  }
+
+  private async replayCreate(
+    key: string,
+    tried: MachineType,
+    body: (t: MachineType) => Parameters<BoatApi["create"]>[0],
+  ): Promise<BoatSandbox> {
+    for (const t of ["small", "default", "large", "xlarge"] as const) {
+      if (t === tried) continue;
+      try {
+        return await this.api.create(body(t), key);
+      } catch (error) {
+        if (!(error instanceof BoatApiError && error.code === "idempotency_key_reused"))
+          throw unavailable(error);
+      }
+    }
+    throw new BoxUnavailable("provider", "Boat refused the create's idempotency key");
   }
 
   /** The Boat type for a class; the deprecated fixed `machineType` wins when set. */

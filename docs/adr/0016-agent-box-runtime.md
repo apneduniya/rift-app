@@ -403,6 +403,7 @@ Thresholds are constants with their reasons in `sizing.ts`.
 
 **Boat specifics** (checked against [openapi.yaml](https://boat.dev/openapi.yaml), `ResumeRequest.type` and `Sandbox.type`, 2026-10-18):
 - Resume without `type` keeps the current size.
+- **Create uses the class's type**, and a create without a class is refused, so nothing is silently `small`. Boat binds `Idempotency-Key` to the request body: "reusing a key with a different body returns `409` `idempotency_key_reused`" (`IdempotencyKey` in openapi.yaml). A retry after a lost create response can carry another class, because the policy may decide differently the second time. On that 409 the driver replays the create under the same key with each other type. The one matching the lost request returns that same sandbox: no second machine, and no extra start. Its real size is read back from `Sandbox.type`, and the next start resizes it.
 - A refused type is retried without `type`, so the box keeps its current size and the manager records `provider_kept`. The refusals are:
   - shrinking with `type_too_small` (`small` has a 12 GB disk; boxes created at `default` may not fit);
   - `403 machine_class_plan_required` (xlarge);

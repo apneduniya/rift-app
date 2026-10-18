@@ -106,7 +106,8 @@ export class BoxManager implements Boxes {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.limits = opts.limits ?? DEFAULT_LIMITS;
     this.resizeMs = opts.resizeMinIntervalMs ?? RESIZE_MIN_INTERVAL_MS;
-    this.metrics = opts.metrics ?? ((e) => boxMetrics(e));
+    // Short: the sweep reads boxes one at a time, and an unreachable agent only means "unknown".
+    this.metrics = opts.metrics ?? ((e) => boxMetrics(e, 1_500));
     this.log = opts.log ?? ((e) => process.stdout.write(`${JSON.stringify(e)}\n`));
   }
 
