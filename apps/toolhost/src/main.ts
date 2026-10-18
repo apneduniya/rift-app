@@ -23,6 +23,8 @@ createToolhost({
   turnTokenKey: required("TURN_TOKEN_KEY"),
   tools: v1Tools(),
   ...(schoolFeedKeys ? { schoolFeedKeys } : {}),
+  // Same switch as the worker's browser VMs (ADR-0025): off, no portal reads are offered.
+  browserReads: (process.env["BROWSER_MODE"] ?? "off") !== "off",
   ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
   ...(process.env["PUBLIC_URL"] ? { portalUrl: process.env["PUBLIC_URL"] } : {}),
   ...(process.env["CONNECT_LINK_KEY"] && process.env["PAGE_BASE_URL"]

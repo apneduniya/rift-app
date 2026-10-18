@@ -58,6 +58,8 @@ export interface ToolhostOptions {
   portalUrl?: string;
   /** Key for school calendar links (ADR-0024); absent = calendar links are off. */
   schoolFeedKeys?: KeyProvider;
+  /** School portal reads run (a browser worker is configured, ADR-0025). */
+  browserReads?: boolean;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -354,6 +356,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
       ...(opts.portalUrl ? { portalUrl: opts.portalUrl } : {}),
       ...(opts.schoolFeedKeys ? { schoolFeedKeys: opts.schoolFeedKeys } : {}),
+      ...(opts.browserReads ? { browserReads: true } : {}),
       ...connectLinkFor(claims),
     };
   }

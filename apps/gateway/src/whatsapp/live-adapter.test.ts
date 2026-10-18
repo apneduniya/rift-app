@@ -106,10 +106,20 @@ describe("LiveWhatsAppAdapter", () => {
     const pairing = newLease(34);
     expect(await pairing.tryAcquire()).toBe(true); // wa:pair running
     const log: string[] = [];
-    const adapter = live(34, makeAdapter, { log });
+    const lease = newLease(34);
+    const tries = vi.spyOn(lease, "tryAcquire");
+    const adapter = live(34, makeAdapter, { log, lease });
     await adapter.start(() => Promise.resolve());
     await pair(34); // pair-success saved mid-way through linking
-    await new Promise((r) => setTimeout(r, 120));
+    // Wait for the polls themselves, not a fixed time: each one reads the store and asks for the
+    // lease, which takes longer while other test files share the database. At least three refused.
+    await vi.waitFor(
+      async () => {
+        expect(tries.mock.calls.length).toBeGreaterThanOrEqual(3);
+        expect(await tries.mock.results[2]?.value).toBe(false);
+      },
+      { timeout: 10_000 },
+    );
     expect(makeAdapter).not.toHaveBeenCalled();
     expect(log.filter((l) => l.includes("standing by"))).toHaveLength(1); // logged once
 
@@ -231,10 +241,14 @@ describe("LiveWhatsAppAdapter", () => {
   it("keeps polling after a failed check", async () => {
     const makeAdapter = vi.fn((_o: BaileysAdapterOptions) => fake());
     const store = new PgAuthStore(db, 33, keys);
-    const adapter = live(33, makeAdapter, { store });
+    const log: string[] = [];
+    const adapter = live(33, makeAdapter, { store, log });
     await adapter.start(() => Promise.resolve());
     vi.spyOn(store, "get").mockRejectedValueOnce(new Error("database hiccup"));
-    await new Promise((r) => setTimeout(r, 60));
+    // The failed check itself, however long the poll takes to get there.
+    await vi.waitFor(() => expect(log.some((l) => l.includes("database hiccup"))).toBe(true), {
+      timeout: 10_000,
+    });
     await pair(33);
     await vi.waitFor(() => expect(makeAdapter).toHaveBeenCalledTimes(1));
     await adapter.stop();

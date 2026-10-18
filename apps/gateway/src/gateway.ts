@@ -57,6 +57,7 @@ import {
   planMedia,
   withoutPending,
 } from "./media.js";
+import { pastedSecretReply, scrubSecrets } from "./secrets.js";
 import { pageForLatestUpdate } from "./page-reply.js";
 import { answerSummaryShortcut, summaryShortcut } from "./summary-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
@@ -246,6 +247,9 @@ export class Gateway {
     if (!event.groupId && plain && (await this.tryGroupAnswer(event))) return;
     if (!event.groupId && plain && (await this.tryInviteRenewalAnswer(event))) return;
     if (!event.groupId && plain && (await this.tryHandoverAnswer(event))) return;
+    // A pasted password or code never reaches storage, a model or memory (ADR-0025).
+    const scrub = scrubSecrets(event.text);
+    if (scrub.hidden) event = { ...event, text: scrub.text };
 
     // Attachments of messages to Otie start `pending` (or `rejected` over a limit), so a turn
     // that runs meanwhile stops before this message instead of answering without it.
@@ -280,6 +284,24 @@ export class Gateway {
         : Promise.resolve();
     if (!event.addressedToRift || !recorded.userId) return unplan();
     if (!plain) return this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
+    if (scrub.hidden) {
+      if (event.groupId) return unplan(); // scrubbed; never answered in a group
+      // Answered here instead of a turn: the rest of the message waits for them to resend it.
+      await withSystem(db, (tx) =>
+        setMessageMedia(tx, {
+          messageId: recorded.messageId,
+          media: withoutPending(planned),
+          answered: true,
+        }),
+      );
+      this.acknowledge(event, false);
+      await this.reply(
+        this.privateTo(event),
+        { text: pastedSecretReply(this.portalUrl("/vault/add")) },
+        `${event.messageId}:secret`,
+      );
+      return;
+    }
     if (!event.groupId && this.opts.pageBaseUrl && /^page[.!]?$/i.test(event.text.trim())) {
       const reply = await pageForLatestUpdate(this.opts.db, recorded.userId, this.opts.pageBaseUrl);
       if (reply) {
@@ -419,7 +441,8 @@ export class Gateway {
       setMessageMedia(tx, {
         messageId: recorded.messageId,
         media: outcome.media,
-        ...(outcome.text === undefined ? {} : { text: outcome.text }),
+        // A transcript can say a password out loud: scrubbed like typed text.
+        ...(outcome.text === undefined ? {} : { text: scrubSecrets(outcome.text).text }),
         answered: outcome.answered,
       }),
     );
@@ -537,16 +560,27 @@ export class Gateway {
       await withSystem(db, (tx) => redactInbound(tx, target));
       return;
     }
+    // An edit can paste a secret too: scrubbed the same way, and that edit isn't answered.
+    const scrub = scrubSecrets(event.text);
     const edit = await withSystem(db, (tx) =>
       recordEdit(tx, {
         ...target,
         editId: event.messageId,
-        text: event.text,
+        text: scrub.text,
         addressedToRift: event.addressedToRift,
         sentAt: event.receivedAt,
       }),
     );
     if (!edit?.userId || edit.outcome === "duplicate" || !edit.addressedToRift) return;
+    if (scrub.hidden) {
+      if (!event.groupId)
+        await this.reply(
+          this.privateTo(event),
+          { text: pastedSecretReply(this.portalUrl("/vault/add")) },
+          `${event.messageId}:secret`,
+        );
+      return;
+    }
     await this.opts.enqueueTurn(edit.conversationId, edit.userId);
   }
 

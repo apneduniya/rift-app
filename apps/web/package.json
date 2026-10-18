@@ -22,6 +22,7 @@
     "@rift/email": "workspace:*",
     "@rift/render": "workspace:*",
     "@rift/templates": "workspace:*",
+    "@rift/vault": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.55.0",
     "next": "16.4.0",

@@ -22,6 +22,7 @@ import { routineControl, routineList, routineUpsert } from "./tools/routines.js"
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
 import { sendToUser } from "./tools/send.js";
 import { familyWeekAskHandover, familyWeekSummary } from "./tools/week.js";
+import { PORTAL_NOTICE, schoolPortalRead, vaultLogins } from "./tools/vault.js";
 import {
   schoolCalendarLink,
   schoolFileItems,
@@ -56,6 +57,7 @@ export {
   APPROVAL_TTL_MS,
   approveByClick,
   type Covered,
+  isExplicitAlways,
   isExplicitYes,
   type PortalAnswer,
   runCovered,
@@ -151,6 +153,8 @@ export const V1_TOOLS: readonly RiftTool[] = [
   setTimeZone,
   familyWeekSummary,
   familyWeekAskHandover,
+  vaultLogins,
+  schoolPortalRead,
   schoolSummary,
   schoolFileItems,
   schoolCalendarLink,
@@ -164,3 +168,4 @@ export const v1Tools = () => toolMap(V1_TOOLS);
  * colours on calendars (ADR-0022 as built). They still go through `callTool` and the policy.
  */
 export const JOB_TOOLS: readonly RiftTool[] = [calendarSetEventColour] as readonly RiftTool[];
+export { PORTAL_NOTICE, schoolPortalRead, vaultLogins };

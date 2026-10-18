@@ -51,6 +51,14 @@ const Env = z.object({
    * Unset: the last `x-forwarded-for` hop. Used only for rate limits, as a keyed hash.
    */
   TRUSTED_IP_HEADER: z.string().optional(),
+  /**
+   * The family Vault (ADR-0017, ADR-0025): the vault service's public URL, which the add-login and
+   * check-code forms post to directly (the portal never receives a password), and the key the
+   * portal signs those forms with (same value as the vault service's). Without both, saving
+   * logins is off. The CSP's form-action allows this origin (next.config.ts, read at build).
+   */
+  VAULT_PUBLIC_URL: z.string().url().optional(),
+  VAULT_FORM_KEY: z.string().min(32).optional(),
   NODE_ENV: z.string().optional(),
 });
 
@@ -82,6 +90,8 @@ export interface Config {
   connectLinkKey: string | null;
   /** Answering approvals and Undo on the portal (through the toolhost); null = in chat only. */
   portalActions: { toolhostUrl: string; key: string } | null;
+  /** Saving Vault logins; null = off ("not set up here"). */
+  vault: { publicUrl: string; formKey: string } | null;
 }
 
 /** "Continue with Google" is offered only with a real Google client or the dev fake. */
@@ -150,6 +160,10 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     portalActions:
       env.TOOLHOST_URL && env.PORTAL_ACTION_KEY
         ? { toolhostUrl: env.TOOLHOST_URL.replace(/\/$/, ""), key: env.PORTAL_ACTION_KEY }
+        : null,
+    vault:
+      env.VAULT_PUBLIC_URL && env.VAULT_FORM_KEY
+        ? { publicUrl: env.VAULT_PUBLIC_URL.replace(/\/$/, ""), formKey: env.VAULT_FORM_KEY }
         : null,
   };
 }

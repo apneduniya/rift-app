@@ -46,6 +46,25 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
+  apps/browser:
+    dependencies:
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
+      playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@rift/school-sim':
+        specifier: workspace:*
+        version: link:../school-sim
+
   apps/gateway:
     dependencies:
       '@aws-sdk/client-kms':
@@ -72,6 +91,9 @@ importers:
       '@rift/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -97,6 +119,15 @@ importers:
       '@types/qrcode':
         specifier: ^1.5.6
         version: 1.5.6
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
+  apps/school-sim:
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -134,6 +165,43 @@ importers:
       '@testcontainers/postgresql':
         specifier: ^12.2.0
         version: 12.2.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
+  apps/vault:
+    dependencies:
+      '@aws-sdk/client-kms':
+        specifier: ^3.1149.0
+        version: 3.1149.0
+      '@rift/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@rift/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
+      '@rift/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@testcontainers/postgresql':
+        specifier: ^12.2.0
+        version: 12.2.0
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -207,6 +275,9 @@ importers:
       '@rift/templates':
         specifier: workspace:*
         version: link:../../packages/templates
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -295,6 +366,9 @@ importers:
       '@rift/tools':
         specifier: workspace:*
         version: link:../../packages/tools
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -547,6 +621,19 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+
+  packages/vault:
+    dependencies:
+      jose:
+        specifier: ^6.2.12
+        version: 6.2.12
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
 
 packages:
 

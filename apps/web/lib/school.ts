@@ -30,6 +30,7 @@ import {
   schoolChildren,
   schoolFeeds,
   schoolItems,
+  schoolPortalEntries,
   schoolState,
   type Tx,
   withUser,
@@ -73,6 +74,17 @@ export interface SchoolView {
   refreshing: boolean;
   /** Calendar links whose last read failed: their items are the last good read. */
   notUpdated: string[];
+  /**
+   * School portals read with a Vault login (ADR-0025). `needsCheck`: a portal asked for Singpass
+   * or a code and nobody has done it yet; the page keeps its last read. `checkId` only for the
+   * parent who must do it.
+   */
+  portals: Array<{
+    label: string;
+    needsCheck: boolean;
+    checkId: string | null;
+    lastRead: string | null;
+  }>;
   sections: {
     dueThisWeek: SchoolCard[];
     late: SchoolCard[];
@@ -135,8 +147,12 @@ export async function loadSchoolPage(
     if (refreshing) await requestSchoolRefresh(tx);
     const parent = me.role === "admin" || me.role === "co_admin";
 
+    const portal = await schoolPortalEntries(tx, child.memberId);
     const merged = mergeSchoolItems(
-      rows.map((r): SchoolEntry => ({ ...r, childMemberId: child.memberId })),
+      [
+        ...rows.map((r): SchoolEntry => ({ ...r, childMemberId: child.memberId })),
+        ...portal.entries,
+      ],
       zone,
     );
     const s = schoolSections(merged, now, zone);
@@ -189,6 +205,12 @@ export async function loadSchoolPage(
         updated: agoText(state.refreshedAt, now),
         refreshing,
         notUpdated: failing.map((f) => `the ${f.host} calendar`),
+        portals: portal.portals.map((x) => ({
+          label: x.label,
+          needsCheck: x.needsCheck,
+          checkId: parent ? x.openCheckId : null,
+          lastRead: x.lastReadOkAt ? agoText(x.lastReadOkAt, now) : null,
+        })),
         sections: {
           dueThisWeek: s.dueThisWeek.map(card),
           late: s.late.map(card),
@@ -197,7 +219,7 @@ export async function loadSchoolPage(
           grades: s.grades.map(card),
           announcements: s.announcements.map(card),
         },
-        empty: rows.length === 0,
+        empty: rows.length === 0 && portal.entries.length === 0,
       },
     };
   });

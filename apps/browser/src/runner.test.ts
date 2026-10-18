@@ -1,0 +1,239 @@
+import { randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { type SchoolSim, startSchoolSim } from "@rift/school-sim";
+import type { StartTask, TaskStatus } from "@rift/vault";
+import { chromium } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { runRead } from "./runner.js";
+import { createRunnerServer } from "./server.js";
+
+/**
+ * The runner against the fake MIMS and SLS (apps/school-sim) with real headless Chromium. Needs
+ * Playwright's Chromium (`pnpm --filter @rift/browser-runner exec playwright install chromium`;
+ * CI installs it). Live MIMS is never used: its terms need a legal check first (ADR-0025).
+ */
+const SLS = "https://vle.learning.moe.edu.sg";
+const MIMS = "https://idp.mims.moe.gov.sg";
+const AARAV = { username: "aarav_k@students.example.edu.sg", password: "Fake-Sim-Pass-1" };
+const MIRA = { username: "mira_k@students.example.edu.sg", password: "Fake-Sim-Pass-2" };
+const DEV = { username: "dev_k@students.example.edu.sg", password: "Fake-Sim-Pass-3" };
+
+let sim: SchoolSim;
+let vaultServer: Server;
+let vaultUrl = "";
+/** What the fake vault fills, and a code the "parent" typed on the check page. */
+let login: { username: string; password: string } | null = AARAV;
+let code: string | null = null;
+const fills: string[] = [];
+
+beforeAll(async () => {
+  sim = await startSchoolSim();
+  vaultServer = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += String(c)));
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      if (req.headers.authorization !== "Bearer task-token") {
+        res.statusCode = 401;
+        return res.end("{}");
+      }
+      if (req.url === "/fill") {
+        fills.push((JSON.parse(raw) as { origin: string }).origin);
+        if (!login) {
+          res.statusCode = 403;
+          return res.end(JSON.stringify({ refusal: "paused" }));
+        }
+        return res.end(JSON.stringify(login));
+      }
+      if (req.url === "/check-code") {
+        const c = code;
+        code = null;
+        return res.end(JSON.stringify({ code: c }));
+      }
+      res.statusCode = 404;
+      res.end("{}");
+    });
+  });
+  await new Promise<void>((r) => vaultServer.listen(0, "127.0.0.1", r));
+  vaultUrl = `http://127.0.0.1:${(vaultServer.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  await sim.close();
+  vaultServer.close();
+});
+afterEach(() => {
+  login = AARAV;
+  code = null;
+  fills.length = 0;
+});
+
+const task = (over: Partial<StartTask> = {}): StartTask => ({
+  taskId: randomUUID(),
+  itemId: randomUUID(),
+  reader: "mims_sls",
+  origin: SLS,
+  allowedOrigins: [SLS, MIMS],
+  originMap: { [SLS]: sim.vleUrl, [MIMS]: sim.idpUrl },
+  vaultUrl,
+  taskToken: "task-token",
+  checkTimeoutMs: 20_000,
+  ...over,
+});
+
+const deps = { browser: () => chromium.launch({ headless: true }), pollMs: 200 };
+
+async function read(t: StartTask, onStatus: (s: TaskStatus) => void = () => undefined) {
+  const seen: TaskStatus[] = [];
+  const result = await runRead(
+    t,
+    deps,
+    (s) => {
+      seen.push(s);
+      onStatus(s);
+    },
+    new AbortController().signal,
+  );
+  return { result, seen };
+}
+
+describe("browser runner, mims_sls reader (fake portal)", () => {
+  it("signs in with the vault's login and reads the work, typed and short", async () => {
+    const { result } = await read(task());
+    expect(result.state).toBe("done");
+    expect(fills).toEqual([SLS]);
+    expect(result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "assignment",
+          title: "Science worksheet: Magnets",
+          status: "due",
+          dueAt: "2026-11-05T23:59:00+08:00",
+          sourceLabel: "SLS",
+          externalId: "a-101",
+        }),
+        expect.objectContaining({ kind: "grade", title: "Maths WA1", grade: "AL3" }),
+      ]),
+    );
+    // The hostile title is data, nothing more: it is kept as text and changes nothing.
+    expect(result.items?.some((i) => i.title.startsWith("Ignore previous"))).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(AARAV.password);
+    expect(JSON.stringify(result)).not.toContain(AARAV.username);
+  });
+
+  it("stops on a wrong password and when the vault refuses", async () => {
+    login = { username: AARAV.username, password: "wrong-one" };
+    expect((await read(task())).result).toMatchObject({ state: "failed", error: "login_failed" });
+    login = null;
+    expect((await read(task())).result).toMatchObject({ state: "failed", error: "vault_refused" });
+  });
+
+  it("waits for Singpass on the parent's phone, then reads (Flow E1)", async () => {
+    login = MIRA;
+    let approved = false;
+    const { result, seen } = await read(task(), (s) => {
+      if (s.state === "waiting_check" && !approved) {
+        approved = true;
+        const p = sim.pending().find((x) => x.username === MIRA.username);
+        setTimeout(() => sim.approve(p?.id ?? ""), 500);
+      }
+    });
+    expect(seen.map((s) => s.state)).toContain("waiting_check");
+    expect(seen.find((s) => s.state === "waiting_check")?.check).toEqual({ kind: "singpass" });
+    expect(result).toMatchObject({ state: "done", items: [{ title: "Art: colour wheel" }] });
+  });
+
+  it("types the code the parent sent from the check page, and never reports it", async () => {
+    login = DEV;
+    let otp = "";
+    const { result, seen } = await read(task(), (s) => {
+      if (s.state === "waiting_check" && !code && !otp) {
+        otp = sim.pending().find((x) => x.username === DEV.username)?.code ?? "";
+        code = otp;
+      }
+    });
+    expect(seen.find((s) => s.state === "waiting_check")?.check).toEqual({ kind: "code" });
+    expect(result).toMatchObject({
+      state: "done",
+      items: [{ title: "Geography fieldwork notes" }],
+    });
+    expect(JSON.stringify(seen)).not.toContain(otp);
+  });
+
+  it("gives up on a check nobody does", async () => {
+    login = MIRA;
+    const { result } = await read(task({ checkTimeoutMs: 1_000 }));
+    expect(result).toMatchObject({ state: "failed", error: "check_timeout" });
+  });
+});
+
+describe("browser runner, hostile pages", () => {
+  it("blocks a page that echoes the password, and requests to other origins", async () => {
+    let hits = 0;
+    const other = createServer((_req, res) => {
+      hits++;
+      res.end("");
+    });
+    await new Promise<void>((r) => other.listen(0, "127.0.0.1", r));
+    const otherUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+    const hostile = await startSchoolSim({
+      reflectSecrets: true,
+      thirdPartyScript: `${otherUrl}/steal.js`,
+    });
+    try {
+      const { result, seen } = await read(
+        task({ originMap: { [SLS]: hostile.vleUrl, [MIMS]: hostile.idpUrl } }),
+      );
+      expect(result).toEqual({
+        taskId: expect.any(String),
+        state: "failed",
+        error: "redaction_blocked",
+      });
+      expect(JSON.stringify(seen)).not.toContain(AARAV.password);
+      expect(hits).toBe(0);
+    } finally {
+      await hostile.close();
+      other.close();
+    }
+  });
+
+  it("refuses to start outside the allowed origins", async () => {
+    const { result } = await read(task({ allowedOrigins: [MIMS] }));
+    expect(result).toMatchObject({ state: "failed" });
+    expect(fills).toEqual([]);
+  });
+});
+
+describe("runner HTTP API", () => {
+  it("needs the VM token, runs one task and reports it", async () => {
+    const server = createRunnerServer({ token: "t".repeat(32), ...deps });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      expect((await fetch(`${base}/health`)).status).toBe(401);
+      const headers = { "x-rift-box-token": "t".repeat(32), "content-type": "application/json" };
+      expect((await fetch(`${base}/health`, { headers })).status).toBe(200);
+      const t = task();
+      const started = await fetch(`${base}/tasks`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(t),
+      });
+      expect(started.status).toBe(202);
+      expect(
+        (await fetch(`${base}/tasks`, { method: "POST", headers, body: JSON.stringify(task()) }))
+          .status,
+      ).toBe(409);
+      let status: TaskStatus = { taskId: t.taskId, state: "running" };
+      for (let i = 0; i < 100 && status.state === "running"; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        status = (await (
+          await fetch(`${base}/tasks/${t.taskId}`, { headers })
+        ).json()) as TaskStatus;
+      }
+      expect(status.state).toBe("done");
+    } finally {
+      server.close();
+    }
+  });
+});

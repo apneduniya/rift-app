@@ -26,6 +26,7 @@ import {
   type SchoolItemInput,
   schoolItems,
   schoolMailSource,
+  schoolPortalEntries,
   schoolFeeds,
   schoolState,
   type Tx,
@@ -137,8 +138,13 @@ export const schoolSummary = riftTool({
       const stale =
         !state.refreshedAt || ctx.now.getTime() - state.refreshedAt.getTime() > SCHOOL_STALE_MS;
       if (stale) await requestSchoolRefresh(tx);
+      // Portal reads (ADR-0025) join at read time; "needs a login check" keeps the last read.
+      const portal = await schoolPortalEntries(tx, child.memberId);
       const merged = mergeSchoolItems(
-        rows.map((r): SchoolEntry => ({ ...r, childMemberId: child.memberId })),
+        [
+          ...rows.map((r): SchoolEntry => ({ ...r, childMemberId: child.memberId })),
+          ...portal.entries,
+        ],
         ctx.timeZone,
       );
       const s = schoolSections(merged, ctx.now, ctx.timeZone);
@@ -153,7 +159,16 @@ export const schoolSummary = riftTool({
         updated: agoText(state.refreshedAt, ctx.now),
         ...(stale ? { refreshing: true } : {}),
         ...(failing.length > 0 ? { not_updated: failing.map((f) => `${f.host} calendar`) } : {}),
-        ...(rows.length === 0
+        ...(portal.portals.length > 0
+          ? {
+              portals: portal.portals.map((p) => ({
+                label: p.label,
+                needs_login_check: p.needsCheck,
+                last_read: p.lastReadOkAt ? agoText(p.lastReadOkAt, ctx.now) : null,
+              })),
+            }
+          : {}),
+        ...(rows.length === 0 && portal.entries.length === 0
           ? {
               empty:
                 "Nothing on this page yet. Otie fills it from school calendar links, school emails in a parent's connected Gmail or Outlook, and photos or PDFs sent in chat.",

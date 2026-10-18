@@ -22,6 +22,8 @@ pnpm dev:tunnel [stop]              # public trycloudflare.com links for a quick
 node scripts/dev/say.mjs Priya "hi"  # message Rift as a fake person from the terminal
 pnpm --filter @rift/gateway wa:pair -- --qr   # real WhatsApp (WA_DRIVER=baileys + WA_ALLOWED_SENDERS): docs/engineering/whatsapp-live.md
 pnpm check:licences                  # licence gate (ADR-0020), part of pnpm check
+pnpm --filter @rift/school-sim dev   # fake MIMS/SLS for the browser runner (ADR-0025); never real portals before the legal check
+pnpm --filter @rift/browser-runner exec playwright install chromium   # once, for the runner's tests
 ```
 
 ## Read before changing anything

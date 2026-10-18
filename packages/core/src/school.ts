@@ -17,7 +17,8 @@ export const SCHOOL_KINDS = [
 export type SchoolKind = (typeof SCHOOL_KINDS)[number];
 export const SCHOOL_STATUSES = ["due", "late", "done"] as const;
 export type SchoolStatus = (typeof SCHOOL_STATUSES)[number];
-export type SchoolSourceKind = "calendar" | "mail" | "chat";
+/** `portal`: read from a school portal with a saved Vault login (ADR-0025), merged at read time. */
+export type SchoolSourceKind = "calendar" | "mail" | "chat" | "portal";
 
 /** A page older than this asks for fresh data when someone opens it or asks about it. */
 export const SCHOOL_STALE_MS = 24 * 3_600_000;

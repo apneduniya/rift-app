@@ -42,9 +42,12 @@ export const DEFAULTS = {
   },
   /** The sweep runs every minute: a box stops on average this long after its window ends. */
   sweepLagMin: 0.5,
-  /** Browser VM tasks (ADR-0018) per user per day, minutes each, at `standard`. */
-  browserTasksPerUserDay: 0.05,
-  browserMinPerTask: 4,
+  /**
+   * School-portal reads (ADR-0025): one throwaway `small` VM per read, a few minutes each with
+   * boot. ADR-0025 §5 assumes 2 children × 1 read a day per family. Each read is also a start.
+   */
+  readsPerHouseholdDay: 2,
+  readMin: 3,
 
   /** Warm windows in minutes: the defaults in packages/box-manager/src/warm.ts. */
   warm: { activeMin: 10, quietMin: 2, nightMin: 1 },
@@ -58,6 +61,11 @@ export const DEFAULTS = {
     /** The plan's price comes back in full as sandbox time (pricing.md). */
     planUsd: 20,
     startsPerDay: 200,
+    /**
+     * Minimum billed minutes per start. Boat bills per second (docs and a measured run,
+     * cost-model.md), so 0. Set 1 for per-minute or 60 for per-started-hour billing.
+     */
+    minBilledMinPerStart: 0,
   },
   fixed: {
     ec2: 0.0424 * 730, // t4g.medium, ap-southeast-1
@@ -101,11 +109,18 @@ export function boxMonth(a, households, users, windowMin) {
   const perDay = { awakeHours, starts };
   const priceHour =
     (1 - a.standardShare) * a.boat.smallPerHour + a.standardShare * a.boat.standardPerHour;
-  const browserHours = (users * a.browserTasksPerUserDay * a.browserMinPerTask) / 60;
-  const fleetHours = households * awakeHours * a.daysPerMonth;
-  const compute = fleetHours * priceHour + browserHours * a.daysPerMonth * a.boat.standardPerHour;
-  const fleetStartsDay = households * starts + users * a.browserTasksPerUserDay;
-  return { perDay, fleetHours, compute, fleetStartsDay };
+  // Billing increment: each run is billed at least `minBilledMinPerStart`.
+  const minRun = a.boat.minBilledMinPerStart / 60;
+  const runHours = starts > 0 ? awakeHours / starts : 0;
+  const billedBoxDay = starts * Math.max(runHours, minRun);
+  const reads = households * a.readsPerHouseholdDay;
+  const readHours = reads * Math.max(a.readMin / 60, minRun);
+  const fleetHours = households * billedBoxDay * a.daysPerMonth;
+  const browserHoursMonth = readHours * a.daysPerMonth;
+  const browserCompute = browserHoursMonth * a.boat.smallPerHour;
+  const compute = fleetHours * priceHour + browserCompute;
+  const fleetStartsDay = households * starts + reads;
+  return { perDay, fleetHours, browserHoursMonth, browserCompute, compute, fleetStartsDay };
 }
 
 export function model(a) {
@@ -154,16 +169,17 @@ function main(argv) {
   out(`Fixed (non-box) lines: ${money(m.fixedTotal)}; exceptions counted: ${money(m.exceptions)}`);
   out(`Boat plan floor: ${money(a.boat.planUsd)} (returned as sandbox time)\n`);
   out(
-    "| Users | Households | Box hours/mo | Box compute | Boat bill | Starts/day (limit " +
-      `${a.boat.startsPerDay}) | **Total** | Total with a fixed ${a.fixedMin}-min window |`,
+    "| Users | Households | Box hours/mo | Browser-read hours/mo | Boat compute | Boat bill | " +
+      `Starts/day (limit ${a.boat.startsPerDay}) | **Total** | Total with a fixed ${a.fixedMin}-min window |`,
   );
-  out("|---|---|---|---|---|---|---|---|");
+  out("|---|---|---|---|---|---|---|---|---|");
   for (const r of m.rows) {
     const s = r.adaptive.fleetStartsDay;
     const flag =
       s > a.boat.startsPerDay ? " ⚠ over" : s > 0.8 * a.boat.startsPerDay ? " (>80%)" : "";
     out(
-      `| ${r.users} | ${r.households} | ${r.adaptive.fleetHours.toFixed(0)} | ${money(r.adaptive.compute)} | ` +
+      `| ${r.users} | ${r.households} | ${r.adaptive.fleetHours.toFixed(0)} | ` +
+        `${r.adaptive.browserHoursMonth.toFixed(0)} (${money(r.adaptive.browserCompute)}) | ${money(r.adaptive.compute)} | ` +
         `${money(r.adaptive.boat)} | ${s.toFixed(0)}${flag} | **${money(r.total)}** | ` +
         `${money(r.totalFixedWindow)} (${r.fixed.fleetStartsDay.toFixed(0)} starts/day) |`,
     );

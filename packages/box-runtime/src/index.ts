@@ -7,6 +7,7 @@ import type { Database } from "@rift/db";
 import { type BoxConfig, type KeyConfig, parseBoxConfig } from "./config.js";
 import { DbBoxStore } from "./store.js";
 
+export { browserProviderFromEnv } from "./browser.js";
 export { type BoxConfig, BoxConfigError, parseBoxConfig, type WarmConfig } from "./config.js";
 export { DbBoxStore } from "./store.js";
 

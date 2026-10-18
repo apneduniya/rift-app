@@ -1,0 +1,28 @@
+{
+  "name": "@rift/vault-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-kms": "^3.1149.0",
+    "@rift/core": "workspace:*",
+    "@rift/crypto": "workspace:*",
+    "@rift/db": "workspace:*",
+    "@rift/vault": "workspace:*",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  }
+}

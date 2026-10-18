@@ -1,0 +1,22 @@
+{
+  "name": "@rift/browser-runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The agent browser (ADR-0018, ADR-0025): signs in and reads one school portal per short-lived VM.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@rift/vault": "workspace:*",
+    "playwright": "1.64.0",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*",
+    "@rift/school-sim": "workspace:*"
+  }
+}

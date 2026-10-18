@@ -127,6 +127,9 @@ Measured inputs to replace the assumptions with, once there is traffic:
 
 ---
 
+
+**School portal reads (ADR-0025):** one Boat `small` VM per read at $0.018/h, about 2–3 minutes each, so about $0.001 per read. Assuming 60 families × 2 children × 1 read a day, that is about $4 a month. This assumes per-minute billing, which Boat's pricing page doesn't state; per-started-hour billing would make it about $65 a month. Confirm before launch.
+
 ## Target layout (later): self-hosted fleet on ECS
 
 > Priced 2026-10-11 and not refreshed. Its Anthropic, OpenRouter and fallback rows predate ADR-0005 §0 ("zero Rift tokens", no fallback), so those rows are $0 today.

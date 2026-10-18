@@ -6,6 +6,9 @@
 - **Notion record:** follows from the Vault brief (v1 scope chosen 2026-10-11); amends ADR-0004 ("no browser in v1") and the PRD out-of-scope list
 - **Related:** ADR-0016 (box fleet), ADR-0017 (vault), ADR-0010 (action policy)
 
+
+> **As built (2026-10-18):** the per-task browser VM, runner, redaction and Flow E1 for school portals are recorded in [ADR-0025](0025-vault-and-school-portal-browser.md).
+
 ## Decision record (2026-10-17, Otie MVP)
 
 The Otie MVP scope (16 Oct) needs a browser for school portals (MIMS first) and booking, without saying where it runs. Adarsh confirmed it runs in a **separate per-task VM**, not in the household box (ADR-0016):
