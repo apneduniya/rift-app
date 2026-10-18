@@ -98,7 +98,8 @@ MIMS, SLS and Singpass have their own terms of use. Automated access with a chil
 ## Consequences
 
 - Positive: a child's portal work reaches the School page and chat without the AI ever seeing the login, and a hostile page can at most fail its own read. Parents approve once per site, can pause everything, and see every use.
-- Negative / accepted risks: we write and maintain a reader for each portal, and it breaks when the portal's markup changes (`layout_changed`). A cold VM adds seconds to each read. Pasted-password detection misses bare passwords with no context.
+- Negative / accepted risks:
+  - One VM runs up to five reads of the same family in a row, so the blast radius of a hostile page is now that family's batch, not one read. It is never another family's. Each read gets a fresh browser, task token and redactor. we write and maintain a reader for each portal, and it breaks when the portal's markup changes (`layout_changed`). A cold VM adds seconds to each read. Pasted-password detection misses bare passwords with no context.
 - Follow-ups:
   - legal check of the portal terms (Shaurya)
   - confirm Boat's billing increment (Adarsh)
@@ -108,7 +109,7 @@ MIMS, SLS and Singpass have their own terms of use. Automated access with a chil
 
 ### 7. Sign in once after saving (as built 2026-10-18)
 
-After a parent saves a login for a portal Otie can read, the vault service queues one `verify` read (`vault_verify_item`) as that parent, unless the Vault is paused, the family is closed, or a read of that login is already under way. Saving it on the portal is the parent's own act, so there is no card. This isn't a tool call: no model is involved, and nothing it reads reaches a model, so it doesn't go through `runTool`. The read itself is the same code path as any other, including the Flow E1 checks. `/vault` shows the result ("Signs in", "The password didn't sign in", "Couldn't check it just now"), and the saver gets a message. A verify read stores what it read, like any read.
+After a parent saves a login for a portal Otie can read, the vault service queues one `verify` task (`vault_verify_item`) as that parent, unless the Vault is paused, the family is closed, or a read of that login is already under way. **It only signs in.** The runner (`verifyOnly`) stops once the portal has accepted the login, after any Flow E1 check, and returns no items. The worker stores none, and `browser_task_finish` leaves the last portal read and its time alone. Because nothing is read, it isn't a `vault.use` read, so it has no card: saving the login on the portal is the parent's own act. It isn't a tool call either: no model is involved and no untrusted content reaches one, so `runTool` (which taints the turn) has nothing to do. Every real read, including the first one after saving, goes through the policy and `runTool`. `/vault` shows the result ("Signs in", "The password didn't sign in", "Couldn't check it just now"), and the saver gets a message.
 
 ### 8. Audit record
 
@@ -123,6 +124,8 @@ The activity log (`vault_activity`) has no foreign key to the login or its reads
   - a typed SMS code
   - a model read over MCP, through the policy and `runTool`, approved on the Approvals page
   - a password pasted into chat
+  - a model read under a site grant, which runs at once and taints its turn
+  - no saved password in any service's log
   - afterwards, every app column is scanned for each password and code
 
   It is not part of `pnpm check`. The e2e found a real race: while a Singpass page reloads itself, the runner could briefly see no check marker, decide the check was over, and fail. "No check" must now be seen twice, half a second apart, and a submitted form waits for its next page.

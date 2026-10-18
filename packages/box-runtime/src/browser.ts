@@ -10,7 +10,7 @@ import { BoxConfigError } from "./config.js";
  * interface as household boxes, never the household box itself. `BROWSER_MODE` picks it:
  * - `off` (default): no browser; reads stay queued and the School page keeps its last data.
  * - `local`: one runner process per task on this machine (development; not an isolation boundary).
- * - `boat`: one Boat sandbox per task from the browser template (`BROWSER_BOAT_TEMPLATE`), at the
+ * - `boat`: one Boat sandbox per family batch of reads from the browser template (`BROWSER_BOAT_TEMPLATE`), at the
  *   smallest machine type, destroyed after the task.
  */
 const Env = z.object({

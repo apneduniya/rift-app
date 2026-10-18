@@ -127,6 +127,10 @@ RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_CODE_HASH_KEY
   RIFT_E2E_SIM_URL=ws://127.0.0.1:$SIM_PORT/ui \
   RIFT_E2E_TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT RIFT_E2E_TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
   pnpm --filter @rift/web exec playwright test e2e/vault.spec.ts || status=$?
+# Logs are output too: no saved password may appear in any service's log (ADR-0025).
+for secret in Fake-Sim-Pass-1 Fake-Sim-Pass-2 Fake-Sim-Pass-3; do
+  if grep -rqF "$secret" "$E2E/logs"; then echo "vault e2e: a password is in the logs" >&2; status=1; fi
+done
 if [ $status -ne 0 ]; then
   echo "vault e2e: FAILED. Logs:" >&2
   for f in "$E2E"/logs/*.log "$E2E"/browser/*/agent.log; do

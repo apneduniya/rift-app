@@ -78,7 +78,7 @@ async function modelCalls(
   claims: { userId: string; conversationId: string },
   name: string,
   args: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
+): Promise<string> {
   const turnId = uuidv7();
   await sql("insert into app.turns (id, user_id, conversation_id) values ($1, $2, $3)", [
     turnId,
@@ -104,7 +104,8 @@ async function modelCalls(
   try {
     const r = await client.callTool({ name, arguments: args });
     const content = r.content as Array<{ type: string; text?: string }>;
-    return JSON.parse(content[0]?.text ?? "{}") as Record<string, unknown>;
+    // The tool's result as the model gets it (outside content comes fenced in <untrusted>).
+    return content.map((c) => c.text ?? "").join("\n");
   } finally {
     await client.close();
   }
@@ -205,7 +206,7 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
     "school_portal_read",
     { child: "Aarav", platform: "mims" },
   );
-  expect(JSON.stringify(asked)).toContain("needs_approval");
+  expect(asked).toContain("needs_approval");
   await page.goto("/approvals");
   await expect(page.getByText("Use Aarav's MIMS login to read SLS")).toBeVisible();
   await page.getByRole("button", { name: "Yes", exact: true }).click();
@@ -221,7 +222,37 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
     expect(reads).toEqual([{ state: "done", text: expect.stringMatching(/^Read Aarav's MIMS: /) }]);
   }).toPass({ timeout: 120_000, intervals: [2_000] });
 
-  // 5. No password or code is stored anywhere.
+  // 5. With "Always for this site" (a site grant for Aarav's login), the next model read runs at
+  //    once through `runTool`, and the outside content it returns taints the rest of the turn.
+  const [aaravLogin] = await sql<{ id: string }>(
+    `select i.id from app.vault_items i join app.household_members m on m.id = i.member_id
+     where m.display_name = 'Aarav' and i.household_id = $1`,
+    [maya.household_id],
+  );
+  await sql(
+    `insert into app.grants (id, user_id, capability, kind, scope, account, expires_at, created_via)
+     values ($1, $2, 'vault.use', 'site', $3::jsonb, $4, now() + interval '90 days', 'card')`,
+    [
+      uuidv7(),
+      maya.user_id,
+      JSON.stringify({ site: "https://vle.learning.moe.edu.sg" }),
+      aaravLogin?.id,
+    ],
+  );
+  const granted = await modelCalls(
+    { userId: maya.user_id, conversationId: maya.conversationId },
+    "school_portal_read",
+    { child: "Aarav", platform: "mims" },
+  );
+  expect(granted).not.toContain("needs_approval");
+  expect(granted).toContain("<untrusted");
+  const [turn] = await sql<{ tainted: boolean }>(
+    "select tainted_at is not null as tainted from app.turns where user_id = $1 order by id desc limit 1",
+    [maya.user_id],
+  );
+  expect(turn?.tainted).toBe(true);
+
+  // 6. No password or code is stored anywhere.
   await page.goto("/vault");
   await expect(page.getByRole("region", { name: "Activity" })).toContainText(
     "Otie used Aarav's MIMS for you: read",
