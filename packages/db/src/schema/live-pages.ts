@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { connectedAccounts } from "./accounts.js";
 import { app, id } from "./common.js";
 import { householdMembers, households, users } from "./identity.js";
 import { approvalRequests } from "./permissions.js";
@@ -23,7 +24,7 @@ import { approvalRequests } from "./permissions.js";
  * them only through `app_private` functions, which check membership and per-item visibility on
  * every call (a forwarded URL grants nothing).
  */
-export const livePageKind = app.enum("live_page_kind", ["week"]);
+export const livePageKind = app.enum("live_page_kind", ["week", "school"]);
 
 export const livePages = app
   .table(
@@ -63,12 +64,27 @@ export const weekSources = app
         .notNull()
         .references(() => users.id, { onDelete: "cascade" }),
       toolkit: text("toolkit").notNull(),
-      /** The account's label (its address), as in `connected_accounts.email`. */
+      /**
+       * The account's label when last read: its address, or a stand-in ("Google Calendar account
+       * 1a2b") until the address is known. A read under a new label for the same connection
+       * relabels the rows first.
+       */
       account: text("account").notNull(),
+      /**
+       * The connection it is read from. Removal is keyed on it, since the label changes once a
+       * stand-in's address is known; a reconnect re-points it. Null (rows from before 0062, or a
+       * connection deleted some other way) falls back to `account`.
+       */
+      connectedAccountId: uuid("connected_account_id").references(() => connectedAccounts.id, {
+        onDelete: "set null",
+      }),
       lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
       lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
     },
-    (t) => [uniqueIndex("week_sources_uq").on(t.householdId, t.userId, t.toolkit, t.account)],
+    (t) => [
+      uniqueIndex("week_sources_uq").on(t.householdId, t.userId, t.toolkit, t.account),
+      index("week_sources_connection_idx").on(t.connectedAccountId),
+    ],
   )
   .enableRLS();
 
@@ -90,7 +106,12 @@ export const weekItems = app
         .notNull()
         .references(() => users.id, { onDelete: "cascade" }),
       toolkit: text("toolkit").notNull(),
+      /** The account's label when last read (as in `week_sources`). */
       account: text("account").notNull(),
+      /** The connection it was read from (as in `week_sources`): what removal is keyed on. */
+      connectedAccountId: uuid("connected_account_id").references(() => connectedAccounts.id, {
+        onDelete: "set null",
+      }),
       /** The calendar's event id (never shown to people). */
       externalId: text("external_id").notNull(),
       /** Null when the account shares only busy/free. */
@@ -133,6 +154,7 @@ export const weekItems = app
         t.externalId,
       ),
       index("week_items_household_time_idx").on(t.householdId, t.startsAt),
+      index("week_items_connection_idx").on(t.connectedAccountId),
       check("week_items_time", sql`${t.endsAt} >= ${t.startsAt}`),
     ],
   )

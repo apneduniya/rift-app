@@ -203,6 +203,26 @@ export class MemoryBoxStore implements BoxStore {
   async fleetUsage(_since: Date, _startsSince: Date, _maxOpenMs: number): Promise<FleetUsage> {
     return this.fleet;
   }
+  /** Sign-ins waiting to be removed, per box (people who left its family). */
+  readonly removals = new Map<string, string[]>();
+  /** Every `accountRemoved` call, in order. */
+  readonly removalResults: Array<{ boxId: string; account: string; ok: boolean }> = [];
+  async removalsDue(id: string): Promise<string[]> {
+    return [...(this.removals.get(id) ?? [])];
+  }
+  async accountRemoved(id: string, account: string, ok: boolean): Promise<void> {
+    this.removalResults.push({ boxId: id, account, ok });
+    if (ok)
+      this.removals.set(
+        id,
+        (this.removals.get(id) ?? []).filter((a) => a !== account),
+      );
+  }
+  async withRemovals(): Promise<BoxRecord[]> {
+    return [...this.boxes.values()].filter(
+      (b) => b.status === "running" && (this.removals.get(b.id)?.length ?? 0) > 0,
+    );
+  }
 
   private homeOf(userId: string): string {
     const first = this.households.get(userId)?.[0];

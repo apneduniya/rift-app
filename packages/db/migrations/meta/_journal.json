@@ -425,15 +425,78 @@
     {
       "idx": 60,
       "version": "7",
-      "when": 1792313764190,
-      "tag": "0060_box_warm_window",
+      "when": 1792311249246,
+      "tag": "0060_school_page",
       "breakpoints": true
     },
     {
       "idx": 61,
       "version": "7",
-      "when": 1792313766153,
-      "tag": "0061_box_warm_window_security",
+      "when": 1792311257319,
+      "tag": "0061_school_page_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1792311693754,
+      "tag": "0062_week_source_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1792311694436,
+      "tag": "0063_week_source_connection_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1792312119222,
+      "tag": "0064_leave_family",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1792312119977,
+      "tag": "0065_leave_family_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1792312270109,
+      "tag": "0066_school_mail_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1792312270893,
+      "tag": "0067_account_removal_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1792313472651,
+      "tag": "0068_leave_followups",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1792314325538,
+      "tag": "0069_box_warm_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1792314326700,
+      "tag": "0070_box_warm_window_security",
       "breakpoints": true
     }
   ]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxHeaders, boxUrl } from "./endpoint.js";
+import { boxHeaders, boxRemoveAccount, boxUrl } from "./endpoint.js";
 import { BoxManager, type BoxSizeEvent } from "./manager.js";
 import type { BoxMetrics } from "./metrics.js";
 import { parseMetrics } from "./metrics.js";
@@ -491,5 +491,103 @@ describe("box endpoints", () => {
     });
     expect((await shared.forTurn("u1")).account).toBe("u1");
     expect((await shared.forSignIn()).boxId).toBeNull();
+    expect(await shared.removeSignIns()).toBe(0); // one sign-in, the developer's own
+  });
+});
+
+function withAgent(ok: (account: string) => boolean = () => true) {
+  const provider = new FakeBoxProvider();
+  const store = new MemoryBoxStore();
+  const calls: Array<{ boxId: string | null; account: string }> = [];
+  const manager = new BoxManager({
+    provider,
+    store,
+    healthy: async () => true,
+    newToken: () => "token".padEnd(32, "x"),
+    sleep: async () => undefined,
+    metrics: async () => null,
+    log: () => undefined,
+    removeAccount: async (endpoint, account) => {
+      calls.push({ boxId: endpoint.boxId, account });
+      return ok(account);
+    },
+  });
+  return { provider, store, manager, calls };
+}
+
+describe("removing sign-ins of people who left a family (ADR-0021 as built)", () => {
+  it("removes them from a running box at once, and records each", async () => {
+    const { store, manager, calls } = withAgent();
+    store.household("home-a", "asha");
+    const id = (await manager.forSignIn("asha")).boxId ?? "";
+    store.removals.set(id, ["ravi"]);
+    expect(await manager.removeSignIns(id)).toBe(1);
+    expect(calls).toEqual([{ boxId: id, account: "ravi" }]);
+    expect(store.removalResults).toEqual([{ boxId: id, account: "ravi", ok: true }]);
+    expect(await manager.removeSignIns(id)).toBe(0);
+  });
+
+  it("never starts a stopped box for it: the next start removes them before anything runs", async () => {
+    const { provider, store, manager, calls } = withAgent();
+    store.household("home-a", "asha");
+    store.plan("asha", "claude");
+    const id = (await manager.forSignIn("asha")).boxId ?? "";
+    await store.save(id, { status: "stopped" });
+    provider.state.set(store.boxes.get(id)?.externalId ?? "", "stopped");
+    store.removals.set(id, ["ravi"]);
+    expect(await manager.removeSignIns(id)).toBe(0);
+    expect(provider.ops()).toEqual(["create"]);
+    expect(calls).toEqual([]);
+
+    await manager.forTurn("asha", "claude");
+    expect(provider.ops()).toEqual(["create", "start"]);
+    expect(calls).toEqual([{ boxId: id, account: "ravi" }]);
+  });
+
+  it("keeps a failed removal queued; the sweep retries before the idle stop", async () => {
+    let agentUp = false;
+    const { store, manager, calls } = withAgent(() => agentUp);
+    store.household("home-a", "asha");
+    const id = (await manager.forSignIn("asha")).boxId ?? "";
+    store.removals.set(id, ["ravi"]);
+    expect(await manager.removeSignIns(id)).toBe(0);
+    expect(await store.removalsDue(id)).toEqual(["ravi"]);
+
+    agentUp = true;
+    for (const b of store.boxes.values()) b.lastUsedAt = new Date(Date.now() - 60 * 60_000);
+    expect(await manager.sweep()).toEqual({ stopped: 1, woken: 0, failed: 0 });
+    expect(calls.map((c) => c.account)).toEqual(["ravi", "ravi"]);
+    expect(await store.removalsDue(id)).toEqual([]);
+    expect(store.removalResults.map((r) => r.ok)).toEqual([false, true]);
+  });
+});
+
+describe("boxRemoveAccount", () => {
+  it("posts the account with the box's auth and route headers; false on failure", async () => {
+    const seen: Array<{ url: string; init: RequestInit }> = [];
+    const endpoint = {
+      boxId: "b1",
+      url: "https://box.example",
+      token: "t".repeat(32),
+      headers: { cookie: "_port_auth=r" },
+      workspaceRoot: "/ws",
+    };
+    const answer = (async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(url), init: init ?? {} });
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    expect(await boxRemoveAccount(endpoint, "u1", 1_000, answer)).toBe(true);
+    expect(seen[0]?.url).toBe("https://box.example/accounts/remove");
+    expect(seen[0]?.init.body).toBe(JSON.stringify({ account: "u1" }));
+    expect(seen[0]?.init.headers).toMatchObject({
+      cookie: "_port_auth=r",
+      authorization: `Bearer ${"t".repeat(32)}`,
+    });
+    const refused = (async () => new Response("{}", { status: 409 })) as typeof fetch;
+    expect(await boxRemoveAccount(endpoint, "u1", 1_000, refused)).toBe(false);
+    const down = (async () => {
+      throw new Error("ECONNREFUSED");
+    }) as typeof fetch;
+    expect(await boxRemoveAccount(endpoint, "u1", 1_000, down)).toBe(false);
   });
 });

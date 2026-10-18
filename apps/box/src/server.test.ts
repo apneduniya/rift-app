@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import type { AgentDriver, DriverEvent, TurnRequest } from "@rift/agent-driver";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -244,5 +244,60 @@ describe("GET /metrics (dynamic sizing)", () => {
     }
     // Without a memory watch (older wiring) there is no /metrics.
     expect((await call("/metrics")).status).toBe(404);
+  });
+});
+
+describe("POST /accounts/remove (leaving a family, ADR-0021 as built)", () => {
+  const root = mkdtempSync(join(tmpdir(), "box-rm-"));
+  const forgotten: string[] = [];
+  const agent = createBoxAgent({
+    token: TOKEN,
+    workspaceRoot: root,
+    drivers: () => ({ claude: fake }),
+    forgetAccount: async (account) => void forgotten.push(account),
+  });
+  let url = "";
+  beforeAll(async () => {
+    await new Promise<void>((r) => agent.listen(0, r));
+    url = `http://127.0.0.1:${(agent.address() as AddressInfo).port}`;
+  });
+  afterAll(() => new Promise<void>((r) => agent.close(() => r())));
+  const remove = (body: unknown, at = url, token = TOKEN) =>
+    fetch(`${at}/accounts/remove`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const leaver = "01a12c9a-3c49-7125-be96-9a19350e0a01";
+  const stays = "01a12c9a-3c49-7125-be96-9a19350e0a02";
+
+  it("deletes the member's sign-in and own folder, stops their CLIs, and nobody else's", async () => {
+    for (const id of [leaver, stays]) {
+      mkdirSync(join(root, "accounts", id, ".claude"), { recursive: true });
+      mkdirSync(join(root, "members", id, "inbox"), { recursive: true });
+    }
+    expect((await remove({ account: leaver })).status).toBe(200);
+    expect(forgotten).toEqual([leaver]);
+    expect(existsSync(join(root, "accounts", leaver))).toBe(false);
+    expect(existsSync(join(root, "members", leaver))).toBe(false);
+    expect(existsSync(join(root, "accounts", stays, ".claude"))).toBe(true);
+    expect(existsSync(join(root, "members", stays, "inbox"))).toBe(true);
+    // Idempotent: already gone is fine.
+    expect((await remove({ account: leaver })).status).toBe(200);
+  });
+
+  it("needs the box token and a user id, never a path or the default account", async () => {
+    expect((await remove({ account: leaver }, url, "wrong-token-wrong-token-xx")).status).toBe(401);
+    for (const account of ["default", "../accounts", `${leaver}/..`, "", null]) {
+      expect((await remove({ account })).status).toBe(400);
+    }
+    expect((await remove({ account: leaver, extra: 1 })).status).toBe(400);
+    expect(existsSync(join(root, "accounts", stays))).toBe(true);
+  });
+
+  it("is refused where accounts aren't removable (the developer's shared box)", async () => {
+    mkdirSync(join(tmpRoot, "accounts", leaver), { recursive: true });
+    expect((await remove({ account: leaver }, base)).status).toBe(409);
+    expect(existsSync(join(tmpRoot, "accounts", leaver))).toBe(true);
   });
 });

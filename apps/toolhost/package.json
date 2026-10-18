@@ -11,13 +11,14 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@composio/core": "0.22.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@rift/core": "workspace:*",
+    "@rift/crypto": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/tools": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "zod": "^4.6.6",
-    "@composio/core": "0.22.0"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@rift/config": "workspace:*",

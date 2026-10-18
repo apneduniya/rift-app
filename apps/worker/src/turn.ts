@@ -70,6 +70,12 @@ export interface OpenedTurn {
    * when they know they are heavy. Unset: chat, or `routine` for automation runs.
    */
   box?: BoxNeed;
+  /**
+   * A working folder of its own, relative to the workspace and under `members/`, for jobs that
+   * read untrusted content (a school mail run, ADR-0024): the file tools then reach nothing of the
+   * person's (inbox photos) or anyone else's. Unset: the person's or group's folder.
+   */
+  folder?: string;
 }
 
 /** The sizing hint for a turn: its own, else what kind of run it is. */
@@ -335,7 +341,8 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
     return { status: "error", errorCode: "not_own_plan", toolCalls: [], timings: {} };
   }
   const folder =
-    turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId);
+    turn.folder ??
+    (turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId));
   const scope = sessionScope(turn.scopeKey, target.endpoint.boxId, target.account);
   const resumeId = turn.resumable
     ? await withUser(c.db, userId, async (tx) => {

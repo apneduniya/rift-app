@@ -26,7 +26,7 @@ function world() {
 }
 
 describe("seed", () => {
-  it("creates three fictional +999 people, Rift, and the Family group", () => {
+  it("creates three fictional +999 people, Otie, and the Family group", () => {
     const { state, priya, arjun, family } = world();
     expect(state.listPeople().map((p) => p.phone)).toEqual([
       "+99900000000",
@@ -34,7 +34,7 @@ describe("seed", () => {
       "+99910000002",
       "+99910000003",
     ]);
-    expect(state.rift().isRift).toBe(true);
+    expect(state.rift()).toMatchObject({ isRift: true, name: "Otie" });
     expect(family.members).toEqual([priya.id, arjun.id, state.riftId]);
     expect(family.admins).toEqual([priya.id]);
     expect(family.joined[state.riftId]?.addedBy).toBe(priya.id);
@@ -86,7 +86,7 @@ describe("groups", () => {
 describe("messages", () => {
   it("parses @mentions into person ids and drops self-mentions", () => {
     const { state, priya, family } = world();
-    const m = state.sendMessage({ chatId: family.id, senderId: priya.id, text: "@Rift @Priya hi" });
+    const m = state.sendMessage({ chatId: family.id, senderId: priya.id, text: "@Otie @Priya hi" });
     expect(m.mentions).toEqual([state.riftId]);
   });
 
@@ -101,7 +101,7 @@ describe("messages", () => {
     expect(m.status[arjun.id]).toBe("read");
   });
 
-  it("flags Rift writing first in a 1:1 as a reply-first violation", () => {
+  it("flags Otie writing first in a 1:1 as a reply-first violation", () => {
     const { state, ravi, priya } = world();
     const cold = state.directChat(state.riftId, ravi.id);
     expect(
@@ -139,10 +139,19 @@ describe("messages", () => {
     expect(copy.riftId).toBe(state.riftId);
     expect(copy.listChats()).toHaveLength(state.listChats().length);
   });
+
+  it("renames a bot saved before the rebrand to Otie, so @Otie mentions resolve", () => {
+    const { state } = world();
+    const saved = JSON.parse(JSON.stringify(state.toJSON())) as ReturnType<typeof state.toJSON>;
+    for (const p of saved.people) if (p.isRift) p.name = "Rift";
+    const copy = new SimState(saved, "+99900000000");
+    expect(copy.rift().name).toBe("Otie");
+    expect(parseMentions("@Otie hi", copy.listPeople())).toEqual([copy.riftId]);
+  });
 });
 
 describe("presence", () => {
-  it("never shows Rift online unless the bot says so", () => {
+  it("never shows Otie online unless the bot says so", () => {
     const { state, priya } = world();
     state.setConnected(state.riftId, 1);
     expect(state.presenceOf(state.riftId).online).toBe(false);
@@ -159,19 +168,19 @@ describe("mention text", () => {
   const people: Person[] = [
     { id: "a", name: "Ravi", phone: "+99910000005", color: "", createdAt: 0 },
     { id: "b", name: "Ravi (driver)", phone: "+99910000003", color: "", createdAt: 0 },
-    { id: "r", name: "Rift", phone: "+99900000000", color: "", createdAt: 0 },
+    { id: "r", name: "Otie", phone: "+99900000000", color: "", createdAt: 0 },
   ];
 
   it("prefers the longest name and reads numbers", () => {
     expect(parseMentions("@Ravi (driver) can you", people)).toEqual(["b"]);
     expect(parseMentions("ping @99900000000 and @ravi", people).toSorted()).toEqual(["a", "r"]);
-    expect(parseMentions("mail me at x@Rift.com", people)).toEqual([]);
+    expect(parseMentions("mail me at x@Otie.com", people)).toEqual([]);
   });
 
   it("converts between display and wire form", () => {
-    const wire = toWireText("@Rift what's on, @Ravi (driver)?", [people[2]!, people[1]!]);
+    const wire = toWireText("@Otie what's on, @Ravi (driver)?", [people[2]!, people[1]!]);
     expect(wire).toBe("@99900000000 what's on, @99910000003?");
-    expect(fromWireText(wire, [people[2]!, people[1]!])).toBe("@Rift what's on, @Ravi (driver)?");
+    expect(fromWireText(wire, [people[2]!, people[1]!])).toBe("@Otie what's on, @Ravi (driver)?");
   });
 });
 

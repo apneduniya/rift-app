@@ -6,11 +6,16 @@ import {
   householdInvitePreview,
   type InvitePreview,
   type InviteRole,
+  leaveFamilyPreview,
+  type LeaveOutcome,
+  type LeavePreview,
+  leaveMyFamily,
   type MemberColour,
   type MemberRole,
   myFamily,
   redeemHouseholdInvite,
   type RedeemOutcome,
+  removalPlanEffects,
   removeHouseholdMember,
   resendHouseholdInvite,
   revokeHouseholdInvite,
@@ -85,8 +90,33 @@ export async function revokeInvite(db: Database, userId: string, inviteId: strin
   return withUser(db, userId, (tx) => revokeHouseholdInvite(tx, inviteId));
 }
 
-export async function removeMember(db: Database, userId: string, memberId: string) {
+/**
+ * Remove a member: the same database path as leaving (ADR-0021 as built). `boxId`: the household
+ * box whose sign-in removal was queued; the caller asks the box manager to do it.
+ */
+export async function removeMember(
+  db: Database,
+  userId: string,
+  memberId: string,
+): Promise<{ ok: boolean; boxId: string | null }> {
   return withUser(db, userId, (tx) => removeHouseholdMember(tx, memberId));
+}
+
+/** What leaving would do, for the confirm screen. Null when the person is in no family. */
+export async function leavePreview(db: Database, userId: string): Promise<LeavePreview | null> {
+  return withUser(db, userId, (tx) => leaveFamilyPreview(tx));
+}
+
+/**
+ * Leave the family; the admin names the co-admin to make the admin (or, alone, closes it). Every
+ * rule is the database's. `boxId`: as for `removeMember`.
+ */
+export async function leaveFamily(
+  db: Database,
+  userId: string,
+  newAdminMemberId: string | null,
+): Promise<{ outcome: LeaveOutcome; boxId: string | null }> {
+  return withUser(db, userId, (tx) => leaveMyFamily(tx, newAdminMemberId));
 }
 
 export async function saveProfile(
@@ -116,6 +146,9 @@ export interface FamilyMember {
   /** Signed up and linked (a child profile is always "profile"). */
   status: "active" | "setting_up" | "profile";
   isMe: boolean;
+  /** Removing them: how many would lose their AI plan, and whether you would (parents only). */
+  planRelying: number;
+  iRelyOnPlan: boolean;
 }
 
 export interface FamilyInvite {
@@ -151,6 +184,7 @@ export async function getFamily(db: Database, userId: string): Promise<Family | 
       .from(schema.households)
       .where(eq(schema.households.id, me.householdId));
     const rows = await myFamily(tx);
+    const effects = new Map((await removalPlanEffects(tx)).map((e) => [e.memberId, e]));
     const invites = await tx
       .select()
       .from(schema.householdInvites)
@@ -171,6 +205,8 @@ export async function getFamily(db: Database, userId: string): Promise<Family | 
         schoolLevel: r.schoolLevel,
         status: r.role === "child_profile" ? "profile" : r.setUp ? "active" : "setting_up",
         isMe: r.userId === userId,
+        planRelying: effects.get(r.id)?.relying ?? 0,
+        iRelyOnPlan: effects.get(r.id)?.meRelying ?? false,
       })),
       invites: invites
         .filter((i) => !i.usedAt && !i.revokedAt && !i.replacedBy)

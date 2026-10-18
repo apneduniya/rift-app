@@ -11,6 +11,9 @@ import type {
 } from "@rift/box-manager";
 import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
 import {
+  boxAccountRemovalsDue,
+  boxAccountRemoved,
+  boxesWithRemovals,
   type BoxRow,
   boxActivity,
   boxFleetUsage,
@@ -142,6 +145,19 @@ export class DbBoxStore implements BoxStore {
 
   async fleetUsage(since: Date, startsSince: Date, maxOpenMs: number): Promise<FleetUsage> {
     return withSystem(this.db, (tx) => boxFleetUsage(tx, since, startsSince, maxOpenMs));
+  }
+
+  async removalsDue(id: string): Promise<string[]> {
+    return withSystem(this.db, (tx) => boxAccountRemovalsDue(tx, id));
+  }
+
+  async accountRemoved(id: string, account: string, ok: boolean): Promise<void> {
+    await withSystem(this.db, (tx) => boxAccountRemoved(tx, id, account, ok));
+  }
+
+  async withRemovals(): Promise<BoxRecord[]> {
+    const rows = await withSystem(this.db, (tx) => boxesWithRemovals(tx));
+    return Promise.all(rows.map((r) => this.open(r)));
   }
 
   private seal(id: string, secrets: BoxSecrets): Promise<string> {

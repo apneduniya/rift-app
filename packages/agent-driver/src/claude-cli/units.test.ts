@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ClaudeArgFiles } from "./arg-files.js";
 import { parseClaudeAuthStatus, parseClaudeLoginUrl, sanitizeAuthCode } from "./auth.js";
@@ -229,6 +230,24 @@ describe("buildClaudeTurnArgs", () => {
       expect(args).not.toContain("--resume");
     } finally {
       files.cleanup();
+    }
+  });
+});
+
+describe("ClaudeArgFiles", () => {
+  it("keeps files to the agent by default and opens them to its group when asked (ADR-0016)", () => {
+    for (const [groupReadable, dir, file] of [
+      [false, 0o700, 0o600],
+      [true, 0o750, 0o640],
+    ] as const) {
+      const files = new ClaudeArgFiles(undefined, groupReadable);
+      try {
+        const path = files.write("mcp-config.json", "{}");
+        expect(statSync(files.directory as string).mode & 0o777).toBe(dir);
+        expect(statSync(path).mode & 0o777).toBe(file);
+      } finally {
+        files.cleanup();
+      }
     }
   });
 });

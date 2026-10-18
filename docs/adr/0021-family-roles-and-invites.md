@@ -61,17 +61,28 @@ Option A.
    - `answer_invite_renewal` is the gateway's handler for the parent's answer. It is limited to the latest open request within 7 days in a family they run, and makes the new link.
    - The portal rate-limits asks per IP.
 5. **Plan sharing** (ADR-0005, 2026-10-17): a trigger on `ai_plans` refuses `shared_with_household` unless the owner is the admin or co-admin of that family. A migration unshares any existing plan that breaks the rule. Turns use your own plan first, else one shared by a parent (`box_for_turn`, unchanged).
-6. **Not now:** leaving a family yourself, deleting a family, per-page access lists (live pages: ADR-0022; Family Week is for the whole family), moving the admin role.
+6. **Leaving, and removal** (as built 2026-10-18; migrations `0064_leave_family.sql`, `0065_leave_family_security.sql`). One core, `end_household_membership`, serves both `leave_my_family` (the member, from Settings → Leave the family) and `remove_household_member` (a parent, on Family and access), so cleanup is identical:
+   - every AI plan of the person stops being shared, leaves the family and needs signing in again (`signed_out`); people who relied on it need to connect their own (the leave confirm screen counts them; the remove confirm screen, from `removal_plan_effects`, says how many lose Otie's AI and whether you do);
+   - their calendars stop feeding Family Week (their items, sources, suppressions and views there are deleted; their connections stay theirs); items they owned on other members' calendars go back to that calendar's owner;
+   - their mail stops feeding the School page (ADR-0024): school items read from their mailbox, and the mail seen, are deleted; items they filed from chat and calendar links stay the family's (the leave confirm screen counts them, `my_school_items`). Their `school_mail_seen` rows go with the items: launch keeps those rows on a mailbox removal only so that later removal can find the items, and here the items are deleted in the same step;
+   - their portal sessions end, so their next sign-in starts a family of their own;
+   - their daily summary (the family's) pauses; the summary sync turns it back on from their next family's setting;
+   - their sign-in in the household box is queued in `box_account_removals` in the same transaction; the box manager removes it (`POST /accounts/remove`, ADR-0016), at once if the box is running, else on its next start. Someone back in the family before then is dropped from the queue.
+   - Who may leave: a co-admin or a child, always. The admin hands the admin role to the co-admin in the same call (the confirm screen names them; a stale screen gets `needs_new_admin`). An admin alone with child profiles closes the family: child profiles deleted, open invites revoked, `households.closed_at` set (the row and its box stay). An admin with others and no co-admin can't leave yet (`remove_members_first`). `leave_family_preview` gives the confirm screen exactly what will happen.
+   - A closed family is inert (`0068_leave_followups.sql`). Closing ends every membership, so member-driven paths (DM and group turns run as the sender through their membership, routines, summaries) already find nothing; `app_private.household_open` also gates what is keyed on the household: `box_for_turn` (every turn's box), `week_due_refreshes`, `school_due_refreshes`, `week_colours_due`, `week_due_handover_syncs` and `boxes_stale` (no wake-ups). `boxes_with_removals` is not gated: removing a sign-in from a box already running isn't a wake-up. The closer's own sign-in removal therefore waits for a box that never starts again; the substrate drops a stopped disk after 14 days.
+   - Notices: the leaver (or removed person), the admin when someone else leaves or the co-admin removes someone, a new admin and, on a handover, everyone else in the family with an account (migration `0068_leave_followups.sql`), and (from the shared core) every member with an account who relied on the leaver's shared plan (no connected plan of their own, no other parent's plan shared; `plan_relying_users`), including a parent who removed the person whose plan they used, are each told in their own WhatsApp chat, once per change, through the outbox. Nobody without a private chat with Otie is messaged, and the gateway's reply-first gate (ADR-0002, ADR-0015) still decides delivery. Audit events `family.left`, `family.admin_handed_over`, `family.closed`.
+7. **Not now:** deleting a family's data on close, per-page access lists (live pages: ADR-0022; Family Week is for the whole family), moving the admin role other than when the admin leaves.
 
 ## Consequences
 
 - Positive: every rule the demo only drew is enforced by Postgres and covered by tests in `packages/db/src/family.test.ts`: roles, colours, one family per person, invite reuse, expiry, revocation, resend, conflicts, RLS, plan sharing, and E6. The portal holds no authorisation logic.
 - Positive: a child profile can become a member with a phone later (an invite that names the profile).
 - Negative: a tokenised link can be forwarded. It works for whoever signs in first with it, once, within 7 days; parents can revoke it. Binding invites to an address isn't possible, because a child may sign in with any Google or Microsoft account.
-- Negative: removing a member leaves their account without a family; their next sign-in starts a new family of their own.
+- Negative: leaving, or being removed, leaves the person's account without a family; their next sign-in starts a new family of their own, and their AI plan needs signing in again there.
+- Negative: a closed family's household row and box remain until removed by hand (runbook, ADR-0016).
 - The family name and the inviter's first name are visible to anyone holding a valid link (by design: the join page).
 
 ## References
 
 - Otie MVP scope (locked 2026-10-16), Parts 3, 5, 6; founder frontend README "Wire these boundaries first"
-- Migrations `0042_otie_family.sql`, `0043_otie_family_security.sql`; `packages/db/src/family.ts`; `apps/web/lib/family.ts`
+- Migrations `0042_otie_family.sql`, `0043_otie_family_security.sql`, `0064_leave_family.sql`, `0065_leave_family_security.sql`; `packages/db/src/family.ts`; `apps/web/lib/family.ts`, `apps/web/lib/leave-copy.ts`, `apps/web/app/settings/leave/`

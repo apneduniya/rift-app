@@ -50,7 +50,7 @@ export function App() {
     }
   }, [view.ready]);
 
-  // wa.me-style deep link: ?phone=99900000000&text=Hi%20Rift!%20My%20code%20is%20ABCD-EFGH
+  // wa.me-style deep link: ?phone=99900000000&text=Hi%20Otie!%20My%20code%20is%20ABCD-EFGH
   useEffect(() => {
     const phone = params.get("phone");
     if (!view.ready || !actingAs || !phone) return;

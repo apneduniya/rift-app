@@ -214,10 +214,104 @@ export async function myFamily(tx: Tx): Promise<FamilyMemberRow[]> {
   }));
 }
 
-/** Current user (admin or co-admin): remove a member (never yourself or the admin). */
-export async function removeHouseholdMember(tx: Tx, id: string): Promise<boolean> {
+/** What removing each member would do to AI plans (the remove confirm screen; parents only). */
+export interface RemovalPlanEffect {
+  memberId: string;
+  /** People who would lose their AI plan (no plan of their own, no other plan shared). */
+  relying: number;
+  /** Whether the current user is one of them. */
+  meRelying: boolean;
+}
+
+/** Current user: plan effects of removing each member; empty for someone who isn't a parent. */
+export async function removalPlanEffects(tx: Tx): Promise<RemovalPlanEffect[]> {
+  const r = await tx.execute(sql`select * from app_private.removal_plan_effects()`);
+  return r.rows.map((row) => ({
+    memberId: row["member_id"] as string,
+    relying: Number(row["relying"] ?? 0),
+    meRelying: row["me_relying"] === true,
+  }));
+}
+
+/**
+ * Current user (admin or co-admin): remove a member (never yourself or the admin), through the
+ * same path as leaving. `boxId`: the household box whose sign-in removal was queued, if any.
+ */
+export async function removeHouseholdMember(
+  tx: Tx,
+  id: string,
+): Promise<{ ok: boolean; boxId: string | null }> {
   const r = await family(
-    tx.execute(sql`select app_private.remove_household_member(${id}::uuid) as ok`),
+    tx.execute(sql`select * from app_private.remove_household_member(${id}::uuid)`),
   );
-  return r.rows[0]?.["ok"] === true;
+  const row = r.rows[0];
+  return { ok: row?.["ok"] === true, boxId: (row?.["box_id"] as string | null) ?? null };
+}
+
+export type LeaveOutcome =
+  "left" | "closed" | "needs_new_admin" | "remove_members_first" | "not_member";
+
+/**
+ * Current user: leave the family (ADR-0021 as built). The admin names the co-admin to hand the
+ * admin role to (`newAdminMemberId`), or, alone, closes the family. `boxId`: the household box
+ * whose sign-in removal was queued, if any.
+ */
+export async function leaveMyFamily(
+  tx: Tx,
+  newAdminMemberId: string | null,
+): Promise<{ outcome: LeaveOutcome; boxId: string | null }> {
+  const r = await tx.execute(
+    sql`select * from app_private.leave_my_family(${newAdminMemberId}::uuid)`,
+  );
+  const row = r.rows[0];
+  return {
+    outcome: (row?.["outcome"] as LeaveOutcome | undefined) ?? "not_member",
+    boxId: (row?.["box_id"] as string | null | undefined) ?? null,
+  };
+}
+
+export interface LeavePreview {
+  role: MemberRole;
+  familyName: string | null;
+  /** `yes`; `hand_over` (admin: make the co-admin the admin first); `remove_members_first`. */
+  canLeave: "yes" | "hand_over" | "remove_members_first";
+  /** The admin is the only member with an account: leaving closes the family. */
+  closes: boolean;
+  /** Other members with an account. */
+  others: number;
+  childProfiles: number;
+  coAdminMemberId: string | null;
+  coAdminName: string | null;
+  /** Their AI plan is shared with the family. */
+  sharesPlan: boolean;
+  /** Members who would be left with no AI plan. */
+  relying: number;
+  /** Items from their calendars on the family's week (they leave it). */
+  myCalendarItems: number;
+  /** Items on other members' calendars given to them (they go back to that calendar's owner). */
+  itemsIOwn: number;
+  /** School items read from their mailbox (they leave the School page). */
+  mySchoolItems: number;
+}
+
+/** Current user: what leaving would do, for the confirm screen. Null when in no family. */
+export async function leaveFamilyPreview(tx: Tx): Promise<LeavePreview | null> {
+  const r = await tx.execute(sql`select * from app_private.leave_family_preview()`);
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    role: row["role"] as MemberRole,
+    familyName: (row["family_name"] as string | null) ?? null,
+    canLeave: row["can_leave"] as LeavePreview["canLeave"],
+    closes: row["closes"] === true,
+    others: Number(row["others"] ?? 0),
+    childProfiles: Number(row["child_profiles"] ?? 0),
+    coAdminMemberId: (row["co_admin_member_id"] as string | null) ?? null,
+    coAdminName: (row["co_admin_name"] as string | null) ?? null,
+    sharesPlan: row["shares_plan"] === true,
+    relying: Number(row["relying"] ?? 0),
+    myCalendarItems: Number(row["my_calendar_items"] ?? 0),
+    itemsIOwn: Number(row["items_i_own"] ?? 0),
+    mySchoolItems: Number(row["my_school_items"] ?? 0),
+  };
 }

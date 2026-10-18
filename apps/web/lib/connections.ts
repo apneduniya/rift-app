@@ -9,19 +9,39 @@ import {
   deleteAppAccounts,
   forgetAccountData,
   forgetProfileAccount,
+  forgetSchoolMail,
   profileAccountItemCount,
   repointProfileSources,
+  repointSchoolMail,
+  repointWeekConnection,
+  schoolMailItemCount,
   schema,
   setAccountEmail,
   setAccountSharing,
   type Tx,
   withUser,
 } from "@rift/db";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { AppConnector } from "./composio";
 
 /** Calendar toolkits: what Family Week stores items from (ADR-0022). */
 const CALENDARS: ReadonlySet<string> = new Set(["googlecalendar", "outlook"]);
+/** Mail toolkits: what the School page reads school mail from (ADR-0024). */
+const MAILBOXES: ReadonlySet<string> = new Set(["gmail", "outlook"]);
+
+/**
+ * Locks these connection rows until the transaction ends, first: a refresh or school mail run
+ * storing what it read from one holds a key-share lock on it, so a removal waits for that store
+ * to commit (and its forget then sees those rows), and a later store finds the row gone.
+ */
+async function lockConnections(tx: Tx, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .select({ id: schema.connectedAccounts.id })
+    .from(schema.connectedAccounts)
+    .where(inArray(schema.connectedAccounts.id, [...ids]))
+    .for("update");
+}
 
 /**
  * The Connections page's data (ADR-0019 as built; MVP scope Part 6 "Connections", flow E7): a
@@ -138,23 +158,20 @@ export async function removeConnection(
     }
   }
   const removed = await withUser(db, userId, async (tx) => {
+    const ids = gone.map((r) => r.id);
+    await lockConnections(tx, ids);
     // What the profile scan found in it (ADR-0023): the sources read from these connections
     // (keyed by id, so a stand-in label filled in later still matches), and the candidates found
     // only there. Before the rows go. Facts the person already confirmed and saved stay theirs.
-    if (gone.length > 0)
-      await forgetProfileAccount(
-        tx,
-        account,
-        gone.map((r) => r.id),
-      );
-    const n = await deleteAppAccounts(
-      tx,
-      gone.map((r) => r.id),
-    );
-    // Its calendar is gone: Family Week forgets its items now, even if another app on the same
-    // address (say Teams) couldn't be removed yet. A calendar still connected there is read
-    // again at the next refresh.
-    if (n > 0 && gone.some((r) => CALENDARS.has(r.toolkit))) await forgetAccountData(tx, account);
+    if (gone.length > 0) await forgetProfileAccount(tx, account, ids);
+    // Its calendar is gone: Family Week forgets what it read from it now (keyed by connection, so
+    // items read under a stand-in label count too), even if another app on the same address (say
+    // Teams) couldn't be removed yet. Before the rows go, while the ids still match.
+    if (gone.some((r) => CALENDARS.has(r.toolkit))) await forgetAccountData(tx, account, ids);
+    // Its mailbox is gone: the School page forgets the school mail read from it and the items
+    // filed from that mail (ADR-0024), keyed the same way.
+    if (gone.some((r) => MAILBOXES.has(r.toolkit))) await forgetSchoolMail(tx, account, ids);
+    const n = await deleteAppAccounts(tx, ids);
     if (n > 0 && n === rows.length) await confirmInChat(tx, userId, account);
     return n;
   });
@@ -163,7 +180,8 @@ export async function removeConnection(
 
 /**
  * How many items Otie stored from this account (the confirm screen says so): its Family Week
- * items (ADR-0022) and what the profile scan found in it (ADR-0023); mail and calendars are
+ * items (ADR-0022), the School items filed from its school mail (ADR-0024) and what the profile
+ * scan found in it (ADR-0023); mail and calendars are
  * otherwise read live, and memory facts keep their source message, not the account. Anything new
  * stored per account must be counted here and deleted in `removeConnection`.
  */
@@ -173,7 +191,9 @@ export async function storedItemCount(db: Database, userId: string, account: str
       .filter((r) => accountLabel(r).toLowerCase() === account.trim().toLowerCase())
       .map((r) => r.id);
     return (
-      (await accountItemCount(tx, account)) + (await profileAccountItemCount(tx, account, ids))
+      (await accountItemCount(tx, account, ids)) +
+      (await schoolMailItemCount(tx, account, ids)) +
+      (await profileAccountItemCount(tx, account, ids))
     );
   });
 }
@@ -294,8 +314,13 @@ export async function retireReplaced(
     }
   }
   return withUser(db, userId, async (tx) => {
-    // Profile sources read from the old connections now belong to the new one (ADR-0023 §9).
+    await lockConnections(tx, gone);
+    // What the profile scan, Family Week and the School page read from the old connections now
+    // belongs to the new one (ADR-0023 §9, ADR-0022, ADR-0024), so removing the account later
+    // still finds it.
     await repointProfileSources(tx, gone, fresh.id);
+    await repointWeekConnection(tx, gone, fresh.id);
+    await repointSchoolMail(tx, gone, fresh.id);
     return deleteAppAccounts(tx, gone);
   });
 }

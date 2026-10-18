@@ -17,8 +17,7 @@ export const metadata: Metadata = { title: "Settings" };
 /**
  * Settings (MVP scope Part 6 C): personality, colour, the daily summary (on/off, time, less),
  * quiet hours, the connected AI plan (no model picker: Otie picks), the email backup choice, and
- * leaving the family (not offered yet: it needs a database function that hands over or removes
- * what the person shares, ADR-0021 follow-up).
+ * leaving the family (its own confirm screen, /settings/leave; ADR-0021 as built).
  */
 export default function SettingsPage() {
   return (
@@ -71,15 +70,12 @@ async function Settings() {
 
       <h2 className="mt-10 text-[17px] font-semibold">Leave the family</h2>
       <p className="mt-2 text-[15px] leading-relaxed text-muted">
-        Not available yet. Ask the family&rsquo;s admin to remove you on{" "}
-        <Link href="/family" className="font-medium text-ink underline underline-offset-4">
-          Family and access
-        </Link>
-        .
+        Your own accounts stay yours. The next screen says exactly what happens before anything
+        changes.
       </p>
-      <button type="button" disabled className={`${buttonClass.secondary} mt-3`}>
+      <Link href="/settings/leave" className={`${buttonClass.secondary} mt-3`}>
         Leave the family
-      </button>
+      </Link>
 
       <p className="mt-8 text-[14px] text-muted">
         Sign-in, signing out everywhere and downloading your data are on{" "}

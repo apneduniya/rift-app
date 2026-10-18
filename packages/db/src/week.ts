@@ -81,18 +81,25 @@ async function guarded<T>(run: Promise<T>): Promise<T> {
   }
 }
 
-/** Current user (the account's owner): store one account's read; returns items changed. */
+/**
+ * Current user (the account's owner): store one account's read; returns items changed, or null
+ * when its connection is gone (removed while it was read): nothing is stored then.
+ */
 export async function storeWeekAccount(
   tx: Tx,
   input: {
     toolkit: string;
+    /** The account's label as read: its address, or a stand-in until that is known. */
     account: string;
+    /** The connection read (`connected_accounts.id`, the current user's own): what removal and
+     * relabelling are keyed on. */
+    connectionId?: string | null;
     from: Date;
     to: Date;
     ok: boolean;
     events: readonly WeekEventInput[];
   },
-): Promise<number> {
+): Promise<number | null> {
   const items = input.events.map((e) => ({
     id: e.id,
     title: e.title,
@@ -103,10 +110,11 @@ export async function storeWeekAccount(
   }));
   const r = await guarded(
     tx.execute(
-      sql`select app_private.week_store_account(${input.toolkit}, ${input.account}, ${input.from.toISOString()}::timestamptz, ${input.to.toISOString()}::timestamptz, ${input.ok}, ${JSON.stringify(items)}::jsonb) as n`,
+      sql`select app_private.week_store_account(${input.toolkit}, ${input.account}, ${input.from.toISOString()}::timestamptz, ${input.to.toISOString()}::timestamptz, ${input.ok}, ${JSON.stringify(items)}::jsonb, ${input.connectionId ?? null}::uuid) as n`,
     ),
   );
-  return Number(r.rows[0]?.["n"] ?? 0);
+  const n = r.rows[0]?.["n"];
+  return n === null || n === undefined ? null : Number(n);
 }
 
 /** Current user: their family's items overlapping [from, to), redacted for them. */

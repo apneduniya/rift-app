@@ -4,6 +4,7 @@ import { ChevronDown, Link2, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useActionState, useState, useTransition } from "react";
 import { CopyButton } from "../../_components/copy-button";
+import { removalPlanLoss } from "@/lib/leave-copy";
 import {
   buttonClass,
   Group,
@@ -34,6 +35,9 @@ export interface ManagerMember {
   schoolLevel: string | null;
   status: "active" | "setting_up" | "profile";
   isMe: boolean;
+  /** Removing them: how many would lose their AI plan, and whether you would. */
+  planRelying: number;
+  iRelyOnPlan: boolean;
 }
 
 export interface ManagerInvite {
@@ -121,8 +125,7 @@ export function FamilyManager({
                     className={buttonClass.small}
                     disabled={pending}
                     onClick={() => {
-                      if (window.confirm(`Remove ${m.name} from the family?`))
-                        act(() => remove(m.id));
+                      if (window.confirm(removeQuestion(m))) act(() => remove(m.id));
                     }}
                   >
                     Remove
@@ -235,6 +238,12 @@ export function FamilyManager({
       )}
     </div>
   );
+}
+
+/** What removing someone does, said before it happens (the same path as leaving, ADR-0021). */
+function removeQuestion(m: ManagerMember): string {
+  if (m.role === "child_profile") return `Remove ${m.name}'s profile from the family?`;
+  return `Remove ${m.name} from the family? Their calendars leave the family's week, an AI plan they share stops being shared, and they're signed out.${removalPlanLoss(m)} Otie tells them, and anyone who relied on their plan, in their chats.`;
 }
 
 function inviteForm(role: "co_admin" | "child", m?: ManagerMember): FormData {

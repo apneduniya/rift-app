@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { type BoxEndpoint, boxHealthy } from "./endpoint.js";
+import { type BoxEndpoint, boxHealthy, boxRemoveAccount } from "./endpoint.js";
 import { type BoxMetrics, boxBusy, boxMetrics } from "./metrics.js";
 import {
   type BoxAccess,
@@ -102,6 +102,8 @@ export interface BoxManagerOptions {
   warm?: WarmPolicy | undefined;
   /** The fleet's monthly box budget in USD, for the warm window's cost cap. Unset: no cap. */
   monthlyBudgetUsd?: number | undefined;
+  /** The box agent's `POST /accounts/remove` (test seam). */
+  removeAccount?: (endpoint: BoxEndpoint, account: string) => Promise<boolean>;
 }
 
 /**
@@ -127,6 +129,7 @@ export class BoxManager implements Boxes {
     string,
     { at: number; activity: HouseholdActivity | null }
   >();
+  private readonly removeAccount: (endpoint: BoxEndpoint, account: string) => Promise<boolean>;
 
   constructor(private readonly opts: BoxManagerOptions) {
     this.idleMs = opts.idleMs ?? IDLE_STOP_MS;
@@ -141,6 +144,7 @@ export class BoxManager implements Boxes {
     // Short: the sweep reads boxes one at a time, and an unreachable agent only means "unknown".
     this.metrics = opts.metrics ?? ((e) => boxMetrics(e, 1_500));
     this.log = opts.log ?? ((e) => process.stdout.write(`${JSON.stringify(e)}\n`));
+    this.removeAccount = opts.removeAccount ?? ((e, a) => boxRemoveAccount(e, a));
   }
 
   async forSignIn(userId: string, need: BoxNeed = { work: "sign_in" }): Promise<BoxEndpoint> {
@@ -170,12 +174,32 @@ export class BoxManager implements Boxes {
   }
 
   /**
-   * Idle stop once each box's warm window has passed, and a wake for signed-in boxes stopped so
-   * long the substrate might drop them.
+   * Leaving a family (ADR-0021 as built): removes the waiting sign-ins from a running box now.
+   * A box that isn't running keeps them until it next starts (`bringUp` removes them then).
+   */
+  async removeSignIns(boxId: string): Promise<number> {
+    const box = await this.opts.store.get(boxId);
+    if (!box || box.status !== "running" || box.driver !== this.opts.provider.driver) return 0;
+    if (!box.endpoint || !box.workspaceRoot) return 0;
+    return this.flushRemovals(
+      box.id,
+      endpointOf(box, box.endpoint, box.workspaceRoot, box.secrets),
+    );
+  }
+
+  /**
+   * Removals first (before an idle stop puts them off), then idle stop once each box's warm
+   * window has passed, and a wake for signed-in boxes stopped so long the substrate might drop
+   * them.
    */
   async sweep(): Promise<SweepResult> {
     const result: SweepResult = { stopped: 0, woken: 0, failed: 0 };
     const now = this.now().getTime();
+    for (const box of await this.opts.store.withRemovals()) {
+      if (box.driver !== this.opts.provider.driver || !box.endpoint || !box.workspaceRoot) continue;
+      const e = endpointOf(box, box.endpoint, box.workspaceRoot, box.secrets);
+      if (await this.healthy(e)) await this.flushRemovals(box.id, e);
+    }
     const warm = this.opts.warm;
     const candidates = await this.opts.store.idle(
       new Date(now - (warm ? shortestWindow(warm) : this.idleMs)),
@@ -324,6 +348,8 @@ export class BoxManager implements Boxes {
       const endpoint = endpointOf(record, access.url, access.workspaceRoot, access);
       if (!(await this.waitHealthy(endpoint)))
         throw new BoxUnavailable("unhealthy", "the box agent did not answer after start");
+      // Sign-ins of people who left the family while it was stopped go before anything runs.
+      await this.flushRemovals(record.id, endpoint);
       return await this.used(record.id, externalId, endpoint);
     } catch (error) {
       if (error instanceof BoxUnavailable) throw error;
@@ -468,6 +494,22 @@ export class BoxManager implements Boxes {
     if (externalId && this.opts.provider.keepAlive)
       void this.opts.provider.keepAlive({ boxId, externalId }).catch(() => undefined);
     return endpoint;
+  }
+
+  /**
+   * Best effort, never fails the caller: each waiting sign-in is removed through the box agent and
+   * recorded; a failure stays queued for the next sweep or start.
+   */
+  private async flushRemovals(boxId: string, endpoint: BoxEndpoint): Promise<number> {
+    const { store } = this.opts;
+    const accounts = await store.removalsDue(boxId).catch(() => [] as string[]);
+    let removed = 0;
+    for (const account of accounts) {
+      const ok = await this.removeAccount(endpoint, account).catch(() => false);
+      await store.accountRemoved(boxId, account, ok).catch(() => undefined);
+      if (ok) removed++;
+    }
+    return removed;
   }
 
   private async waitHealthy(endpoint: BoxEndpoint): Promise<boolean> {

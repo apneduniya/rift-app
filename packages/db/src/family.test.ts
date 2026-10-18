@@ -306,9 +306,15 @@ describe("invites (ADR-0021)", () => {
     const [co] = await withUser(db, admin, (tx) =>
       tx.select().from(householdMembers).where(eq(householdMembers.userId, arjun)),
     );
-    expect(await withUser(db, arjun, (tx) => removeHouseholdMember(tx, me?.id ?? ""))).toBe(false);
-    expect(await withUser(db, admin, (tx) => removeHouseholdMember(tx, me?.id ?? ""))).toBe(false);
-    expect(await withUser(db, admin, (tx) => removeHouseholdMember(tx, co?.id ?? ""))).toBe(true);
+    expect(
+      await withUser(db, arjun, (tx) => removeHouseholdMember(tx, me?.id ?? "")),
+    ).toMatchObject({ ok: false });
+    expect(
+      await withUser(db, admin, (tx) => removeHouseholdMember(tx, me?.id ?? "")),
+    ).toMatchObject({ ok: false });
+    expect(
+      await withUser(db, admin, (tx) => removeHouseholdMember(tx, co?.id ?? "")),
+    ).toMatchObject({ ok: true });
     expect(await withUser(db, arjun, (tx) => tx.select().from(householdMembers))).toEqual([]);
   });
 

@@ -1,4 +1,4 @@
-export { type BoxEndpoint, boxHeaders, boxHealthy, boxUrl } from "./endpoint.js";
+export { type BoxEndpoint, boxHeaders, boxHealthy, boxRemoveAccount, boxUrl } from "./endpoint.js";
 export {
   BoxMediaError,
   type BoxTranscript,

@@ -106,6 +106,7 @@ flowchart LR
 | `POST /cancel {turnId}` | stop the running turn |
 | `POST /media/upload?folder&name` (raw body) | added 2026-10-17 (ADR-0014 as built): store a known user's attachment in a turn folder's inbox, from the gateway only |
 | `POST /media/transcribe {folder, name}` | added 2026-10-17: transcribe a stored voice note with whisper.cpp, one at a time per box; NDJSON with keep-alives |
+| `POST /accounts/remove {account}` | added 2026-10-18 (ADR-0021 as built, leaving a family): stop that member's CLIs and delete their sign-in folder `accounts/<user id>` and own folder `members/<user id>`; a user id only, idempotent; refused (409) on the developer's shared box |
 
 The box agent never reads, logs or returns provider credential files.
 
@@ -319,7 +320,7 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 **Routing a turn.** `box_for_turn(provider)`: the member's own connected plan first, else one shared with a household they belong to (ADR-0005). Own plan → the member's household box; shared plan → the box of the household it is shared with. The box agent gets `account` (whose sign-in) and `cwd` (`members/<user_id>` or `groups/<group_id>`), and denies the turn's file tools on `accounts/` and every other member's and group's folder (`TurnRequest.denyPaths` in the driver).
 
-**Codex gap.** Path deny rules exist only in the Claude driver. Codex runs with a read-only sandbox that can still read the whole filesystem, so a Codex turn could read another member's folder or a sign-in folder. Its only mitigation today is that its shell tool is off. Fix before a household with more than one member uses Codex: a per-turn Codex sandbox or separate Unix users (below).
+**Codex gap (closed 2026-10-18 by ADR-0026).** Path deny rules exist only in the Claude driver, and Codex's read-only sandbox can read the whole filesystem. Since `otie-box-v3`, each turn's CLI runs as its folder's own Unix user, so the kernel keeps Codex to the asking member's or group's folders. Its shell tool stays off.
 
 **CLI sessions.** A session is keyed by conversation scope, box and sign-in (`me|<box id>|<account>`), because it lives in that sign-in's config folder. A member who moves from the household plan to their own, or a box rebuilt after losing its disk, starts a fresh session instead of resuming one that isn't there.
 
@@ -328,6 +329,7 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 - A turn starts a stopped box (cold start: local ≈ 0.15–0.5 s measured; Boat 7–14 s from resume to the agent answering through the route, median 9 s, measured 2026-10-18) inside the dispatched step, so a lost box is still never called twice.
 - The worker's `box-sweep` (every minute) stops boxes unused for 10 minutes (`IDLE_STOP_MS`) and wakes signed-in boxes stopped for 12 days (at most 2 per sweep, to keep Boat's start budget for turns), because Boat deletes a stopped sandbox's disk after 14 days ([pricing](https://docs.boat.dev/pricing.md); this replaces the "≈ 30 days" in the research).
 - Nothing destroys a box automatically; `BoxManager.destroy` refuses a box with a plan sign-in unless forced (runbook only).
+- Someone leaving the family, or removed from it (ADR-0021 as built, 2026-10-18): the database queues their sign-in in `box_account_removals` in the same transaction. The box manager removes it through `POST /accounts/remove` at once if the box is running (the portal calls `removeSignIns` after the change), else when the box next starts, before anything runs; the sweep retries running boxes first. Removal never starts a box. A closed family's box is left to idle-stop; destroying it is the runbook's.
 - Boat's own auto-stop TTL (30 min) is a safety net, pushed back with `PATCH ttlSeconds` on every use, since HTTP traffic doesn't extend it.
 
 **Boat driver (verified against [openapi.yaml](https://boat.dev/openapi.yaml) and docs.boat.dev, 2026-10-17).** `POST /sandboxes` with `from: <template>`, `type`, `noEnv: true`, `monitoring: false`, `ttlSeconds`, and `Idempotency-Key: <box id>`. Then `GET /sandboxes/{id}` until `ready`/`idle`/`running`. The box token goes in via `PUT /files` to `/tmp` plus a root helper run through `POST /commands`; the command text holds no secret. `POST /host {port: 4900, localhost: true}` gives a token-gated HTTPS route. Every request to that route carries the route token as `Cookie: _port_auth=<token>`. This was fixed 2026-10-18: as `?_token=` Boat redirects, and `fetch` loses the cookie. The token is stored encrypted with the box secrets (`BoxAccess.headers`) and merged in by `boxHeaders()`. Also `/resume`, `/stop`, `PATCH`, and `DELETE` with `X-Ascii-Confirm-Delete`. 402, 429 and 503 map to "capacity". The template is a Boat named snapshot built by `apps/box/deploy/boat/bootstrap.sh`, not a Docker image. Uses REST directly instead of `@boatdev/sdk`: one less dependency, and every call is checked against the spec and tested with a fake.
@@ -347,10 +349,10 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
   - After the next idle stop, a plain start came back `small` (`chat`).
   - `/metrics` showed 4.11 GB total on `small` and 8.33 GB on `standard`. `/proc/pressure/memory` and `oom_kill` exist in the Boat guest.
 
-**Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled). Members are separated by sign-in folders and, for Claude, per-turn file-tool deny rules (see the Codex gap above). Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
-- Per-member Unix users would need the agent to switch users (root or a sudo rule per CLI binary).
-- A shared plan would also need the owner's sign-in readable by another member's user, or a broker.
-- The later step is one Unix user per *account* (sign-in owner), with member folders group-shared.
+**Separate Unix users per member: built (2026-10-18), see [ADR-0026](0026-separate-system-users-per-member.md).**
+- Every member and chat group is a Unix user, and each turn's CLI runs as its folder's user.
+- `rift` reaches the root helper `rift-userctl` through one sudoers rule.
+- A shared-plan run gets the plan's access token from the helper, never the owner's files.
 
 **Development.**
 - `BOX_MODE=local` (the `pnpm dev:up` default) runs one box agent per household under `.box-dev/boxes/<box id>/` on ports 4910–4999, each with its own `HOME`, workspace and sign-ins.

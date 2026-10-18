@@ -47,7 +47,7 @@ add_env SIGNUP_URL http://localhost:3000/start
 add_env EMAIL_LINK_KEY "$(openssl rand -hex 32)"
 add_env EMAIL_DEV_OUTBOX_DIR "$PWD/.dev/outbox"
 add_env PAGE_BASE_URL http://localhost:3000
-# Signs one-tap "connect an app" links Rift sends in chat (toolhost signs, portal checks).
+# Signs one-tap "connect an app" links Otie sends in chat (toolhost signs, portal checks).
 add_env CONNECT_LINK_KEY "$(openssl rand -hex 32)"
 # The portal's Approvals page and Undo ask the toolhost to act (portal signs, toolhost checks).
 add_env PORTAL_ACTION_KEY "$(openssl rand -hex 32)"
@@ -60,6 +60,8 @@ add_env BOX_LOCAL_ROOT "$PWD/.box-dev/boxes"
 add_env BOX_AGENT_ENTRY "$PWD/apps/box/dist/main.js"
 add_env BOX_LOCAL_PORTS 4910-4999
 add_env BOX_SECRET_DEV_KEY "$(openssl rand -hex 32)"
+# School calendar links (ADR-0024) are sealed at rest; the portal and the toolhost share the key.
+add_env SCHOOL_FEED_DEV_KEY "$(openssl rand -hex 32)"
 # Voice notes (ADR-0014): the whisper.cpp model from scripts/dev/whisper.sh, when it's there.
 whisper_dir="${XDG_CACHE_HOME:-$HOME/.cache}/otie/whisper"
 [ -f "$whisper_dir/ggml-small.bin" ] && add_env WHISPER_MODEL "$whisper_dir/ggml-small.bin"
@@ -90,14 +92,14 @@ start worker   node apps/worker/dist/main.js
 sleep 3
 start gateway  node apps/gateway/dist/main.js
 # Apps connect through Composio when .dev/env.sh has COMPOSIO_API_KEY; otherwise a dev fake.
-# On real WhatsApp the portal links to the Rift number (wa.me), never to the simulator.
+# On real WhatsApp the portal links to the Otie number (wa.me), never to the simulator.
 web_env=()
 [ "${WA_DRIVER:-sim}" = sim ] || web_env=(-u RIFT_WA_SIM_URL)
 start web      ${web_env[@]+"${web_env[@]}"} RIFT_DEV_FAKE_APPS="$([ -n "${COMPOSIO_API_KEY:-}" ] && echo 0 || echo 1)" pnpm --filter @rift/web start
 if [ "${WA_DRIVER:-sim}" = sim ]; then
-  echo "Rift is up. Open http://localhost:4800/?as=Priya and message Rift."
+  echo "Otie is up. Open http://localhost:4800/?as=Priya and message Otie."
 else
-  echo "Rift is up on real WhatsApp (allowlist in .dev/env.sh). Not paired yet? In another terminal:"
+  echo "Otie is up on real WhatsApp (allowlist in .dev/env.sh). Not paired yet? In another terminal:"
   echo "  source .dev/env.sh && pnpm --filter @rift/gateway wa:pair -- --qr"
   echo "Gateway log: .dev/logs/gateway.log"
 fi
