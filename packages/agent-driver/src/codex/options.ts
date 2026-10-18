@@ -28,6 +28,11 @@ export function codexConfigOverrides(request: TurnRequest): Record<string, JsonV
   const overrides: Record<string, JsonValue> = {
     [`mcp_servers.${RIFT_MCP_SERVER}.url`]: request.mcp.url,
     [`mcp_servers.${RIFT_MCP_SERVER}.bearer_token_env_var`]: TURN_TOKEN_ENV,
+    // Codex binds the turn's tools without waiting for an optional server still connecting
+    // ("omitting pending optional MCP server", 0.162.1): from a Boat box the toolhost's first
+    // connection was slower than that, so the profile scan ran with no tools at all (live run,
+    // 2026-10-18). Required: the turn waits for it (startup_timeout_sec) or fails visibly.
+    [`mcp_servers.${RIFT_MCP_SERVER}.required`]: true,
     "features.shell_tool": false,
     "features.apps": false,
     "features.plugins": false,

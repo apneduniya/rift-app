@@ -109,6 +109,8 @@ describe("CodexDriver.turn", () => {
     expect(args).toContain('mcp_servers.rift.url="https://toolhost.example.test/mcp"');
     expect(args).toContain('mcp_servers.rift.bearer_token_env_var="RIFT_TURN_TOKEN"');
     expect(args).toContain('mcp_servers.rift.enabled_tools=["list_update","send_to_user"]');
+    // Waited for, never dropped as a "pending optional" server on a slow first connection.
+    expect(args).toContain("mcp_servers.rift.required=true");
     expect(args).toContain('sandbox_mode="read-only"');
     expect(args.join(" ")).not.toContain(TOKEN);
     expect(options.cwd).toBe("/workspace/members/u-fixture");
