@@ -46,6 +46,25 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
+  apps/browser:
+    dependencies:
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
+      playwright:
+        specifier: 1.64.0
+        version: 1.64.0
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@rift/school-sim':
+        specifier: workspace:*
+        version: link:../school-sim
+
   apps/gateway:
     dependencies:
       '@aws-sdk/client-kms':

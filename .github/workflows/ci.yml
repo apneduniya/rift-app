@@ -24,6 +24,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The browser runner's tests drive headless Chromium against the fake school portal.
+      - run: pnpm --filter @rift/browser-runner exec playwright install --with-deps chromium
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm check:licences
