@@ -1,25 +1,41 @@
 #!/bin/bash
-# rift-userctl: the box's only privileged helper (ADR-0016, "Separate system users per member").
+# rift-userctl: the box's only privileged helper (ADR-0026, separate system users per member).
 #
 # The box agent runs as an unprivileged user (`rift`) and calls this through one sudoers rule
-# (install.sh). It does five things and nothing else:
+# (install.sh). It does these things and nothing else:
 #   prepare                     fix the workspace's top-level folders and every member's, sign-in's
 #                               and group's folder (agent start; migrates older boxes)
-#   ensure-account <id>         a Unix user for a sign-in owner, owning accounts/<id> (0700)
-#   ensure-member  <id>         a Unix group for a member's folder, members/<id> (rift:group, 2770)
-#   ensure-group   <id>         a Unix group for a chat group's folder, groups/<id> (rift:group, 2770)
-#   run <account> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]
-#                               run a pinned CLI as the sign-in owner's user, with the turn folder's
-#                               group as its only group, no new privileges and no capabilities
+#   ensure-account <id>         a Unix user for a member, owning accounts/<id> (0700): their CLI
+#                               config folders, sign-ins and session transcripts
+#   ensure-member  <id>         ensure-account, plus the member's folder members/<id> (rift:member, 2770)
+#   ensure-group   <id>         a Unix user for a chat group, owning accounts/group-<id> (0700), and
+#                               the group's folder groups/<id> (rift:group, 2770)
+#   run <owner> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]
+#                               run a pinned CLI as the folder's own user (the member, or the group;
+#                               `none`: the plan owner, for sign-in and status), with the folder's
+#                               group as its only group, no new privileges and no capabilities. On
+#                               someone else's plan (a shared plan) the run gets that plan's access
+#                               token, never the owner's files: see "Shared plans" below
+#   plan-status <owner> <claude|codex>
+#                               `fresh`, `stale` or `missing`: can a shared-plan run start now
 #   remove-member <id>          stop the member's processes, delete their sign-in and folder, user
-#                               and group (leaving the family)
+#                               and group, and every copy of their plan's token (leaving the family)
 #
 # Every argument is matched against a fixed pattern; ids are lowercase UUIDs and Unix names are
-# derived from them here, never passed in. Nothing is evaluated: no `eval`, no `sh -c`. The CLI is
-# exec'd through setpriv (not spawned), so sudo stays its parent: sudo relays the agent's signals,
-# and the CLI gets SIGKILL if sudo is killed (parent-death signal, set after the uid change).
-# Configuration comes only from the root-owned /etc/rift/userctl.conf. Bash, not Node: the run
-# path must exec, and Node cannot.
+# derived from them here, never passed in. Nothing the agent sends is evaluated. The CLI is exec'd
+# through setpriv (not spawned), so sudo stays its parent: sudo relays the agent's signals, and the
+# CLI gets SIGKILL if sudo is killed (parent-death signal, set after the uid change). Inside a
+# member's or group's home the helper reads and writes only as that user (as_user), so a symlink
+# planted there never makes root read or write anything else. Configuration comes only from the
+# root-owned /etc/rift/userctl.conf. Bash, not Node: the run path must exec, and Node cannot.
+#
+# Shared plans. A member's turn on a parent's shared plan runs as the member, with config folders
+# of their own (accounts/<member>/plans/<owner>/.claude, .codex), so neither side's transcripts or
+# files are readable by the other. The helper reads the owner's sign-in as the owner and hands the
+# run only the access token: Claude gets it in CLAUDE_CODE_OAUTH_TOKEN; Codex gets a copy of
+# auth.json without the refresh token. The refresh token never leaves the owner's folder, so only
+# the owner's own CLI refreshes (and rotates) it. A token that expires too soon is `stale`: the
+# agent refreshes it through the owner's CLI first (plan-status, then the owner's auth status).
 set -euo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -106,6 +122,23 @@ top_dirs() {
   for d in accounts members groups; do fix_dir "$WORKSPACE/$d" "$AGENT_USER" "$AGENT_USER" 711; done
 }
 
+# Runs a fixed command with one user's rights only: inside a member's or group's home, root never
+# acts as root. No new privileges, no capabilities, no supplementary groups.
+as_user() { # user -- command...
+  local user=$1
+  shift
+  [ "$1" = "--" ] || die "as_user: expected --"
+  shift
+  setpriv --reuid="$(id -u "$user")" --regid="$(id -g "$user")" --clear-groups --no-new-privs \
+    --inh-caps=-all -- "$@"
+}
+
+in_range() { # user
+  local uid
+  uid=$(id -u "$1" 2>/dev/null) || return 1
+  ((uid >= ID_MIN && uid <= ID_MAX))
+}
+
 ensure_account() {
   local id=$1 name home
   name=$(member_name "$id")
@@ -119,7 +152,8 @@ ensure_account() {
 ensure_member() {
   local id=$1 name
   name=$(member_name "$id")
-  ensure_unix_group "$name"
+  # Every member who runs a turn has a user, also a child who never signs in to a plan.
+  ensure_account "$id"
   fix_dir "$WORKSPACE/members/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
   # The agent's inbox: setgid like its parent, so files the agent writes get the folder's group.
   [ -d "$WORKSPACE/members/$id/inbox" ] && [ ! -L "$WORKSPACE/members/$id/inbox" ] &&
@@ -128,9 +162,13 @@ ensure_member() {
 }
 
 ensure_group() {
-  local id=$1 name
+  local id=$1 name home
   name=$(group_name "$id")
-  ensure_unix_group "$name"
+  home="$WORKSPACE/accounts/group-$id"
+  # A group's turns run as the group's own user: its sessions are the group's, not a member's.
+  ensure_unix_user "$name" "$home"
+  fix_dir "$home" "$name" "$name" 700 "go-rwx"
+  fix_dir "$home/.tmp" "$name" "$name" 700 "go-rwx"
   fix_dir "$WORKSPACE/groups/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
   [ -d "$WORKSPACE/groups/$id/inbox" ] && [ ! -L "$WORKSPACE/groups/$id/inbox" ] &&
     chmod g+s -- "$WORKSPACE/groups/$id/inbox"
@@ -146,63 +184,152 @@ each_id() { # folder function
   done
 }
 
+# --- shared plans: the access token, never the owner's files ----------------------------------
+CLAUDE_MARGIN=900   # a Claude token must last 15 more minutes (a turn runs at most 6)
+CODEX_MARGIN=3600   # a Codex token must last 1 more hour
+CODEX_MAX_AGE=604800 # Codex refreshes on its own after 8 days; the copy has no refresh token
+
+owner_ready() { # owner -> the owner's user, or nothing
+  local user home
+  user=$(member_name "$1")
+  home="$WORKSPACE/accounts/$1"
+  getent passwd "$user" >/dev/null && in_range "$user" || return 1
+  [ -d "$home" ] && [ ! -L "$home" ] && [ "$(stat -c %U "$home")" = "$user" ] || return 1
+  printf '%s' "$user"
+}
+
+# The owner's sign-in file, read as the owner (a symlink there cannot point root anywhere).
+owner_file() { # owner cli
+  local user
+  user=$(owner_ready "$1") || return 1
+  case "$2" in
+    claude) as_user "$user" -- cat -- "$WORKSPACE/accounts/$1/.claude/.credentials.json" 2>/dev/null ;;
+    codex) as_user "$user" -- cat -- "$WORKSPACE/accounts/$1/.codex/auth.json" 2>/dev/null ;;
+  esac
+}
+
+# fresh, stale or missing, from the sign-in file's JSON on stdin. Prints no token.
+token_state() { # cli
+  local now json
+  now=$(date +%s)
+  json=$(cat)
+  case "$1" in
+    claude)
+      jq -e '.claudeAiOauth.accessToken | strings | length > 0' >/dev/null 2>&1 <<<"$json" ||
+        { echo missing; return; }
+      local exp
+      exp=$(jq -r '(.claudeAiOauth.expiresAt // 0) / 1000 | floor' <<<"$json" 2>/dev/null) || exp=0
+      if ((exp > now + CLAUDE_MARGIN)); then echo fresh; else echo stale; fi
+      ;;
+    codex)
+      jq -e '.tokens.access_token | strings | length > 0' >/dev/null 2>&1 <<<"$json" ||
+        { echo missing; return; }
+      local exp last
+      # The access token is a JWT: its payload's `exp`. base64url, unpadded.
+      exp=$(jq -r '.tokens.access_token | split(".")[1] | gsub("-"; "+") | gsub("_"; "/")
+        | (. + ("===" | .[0:((4 - (length % 4)) % 4)])) | @base64d | fromjson | .exp // 0 | floor' \
+        <<<"$json" 2>/dev/null) || exp=0
+      last=$(jq -r '.last_refresh // empty' <<<"$json" 2>/dev/null)
+      if [ -n "$last" ]; then last=$(date -d "$last" +%s 2>/dev/null) || last=0; else last=0; fi
+      if ((exp > now + CODEX_MARGIN && last > now - CODEX_MAX_AGE)); then echo fresh; else echo stale; fi
+      ;;
+  esac
+}
+
+cmd_plan_status() {
+  [ $# -eq 2 ] || die "usage: plan-status <owner> <claude|codex>"
+  uuid "$1"
+  case "$2" in claude | codex) ;; *) die "unknown CLI" ;; esac
+  local json
+  json=$(owner_file "$1" "$2") || { echo missing; return 0; }
+  token_state "$2" <<<"$json"
+}
+
 # Environment for the CLI: only these names survive from the agent (sudo's env_keep holds the
-# same list), then the helper sets the sign-in's own folders. Nothing goes on argv.
+# same list), then the helper sets the user's own folders. Nothing goes on argv.
 KEEP_ENV=" RIFT_TURN_TOKEN CLAUDE_CODE_DISABLE_AUTO_MEMORY DISABLE_AUTOUPDATER ENABLE_TOOL_SEARCH LANG LANGUAGE TZ HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR "
 
 cmd_run() {
-  [ $# -ge 5 ] || die "usage: run <account> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]"
-  local account=$1 scope=$2 scope_id=$3 grant=""
+  [ $# -ge 5 ] || die "usage: run <owner> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]"
+  local owner=$1 scope=$2 scope_id=$3 grant=""
   shift 3
-  uuid "$account"
+  uuid "$owner"
   if [ "$1" = "--grant" ]; then
     grant=$2
     shift 2
   fi
   [ "${1:-}" = "--" ] || die "expected --"
   shift
-  local bin
-  case "${1:-}" in
+  local cli=${1:-} bin
+  case "$cli" in
     claude) bin=$CLAUDE_BIN ;;
     codex) bin=$CODEX_BIN ;;
     *) die "unknown CLI" ;;
   esac
   shift
 
-  local user home gid cwd
-  user=$(member_name "$account")
-  home="$WORKSPACE/accounts/$account"
-  getent passwd "$user" >/dev/null || die "no sign-in user (ensure-account first)"
-  local uid
-  uid=$(id -u "$user")
-  ((uid >= ID_MIN && uid <= ID_MAX)) || die "sign-in user outside the members' range"
-  [ -d "$home" ] && [ ! -L "$home" ] && [ "$(stat -c %U "$home")" = "$user" ] || die "sign-in folder not ready"
+  # Who runs: the folder's own user. `none` (sign-in, status): the owner, in their own folder.
+  local user home cwd principal
   case "$scope" in
     members)
       uuid "$scope_id"
-      gid=$(getent group "$(member_name "$scope_id")" | cut -d: -f3)
+      principal=$scope_id
+      user=$(member_name "$scope_id")
+      home="$WORKSPACE/accounts/$scope_id"
       cwd="$WORKSPACE/members/$scope_id"
       ;;
     groups)
       uuid "$scope_id"
-      gid=$(getent group "$(group_name "$scope_id")" | cut -d: -f3)
+      principal=group-$scope_id
+      user=$(group_name "$scope_id")
+      home="$WORKSPACE/accounts/group-$scope_id"
       cwd="$WORKSPACE/groups/$scope_id"
       ;;
     none)
       [ "$scope_id" = "-" ] || die "none takes -"
-      gid=$(getent group "$user" | cut -d: -f3)
+      principal=$owner
+      user=$(member_name "$owner")
+      home="$WORKSPACE/accounts/$owner"
       cwd=$home
       ;;
     *) die "unknown scope" ;;
   esac
-  [ -n "$gid" ] || die "no group for the folder (ensure-member/ensure-group first)"
+  getent passwd "$user" >/dev/null || die "no user for the folder (ensure-member/ensure-group first)"
+  in_range "$user" || die "user outside the members' range"
+  local uid gid
+  uid=$(id -u "$user")
+  gid=$(id -g "$user")
+  [ -d "$home" ] && [ ! -L "$home" ] && [ "$(stat -c %U "$home")" = "$user" ] || die "home not ready"
   [ -d "$cwd" ] && [ ! -L "$cwd" ] || die "folder not ready"
   if [ "$scope" != none ]; then
-    [ "$(stat -c %G "$cwd")" = "$(getent group "$gid" | cut -d: -f1)" ] || die "folder not ready"
+    [ "$(stat -c %g "$cwd")" = "$gid" ] || die "folder not ready"
+  fi
+
+  # Whose config folders: the user's own sign-in, or theirs for someone else's plan.
+  local config=$home token=""
+  if [ "$principal" != "$owner" ]; then
+    owner_ready "$owner" >/dev/null || die "the plan's sign-in is missing"
+    config="$home/plans/$owner"
+    as_user "$user" -- mkdir -p -m 700 -- "$home/plans" "$config" "$config/.claude" "$config/.codex"
+    local json state
+    json=$(owner_file "$owner" "$cli") || die "the plan's sign-in is missing"
+    state=$(token_state "$cli" <<<"$json")
+    [ "$state" = fresh ] || die "the plan's sign-in is $state"
+    case "$cli" in
+      claude) token=$(jq -r '.claudeAiOauth.accessToken' <<<"$json") ;;
+      codex)
+        # Codex reads its sign-in from CODEX_HOME: a copy without the refresh token, written as
+        # the user into their own folder (atomic: a turn never sees half a file).
+        jq -c '.tokens.refresh_token = ""' <<<"$json" | as_user "$user" -- bash -c \
+          'umask 077; t=$(mktemp "$1/.auth.json.XXXXXX") && cat >"$t" && mv -fT -- "$t" "$1/auth.json"' \
+          rift-copy "$config/.codex" || die "could not hand over the plan's sign-in"
+        ;;
+    esac
+    json=""
   fi
 
   # The turn's argument files (settings, MCP config with the turn token), written by the agent
-  # (owner rift, 0750/0640): handed to the folder's group, so only this turn's process reads them.
+  # (owner rift, 0750/0640): handed to the user's group, so only this turn's process reads them.
   if [ -n "$grant" ]; then
     [[ "$grant" =~ ^"$ARG_ROOT"/rift-claude-args-[A-Za-z0-9]{6}$ ]] || die "bad --grant"
     [ -d "$grant" ] && [ ! -L "$grant" ] || die "bad --grant"
@@ -215,7 +342,10 @@ cmd_run() {
     [[ "$KEEP_ENV" == *" $name "* ]] || [[ "$name" == LC_* ]] || unset "$name" 2>/dev/null || true
   done
   export HOME="$home" USER="$user" LOGNAME="$user" SHELL=/bin/sh PATH="$CLI_PATH" TMPDIR="$home/.tmp"
-  export CLAUDE_CONFIG_DIR="$home/.claude" CODEX_HOME="$home/.codex"
+  export CLAUDE_CONFIG_DIR="$config/.claude" CODEX_HOME="$config/.codex"
+  # Only here, after the environment was reset: the agent never sees or passes a token.
+  if [ -n "$token" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$token"; fi
+  token=""
   cd -- "$cwd"
   umask 007
   exec setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
@@ -233,6 +363,14 @@ cmd_remove_member() {
       sleep 0.2
     done
   fi
+  # Copies of their plan's token in other members' and groups' folders, removed as each owner.
+  local entry user
+  for entry in "$WORKSPACE/accounts"/*; do
+    [ -d "$entry" ] && [ ! -L "$entry" ] || continue
+    user=$(stat -c %U "$entry")
+    [ "$user" != "$name" ] && in_range "$user" || continue
+    as_user "$user" -- rm -rf --one-file-system -- "$entry/plans/$id" 2>/dev/null || true
+  done
   local d
   for d in "$WORKSPACE/accounts/$id" "$WORKSPACE/members/$id"; do
     [ -L "$d" ] && die "symlink in the workspace"
@@ -242,7 +380,7 @@ cmd_remove_member() {
   if getent group "$name" >/dev/null; then groupdel "$name" 2>/dev/null || die "groupdel failed"; fi
 }
 
-[ $# -ge 1 ] || die "usage: rift-userctl <prepare|ensure-account|ensure-member|ensure-group|run|remove-member> ..."
+[ $# -ge 1 ] || die "usage: rift-userctl <prepare|ensure-account|ensure-member|ensure-group|run|plan-status|remove-member> ..."
 command=$1
 shift
 case "$command" in
@@ -272,6 +410,7 @@ case "$command" in
     ensure_group "$1"
     ;;
   run) cmd_run "$@" ;;
+  plan-status) cmd_plan_status "$@" ;;
   remove-member)
     [ $# -eq 1 ] || die "usage: remove-member <id>"
     cmd_remove_member "$1"

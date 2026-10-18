@@ -64,7 +64,7 @@ sudo chmod 644 /etc/codex/config.toml
 build_only=""
 for p in build-essential cmake git; do dpkg -s "$p" >/dev/null 2>&1 || build_only="$build_only $p"; done
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 build-essential cmake git
+sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 jq build-essential cmake git
 tmp=$(mktemp -d)
 git clone --depth 1 --branch "$WHISPER_CPP_VERSION" https://github.com/ggml-org/whisper.cpp "$tmp/whisper"
 cmake -S "$tmp/whisper" -B "$tmp/whisper/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
@@ -95,7 +95,7 @@ sudo mkdir -p "$WORKSPACE"
 sudo chown rift:rift "$WORKSPACE"
 sudo chmod 711 "$WORKSPACE"
 
-# 4a. Separate system users per member (ADR-0016): the root helper rift-userctl, its config and
+# 4a. Separate system users per member (ADR-0026): the root helper rift-userctl, its config and
 #     the one sudoers rule that lets rift call it. Each member's CLI runs as their own user.
 sudo bash /opt/rift/box/deploy/isolation/install.sh "$WORKSPACE" /opt/rift/cli/bin/claude \
   /opt/rift/cli/bin/codex /opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin rift
@@ -203,7 +203,7 @@ ExecStartPre=+/usr/bin/chmod o+x /home/user
 ExecStart=/opt/rift/node/bin/node /opt/rift/box/dist/main.js
 Restart=always
 RestartSec=2
-# Separate users per member (ADR-0016): the agent reaches the root helper through sudo, so this
+# Separate users per member (ADR-0026): the agent reaches the root helper through sudo, so this
 # unit cannot set NoNewPrivileges (the CLIs get it from setpriv instead), and /etc stays writable
 # for useradd (ProtectSystem=true: /usr and /boot read-only). Root in this unit's tree keeps only
 # what the helper needs: no CAP_NET_ADMIN (the firewall), no CAP_SYS_ADMIN (mounts), no modules.

@@ -1,9 +1,9 @@
 #!/bin/bash
-# Installs the per-member isolation helper (ADR-0016, "Separate system users per member"). Run as
+# Installs the per-member isolation helper (ADR-0026, separate system users per member). Run as
 # root. Used by the Boat bootstrap, the Docker image and the Linux isolation test, so all three
 # get the same helper, sudoers rule and configuration.
 #   install.sh <workspace> <claude bin> <codex bin> <cli PATH> [agent user, default rift]
-# Needs: sudo, setpriv (util-linux), useradd/groupadd/userdel (passwd), pkill (procps).
+# Needs: sudo, setpriv (util-linux), useradd/groupadd/userdel (passwd), pkill (procps), jq.
 set -euo pipefail
 WORKSPACE=${1:?workspace}
 CLAUDE_BIN=${2:?claude binary}
@@ -13,7 +13,7 @@ AGENT_USER=${5:-rift}
 ARG_ROOT=/tmp/rift-args
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-for tool in sudo visudo setpriv useradd groupadd userdel groupdel pkill getent sha256sum; do
+for tool in sudo visudo setpriv useradd groupadd userdel groupdel pkill getent sha256sum jq; do
   command -v "$tool" >/dev/null || { echo "install.sh: missing $tool" >&2; exit 1; }
 done
 id "$AGENT_USER" >/dev/null

@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
 /**
- * Separate system users per member, on real Linux (ADR-0016): builds a small Debian image, installs
+ * Separate system users per member, on real Linux (ADR-0026): builds a small Debian image, installs
  * the real helper with deploy/isolation/install.sh and runs test/isolation/scenario.sh as the box
  * agent would. Needs Docker; skipped without it (the macOS dev box has no per-user isolation).
  */
@@ -59,7 +59,7 @@ describe.skipIf(!docker)("box isolation on Linux (Docker)", () => {
     );
     const lines = stdout.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
     expect(lines.filter((l) => l.startsWith("FAIL"))).toEqual([]);
-    expect(lines.length).toBeGreaterThanOrEqual(49);
+    expect(lines.length).toBeGreaterThanOrEqual(77);
     expect(stdout).toContain("\ndone");
   }, 480_000);
 });

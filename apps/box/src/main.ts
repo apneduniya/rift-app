@@ -14,8 +14,10 @@ import { Transcriber } from "./transcriber.js";
  * `.box-dev/boxes/<id>/workspace` locally. Each member's sign-in lives in
  * `<root>/accounts/<user id>/.claude` and `.codex`, never inside a turn folder.
  *
- * BOX_ISOLATION=users (the Boat template and the Docker image): each sign-in owner is a Unix user
- * and every CLI runs as one, through the root helper (isolation.ts). Unset or `off`: everything
+ * BOX_ISOLATION=users (the Boat template and the Docker image, ADR-0026): every member and chat
+ * group is a Unix user and each turn's CLI runs as its folder's user, through the root helper
+ * (isolation.ts). The helper picks the config folders and hands a shared plan's access token over,
+ * so the drivers' config folders below matter only with isolation off. Unset or `off`: everything
  * runs as this process's user, as on a developer's Mac; logged at start, refused in production.
  *
  * BOX_ACCOUNTS=single is the developer's shared box (BOX_MODE=shared): one sign-in for everyone,

@@ -52,11 +52,11 @@ ARG CODEX_VERSION=0.162.1
 # over 10 pages in page ranges. Both run as separate programs (Debian packages, GPL builds: invoked,
 # never linked; ADR-0014 as built). libgomp1: whisper.cpp's OpenMP threads. /etc/codex/config.toml
 # turns Codex plugins off, so no app-server start syncs plugins from github.com (see bootstrap.sh).
-# sudo, procps: the per-member isolation helper (ADR-0016, deploy/isolation), installed below with
+# sudo, procps, jq: the per-member isolation helper (ADR-0026, deploy/isolation), installed below with
 # the same script as the Boat template. Run the container without `no-new-privileges`, or sudo
 # cannot start a member's CLI.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 sudo procps \
+ && apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 sudo procps jq \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
  && npm cache clean --force \

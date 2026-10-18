@@ -5,30 +5,40 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { ProcessRuntime } from "@rift/agent-driver";
 
 /**
- * Separate system users per member (ADR-0016, Adarsh 2026-10-18). In a household box:
- * - every sign-in owner has a Unix user that alone owns `accounts/<id>` (the CLI config folders,
- *   i.e. the credentials), 0700;
+ * Separate system users per member (ADR-0026, Adarsh 2026-10-18). In a household box:
+ * - every member has a Unix user that alone owns `accounts/<id>` (their CLI config folders: their
+ *   own sign-in and session transcripts, and one folder per shared plan they use), 0700;
+ * - every chat group has a Unix user that owns `accounts/group-<id>` the same way;
  * - every member's folder `members/<id>` and group folder `groups/<id>` belongs to the agent with
- *   its own Unix group (2770), which no user has as a lasting membership;
- * - a turn's CLI runs as the user of the sign-in it uses, with the turn folder's group as its only
- *   group. Member B's turn on member A's shared plan therefore reads A's sign-in but not A's folder.
+ *   the member's or group's Unix group (2770);
+ * - a turn's CLI runs as the folder's own user (the member, or the group). On someone else's plan
+ *   (a parent's shared plan) the root helper hands the run that plan's access token, never the
+ *   owner's files: neither side can read the other's folder, transcripts or sign-in.
  *
  * The agent stays unprivileged (`rift`) and asks the root helper `rift-userctl` (through one sudoers
- * rule) to create users, fix folder ownership, start a CLI as a user and remove a member.
+ * rule) to create users, fix folder ownership, start a CLI as a user, check a shared plan's token
+ * and remove a member. The agent itself never reads a sign-in or a token.
  *
  * `off` keeps everything as the agent's own user: local development on macOS, the shared dev box,
  * and tests. It is logged once at start and refused in production.
  */
 export type IsolationMode = "users" | "off";
+export type PlanStatus = "own" | "fresh" | "stale" | "missing";
 
 export interface Isolation {
   readonly mode: IsolationMode;
   /** Agent start: top-level folders, and existing folders migrated to the right owners. */
   prepare(): Promise<void>;
-  /** A sign-in owner's user and `accounts/<id>` with `.claude`, `.codex`. Idempotent. */
+  /** A member's user and `accounts/<id>` with `.claude`, `.codex`. Idempotent. */
   account(id: string): Promise<void>;
-  /** A turn folder (`<root>/members/<id>` or `<root>/groups/<id>`). Idempotent. */
+  /** A turn folder (`<root>/members/<id>` or `<root>/groups/<id>`) and its user. Idempotent. */
   folder(absolute: string): Promise<void>;
+  /**
+   * Can a turn in `folder` on `owner`'s plan start: `own` (the folder's own plan, nothing to hand
+   * over), else the owner's token is `fresh`, `stale` (refresh through the owner's CLI first) or
+   * `missing` (the owner is signed out).
+   */
+  planStatus(owner: string, folder: string, cli: "claude" | "codex"): Promise<PlanStatus>;
   /** How the drivers signed in as `account` start their CLI. Undefined: as the agent. */
   runtime(account: string): Partial<ProcessRuntime> | undefined;
   /** Leaving the family: stop the member's CLIs, delete their sign-in, folder, user and group. */
@@ -75,12 +85,14 @@ export function isolationOff(root: string): Isolation {
     },
     folder: async (absolute) => void (await mkdir(absolute, { recursive: true, mode: 0o700 })),
     runtime: () => undefined,
+    planStatus: async () => "own",
     removeMember: async () => undefined,
     inboxModes: { dir: 0o700, file: 0o600 },
   };
 }
 
-export type ExecHelper = (args: readonly string[]) => Promise<void>;
+/** Runs the helper through sudo; resolves with its standard output. */
+export type ExecHelper = (args: readonly string[]) => Promise<string>;
 
 export interface UserIsolationOptions {
   root: string;
@@ -100,10 +112,10 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
     opts.exec ??
     ((args) =>
       new Promise((ok, fail) => {
-        execFile(sudo, ["-n", helper, ...args], { timeout: 60_000 }, (error, _out, stderr) => {
+        execFile(sudo, ["-n", helper, ...args], { timeout: 60_000 }, (error, out, stderr) => {
           if (error)
             fail(new Error(`rift-userctl ${args[0]} failed: ${stderr.trim().slice(-200)}`));
-          else ok();
+          else ok(out);
         });
       }));
   const spawnFn = opts.spawn ?? ((command, args, options) => spawn(command, [...args], options));
@@ -112,7 +124,7 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
   const once = (key: string, args: string[]): Promise<void> => {
     let p = done.get(key);
     if (!p) {
-      p = exec(args);
+      p = exec(args).then(() => undefined);
       done.set(key, p);
       p.catch(() => done.delete(key));
     }
@@ -163,6 +175,15 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
           );
         },
       };
+    },
+    planStatus: async (owner, folder, cli) => {
+      uuid(owner);
+      const scope = scopeOf(root, folder);
+      if (!scope) throw new Error("isolation: not a member's or group's folder");
+      if (scope.kind === "members" && scope.id === owner) return "own";
+      const out = (await exec(["plan-status", owner, cli])).trim();
+      if (out === "fresh" || out === "stale" || out === "missing") return out;
+      throw new Error("isolation: unexpected plan status");
     },
     removeMember: async (id) => {
       await exec(["remove-member", uuid(id)]);

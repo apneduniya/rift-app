@@ -39,10 +39,10 @@ export interface BoxAgentOptions {
   /** Machine memory for `GET /metrics` (dynamic sizing); absent: `/metrics` answers 404. */
   memory?: Pick<MemoryWatch, "read">;
   /**
-   * Separate system users per member (ADR-0016). Sets up each sign-in owner's user and each turn
+   * Separate system users per member (ADR-0026). Sets up each sign-in owner's user and each turn
    * folder before use. Default: off (everything as the agent's user, folders 0700).
    */
-  isolation?: Pick<Isolation, "mode" | "account" | "folder" | "inboxModes">;
+  isolation?: Pick<Isolation, "mode" | "account" | "folder" | "planStatus" | "inboxModes">;
   /**
    * Leaving the family: stop the member's CLIs and delete their sign-in, folder and Unix user. For
    * the leave-family endpoint; nothing calls it yet.
@@ -91,33 +91,33 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
   const now = opts.now ?? Date.now;
   const isolation = opts.isolation ?? isolationOff(root);
   const users = isolation.mode === "users";
-  // With separate users, turns on one sign-in run as one Unix user, and a process can read the
-  // environment of another process of its own user (/proc/<pid>/environ), where Codex keeps its
-  // turn token. So a sign-in runs turns of one provider at a time: a Claude turn waits while a
-  // Codex turn on the same sign-in runs, and vice versa. Turns of the same provider are already
-  // serialised (or steered) by that provider's driver.
-  const onSignIn = new Map<
+  // With separate users, all turns in one folder run as that folder's Unix user, and a process can
+  // read the environment of another process of its own user (/proc/<pid>/environ), where Codex
+  // keeps its turn token. So a folder runs turns of one driver (provider and plan) at a time: a
+  // Claude turn waits while a Codex turn in the same folder runs, and vice versa. Turns of the
+  // same driver are already serialised (or steered) by that driver.
+  const onUser = new Map<
     string,
-    { provider: string; count: number; idle: PromiseWithResolvers<void> }
+    { driver: string; count: number; idle: PromiseWithResolvers<void> }
   >();
-  const enterSignIn = async (account: string, provider: string): Promise<void> => {
+  const enterUser = async (folder: string, driver: string): Promise<void> => {
     for (;;) {
-      const r = onSignIn.get(account);
+      const r = onUser.get(folder);
       if (!r) {
-        onSignIn.set(account, { provider, count: 1, idle: Promise.withResolvers<void>() });
+        onUser.set(folder, { driver, count: 1, idle: Promise.withResolvers<void>() });
         return;
       }
-      if (r.provider === provider) {
+      if (r.driver === driver) {
         r.count++;
         return;
       }
       await r.idle.promise;
     }
   };
-  const leaveSignIn = (account: string): void => {
-    const r = onSignIn.get(account);
+  const leaveUser = (folder: string): void => {
+    const r = onUser.get(folder);
     if (!r || --r.count > 0) return;
-    onSignIn.delete(account);
+    onUser.delete(folder);
     r.idle.resolve();
   };
   // In flight, for `/metrics`: the box manager never stops a box with any of these (a stop drops
@@ -160,6 +160,19 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
     const a = Account.safeParse(account ?? undefined);
     if (!p.success || !a.success || (users && !a.data)) return undefined;
     return opts.drivers(a.data ?? DEFAULT_ACCOUNT)[p.data];
+  };
+  /**
+   * A turn on someone else's plan can start: the owner's token lasts long enough, after a refresh
+   * through the owner's own CLI if it was about to run out.
+   */
+  const planReady = async (account: string, own: string, provider: Provider): Promise<boolean> => {
+    let status = await isolation.planStatus(account, own, provider);
+    if (status === "stale") {
+      const owners = opts.drivers(account)[provider];
+      await owners?.refreshSignIn?.().catch(() => undefined);
+      status = await isolation.planStatus(account, own, provider);
+    }
+    return status === "own" || status === "fresh";
   };
   /** The sign-in owner's user and folders, before a CLI runs on it. */
   const prepareAccount = async (account: unknown): Promise<void> => {
@@ -319,12 +332,20 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       openTurns++;
       const account = users ? t.data.account : undefined;
       try {
-        if (account) await enterSignIn(account, t.data.provider);
+        if (account) await enterUser(own, `${t.data.provider}:${account}`);
         try {
-          if (!gone)
+          // Someone else's plan: the helper hands the run the plan's access token. One that runs
+          // out too soon is refreshed by the owner's own CLI first; a signed-out owner ends the turn.
+          const ready = account ? await planReady(account, own, t.data.provider) : true;
+          if (!ready) {
+            res.write(`${JSON.stringify({ type: "auth_required", provider: t.data.provider })}\n`);
+            res.write(
+              `${JSON.stringify({ type: "error", code: "auth_required", fatal: false, message: "The shared plan's sign-in has expired; its owner needs to reconnect it." })}\n`,
+            );
+          } else if (!gone)
             for await (const event of d.turn(request)) res.write(`${JSON.stringify(event)}\n`);
         } finally {
-          if (account) leaveSignIn(account);
+          if (account) leaveUser(own);
         }
       } finally {
         openTurns--;

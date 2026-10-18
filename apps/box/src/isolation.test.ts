@@ -5,7 +5,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Isolation, isolationMode, isolationUsers, scopeOf } from "./isolation.js";
+import {
+  type Isolation,
+  isolationMode,
+  isolationUsers,
+  type PlanStatus,
+  scopeOf,
+} from "./isolation.js";
 import { createBoxAgent } from "./server.js";
 
 const A = "0199f0a1-0000-7000-8000-00000000000a";
@@ -49,6 +55,7 @@ describe("isolationUsers", () => {
   const spawned: { command: string; args: readonly string[]; cwd: unknown }[] = [];
   const helperCalls: string[][] = [];
   let failNext = false;
+  let planOut = "fresh\n";
   const iso = isolationUsers({
     root: ROOT,
     exec: async (args) => {
@@ -57,6 +64,7 @@ describe("isolationUsers", () => {
         failNext = false;
         throw new Error("helper failed");
       }
+      return args[0] === "plan-status" ? planOut : "";
     },
     spawn: (command, args, options) => {
       spawned.push({ command, args, cwd: options.cwd });
@@ -140,18 +148,40 @@ describe("isolationUsers", () => {
     ]);
     await expect(iso.folder(`${ROOT}/accounts/${A}`)).rejects.toThrow(/folder/);
   });
+
+  it("checks a shared plan's token through the helper, never for the member's own plan", async () => {
+    helperCalls.length = 0;
+    expect(await iso.planStatus(A, `${ROOT}/members/${A}`, "claude")).toBe("own");
+    expect(helperCalls).toEqual([]);
+    expect(await iso.planStatus(A, `${ROOT}/members/${B}`, "codex")).toBe("fresh");
+    planOut = "stale\n";
+    expect(await iso.planStatus(A, `${ROOT}/groups/${G}`, "claude")).toBe("stale");
+    expect(helperCalls).toEqual([
+      ["plan-status", A, "codex"],
+      ["plan-status", A, "claude"],
+    ]);
+    planOut = "token-like-output";
+    await expect(iso.planStatus(A, `${ROOT}/members/${B}`, "claude")).rejects.toThrow(/status/);
+    await expect(iso.planStatus(A, `${ROOT}/accounts/${B}`, "claude")).rejects.toThrow(/folder/);
+    await expect(iso.planStatus("../x", `${ROOT}/members/${B}`, "claude")).rejects.toThrow(/id/);
+  });
 });
 
 describe("box agent with separate users", () => {
   const root = mkdtempSync(join(tmpdir(), "box-users-"));
   const TOKEN = "test-only-box-agent-token-0123";
   const prepared: string[] = [];
-  const isolation: Pick<Isolation, "mode" | "account" | "folder" | "inboxModes"> = {
+  // Shared-plan token states the fake helper reports, in order; then `fresh`.
+  const planStates: PlanStatus[] = [];
+  const isolation: Pick<Isolation, "mode" | "account" | "folder" | "planStatus" | "inboxModes"> = {
     mode: "users",
     account: async (id) => void prepared.push(`account ${id}`),
     folder: async (f) => void prepared.push(`folder ${f.slice(root.length + 1)}`),
+    planStatus: async (owner, folder) =>
+      folder.endsWith(`/members/${owner}`) ? "own" : (planStates.shift() ?? "fresh"),
     inboxModes: { dir: 0o750, file: 0o640 },
   };
+  let refreshed = 0;
   // A driver whose turns end only when released, to see which turns run at the same time.
   const log: string[] = [];
   const releases = new Map<string, () => void>();
@@ -162,6 +192,7 @@ describe("box agent with separate users", () => {
     authCode: async () => undefined,
     authStatus: async () => ({ signedIn: true }),
     rateLimits: async () => undefined,
+    refreshSignIn: async () => void refreshed++,
     async *turn(req: TurnRequest): AsyncIterable<DriverEvent> {
       log.push(`start ${provider}`);
       await new Promise<void>((r) => releases.set(provider, r));
@@ -227,14 +258,14 @@ describe("box agent with separate users", () => {
     expect(res.status).toBe(400);
   });
 
-  it("runs one provider at a time on one sign-in (/proc/<pid>/environ)", async () => {
+  it("runs one driver at a time as one folder's user (/proc/<pid>/environ)", async () => {
     prepared.length = 0;
     log.length = 0;
     const first = call("/turn", turn("claude"));
     await until(() => releases.has("claude"));
-    const second = call("/turn", turn("codex", { cwd: `${root}/members/${A}` }));
+    const second = call("/turn", turn("codex"));
     await new Promise((r) => setTimeout(r, 50));
-    expect(log).toEqual(["start claude"]); // Codex on A's sign-in waits
+    expect(log).toEqual(["start claude"]); // Codex in B's folder waits
     releases.get("claude")?.();
     releases.delete("claude");
     await (await first).text();
@@ -246,7 +277,36 @@ describe("box agent with separate users", () => {
       `account ${A}`,
       `folder members/${B}`,
       `account ${A}`,
-      `folder members/${A}`,
+      `folder members/${B}`,
     ]);
+  });
+
+  it("refreshes a shared plan's stale token through the owner's CLI before the turn", async () => {
+    log.length = 0;
+    refreshed = 0;
+    planStates.push("stale", "fresh");
+    const res = call("/turn", turn("claude"));
+    await until(() => releases.has("claude"));
+    releases.get("claude")?.();
+    releases.delete("claude");
+    expect(await (await res).text()).toContain('"result"');
+    expect(refreshed).toBe(1);
+  });
+
+  it("ends a shared-plan turn with auth_required when the owner is signed out", async () => {
+    log.length = 0;
+    refreshed = 0;
+    planStates.push("missing");
+    const lines = (await (await call("/turn", turn("codex"))).text()).trim().split("\n");
+    expect(lines.map((l) => (JSON.parse(l) as { type: string }).type)).toEqual([
+      "auth_required",
+      "error",
+    ]);
+    expect(log).toEqual([]);
+    expect(refreshed).toBe(0);
+    planStates.push("stale", "stale");
+    const again = await (await call("/turn", turn("claude"))).text();
+    expect(again).toContain('"code":"auth_required"');
+    expect(refreshed).toBe(1);
   });
 });

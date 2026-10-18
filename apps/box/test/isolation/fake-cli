@@ -7,6 +7,19 @@ case "${1:-}" in
     echo "nnp=$(awk '/^NoNewPrivs/ {print $2}' /proc/self/status) capeff=$(awk '/^CapEff/ {print $2}' /proc/self/status)"
     echo "cwd=$PWD home=$HOME claude=${CLAUDE_CONFIG_DIR:-} codex=${CODEX_HOME:-} tmp=${TMPDIR:-}"
     echo "token=${RIFT_TURN_TOKEN:-none} foo=${FOO:-none} sudo_user=${SUDO_USER:-none} umask=$(umask)"
+    echo "oauth=${CLAUDE_CODE_OAUTH_TOKEN:-none}"
+    ;;
+  codex-auth)
+    # The Codex sign-in this run would use: its access token and whether a refresh token came along.
+    f="$CODEX_HOME/auth.json"
+    if [ -r "$f" ]; then
+      echo "access=$(jq -r '.tokens.access_token' "$f" | cut -d. -f3) refresh=$(jq -r '.tokens.refresh_token // "" | if . == "" then "none" else "present" end' "$f")"
+    else
+      echo "access=none refresh=none"
+    fi
+    ;;
+  link)
+    if ln -sfn -- "$2" "$3" 2>/dev/null; then echo "link $3 yes"; else echo "link $3 no"; fi
     ;;
   read)
     shift
@@ -21,7 +34,7 @@ case "${1:-}" in
     done
     ;;
   write)
-    if (echo written >"$2") 2>/dev/null; then echo "write $2 yes"; else echo "write $2 no"; fi
+    if (mkdir -p -- "$(dirname -- "$2")" && echo written >"$2") 2>/dev/null; then echo "write $2 yes"; else echo "write $2 no"; fi
     ;;
   sleep) exec sleep "$2" ;;
   *) echo "fake-cli: $*" ;;

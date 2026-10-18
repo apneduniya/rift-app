@@ -70,7 +70,7 @@ function looksLike(cls: MediaClass, ext: string, head: Buffer): boolean {
  * Streams the request body into the inbox: size-capped per type, written to a temporary file
  * (0600) and renamed into place, so a turn never sees half a file. Returns the stored size.
  *
- * With separate users per member (ADR-0016) the turn's CLI is another user in the folder's group,
+ * With separate users per member (ADR-0026) the turn's CLI is another user in the folder's group,
  * so the inbox is 0750 and its files 0640; the folder's setgid bit gives them its group.
  */
 export async function saveUpload(
