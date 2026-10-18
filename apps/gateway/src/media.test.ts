@@ -217,6 +217,7 @@ describe("gateway media step (ADR-0014 as built)", () => {
   let mira = "";
   const sent: Array<{ target: SendTarget; message: OutboundMessage }> = [];
   const enqueued: Array<[string, string, string | undefined]> = [];
+  const needs: unknown[] = [];
   const adapter: ChannelAdapter = {
     kind: "whatsapp",
     start: async () => undefined,
@@ -234,7 +235,13 @@ describe("gateway media step (ADR-0014 as built)", () => {
     riftNumber: "+99900000000",
     enqueueTurn: async (c, u, key) => void enqueued.push([c, u, key]),
     presence: { setTimer: () => 0, clearTimer: () => undefined },
-    media: { box: async () => endpoint, devHints: false },
+    media: {
+      box: async (_user, need) => {
+        needs.push(need);
+        return endpoint;
+      },
+      devHints: false,
+    },
   });
   beforeAll(async () => {
     const adminUrl = inject("adminUrl");
@@ -281,6 +288,8 @@ describe("gateway media step (ADR-0014 as built)", () => {
     expect(uploads.has(`members/${mira}/inbox/${r?.id}.ogg`)).toBe(true);
     expect(enqueued.at(-1)).toEqual([r?.conversationId, mira, `media:${r?.id}`]);
     expect(sent).toEqual([]);
+    // A voice note asks the box manager for a size that fits transcription on a cold start.
+    expect(needs.at(-1)).toEqual({ work: "transcription" });
   });
 
   it("asks to split a long note and starts no turn", async () => {

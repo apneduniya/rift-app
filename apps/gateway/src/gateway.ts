@@ -10,7 +10,7 @@ import {
   WhatsAppNotConnected,
 } from "@rift/channels";
 import { createHash, randomBytes } from "node:crypto";
-import type { BoxEndpoint } from "@rift/box-manager";
+import type { BoxEndpoint, BoxNeed } from "@rift/box-manager";
 import {
   connectLinkUrl,
   findLinkCodes,
@@ -85,6 +85,12 @@ export class RecentSenders {
   }
 }
 
+/** The box sizing hint for a message's attachments: a voice note to transcribe, or plain work. */
+export function mediaNeed(media: readonly Pick<StoredMedia, "mimeType" | "state">[]): BoxNeed {
+  const voice = media.some((m) => m.state === "pending" && m.mimeType.startsWith("audio/"));
+  return { work: voice ? "transcription" : "chat" };
+}
+
 /**
  * The reply-first gate for adapters: may Rift message this target? Only if they messaged Rift
  * (database, or just now) — never on the agent's say-so (ADR-0002 §3). Pass as `canMessage`.
@@ -111,8 +117,11 @@ export type TurnEnqueuer = (conversationId: string, userId: string, key?: string
 
 /** Attachments of known users' messages (ADR-0014 as built). Absent: they stay plain markers. */
 export interface GatewayMedia {
-  /** The household box `userId`'s turns run in, started if needed; null without a plan. */
-  box: (userId: string) => Promise<BoxEndpoint | null>;
+  /**
+   * The household box `userId`'s turns run in, started if needed; null without a plan. `need`:
+   * `transcription` when a voice note is in the message, so a cold start picks a size for it.
+   */
+  box: (userId: string, need?: BoxNeed) => Promise<BoxEndpoint | null>;
   /** Mark the box used afterwards (idle stop counts from here). */
   release?: (endpoint: BoxEndpoint) => Promise<void>;
   /** Local development: explain missing transcription instead of "couldn't make it out". */
@@ -385,7 +394,7 @@ export class Gateway {
             const download = this.opts.adapter.downloadMedia?.bind(this.opts.adapter);
             return download ? download(handle) : Promise.reject(new Error("no media download"));
           },
-          box: async () => (used = await deps.box(recorded.userId)),
+          box: async () => (used = await deps.box(recorded.userId, mediaNeed(planned))),
           devHints: deps.devHints === true,
         },
       );
