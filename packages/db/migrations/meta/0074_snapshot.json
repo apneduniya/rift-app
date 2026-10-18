@@ -1,6 +1,6 @@
 {
-  "id": "f0123568-a747-40db-aecd-24764d794d2c",
-  "prevId": "77d640ec-e686-496a-b815-b686c55a9d24",
+  "id": "74b8b30c-3eb5-40c6-81d2-0f4863f771ee",
+  "prevId": "95e074bf-c82a-4035-9463-aa4580306d12",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6469,6 +6469,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8142,13 +8148,6 @@
           "notNull": true,
           "default": "'queued'"
         },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'read'"
-        },
         "result": {
           "name": "result",
           "type": "text",
@@ -8280,10 +8279,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "browser_tasks_purpose": {
-          "name": "browser_tasks_purpose",
-          "value": "\"app\".\"browser_tasks\".\"purpose\" in ('read', 'verify')"
-        },
         "browser_tasks_state": {
           "name": "browser_tasks_state",
           "value": "\"app\".\"browser_tasks\".\"state\" in ('queued', 'running', 'waiting_check', 'done', 'needs_check', 'failed')"

@@ -538,3 +538,20 @@ export async function schoolPortalEntries(
     })),
   };
 }
+
+/** Worker (system): a browser VM started for a family's reads (counted in `box_fleet_usage`). */
+export async function browserVmStarted(
+  tx: Tx,
+  householdId: string,
+  reads: number,
+): Promise<string> {
+  const r = await tx.execute(
+    sql`select app_private.browser_vm_started(${householdId}, ${reads}) as id`,
+  );
+  return rows(r)[0]?.["id"] as string;
+}
+
+/** Worker (system): that VM is destroyed. */
+export async function browserVmStopped(tx: Tx, id: string): Promise<void> {
+  await tx.execute(sql`select app_private.browser_vm_stopped(${id})`);
+}

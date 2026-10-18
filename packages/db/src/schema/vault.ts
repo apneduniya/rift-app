@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { app, id } from "./common.js";
 import { householdMembers, households, users } from "./identity.js";
 
@@ -188,6 +188,27 @@ export const browserVmLeftovers = app
     boxRef: text("box_ref").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   })
+  .enableRLS();
+
+/**
+ * One browser VM start (ADR-0025): a family's queued reads run together in one VM. Counted with
+ * household box starts against the substrate's daily start limit, and its run time with the
+ * fleet's compute (`box_fleet_usage`). System-only like the rest.
+ */
+export const browserVmStarts = app
+  .table(
+    "browser_vm_starts",
+    {
+      id: id(),
+      householdId: uuid("household_id")
+        .notNull()
+        .references(() => households.id, { onDelete: "cascade" }),
+      reads: integer("reads").notNull(),
+      startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+      stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+    },
+    (t) => [index("browser_vm_starts_started_idx").on(t.startedAt)],
+  )
   .enableRLS();
 
 /**

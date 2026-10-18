@@ -101,6 +101,11 @@ export const boxStarts = app
       reason: text("reason").notNull(),
       resize: boolean("resize").notNull().default(false),
       startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+      /**
+       * When the manager stopped this run (adaptive warm window, 2026-10-18): awake hours for the
+       * fleet's cost cap. Null while running, or when a crash or the substrate's own stop ended it.
+       */
+      stoppedAt: timestamp("stopped_at", { withTimezone: true }),
     },
     (t) => [
       index("box_starts_box_time_idx").on(t.boxId, t.startedAt),

@@ -63,6 +63,7 @@ import { answerSummaryShortcut, summaryShortcut } from "./summary-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
 import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
+import type { BoxWaker } from "./wake.js";
 
 /**
  * Senders seen in the last few minutes, kept in memory only. Lets Rift answer someone who just
@@ -159,6 +160,8 @@ export interface GatewayOptions {
   /** `/health` counters (last inbound and outbound times). */
   stats?: GatewayStats;
   media?: GatewayMedia;
+  /** Wake on the first message: starts the sender's box as a message arrives (wake.ts). */
+  waker?: Pick<BoxWaker, "onMessage">;
 }
 
 /** Linking replies (ADR-0015): said once, in the sender's own chat, never to anyone else. */
@@ -232,6 +235,9 @@ export class Gateway {
   async onInbound(event: InboundEvent): Promise<void> {
     const { db, shard } = this.opts;
     this.opts.stats?.inbound();
+    // First, before storing or gating anything: start the sender's box, so its cold start runs
+    // alongside everything below and the turn queue. Never awaited (wake.ts).
+    this.opts.waker?.onMessage(event);
     if (event.revision) return this.onRevision(event, event.revision);
     // A reaction is never a link code, an answer to "stay in the group?" or a reason to send the
     // setup script, the "page" reply or "typing…": it is only stored and, if addressed, a turn.

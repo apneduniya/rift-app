@@ -1,31 +1,182 @@
 # v1 cost model (closed beta)
 
-> Status: **Estimate** · 2026-10-11 · Owner: Adarsh · Prices: AWS Singapore (ap-southeast-1), on-demand, USD. **Verified** from the AWS price list / ec2.shop on 2026-10-11: Fargate, RDS, EC2 m7i/c7i/r7i, t4g. **≈ approximate** (from memory, check in the AWS calculator): NAT gateway, ALB, WAF, KMS, Secrets Manager, CloudWatch, EBS, Route 53. Usage numbers are assumptions, stated inline.
+> Status: **Estimate** · updated 2026-10-18 (first version 2026-10-11) · Owner: Adarsh · USD. All prices below were read on **2026-10-18** from the vendor pages linked in each row. Usage figures are **assumptions**, stated below; replace them with measured numbers from `app.box_starts` once there is traffic. Re-run: `node scripts/cost-model.mjs` (options in the script header).
 
-## v1 build (updated 2026-10-12): ≈ $61/month infrastructure
+## Whole stack, v1 (2026-10-18)
 
-One EC2 t4g.medium in Singapore (control plane + Postgres, $31 verified) + Cloudflare free + **Boat** for boxes and browser VMs ($20 plan, paid from the team's credits while they last) + KMS/S3/IP/backups (≈ $10). Details: [ADR-0012](../adr/0012-hosting-and-environments.md) "v1 deployment", [ADR-0016 §6a](../adr/0016-agent-box-runtime.md). Boat pricing and the start-limit analysis: [boat-dev.md](../research/boat-dev.md) §4–5; other providers: [box-substrate-alternatives.md](../research/box-substrate-alternatives.md).
+**Budget (Adarsh, 2026-10-18): about $60–70 a month in total (soft) for 50–100 users.** That covers everything, not just Boat: boxes, browser VMs, app hosting, the gateway, worker and toolhost, Postgres, storage and egress, transcription, Composio, WhatsApp, domains, and monitoring and logging.
 
-| Users | Boxes (Boat) | Total infrastructure | Notes |
-|---|---|---|---|
-| 10 | $20 | ≈ $61 | |
-| 30 | $20 | ≈ $61 | Starts per day well within the $20 plan |
-| 100 | ≈ $29–100 | ≈ $70–141 | ~2.2 starts/user/day is just over the $20 plan's 200/day; $100 plan if it binds |
-| 300 | $100–500 | — | Plan set by start and concurrency limits, not compute |
+**AI model usage is not in this budget, by design.** Each person's own Claude or ChatGPT plan runs their agent (ADR-0005, ADR-0016). Checked against the docs and the code on 2026-10-18:
 
-Base usage: 16 awake hours per user per month at 2 vCPU / 4 GB (Boat's smallest size), ≈ $0.29 per user per month of compute. SIM: v1 uses the one number the team has already bought, shared by every user's agent (ADR-0002); keeping its plan active costs ≈ S$10–20/month.
+- ADR-0005 §0: "Zero Rift tokens for chat". The setup chat is a fixed script, and there is no Rift-keyed fallback (§3a, budget $0).
+- Background work (routines, the profile scan ADR-0023, school mail ADR-0024) runs in the family's box on their plan.
+- No code calls Anthropic, OpenAI or OpenRouter with a Rift key. The only matches for `ANTHROPIC_API_KEY` are the driver tests that make sure it is stripped.
 
-**Model usage** (Rift-keyed models: onboarding, `fast` role, memory ≈ $0.24/user/month, capped fallback; users' own plans run their agents) is unchanged from the scenarios previously listed: ≈ $28–65 at 10 users, ≈ $34–145 at 30, ≈ $96–470 at 100.
+There are three exceptions, counted below:
+
+1. **Speech-to-text.** ADR-0005 §0 lists it as Rift-paid. As built (ADR-0014), whisper.cpp runs inside the box, so it costs box compute (`standard` starts), not a vendor. That cost is in the box line.
+2. **Embeddings.** ADR-0005 §0 lists them as Rift-paid. `memory_facts.embedding` (1024 dimensions) exists, but nothing computes it yet. At $0.02 per million tokens (OpenAI `text-embedding-3-small`, or Voyage `voyage-4-lite`), 100 users cost under $0.05 a month. Counted as $0.05.
+3. **The `fast` role.** ADR-0005 §2 and ADR-0008 ("≈ $0.24 per user per month, Rift-keyed `fast` model") still describe a Rift-keyed small model for routing, memory extraction and auto-review. It is **not built**, and it contradicts ADR-0005 §0. If it were built at that rate, it would add ≈ $12–24 at 50–100 users. Counted as $0, and **flagged for a decision**: drop the role, or move it into the box.
+
+### Assumptions
+
+| Assumption | Value | Why |
+|---|---|---|
+| Users per household (one box per household, ADR-0016 §1a) | 2–2.5. **50 users ≈ 20–25 households; 100 users ≈ 40–50.** Both ends are modelled | Families of a parent pair plus a teen. Fewer households means fewer boxes |
+| Conversations per user per day | 2.5 (a short exchange of about 3 messages, so ~7.5 messages a day) | MVP scope: Family Week, the School page, trips, reminders |
+| Routine runs in the box per household per day | 1.5 (the daily summary, on by default for the admin and co-admin) | ADR-0006 as built |
+| Box busy time per conversation | 1.5 min (≈ 3 CLI turns plus one voice note) | Turns 4–7 s each (ADR-0016 §2a); a 60 s note takes 7–11 s on `standard` |
+| Voice notes | ~1 per user per day. 30% of cold starts run at `standard` (4 vCPU / 8 GB), the rest at `small` | Dynamic sizing (ADR-0016) |
+| When conversations happen (household's local time) | 70% in ~5 active hours, 25% across the other 10 daytime hours, 5% in 9 night hours | Morning and evening family peaks |
+| School-portal reads (ADR-0025): one throwaway `small` VM per read | 2 reads per household per day, 3 min each including boot. **Each read is also a Boat start** | ADR-0025 §5: 2 children × 1 read a day |
+| Box model | Conversations arrive at random in each band. A box stays awake for its warm window plus ~30 s of sweep lag. A conversation inside the window is warm; otherwise it is a cold start | `scripts/cost-model.mjs` |
+
+### Monthly lines
+
+| Line | $/month | Source (read 2026-10-18) |
+|---|---|---|
+| EC2 t4g.medium, ap-southeast-1, on-demand (web, worker, gateway, toolhost, vault, Postgres; ADR-0012) | 30.95 | $0.0424/h, [ec2.shop](https://ec2.shop/?region=ap-southeast-1) and the AWS price list |
+| EBS gp3, 40 GB (root + Postgres) | 3.84 | $0.096/GB-month, [AWS EBS pricing](https://aws.amazon.com/ebs/pricing/) |
+| EBS snapshots, ~20 GB incremental (7 daily) | 1.00 | $0.05/GB-month, same |
+| S3: WAL archive and base backups, ~10 GB plus requests | 0.50 | $0.025/GB-month; PUT $0.005 per 1k, [S3 pricing](https://aws.amazon.com/s3/pricing/) |
+| Public IPv4 (the server's egress; Cloudflare Tunnel needs no inbound) | 3.65 | $0.005/h, [VPC pricing](https://aws.amazon.com/vpc/pricing/) |
+| KMS: app, vault and box-secret keys (requests stay in the free 20k with the caching key provider) | 3.00 | $1 per key per month, [KMS pricing](https://aws.amazon.com/kms/pricing/) |
+| SSM Parameter Store (standard), CloudWatch (free tier: 10 metrics, 10 alarms, 5 GB logs), egress (first 100 GB free) | 0 | [Systems Manager](https://aws.amazon.com/systems-manager/pricing/), [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/), [EC2 data transfer](https://aws.amazon.com/ec2/pricing/on-demand/) |
+| Cloudflare Free (DNS, proxy, TLS, WAF managed ruleset); Tunnel | 0 | [cloudflare.com/plans](https://www.cloudflare.com/plans/). Tunnel price **not verified** on a price page; Zero Trust Free covers 50 users |
+| App hosting for app.heyotie.com | 0 extra | On the same server (ADR-0012 v1). Alternatives: Vercel Pro $20 per seat (Hobby is non-commercial only), Fly `shared-cpu-1x` ≈ $3.69 (iad), Cloudflare Workers Paid $5 |
+| Domain heyotie.com (.com renewal $18.48 a year) | 1.54 | [Namecheap](https://www.namecheap.com/domains/registration/gtld/com/) |
+| WhatsApp: one prepaid SIM kept active (SIMBA SGD 10 per 30 days at 0.7817 USD/SGD). Baileys has no per-message fee | 7.93 | [simba.sg](https://simba.sg/personal-prepaid). Register it on an NRIC or FIN, not a passport |
+| Monitoring and alerting: Sentry Developer (free: 5k errors, 1 cron monitor, 1 uptime monitor) plus Better Stack free (10 monitors **and heartbeats**, email and Slack alerts) | 0 | [sentry.io/pricing](https://sentry.io/pricing/), [betterstack.com/pricing](https://betterstack.com/pricing). Both free tiers are labelled "personal/hobby". Next step up: UptimeRobot Solo $12–13 or Sentry Team $26–29. See [Alerting](#alerting-recommended-not-built) |
+| Email: Resend (setup reminders) | 0 | Free tier, **not verified** today |
+| Transcription | 0 | whisper.cpp in the box (ADR-0014); in the box line |
+| Embeddings (exception 2) | 0.05 | Above |
+| **Fixed lines, total** | **52.45** | |
+| **Boat** (household boxes and school-portal browser VMs): the $20 plan, which comes back in full as sandbox time | **max(20, compute)** | [pricing](https://docs.boat.dev/pricing.md): `small` $0.018/h, `default` $0.036/h, **billed per second** ([billing increment](#boats-billing-increment)), $0 while stopped, egress free, 10 named snapshots free. Seats: "an organization pays the plan price once per seat", and each seat adds the plan's time, sandboxes and starts. [limits](https://docs.boat.dev/limits.md): $20 plan 200 starts a day (12/min, 60/h), 100 at once; $100 plan 840 a day |
+
+**Counted exceptions (not in the totals below; add them if chosen):**
+
+| Exception | $/month | Note |
+|---|---|---|
+| **Composio Pro** (+ Zero Data Retention at $0.0001 per call) | +29 (+~1) | ADR-0019 says "Pro + ZDR before the first real user". Hobby ($0, 100k calls) covers 50–100 users by volume, but Composio's page doesn't say whether Hobby may serve production users. **This one line puts the total over budget. Needs a decision** |
+| Staging (t4g.small office hours + 20 GB gp3; ADR-0012) | +6.5 | Or none until there is a second developer |
+| The `fast` role, if built with a Rift key (exception 3) | +12–24 | Not built |
+
+### Totals
+
+These are the fixed lines plus Boat (household boxes and school-portal reads), with the adaptive warm window defaults (10 / 2 / 1 min, below). `node scripts/cost-model.mjs` produces this table.
+
+| Users | Households | Box hours/mo | Browser-read hours/mo | Boat compute | Boat bill | Starts/day (limit 200) | **Total** | Same with the old fixed 10-min window |
+|---|---|---|---|---|---|---|---|---|
+| 50 | 20 | 698 | 61 ($1.09) | $17.43 | $20.00 | 177 (>80%) | **$72.45** | $74.31 (176 starts/day) |
+| 50 | 25 | 740 | 76 ($1.37) | $18.69 | $20.00 | 196 (>80%) | **$72.45** | $75.80 (195 starts/day) |
+| 100 | 40 | 1,397 | 122 ($2.19) | $34.87 | $34.87 | 354 ⚠ over | $87.32 before the cap; **not workable on one $20 seat** (starts) | $96.17 (352 starts/day) |
+| 100 | 50 | 1,481 | 152 ($2.74) | $37.39 | $37.39 | 393 ⚠ over | $89.84 before the cap; same | $99.14 (391 starts/day) |
+
+**Budget left for box compute after the fixed lines:** $70 − $52.45 = **$17.55**. That is less than Boat's $20 floor. So any month on one $20 seat costs **$72.45**. Box compute and browser reads are free up to $20 (it comes back as sandbox time) and cost extra above that. The fleet cost cap (`BOX_MONTHLY_BUDGET_USD`, default 20) aims at that $20 of credit, less what browser reads use.
+
+**Verdict: the $60–70 target is not met at list price.**
+- **50 users:** ≈ $72.45. The fixed lines alone ($52.45) plus Boat's $20 floor already pass $70, before any box compute.
+- **100 users:** ≈ $92.45. One $20 seat runs out of starts, so the cheapest workable setup is two seats.
+
+No warm-window setting changes either figure. The levers are listed below:
+- AWS Activate credits or a savings plan;
+- a second Boat seat only when needed;
+- batching portal reads;
+- the Composio Pro decision;
+- the unbuilt `fast` role.
+
+**What this says:**
+
+1. **At 50 users the stack lands at ≈ $72.45 at list price, about $2.50 over the soft ceiling.** All of the overshoot is fixed lines: Boat compute ($17.40–18.70, browser reads included) fits inside the plan's returned credit. Ways to get under $70:
+   - The team's AWS Activate credits (DEC-6) make the $43 of AWS lines $0 in cash while they last.
+   - A 1-year Compute Savings Plan or reserved t4g.medium (≈ 30–40% off EC2, **not verified** today).
+   - IPv6-only egress, to drop the public IPv4. Untested with WhatsApp, Boat and Composio.
+2. **Starts, not dollars, are the limit, and school-portal reads use them too.**
+   - **At 50 users** the fleet needs 177–196 starts a day, against 200: 137–146 box wakes plus 40–50 reads.
+   - **Batch each family's reads into one VM per sweep** (both children, one start) instead of one VM per child. That brings it to 157–171. Recommended before launch.
+   - **At 100 users** it needs 354–393 a day on one $20 seat. No warm window fixes that: 30-minute windows still need ~250 box wakes alone.
+   - The cheapest fix is a **second Boat seat**: an organization pays the plan price per seat, and each seat adds 200 starts and $20 of returned time. That makes 400 starts and ≈ **$92.45** in total. The $100 plan (840 starts) would bring the total to ≈ $152.
+   - The cost cap holds compute near the credit (compute is $11–12 at the 1-minute floor), but once the starts run out Boat answers 429 and messages wait.
+   - **Needs a decision before about 60 users.** Measure starts per household in the first weeks: at 1.5 conversations per user a day and batched reads, 40 households fit in about 230 starts.
+3. **Composio Pro (+$29) is the largest discretionary line.** With it, the 50-user total is ≈ $101.
+4. **The start-limit rule sees household boxes only.** Browser VMs are created by a second provider instance and are not in `app.box_starts`.
+   - With the defaults, at 50 users, household boxes make 137–146 starts a day. That is under the rule's 80% threshold (160), so the rule stays off and the table above is what the defaults do.
+   - Don't lower `BOAT_STARTS_PER_DAY` to make room for reads. Below the household's own start rate the rule would hold every window, night included, at 10 minutes. That is the fixed-10 column ($74–76, over the $20 credit) and saves only about 1% of starts, because longer windows barely change starts at this usage.
+   - Count browser starts properly instead (follow-up), and alert on Boat `429` (below).
+
+### Boat's billing increment
+
+**Per second, with no minimum per start.** Checked three ways on 2026-10-18:
+
+- [pricing.md](https://docs.boat.dev/pricing.md): "You pay per second, only while a sandbox runs. A stopped sandbox costs no machine time." The page header says "billed per second". The page lists no minimum per start. "There is no fee per start", but starts count against the start limits.
+- The spike's usage readings (box-manager.md, 2026-10-18) were not multiples of a minute: "34 billable seconds" for the e2e box, and 257 s and 2,549 s for others.
+- Weaker evidence: the account's own counter. `GET /limits` reported `creditUsedSeconds` = 14,782 `default`-equivalent seconds for the day, across about 46 starts by two sessions. Per started hour that would have been at least 46 × 1,800 = 82,800. But the counter did not move after a known 27-second test box, so it may be cached or lagging. Treat it as consistent with the evidence above, not as proof.
+- **Not done:** a clean before-and-after reading of one sandbox's bill (`GET /sandboxes/{id}/usage`, read before deleting it). The trial's 25 starts an hour were used up when this was written.
+
+So a 3-minute portal read costs ≈ $0.0009, and ADR-0025's volume (≈ 3,600 reads a month at 100 users) costs ≈ $3, as ADR-0025 §5 estimated. No redesign is needed for billing. Batching reads is still worth doing, for the start limit. If Boat ever billed per started hour, the same reads would cost ≈ $65 a month (`--set boat.minBilledMinPerStart=60`). The cheapest design that still works would then be one VM per family per sweep. Running the browser inside the household box under a separate Unix user would break ADR-0018/0025 ("never in the agent box").
+
+**Box-hours spent on this estimate's live measurements (2026-10-18):** about 0.5 `small`-hours and ~21 starts (≈ $0.01). Every test sandbox was deleted.
+
+### Alerting (recommended, not built)
+
+**Cheapest option that fits the budget: $0.**
+- **Sentry Developer** for errors, with one cron monitor.
+- **Better Stack free** for uptime and heartbeats: 10 monitors and heartbeats, email and Slack.
+- **AWS Budgets** alarms at $40 and $60 (ADR-0012).
+
+Each check below is either a Sentry error event or a **heartbeat** URL the worker pings only while the check passes. A missed ping alerts. So no new paid service is needed. If the free tiers' "personal/hobby" terms rule them out, UptimeRobot Solo ($12–13) is the cheapest paid fallback, and it does not fit the budget at 50 users.
+
+| Alert on | Signal (all exist today, or are one query away) |
+|---|---|
+| A closed family's box delete keeps failing | `boxes.destroy_attempts > 24` (about a day of hourly retries), or `box_destroy_failed` log lines |
+| Worker workflow or step failures | DBOS workflows in `ERROR`; errors reported to Sentry from the turn, routine and sweep workflows |
+| Outbox messages stuck | `outbox_messages` queued more than 10 minutes, or failed with `daily_cap` or `not_connected` |
+| WhatsApp disconnected | Gateway `/health` (`lastInboundAt`, connected); ADR-0012 says alert after 2 minutes |
+| Box cost and starts | Month-to-date box spend (`box_fleet_usage`) past 80% of `BOX_MONTHLY_BUDGET_USD`; starts in 24 h past 80% of the plan; any Boat `429` or `402` (`capacity`) |
+| Boxes | `box_stop` with reason `over_budget`; boxes in `error` state; a `box wake` failure rate above a few per hour |
+| Backups | WAL archive older than 15 minutes; a restore drill overdue (ADR-0012) |
+| School-portal reads | Reads ending `redaction_blocked` (any), `layout_changed`, or browser tasks left by a lost lease (`browser_tasks_lost`) |
+| Server | Disk at 70% and 85%; container OOM restarts; the EC2 status check (CloudWatch free alarms) |
+
+### Warm window defaults and their cost
+
+The adaptive warm window (ADR-0016 §8, `packages/box-manager/src/warm.ts`) sets how long a box stays awake after its last use. Over the month, a longer window costs awake hours and saves cold starts.
+
+| Setting (env) | Default | Monthly effect at 50 users (20–25 households) |
+|---|---|---|
+| Active hours, or a conversation going on (`BOX_WARM_ACTIVE_MIN`) | 10 min | The biggest lever: at 15 min, compute rises to $22–23.5 (over the $20 credit); at 6 min it falls to $12–13 |
+| Other daytime hours (`BOX_WARM_QUIET_MIN`) | 2 min | ±$0.5 per minute |
+| Night, 22:00–07:00 local (`BOX_WARM_NIGHT_MIN`, `BOX_WARM_NIGHT_HOURS`) | 1 min | Small. Not 0: a reply a minute later would otherwise pay a full resume and a start |
+| Fleet cost cap (`BOX_MONTHLY_BUDGET_USD`) | $20 | Spending ahead of the calendar: at most the quiet window. Over budget: everyone gets the night window |
+| Start pressure (`BOAT_STARTS_PER_DAY`) | 200 | Past 80% of the daily starts, at least the active window (unless over budget) |
+
+### Re-running
+
+```bash
+node scripts/cost-model.mjs                                   # the tables above
+node scripts/cost-model.mjs --set convPerUserDay=1.5          # change usage
+node scripts/cost-model.mjs --set warm.activeMin=15           # try another window
+node scripts/cost-model.mjs --set composio=29 --set staging=6.5
+node scripts/cost-model.mjs --set boat.planUsd=40 --set boat.startsPerDay=400   # two $20 seats
+node scripts/cost-model.mjs --set readsPerHouseholdDay=1                        # batched portal reads
+node scripts/cost-model.mjs --set boat.minBilledMinPerStart=60                  # if billing were per started hour
+```
+
+Measured inputs to replace the assumptions with, once there is traffic:
+- `select date_trunc('day', started_at), count(*) from app.box_starts group by 1` gives starts a day.
+- `sum(stopped_at - started_at)` by `size_class` gives awake hours.
+- The `box_stop` log lines carry the warm window's reason.
 
 **Worst-case protections (applied):**
 
 | Protection | Where |
 |---|---|
-| Box concurrency cap at the plan's awake limit; extra turns queue (user messages first) or get a short fast-model reply; plan upgrades only by a person | ADR-0016 §6a, ADR-0006 |
-| Rift fallback model capped at $1 per user per month + a global cap with alert | ADR-0005 |
+| Fleet cost cap on awake time (`BOX_MONTHLY_BUDGET_USD`) and start-limit awareness | ADR-0016 §8 (adaptive warm window) |
+| Box concurrency cap; extra turns queue. Plan upgrades only by a person | ADR-0016 §6a, ADR-0006 |
+| No Rift-keyed fallback model ($0 budget) | ADR-0005 §3a |
 | Voice transcription capped at 20 minutes per user per day | ADR-0014 |
-| AWS Budgets alarms at $40 and $60; Boat start-rate stagger and concurrency cap | ADR-0012, ADR-0016 §6a |
-| Composio stays on Hobby until 100k calls/month; then Pro + ZDR | ADR-0019 |
+| AWS Budgets alarms at $40 and $60; Boat start-rate stagger | ADR-0012, ADR-0016 §6a |
+| Composio stays on Hobby until a decision on Pro + ZDR | ADR-0019 |
 
 ---
 
@@ -33,6 +184,8 @@ Base usage: 16 awake hours per user per month at 2 vCPU / 4 GB (Boat's smallest 
 **School portal reads (ADR-0025):** one Boat `small` VM per read at $0.018/h, about 2–3 minutes each, so about $0.001 per read. Assuming 60 families × 2 children × 1 read a day, that is about $4 a month. This assumes per-minute billing, which Boat's pricing page doesn't state; per-started-hour billing would make it about $65 a month. Confirm before launch.
 
 ## Target layout (later): self-hosted fleet on ECS
+
+> Priced 2026-10-11 and not refreshed. Its Anthropic, OpenRouter and fallback rows predate ADR-0005 §0 ("zero Rift tokens", no fallback), so those rows are $0 today.
 
 The sections below price the full ADR-0012 / ADR-0016 §7 layout, for when load, uptime or data-region needs justify it.
 

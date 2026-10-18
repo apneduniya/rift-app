@@ -177,6 +177,8 @@ export {
 } from "./school.js";
 export { waAuthClear, waAuthDelete, waAuthGet, waAuthSet } from "./wa-auth.js";
 export {
+  type BoxActivityRow,
+  type BoxFleetUsageRow,
   type BoxPatch,
   type BoxRow,
   type BoxSizeClass,
@@ -185,10 +187,12 @@ export {
   type BoxUsageRow,
   boxAccountRemovalsDue,
   boxAccountRemoved,
+  boxActivity,
   boxesWithRemovals,
   boxesToDestroy,
   boxDestroyed,
   boxDestroyFailed,
+  boxFleetUsage,
   boxForTurn,
   boxSignedIn,
   boxSizingSignals,
@@ -197,6 +201,7 @@ export {
   getBox,
   idleBoxes,
   recordBoxStart,
+  recordBoxStop,
   saveBox,
   saveBoxUsage,
   staleBoxes,
@@ -207,6 +212,8 @@ export {
   browserCheckPassed,
   browserTaskBoxGone,
   browserTaskView,
+  browserVmStarted,
+  browserVmStopped,
   claimBrowserTasks,
   type ClaimedBrowserTask,
   finishBrowserTask,

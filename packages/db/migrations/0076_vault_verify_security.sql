@@ -103,7 +103,9 @@ CREATE OR REPLACE FUNCTION app_private.vault_check_view(p_check uuid)
   $$;
 --> statement-breakpoint
 
--- Worker: claim queued tasks (now with their purpose). Unchanged otherwise (migration 0070).
+-- Worker: claim queued reads, a family at a time (ADR-0025): every queued read of up to `p_limit`
+-- families (at most 5 each), oldest family first, so one browser VM runs them together. One VM
+-- start serves them all (Boat's daily start limit counts starts, not reads).
 DROP FUNCTION app_private.browser_claim_tasks(integer, interval);
 --> statement-breakpoint
 CREATE FUNCTION app_private.browser_claim_tasks(p_limit integer, p_lease interval)
@@ -120,11 +122,19 @@ CREATE FUNCTION app_private.browser_claim_tasks(p_limit integer, p_lease interva
       updated_at = now()
     WHERE t.state = 'queued' AND NOT app_private.household_open(t.household_id);
     RETURN QUERY
-      WITH picked AS (
-        SELECT t.id FROM app.browser_tasks t
+      WITH due AS (
+        SELECT t.household_id FROM app.browser_tasks t
         WHERE t.state = 'queued' AND app_private.household_open(t.household_id)
-        ORDER BY t.created_at
+        GROUP BY t.household_id
+        ORDER BY min(t.created_at)
         LIMIT least(greatest(p_limit, 1), 20)
+      ), ranked AS (
+        SELECT t.id, row_number() OVER (PARTITION BY t.household_id ORDER BY t.created_at) AS n
+        FROM app.browser_tasks t JOIN due d ON d.household_id = t.household_id
+        WHERE t.state = 'queued'
+      ), picked AS (
+        SELECT t.id FROM app.browser_tasks t
+        WHERE t.id IN (SELECT r.id FROM ranked r WHERE r.n <= 5) AND t.state = 'queued'
         FOR UPDATE SKIP LOCKED
       ), claimed AS (
         UPDATE app.browser_tasks t SET state = 'running', started_at = now(),
@@ -134,21 +144,89 @@ CREATE FUNCTION app_private.browser_claim_tasks(p_limit integer, p_lease interva
       )
       SELECT c.id, c.household_id, c.item_id, i.platform, i.origin, i.label, i.member_id,
              app_private.vault_member_name(i.member_id), c.requested_by, c.purpose
-      FROM claimed c JOIN app.vault_items i ON i.id = c.item_id;
+      FROM claimed c JOIN app.vault_items i ON i.id = c.item_id
+      ORDER BY c.household_id, c.created_at;
   END
   $$;
 --> statement-breakpoint
 
+-- Worker: a browser VM started for a family's reads, and stopped (destroyed).
+CREATE FUNCTION app_private.browser_vm_started(p_household uuid, p_reads integer) RETURNS uuid
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE v_id uuid := uuidv7();
+  BEGIN
+    INSERT INTO app.browser_vm_starts (id, household_id, reads) VALUES (v_id, p_household, p_reads);
+    RETURN v_id;
+  END
+  $$;
+--> statement-breakpoint
+CREATE FUNCTION app_private.browser_vm_stopped(p_id uuid) RETURNS void
+  LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$ UPDATE app.browser_vm_starts SET stopped_at = now() WHERE id = p_id AND stopped_at IS NULL $$;
+--> statement-breakpoint
+
+-- The fleet's figures (ADR-0016 §8, migration 0074) now include browser VMs: their starts count
+-- against the substrate's daily start limit, and their run time as `small` compute against the
+-- monthly cost cap. A VM never marked stopped counts at most `p_max_open`.
+CREATE OR REPLACE FUNCTION app_private.box_fleet_usage(
+  p_since timestamptz, p_starts_since timestamptz, p_max_open interval
+) RETURNS TABLE (small_hours double precision, standard_hours double precision,
+  large_hours double precision, starts integer)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    RETURN QUERY
+    WITH runs AS (
+      SELECT s.size_class,
+        greatest(s.started_at, p_since) AS from_at,
+        CASE
+          WHEN s.stopped_at IS NOT NULL THEN s.stopped_at
+          WHEN b.status = 'running' AND s.id = (
+            SELECT s2.id FROM app.box_starts s2 WHERE s2.box_id = s.box_id
+              ORDER BY s2.started_at DESC LIMIT 1
+          ) THEN now()
+          ELSE least(s.started_at + p_max_open, now())
+        END AS to_at
+      FROM app.box_starts s JOIN app.boxes b ON b.id = s.box_id
+      WHERE coalesce(s.stopped_at, now()) > p_since
+      UNION ALL
+      SELECT 'small'::text, greatest(v.started_at, p_since),
+        coalesce(v.stopped_at, least(v.started_at + p_max_open, now()))
+      FROM app.browser_vm_starts v
+      WHERE coalesce(v.stopped_at, now()) > p_since
+    ), hours AS (
+      SELECT r.size_class, extract(epoch FROM (r.to_at - r.from_at)) / 3600.0 AS h
+        FROM runs r WHERE r.to_at > r.from_at
+    )
+    SELECT
+      coalesce(sum(h) FILTER (WHERE size_class = 'small'), 0)::double precision,
+      coalesce(sum(h) FILTER (WHERE size_class = 'standard'), 0)::double precision,
+      coalesce(sum(h) FILTER (WHERE size_class = 'large'), 0)::double precision,
+      ((SELECT count(*)::integer FROM app.box_starts s WHERE s.started_at > p_starts_since)
+       + (SELECT count(*)::integer FROM app.browser_vm_starts v
+          WHERE v.started_at > p_starts_since))
+    FROM hours;
+  END
+  $$;
+--> statement-breakpoint
+
+ALTER TABLE app.browser_vm_starts FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION
   app_private.vault_verify_item(uuid, uuid),
   app_private.vault_items_mine(),
-  app_private.browser_claim_tasks(integer, interval)
+  app_private.browser_claim_tasks(integer, interval),
+  app_private.browser_vm_started(uuid, integer),
+  app_private.browser_vm_stopped(uuid)
   FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION
   app_private.vault_verify_item(uuid, uuid),
   app_private.vault_items_mine(),
-  app_private.browser_claim_tasks(integer, interval)
+  app_private.browser_claim_tasks(integer, interval),
+  app_private.browser_vm_started(uuid, integer),
+  app_private.browser_vm_stopped(uuid)
   TO rift_app;
 --> statement-breakpoint
 
