@@ -222,6 +222,20 @@ check "migrated sign-in: owned by C's new user" "$(printf 'm_%s' "$(printf %s $C
 check "migrated inbox file readable by C's turn" yes "$(can_read $C members $C $W/members/$C/inbox/c.txt)"
 check "migrated inbox file not readable by A's turn" no "$(can_read $A members $A $W/members/$C/inbox/c.txt)"
 
+# --- a folder restored with the wrong group (Boat resume), and an inbox made without it ---------
+# Live run 2: after a resume the member folder lost its setgid bit, the agent made the inbox and a
+# photo as rift:rift, and the member's CLI could not open the photo.
+chown rift:rift $W/members/$B
+chmod 0770 $W/members/$B
+agent sh -c "umask 027; echo photo > $W/members/$B/inbox/p.png"
+chgrp rift $W/members/$B/inbox $W/members/$B/inbox/p.png
+chmod 0750 $W/members/$B/inbox
+ctl ensure-member $B
+check "re-ensured folder: the member's group and setgid again" "$(mname $B):2770" "$(stat -c %G:%a $W/members/$B)"
+check "re-ensured inbox: the member's group and setgid" "$(mname $B):2750" "$(stat -c %G:%a $W/members/$B/inbox)"
+check "a file saved before the fix is readable by B's turn" yes "$(can_read $B members $B $W/members/$B/inbox/p.png)"
+check "and still not by A's turn" no "$(can_read $A members $A $W/members/$B/inbox/p.png)"
+
 # --- a killed sudo takes the CLI with it (parent-death signal) --------------------------------
 runuser -u rift -- sudo -n $CTL run $A members $A -- claude sleep 300 &
 sleep 1

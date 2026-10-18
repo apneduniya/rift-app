@@ -43,6 +43,12 @@ export interface Isolation {
   runtime(account: string): Partial<ProcessRuntime> | undefined;
   /** Leaving the family: stop the member's CLIs, delete their sign-in, folder, user and group. */
   removeMember(id: string): Promise<void>;
+  /**
+   * After a file is saved to a folder's inbox: the helper sets the folder up again (not cached), so
+   * the inbox and its files carry the folder's group even if the inbox was made while the folder
+   * had lost its setgid bit (live run 2: a photo the CLI's user could not read). Users mode only.
+   */
+  inboxSaved?(absolute: string): Promise<void>;
   /** Mode for inbox folders and files the agent writes: readable by the folder's group. */
   readonly inboxModes: { dir: number; file: number };
 }
@@ -143,6 +149,11 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
       if (!scope) return Promise.reject(new Error("isolation: not a member's or group's folder"));
       const verb = scope.kind === "members" ? "ensure-member" : "ensure-group";
       return once(`${scope.kind}:${scope.id}`, [verb, scope.id]);
+    },
+    inboxSaved: async (absolute) => {
+      const scope = scopeOf(root, absolute);
+      if (!scope) throw new Error("isolation: not a member's or group's folder");
+      await exec([scope.kind === "members" ? "ensure-member" : "ensure-group", scope.id]);
     },
     runtime: (account) => {
       uuid(account);

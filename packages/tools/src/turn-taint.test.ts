@@ -259,6 +259,13 @@ describe("tools that echo outside text (ADR-0010 as built, fix/session-taint)", 
       }),
     ).toMatchObject({ ok: false, error: expect.stringContaining("isn't connected") });
     expect(notConnected.tainted()).toBe(false);
+    // With no calendar of their own, the family's week is the first place to look.
+    expect(
+      await notConnected.call("calendar_events", { from: "2026-10-19", to: "2026-10-25" }),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("family_week_summary"),
+    });
     // Ours too: no login saved for that child.
     const noLogin = turn();
     expect(

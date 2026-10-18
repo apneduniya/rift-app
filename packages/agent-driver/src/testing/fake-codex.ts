@@ -20,6 +20,8 @@ export interface FakeCodexScript {
   ignoreInterrupt?: boolean | undefined;
   /** Error message for `thread/resume`. */
   resumeError?: string | undefined;
+  /** Notifications sent right after the `thread/resume` reply (Codex replays the last usage). */
+  afterResume?: Array<{ method: string; params: unknown }> | undefined;
   /** Error message for `thread/start`. */
   startError?: string | undefined;
   rateLimits?: unknown;
@@ -78,8 +80,10 @@ export function scriptCodex(child: FakeChild, script: FakeCodexScript): FakeCode
         return;
       case "thread/resume":
         if (script.resumeError) fail(msg.id, script.resumeError);
-        else
+        else {
           reply(msg.id, { thread: { id: threadId, cwd: "/w" }, model: "gpt-fixture", cwd: "/w" });
+          for (const n of script.afterResume ?? []) notify(n.method, n.params);
+        }
         return;
       case "turn/start": {
         const respond = (): void => {

@@ -14,7 +14,7 @@ import {
 } from "@rift/db";
 import { HOLD_QUEUE_TIMEOUT_MS, holdTestQueue, seed, seedUser } from "@rift/db/testing";
 import { type DecisionContext, decide, type Grant } from "@rift/policy";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { ToolContext, TriggerMessage } from "./context.js";
 import { callTool, toolMap, V1_TOOLS } from "./index.js";
@@ -122,6 +122,15 @@ function ctx(
 }
 
 const said = (text: string): TriggerMessage[] => [{ id: uuidv7(), text, fromUser: true }];
+
+/** Asks to read Sofia's portal, from a tainted or a clean session. */
+const askSofia = (tainted: boolean) =>
+  callTool(
+    tools,
+    "school_portal_read",
+    { child: "Sofia", platform: "mims" },
+    ctx(said("how is sofia doing in sls?"), { tainted }),
+  ) as Promise<{ ok: boolean; data: { needs_approval: boolean; approval_id: string } }>;
 
 const read = {
   itemId: "",
@@ -339,6 +348,62 @@ describe("school_portal_read through the toolhost", () => {
     } finally {
       await withUser(db, maya, (tx) => vaultSetPaused(tx, false));
     }
+  });
+
+  it("finds a child's login by first name when the family has the full name", async () => {
+    const sofia = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', 'Sofia Tan')",
+        [sofia, household],
+      ],
+    ]);
+    await withUser(db, maya, (tx) =>
+      vaultStoreItem(tx, {
+        id: uuidv7(),
+        nonce: uuidv7(),
+        householdId: household,
+        memberId: sofia,
+        platform: "mims",
+        origin: MIMS,
+        label: "MIMS",
+        usernameHint: "so•••",
+        envelope: ENVELOPE,
+        useBy: "parents",
+      }),
+    );
+    const cards = async (id: string) =>
+      (
+        await withUser(db, maya, (tx) =>
+          tx
+            .select()
+            .from(schema.outboxMessages)
+            .where(like(schema.outboxMessages.idempotencyKey, `approval:${id}%`)),
+        )
+      ).map((o) => (o.payload as { choices: { label: string }[] }).choices.map((c) => c.label));
+
+    // Tainted: a card with no "Always". Asked again in a later turn: the same card, shown again
+    // (so that turn has a reply). From a clean session: a new card that offers "Always".
+    const tainted = await askSofia(true);
+    expect(tainted).toMatchObject({ ok: true, data: { needs_approval: true } });
+    expect(await cards(tainted.data.approval_id)).toEqual([["Yes", "No"]]);
+    const again = await askSofia(true);
+    expect(again.data.approval_id).toBe(tainted.data.approval_id);
+    expect(await cards(tainted.data.approval_id)).toEqual([
+      ["Yes", "No"],
+      ["Yes", "No"],
+    ]);
+    const clean = await askSofia(false);
+    expect(clean.data.approval_id).not.toBe(tainted.data.approval_id);
+    expect(await cards(clean.data.approval_id)).toEqual([["Yes", "No", "Always for this site"]]);
+    await seed(adminUrl, [
+      [
+        "delete from app.approval_requests where user_id = $1 and turn_id is not null and preview::text like '%Sofia%'",
+        [maya],
+      ],
+      ["delete from app.vault_items where member_id = $1", [sofia]],
+      ["delete from app.household_members where id = $1", [sofia]],
+    ]);
   });
 
   it("gives a child nothing, and the model names only", async () => {

@@ -107,8 +107,13 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
   }
   const { userId, conversationId, turnId } = ctx.claims;
   const id = await withUser(ctx.db, userId, async (tx) => {
-    const [open] = await tx
-      .select({ id: schema.approvalRequests.id })
+    const offer = [...(req.offer ?? [])].toSorted();
+    const candidates = await tx
+      .select({
+        id: schema.approvalRequests.id,
+        offer: schema.approvalRequests.offer,
+        turnId: schema.approvalRequests.turnId,
+      })
       .from(schema.approvalRequests)
       .where(
         and(
@@ -117,11 +122,19 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
           gt(schema.approvalRequests.expiresAt, ctx.now),
           conversationOf(conversationId),
         ),
-      )
-      .limit(1);
+      );
+    // The same card only if it offers the same choices: one raised in a tainted session has no
+    // "Always", and a clean session asking again gets a card that does (live run 2).
+    const open = candidates.find(
+      (c) =>
+        JSON.stringify(Array.isArray(c.offer) ? [...(c.offer as string[])].toSorted() : []) ===
+        JSON.stringify(offer),
+    );
     if (open) {
-      // Rift has said something since: show the same card again, so a yes is about it.
-      if (!(await cardIsLatest(tx, conversationId, open.id, turnId)))
+      // Asked again in a later turn: show the same card again, so the person sees what is
+      // waiting and a yes is about it (live run 2: not showing it left the turn with no reply).
+      // Within one turn, never twice.
+      if (open.turnId !== turnId || !(await cardIsLatest(tx, conversationId, open.id, turnId)))
         await queueCard(tx, ctx, `approval:${open.id}:${turnId}`, req.card, req.offer);
       return open.id;
     }

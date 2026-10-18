@@ -211,6 +211,18 @@ describe("Family Week (ADR-0022)", () => {
     }
   });
 
+  it("shares a calendar with no known address, read under its stand-in label", async () => {
+    const f = await family();
+    const cal = await account(f.maya, null, "family_items");
+    const standIn = `Google Calendar account ${cal.slice(-4)}`;
+    await store(f.maya, standIn, [event("s1", "Swim", 8, 9)], true, cal);
+    expect((await read(f.arjun))[0]).toMatchObject({ title: "Swim", busy: false, shared: true });
+    await seed(adminUrl, [
+      ["update app.connected_accounts set sharing = 'busy_free' where id = $1", [cal]],
+    ]);
+    expect((await read(f.arjun))[0]).toMatchObject({ title: null, busy: true, shared: false });
+  });
+
   it("hides titles from the family as soon as an account switches to busy/free", async () => {
     const f = await family();
     await store(f.maya, f.mayaMail, [event("m1", "Dentist", 4, 5)]);

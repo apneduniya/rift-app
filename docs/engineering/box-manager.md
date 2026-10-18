@@ -26,7 +26,7 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOX_SECRET_DEV_KEY` | local, boat outside production | 64 hex characters; encrypts box secrets in Postgres |
 | `BOX_SECRET_KMS_KEY_ID` | boat (required in production) | KMS key for box secret envelopes (`@rift/crypto`) |
 | `BOAT_API_KEY` | boat | Boat service API key (`boat_…`). Give it the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host |
-| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v3` (built 2026-10-18, separate users per member, ADR-0026). `otie-box-v2` stays until every environment has switched |
+| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v4` (built 2026-10-18 in live run 2; see below for what it lacks). `otie-box-v3` and `otie-box-v2` stay until every environment has switched |
 | `BOX_MIN_CLASS`, `BOX_MAX_CLASS` | local, boat | Caps on the size class a start may pick (`small`, `standard`, `large`; defaults `small` and `standard`). Set both to `standard` to pin every box to 8 GB. `BOX_MAX_CLASS=large` once Boat is past its trial (the trial has no `large`) |
 | `BOAT_LARGE_TYPE` | boat | What the `large` class runs on: `large` (default; 8 vCPU, 16 GB) or `xlarge` (16 vCPU, 32 GB; needs Boat's $100 plan) |
 | `BOAT_MACHINE_TYPE` | boat | **Deprecated, testing only.** Pins every Boat box to one type (`small`, `default`, `large`, `xlarge`) and overrides dynamic sizing. Unset by default; remove after the Boat spike |
@@ -72,7 +72,9 @@ Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work 
 6. Optional: check the agent. Install a throwaway token, `curl` `/health` on `127.0.0.1:4900`, then **remove it before saving**: `systemctl stop rift-box`, `rm /etc/rift/box.env`, `rm -rf /home/user/workspace/accounts`. Otherwise every box starts with that token. Since v3, any sign-in or turn call also creates members' Unix users (uids 70000–79999); run such checks on a box deployed from the template, not in the build sandbox.
 7. Save the template: `POST /named-snapshots {"sandboxId": "<id>", "name": "otie-box-v<N>"}`, then poll `GET /named-snapshots/otie-box-v<N>` until `status` is `ready` (7–10 s). Saving an existing name replaces it; boxes already deployed keep their copy ([named snapshots](https://docs.boat.dev/snapshots/templates.md)). Set `BOAT_TEMPLATE`, then delete the build sandbox (`DELETE` with `X-Ascii-Confirm-Delete: <id>`).
 
-Current template: **`otie-box-v3`** (2026-10-18; 2.15 GB; built on `small`; box agent from `feat/box-member-users` at `9c83d78`, launch merged, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds separate system users per member (ADR-0026): the root helper `rift-userctl`, its one sudoers rule, `jq`, `BOX_ISOLATION=users`, the members' uid range in the egress firewall and the unit hardening. `otie-box-v2` (2.14 GB) is kept until `BOAT_TEMPLATE` is switched everywhere; delete it then.
+Current template: **`otie-box-v4`** (2026-10-18, live run 2; 2.14 GB; built on `small` from `test/live-run-2` at `6e59070`: the Codex MCP fixes `bf8dd27` and `d7b4c35`, the resumed-turn fix `25b74ee` and the bundle-permissions fix `95b3f22`). **It still lacks the box fixes made later that day** (`8a72fcc` and `e226b7e`, the inbox group and the helper's setgid): Boat's daily start limit (75 a day on this account) was reached before the rebuild. Rebuild v4 before using it anywhere else. Bundle files built from a restored turbo cache can be 0600; bootstrap now makes `/opt/rift/box` readable.
+
+Previous template: **`otie-box-v3`** (2026-10-18; 2.15 GB; built on `small`; box agent from `feat/box-member-users` at `9c83d78`, launch merged, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds separate system users per member (ADR-0026): the root helper `rift-userctl`, its one sudoers rule, `jq`, `BOX_ISOLATION=users`, the members' uid range in the egress firewall and the unit hardening. `otie-box-v2` (2.14 GB) is kept until `BOAT_TEMPLATE` is switched everywhere; delete it then.
 
 Existing boxes keep their old image. To move a household to a new template, run the re-fork step from ADR-0016 §6a (not built yet).
 
@@ -317,6 +319,40 @@ Trial account, `otie-box-v2`, `small`, signed out, synthetic data only, measured
 - **The 25 s outlier:** `ready` took 3.7 s, then the agent took 18 s to listen. Possibly a fallback host. Not checked: `machineProvider` was not read on that cycle.
 - **Wake on the first message** takes whatever overlaps with the gateway, the queue and prompt assembly off this figure: under a second with an idle queue, more when the turn queue is busy. **Not measured end to end** with a real WhatsApp message and a model turn.
 - **Cost:** about 0.5 `small` box-hours and ~20 starts (≈ $0.01), including one run that the stale-wake path kept awake for ~17 minutes. Every sandbox these runs created was deleted, confirmed with `GET /sandboxes`.
+
+## Live run 2 (2026-10-18)
+
+The second live run: the real product path on one Boat box from `otie-box-v4`, with fictional people (the Lim family), fake apps (`RIFT_DEV_FAKE_APPS=1`), the WhatsApp simulator, and school-portal reads on throwaway Boat browser VMs from a temporary `otie-browser-devcheck` copy (fake portal only, deleted after). Codex ran on a developer's ChatGPT plan, handed over as the access token only (refresh token emptied, installed by script). The toolhost, the vault service and the fake portal were reached through trycloudflare tunnels; the toolhost's host was added to the box's `/etc/rift/egress-hosts` by script. 25 chat scenarios ran on Codex; results, quotes and the video are in the run report.
+
+| What | Result |
+|---|---|
+| Profile scan in the box (run 1's two Codex bugs) | worked: ready 95 s after connecting |
+| First reply on Boat | 9.4 s; typical replies 7–20 s, tool-heavy ones up to 35 s |
+| Wake after an idle stop (resumed `standard` → `small`) | 35.5 s from the message to the reply |
+| School-portal reads on Boat browser VMs | 4 VMs, 14–17 s each, all deleted; Singpass on the fake phone each time |
+| Voice note (5 s, synthetic) | transcribed in the box, answered in 23.7 s |
+| Real Claude connect flow | started three times through the portal (link shown in 3–4 s each time); nobody signed in within 20 minutes, so no Claude turn ran |
+| Spend | about $0.08 of Boat time; 15 starts by this run |
+
+**Bugs found and fixed** (all on `test/live-run-2`, each with a test):
+1. **Every resumed Codex turn hung for 3 minutes** (`25b74ee`). After `thread/resume`, Codex 0.162.1 sends the previous turn's token usage with the old `turnId`; the driver took it as its own turn and ignored the real `turn/completed` until the wall clock ran out. The person got the answer, then "something went wrong", and their next message waited. Verified live after the fix: resumed turns complete in 7–13 s.
+2. A turn that answered and then failed also got "Sorry, something went wrong" (`6e59070`).
+3. A message deleted while its turn ran got the no-reply fallback (`befe34c`).
+4. **Sharing choices were dropped** for accounts with no known address (`7f76a16`, `e8c81a6`): the portal sent the stand-in label ("Gmail account 1a2b"), and both the sharing update and Family Week's share check matched only addresses. So school mail was never read and every handover was refused as "a private busy block".
+5. **School mail runs answered 500 on Boat** (`0572529`): their folder `members/school-mail-<id>` is not a UUID, which the isolation helper refuses. It is now a UUID derived from the parent.
+6. **The model's "Mira" did not find "Mira Lim"'s login** (`05e5f42`), so Otie told the parent to add a login already in the Vault.
+7. An open card asked about again was neither shown again (the turn ended with no reply) nor reissued with "Always for this site" once the session was clean (`f44cd2f`).
+8. **A one-time code with words around it was not hidden** ("the code they sent me is 482913"), and a card number got the school-login Vault reply (`29fcfa7`).
+9. **Photos were unreadable by the member's CLI** (`8a72fcc`, `e226b7e`): after the profile scan's resize resume, the helper's `fix_dir` chowned the member folder (which clears setgid) and then skipped the chmod because it compared the mode read before the chown; the inbox and its files were then made `rift:rift`. Hot-patched into the run's box, not yet in the template.
+10. A child asking about his football training got a "connect your calendar" link instead of the family's week (`c7cbd26`).
+
+**Still open (findings, not fixed):**
+- There is no way to add a second AI plan after sign-up: `/start/ai` redirects to `/start/done` and Connections only toggles sharing. Claude was connected through co-admin Daniel's sign-up instead.
+- With both plans connected, which plan a turn uses is undefined (`ORDER BY owner = me` only).
+- No tool sends a WhatsApp message to another family member; "text Daniel" is answered honestly with a draft. Handovers reach the other parent.
+- A co-admin still setting up is refused in his own chat (the setup script) but gets model turns in a family group on the other parent's shared plan.
+- Portal read results arrive as a terse system line ("Read Mira's MIMS: 1 due") after the model has already said "the parent who saved the login has a link", even when that parent is the person asking; nobody tells them what is due.
+- The fixture calendar's one-off events move by a day at Singapore midnight (dev only).
 
 ## Live walkthrough 2026-10-18
 

@@ -953,6 +953,16 @@ describe("pasted passwords (ADR-0017, ADR-0025)", () => {
     expect(JSON.stringify(await rows())).not.toContain(CANARY);
   });
 
+  it("a card number or a one-time code alone gets its own words, not the Vault copy", async () => {
+    await gateway.onInbound(event(PRIYA, "pw-card", "pay with 4242 4242 4242 4242 exp 12/28"));
+    expect(adapter.sent.at(-1)?.message.text).toMatch(/^I don't take card numbers in chat/);
+    expect(adapter.sent.at(-1)?.message.text).not.toMatch(/Vault|password/);
+    await gateway.onInbound(event(PRIYA, "pw-otp", "the code they sent me is 482913"));
+    expect(adapter.sent.at(-1)?.message.text).toMatch(/^I don't take one-time codes in chat/);
+    const stored = (await rows()).find((m) => m.channelMessageId === "pw-otp");
+    expect(stored?.text).toBe("the code they sent me is [hidden: code]");
+  });
+
   it("scrubs an edit that adds a password, and leaves ordinary school chat alone", async () => {
     await gateway.onInbound(event(PRIYA, "pw-2", "Class 4B is in room 201"));
     const turns = enqueued.length;

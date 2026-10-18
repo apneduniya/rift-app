@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
@@ -104,6 +105,17 @@ export async function prepareSchoolMail(userId: string): Promise<Prepared | null
 
 export type ReadOutcome = BoxTurnOutcome & { mails: number };
 
+/**
+ * The school mail run's own folder id: a stable UUID derived from the parent's id, because a box
+ * with separate users per member (ADR-0026) only runs turns in `members/<uuid>` (its helper refuses
+ * any other name). `school-mail-<id>` made every run on Boat answer 500 (live run 2).
+ */
+export function schoolMailFolderId(userId: string): string {
+  const h = createHash("sha256").update(`otie:school-mail:${userId}`).digest("hex");
+  const variant = ((parseInt(h.slice(16, 17), 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 /** One step: find the new school mail, then (if any) run the model on it. Returns no content. */
 export async function readAndRun(userId: string, p: Prepared): Promise<ReadOutcome> {
   const batch = (await runJob({ job: "school_mail", userId, turnId: p.turnId })) as SchoolMailBatch;
@@ -125,7 +137,7 @@ export async function readAndRun(userId: string, p: Prepared): Promise<ReadOutco
     box: { work: "long_job", needs: "standard" },
     allowedTools: [`mcp__rift__${SCHOOL_MAIL_TOOL}`],
     ownPlanOnly: true,
-    folder: join("members", `school-mail-${userId}`),
+    folder: join("members", schoolMailFolderId(userId)),
   };
   const outcome = await callBox(userId, turn);
   return { ...outcome, mails: batch.mails.length };

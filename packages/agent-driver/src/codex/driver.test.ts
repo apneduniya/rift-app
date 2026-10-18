@@ -158,6 +158,26 @@ describe("CodexDriver.turn", () => {
     expect(events.at(-1)).toMatchObject({ type: "result", subtype: "success" });
   });
 
+  it("ends a resumed turn on its own completion, not the previous turn's replayed usage", async () => {
+    // Codex 0.162.1 sends the last turn's token usage right after `thread/resume` (live run 2).
+    const { driver } = setup({
+      fixture: success,
+      afterResume: [
+        {
+          method: "thread/tokenUsage/updated",
+          params: {
+            threadId: "thr-fixture-1",
+            turnId: "turn-from-yesterday",
+            tokenUsage: { total: { totalTokens: 10 }, last: { totalTokens: 10 } },
+          },
+        },
+      ],
+    });
+    const events = await collect(driver.turn(request("t1", { resumeId: "thr-fixture-1" })));
+    expect(terminals(events)).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: "result", subtype: "success" });
+  });
+
   it("passes photos as localImage input after the prompt (ADR-0014)", async () => {
     const { driver, handles } = setup({ fixture: success });
     await collect(driver.turn(request("t1", { images: ["/w/members/u1/inbox/m.jpg"] })));

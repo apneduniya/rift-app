@@ -298,7 +298,7 @@ export class Gateway {
       this.acknowledge(event, false);
       await this.reply(
         this.privateTo(event),
-        { text: pastedSecretReply(this.portalUrl("/vault/add")) },
+        { text: pastedSecretReply(this.portalUrl("/vault/add"), scrub.kinds) },
         `${event.messageId}:secret`,
       );
       return;
@@ -577,7 +577,7 @@ export class Gateway {
       if (!event.groupId)
         await this.reply(
           this.privateTo(event),
-          { text: pastedSecretReply(this.portalUrl("/vault/add")) },
+          { text: pastedSecretReply(this.portalUrl("/vault/add"), scrub.kinds) },
           `${event.messageId}:secret`,
         );
       return;

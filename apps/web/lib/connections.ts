@@ -130,7 +130,26 @@ export async function setConnectionSharing(
   account: string,
   sharing: AccountSharing,
 ): Promise<boolean> {
-  return (await withUser(db, userId, (tx) => setAccountSharing(tx, account, sharing))) > 0;
+  return withUser(db, userId, async (tx) => {
+    if ((await setAccountSharing(tx, account, sharing)) > 0) return true;
+    // An account with no known address is listed by its label ("Gmail account 1a2b"): match
+    // that, as removal does. Before this the choice was silently dropped (live run 2).
+    const want = account.trim().toLowerCase();
+    const ids = (await appAccounts(tx))
+      .filter((r) => !r.email && accountLabel(r).toLowerCase() === want)
+      .map((r) => r.id);
+    if (ids.length === 0) return false;
+    await tx
+      .update(schema.connectedAccounts)
+      .set({ sharing })
+      .where(
+        and(
+          eq(schema.connectedAccounts.provider, "composio"),
+          inArray(schema.connectedAccounts.id, ids),
+        ),
+      );
+    return true;
+  });
 }
 
 /**

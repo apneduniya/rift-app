@@ -16,6 +16,7 @@ import {
   withUser,
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { connectableApp } from "./apps";
 import type { AppConnector } from "./composio";
@@ -126,6 +127,21 @@ describe("Connections page data (ADR-0019 as built)", () => {
     );
     expect(work?.sharing).toBe("family_items");
     expect(await setConnectionSharing(db, priya, "nobody@example.com", "family_items")).toBe(false);
+  });
+
+  it("sets sharing for an account with no known address, by the label it is listed under", async () => {
+    await insert("ca_noaddr_9z9z", "gmail");
+    const { c } = fakeConnector({});
+    const row = (await listConnections(db, c, priya)).find((x) => x.account.startsWith("Gmail"));
+    expect(row?.sharing).toBe("busy_free");
+    expect(await setConnectionSharing(db, priya, row?.account ?? "", "family_items")).toBe(true);
+    const after = (await listConnections(db, c, priya)).find((x) => x.account === row?.account);
+    expect(after?.sharing).toBe("family_items");
+    await withUser(db, priya, (tx) =>
+      tx
+        .delete(schema.connectedAccounts)
+        .where(eq(schema.connectedAccounts.providerAccountId, "ca_noaddr_9z9z")),
+    );
   });
 
   it("a reconnect retires the older connection for the same address and app", async () => {

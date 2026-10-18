@@ -575,6 +575,13 @@
       "when": 1792332205830,
       "tag": "0081_turn_no_reply",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1792337000030,
+      "tag": "0082_week_shares_addressless",
+      "breakpoints": true
     }
   ]
 }
