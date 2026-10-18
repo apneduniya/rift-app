@@ -317,3 +317,23 @@ Trial account, `otie-box-v2`, `small`, signed out, synthetic data only, measured
 - **The 25 s outlier:** `ready` took 3.7 s, then the agent took 18 s to listen. Possibly a fallback host. Not checked: `machineProvider` was not read on that cycle.
 - **Wake on the first message** takes whatever overlaps with the gateway, the queue and prompt assembly off this figure: under a second with an idle queue, more when the turn queue is busy. **Not measured end to end** with a real WhatsApp message and a model turn.
 - **Cost:** about 0.5 `small` box-hours and ~20 starts (≈ $0.01), including one run that the stale-wake path kept awake for ~17 minutes. Every sandbox these runs created was deleted, confirmed with `GET /sandboxes`.
+
+## Live walkthrough 2026-10-18
+
+The real product path on one Boat box from `otie-box-v3`, with fictional people and fake apps, Google and WhatsApp. It was the first run with a real model: Codex on a developer's own ChatGPT plan, handed to the box as the access token only, with the refresh token emptied. The token was installed by script, so the real "connect your AI plan" flow was not exercised. The toolhost was reached through a trycloudflare tunnel; its host was added to the box's `/etc/rift/egress-hosts` by hand (runbook step 4 does this for a real toolhost).
+
+| What | Result |
+|---|---|
+| First "Connect ChatGPT" → box created, agent up (`box_start`) | 6.7 s; Boat `hydrated` 22 s after create (`small`) |
+| Codex sign-in screen after a click on the existing box | 14 s |
+| Profile scan's resume as `standard` (`needs`), then idle stops | worked; the 10-minute `new_household` window applied |
+| Wake on a child's first message (box stopped) | about 6 s from the queued turn to the start |
+| Separate users per member (ADR-0026), checked after a real shared-plan turn | the child's turn ran as his own user; his copy of the parent's Codex sign-in had an empty refresh token; he could not read the parent's sign-in or list her folder or `members/`; none of his sessions were in the parent's folder |
+| Spend | 3 starts; 855 s `small` + 1381 s `standard` + about 580 s `small`, about $0.02 |
+
+**Bugs found** (fixed on `test/live-walkthrough`; the box image was not rebuilt, so none is verified live yet):
+1. Linking WhatsApp opened no conversation, so the sign-up profile scan stayed `queued` until the parent wrote again. `gw_open_chat` (migration 0080) now opens it at link time.
+2. Codex bound the turn's tools before the `rift` MCP server had connected ("omitting pending optional MCP server rift"), so the scan ran with no tools and ended `no_report`. The server is now `required`.
+3. With `approval_policy = "never"`, Codex refused every Rift tool not marked read-only ("MCP tool call requires approval, but approval policy is never"). Every `send_to_user` failed, so Otie never replied, yet the turn still ended `success` with no fallback note. The server now has `default_tools_approval_mode = "approve"`; Rift's action policy decides in the toolhost (ADR-0016 §5). The silent `success` is still open.
+
+**Not covered:** a reply on Boat, Family Week, School and SLS questions in chat, the approval card, a voice note, a reply after a wake, school-portal reads on Boat browser VMs (they ran on a local runner), and Claude.

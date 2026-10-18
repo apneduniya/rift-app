@@ -188,6 +188,7 @@ Before connecting, the user chats on the onboarding model (Rift key, ADR-0005). 
 
 - Claude Code: built-in tools limited to workspace file tools (`Read`, `Glob`, `Grep`, plus `Write`/`Edit` only under `/workspace/notes`); **no `Bash`, no `WebFetch`/`WebSearch`** (web goes through the toolhost's `web_search`); `allowedTools` explicit, no blanket bypass; Claude Code's skill tool allowed so Rift's `skills/<name>/SKILL.md` playbooks (format as in open-instinct) load natively; MCP server `rift` only; `maxTurns` bounded.
 - Codex: equivalent: workspace-only sandbox profile, network off except the MCP endpoint, tools via MCP.
+  - **As built (2026-10-18, live walkthrough on Boat):** the `rift` server is `required = true` and `default_tools_approval_mode = "approve"`. With `approval_policy = "never"`, Codex 0.162.1 otherwise refuses every MCP tool not marked read-only, so no reply ever reached the user. Codex's own approval is not a second safety layer here: Rift's action policy (ADR-0010) runs in the toolhost for every call and is the only approval. **Reviewer:** this is a security-relevant setting; confirm it, or raise an ADR change. Neither setting has been verified in a live turn yet (see [box-manager.md](../engineering/box-manager.md#live-walkthrough-2026-10-18)).
 - Model: the user's plan default, overridable per role by Rift config where the plan allows.
 
 ### 6. Isolation (the five boundaries)
