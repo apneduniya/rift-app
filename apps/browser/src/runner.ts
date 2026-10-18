@@ -128,6 +128,13 @@ export async function runRead(
     });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
+    // Press Enter and wait for the next page: the URL changes on success and on an error alike
+    // (the page is never read mid-navigation).
+    const submit = async (field: ReturnType<Page["locator"]>) => {
+      const before = page.url();
+      await field.press("Enter");
+      await page.waitForURL((u) => u.toString() !== before, { waitUntil: "load" });
+    };
     const ensureAllowed = () => {
       const o = originOf(page.url());
       if (!o || !allowed.has(o)) throw new ReadError("blocked_origin");
@@ -153,8 +160,7 @@ export async function runRead(
     await user.fill(login.username);
     await pass.fill(login.password);
     login.password = "";
-    await Promise.all([page.waitForLoadState("load"), pass.press("Enter")]);
-    await page.waitForLoadState("load");
+    await submit(pass);
     ensureAllowed();
     if ((await page.locator(".login-error, [role=alert]").count()) > 0)
       throw new ReadError("login_failed");
@@ -162,7 +168,7 @@ export async function runRead(
     // 3. A login check: the parent does it on their phone (Flow E1); the page moves on by itself.
     const until = Date.now() + task.checkTimeoutMs;
     // A check page may reload itself (Singpass polls): a look that races a navigation is retried.
-    const look = async () => {
+    const lookOnce = async () => {
       for (let i = 0; ; i++) {
         try {
           await page.waitForLoadState("load");
@@ -173,6 +179,8 @@ export async function runRead(
         }
       }
     };
+    // "No check" only when seen twice, apart: between two reloads the page is briefly empty.
+    const look = async () => (await lookOnce()) ?? (await sleep(500), await lookOnce());
     for (let kind = await look(); kind; kind = await look()) {
       if (kind === "captcha") throw new ReadError("captcha");
       emit({ taskId: task.taskId, state: "waiting_check", check: { kind } });
@@ -185,8 +193,7 @@ export async function runRead(
           redactor.add(code);
           const input = page.locator('input[autocomplete="one-time-code"], input[name="otp"]');
           await input.first().fill(code);
-          await Promise.all([page.waitForLoadState("load"), input.first().press("Enter")]);
-          await page.waitForLoadState("load");
+          await submit(input.first());
           if ((await page.locator(".login-error, [role=alert]").count()) > 0)
             log(JSON.stringify({ event: "browser_check_code_wrong" }));
           continue;
