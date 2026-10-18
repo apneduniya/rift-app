@@ -50,12 +50,15 @@ ARG CLAUDE_CODE_VERSION=2.1.296
 ARG CODEX_VERSION=0.162.1
 # ffmpeg turns voice notes into WAV for whisper; poppler-utils (pdftoppm) lets Claude Code read PDFs
 # over 10 pages in page ranges. Both run as separate programs (Debian packages, GPL builds: invoked,
-# never linked; ADR-0014 as built). libgomp1: whisper.cpp's OpenMP threads.
+# never linked; ADR-0014 as built). libgomp1: whisper.cpp's OpenMP threads. /etc/codex/config.toml
+# turns Codex plugins off, so no app-server start syncs plugins from github.com (see bootstrap.sh).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
  && npm cache clean --force \
+ && mkdir -p /etc/codex \
+ && printf '[features]\nplugins = false\nremote_plugin = false\n' > /etc/codex/config.toml \
  && useradd --create-home --uid 10001 --shell /usr/sbin/nologin rift \
  && mkdir -p /workspace && chown rift:rift /workspace && chmod 700 /workspace
 COPY --from=build --chown=root:root /out /opt/rift/box

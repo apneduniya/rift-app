@@ -56,6 +56,7 @@ Adarsh confirmed speech-to-text for voice notes:
   - Timeout: 60 s plus twice the note's length.
   - Non-speech tags (`[BLANK_AUDIO]`) are dropped.
   - The response is NDJSON, with keep-alive lines every 15 s.
+- **Retention (§5, built 2026-10-18):** the box agent deletes inbox files (`members/*/inbox/*`, `groups/*/inbox/*`) 30 days after they arrived, by modification time, when it starts and then daily. It never follows a symlink and touches nothing outside the inboxes (not `accounts/`). It logs counts only (`inbox_sweep`). A stopped box sweeps at its next start. The transcript stays in Postgres and follows message retention.
 - **Image:** whisper.cpp v1.9.5 is built from source (portable CPU build). Both models are pinned by SHA-256. The image adds ffmpeg, plus poppler-utils so Claude Code can read PDFs over 10 pages in page ranges. It is the same in `apps/box/Dockerfile` and `deploy/boat/bootstrap.sh`.
   - **Licences:** whisper.cpp and the models are MIT. Debian's ffmpeg and poppler-utils are GPL builds. They run as separate programs and are never linked or copied into Rift's code, the same "separate program" footing as ADR-0020. `pnpm check:licences` covers npm only, so this note is the record.
 
@@ -72,7 +73,6 @@ Adarsh confirmed speech-to-text for voice notes:
 - Boat's x86 vCPUs are still to be measured (runbook spike items).
 
 **Not built / follow-ups:**
-- Inbox retention: files stay until the box is destroyed. §5's 30-day deletion now needs a sweep in the box.
 - §4a's per-user daily voice cap: there is only a per-box queue cap.
 - PDF page count is checked on the sender's metadata only.
 - A group member in another household mentioning Otie runs in their own box, where the uploader's file isn't.
