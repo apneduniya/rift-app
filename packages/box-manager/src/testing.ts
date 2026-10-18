@@ -165,7 +165,7 @@ export class MemoryBoxStore implements BoxStore {
   }
   async touch(id: string): Promise<void> {
     const box = this.boxes.get(id);
-    if (box) this.boxes.set(id, { ...box, lastUsedAt: new Date() });
+    if (box) this.boxes.set(id, { ...box, lastUsedAt: this.now() });
   }
   async idle(before: Date) {
     return [...this.boxes.values()].filter((b) => b.status === "running" && b.lastUsedAt < before);
@@ -234,7 +234,7 @@ export class MemoryBoxStore implements BoxStore {
   /** Closing a family: queue its box for deletion (what `end_household_membership` does). */
   closeFamilyOf(boxId: string): void {
     const box = this.boxes.get(boxId);
-    if (box) this.boxes.set(boxId, { ...box, destroyRequestedAt: new Date() });
+    if (box) this.boxes.set(boxId, { ...box, destroyRequestedAt: this.now() });
   }
   /** Per box: failed attempts and the last error code; and boxes the retry backoff holds back. */
   readonly destroyFailures = new Map<string, { attempts: number; error: string }>();

@@ -404,7 +404,9 @@ async function warmBox(clock: number, over: { monthlyBudgetUsd?: number } = {}) 
   await t.manager.forSignIn("asha");
   const box = [...t.store.boxes.values()][0]!;
   t.store.activityFor.set(box.id, eveningFamily());
-  const idleFor = (ms: number) => (box.lastUsedAt = new Date(clock - ms));
+  // The current record (a save replaces it), idle as of the test clock now.
+  const idleFor = (ms: number) =>
+    (t.store.boxes.get(box.id)!.lastUsedAt = new Date(t.store.now().getTime() - ms));
   return { ...t, box, idleFor, status: () => t.store.boxes.get(box.id)?.status };
 }
 
