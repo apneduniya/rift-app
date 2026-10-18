@@ -214,6 +214,25 @@ export async function myFamily(tx: Tx): Promise<FamilyMemberRow[]> {
   }));
 }
 
+/** What removing each member would do to AI plans (the remove confirm screen; parents only). */
+export interface RemovalPlanEffect {
+  memberId: string;
+  /** People who would lose their AI plan (no plan of their own, no other plan shared). */
+  relying: number;
+  /** Whether the current user is one of them. */
+  meRelying: boolean;
+}
+
+/** Current user: plan effects of removing each member; empty for someone who isn't a parent. */
+export async function removalPlanEffects(tx: Tx): Promise<RemovalPlanEffect[]> {
+  const r = await tx.execute(sql`select * from app_private.removal_plan_effects()`);
+  return r.rows.map((row) => ({
+    memberId: row["member_id"] as string,
+    relying: Number(row["relying"] ?? 0),
+    meRelying: row["me_relying"] === true,
+  }));
+}
+
 /**
  * Current user (admin or co-admin): remove a member (never yourself or the admin), through the
  * same path as leaving. `boxId`: the household box whose sign-in removal was queued, if any.

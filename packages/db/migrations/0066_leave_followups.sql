@@ -103,3 +103,139 @@ CREATE OR REPLACE FUNCTION app_private.leave_my_family(p_new_admin uuid)
   END
   $$;
 --> statement-breakpoint
+
+-- 2. Who relies on a member's shared plan: the family's other members with an account and no
+--    connected plan of their own, when this member shares a connected plan with the family and
+--    no other parent's plan is shared. One rule for the leave and removal previews and the
+--    notice, which now reaches whoever removed them too.
+CREATE FUNCTION app_private.plan_relying_users(p_member uuid) RETURNS SETOF uuid
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+    SELECT o.user_id FROM app.household_members m
+    JOIN app.household_members o
+      ON o.household_id = m.household_id AND o.id <> m.id AND o.user_id IS NOT NULL
+    WHERE m.id = p_member AND m.user_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM app.ai_plans p
+                  WHERE p.owner_user_id = m.user_id AND p.shared_with_household
+                    AND p.household_id = m.household_id AND p.status = 'connected')
+      AND NOT EXISTS (SELECT 1 FROM app.ai_plans p
+                      WHERE p.household_id = m.household_id AND p.shared_with_household
+                        AND p.status = 'connected' AND p.owner_user_id <> m.user_id)
+      AND NOT EXISTS (SELECT 1 FROM app.ai_plans p
+                      WHERE p.owner_user_id = o.user_id AND p.status = 'connected')
+  $$;
+--> statement-breakpoint
+
+CREATE OR REPLACE FUNCTION app_private.end_household_membership(p_member uuid, p_by uuid, p_how text)
+  RETURNS uuid
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE
+    v_m app.household_members%ROWTYPE;
+    v_box uuid;
+    v_family text;
+    v_name text;
+    v_relying uuid;
+  BEGIN
+    IF p_how NOT IN ('left', 'removed', 'closed') THEN
+      RAISE EXCEPTION 'end_household_membership: bad reason';
+    END IF;
+    SELECT * INTO v_m FROM app.household_members WHERE id = p_member FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN NULL;
+    END IF;
+    UPDATE app.week_items
+    SET owner_member_id = NULL, previous_owner_member_id = NULL, owner_changed_at = now(),
+        changed_at = now()
+    WHERE household_id = v_m.household_id AND owner_member_id = v_m.id;
+    UPDATE app.week_items SET previous_owner_member_id = NULL
+    WHERE household_id = v_m.household_id AND previous_owner_member_id = v_m.id;
+    IF v_m.user_id IS NOT NULL THEN
+      -- Members who relied on their shared plan are told in their own chat, whoever did this
+      -- (a parent removing the person whose plan they used loses it too).
+      FOR v_relying IN SELECT app_private.plan_relying_users(v_m.id) LOOP
+        IF v_family IS NULL THEN
+          SELECT coalesce(nullif(btrim(h.name), ''), 'your family') INTO v_family
+          FROM app.households h WHERE h.id = v_m.household_id;
+          v_name := app_private.member_name(v_m.id);
+        END IF;
+        PERFORM app_private.family_tell(v_relying,
+          'family-plan-unshared:' || v_m.id::text || ':' || v_relying::text,
+          v_name || ' is no longer in ' || v_family || ', so their AI plan isn''t shared with '
+          || 'you any more. Connect a plan of your own in Otie''s settings to keep using Otie.');
+      END LOOP;
+      UPDATE app.ai_plans
+      SET shared_with_household = false, household_id = NULL,
+          status = CASE WHEN status IN ('connected', 'connecting')
+                        THEN 'signed_out'::app.ai_plan_status ELSE status END
+      WHERE owner_user_id = v_m.user_id AND status <> 'removed';
+      DELETE FROM app.week_items
+      WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id;
+      DELETE FROM app.week_sources
+      WHERE household_id = v_m.household_id AND user_id = v_m.user_id;
+      DELETE FROM app.week_suppressed
+      WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id;
+      DELETE FROM app.week_views WHERE user_id = v_m.user_id;
+      -- School items read from their mailbox leave the School page too (ADR-0024); items
+      -- they filed from chat, and calendar links, stay the family's.
+      DELETE FROM app.school_items
+      WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id
+        AND source_kind = 'mail';
+      IF FOUND THEN
+        PERFORM app_private.school_bump(v_m.household_id);
+      END IF;
+      DELETE FROM app.school_mail_seen
+      WHERE household_id = v_m.household_id AND user_id = v_m.user_id;
+      UPDATE app.web_sessions SET revoked_at = now()
+      WHERE user_id = v_m.user_id AND revoked_at IS NULL;
+      SELECT b.id INTO v_box FROM app.boxes b
+      WHERE b.household_id = v_m.household_id AND b.status <> 'destroyed';
+      IF v_box IS NOT NULL THEN
+        INSERT INTO app.box_account_removals (id, box_id, user_id)
+        VALUES (uuidv7(), v_box, v_m.user_id)
+        ON CONFLICT (box_id, user_id) WHERE done_at IS NULL DO NOTHING;
+      END IF;
+    END IF;
+    DELETE FROM app.household_members WHERE id = v_m.id;
+    PERFORM app_private.week_bump(v_m.household_id);
+    INSERT INTO app.audit_events (id, user_id, actor, type, data)
+    VALUES (uuidv7(), p_by, 'user',
+            CASE p_how WHEN 'removed' THEN 'family.member_removed' ELSE 'family.left' END,
+            jsonb_build_object('role', v_m.role, 'member', v_m.id, 'household', v_m.household_id,
+                               'self', v_m.user_id IS NOT DISTINCT FROM p_by,
+                               'box_queued', v_box IS NOT NULL));
+    RETURN v_box;
+  END
+  $$;
+--> statement-breakpoint
+
+-- The remove confirm screen (a parent): per member, how many would lose their AI plan if they
+-- were removed, and whether you are one of them. Nothing for anyone else.
+CREATE FUNCTION app_private.removal_plan_effects()
+  RETURNS TABLE (member_id uuid, relying integer, me_relying boolean)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  DECLARE v_me app.household_members%ROWTYPE;
+  BEGIN
+    SELECT * INTO v_me FROM app.household_members m
+    WHERE m.user_id = app_private.current_user_id() AND m.role IN ('admin', 'co_admin');
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+    RETURN QUERY
+      SELECT m.id, count(*)::integer, bool_or(r.u = v_me.user_id)
+      FROM app.household_members m
+      CROSS JOIN LATERAL app_private.plan_relying_users(m.id) AS r(u)
+      WHERE m.household_id = v_me.household_id
+      GROUP BY m.id;
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION
+  app_private.plan_relying_users(uuid),
+  app_private.removal_plan_effects()
+  FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app_private.removal_plan_effects() TO rift_app;
+--> statement-breakpoint

@@ -11,7 +11,12 @@ import {
 } from "./boxes.js";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
-import { leaveFamilyPreview, leaveMyFamily, removeHouseholdMember } from "./family.js";
+import {
+  leaveFamilyPreview,
+  leaveMyFamily,
+  removalPlanEffects,
+  removeHouseholdMember,
+} from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 import { storeWeekAccount, weekItems } from "./week.js";
@@ -386,6 +391,11 @@ describe("removing a member (same path)", () => {
   it("unshares their plan, queues the box sign-in removal, signs them out and tells them", async () => {
     const f = await family();
     await plan(f.ravi, f.household, true);
+    // The remove confirm screen: Maya and Aarav use Ravi's plan; only parents see this.
+    expect(await withUser(db, f.maya, (tx) => removalPlanEffects(tx))).toEqual([
+      { memberId: f.raviMember, relying: 2, meRelying: true },
+    ]);
+    expect(await withUser(db, f.aarav, (tx) => removalPlanEffects(tx))).toEqual([]);
     expect(await withUser(db, f.maya, (tx) => removeHouseholdMember(tx, f.raviMember))).toEqual({
       ok: true,
       boxId: f.boxId,
@@ -403,7 +413,10 @@ describe("removing a member (same path)", () => {
     expect((await messages(f.ravi)).map((m) => m.payload.text)).toEqual([
       expect.stringMatching(/^Maya removed you from your family on Otie\./),
     ]);
-    expect(await messages(f.maya)).toEqual([]); // she did it herself, and saw it on screen
+    // Maya removed the person whose plan she used: she is told she needs her own too.
+    expect((await messages(f.maya)).map((m) => m.payload.text)).toEqual([
+      expect.stringMatching(/^Ravi is no longer in your family, so their AI plan isn't shared/),
+    ]);
     expect((await messages(f.aarav)).map((m) => m.payload.text)).toEqual([
       expect.stringMatching(/^Ravi is no longer in your family, so their AI plan isn't shared/),
     ]);

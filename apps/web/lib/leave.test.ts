@@ -1,6 +1,6 @@
 import type { LeavePreview } from "@rift/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { leaveScreen } from "./leave-copy";
+import { leaveScreen, removalPlanLoss } from "./leave-copy";
 
 /**
  * Leaving the family on the portal (ADR-0021 as built): the confirm screen's words, the Server
@@ -215,6 +215,21 @@ describe("the confirm screen says exactly what happens", () => {
         "Invitations you haven't used stop working.",
         "Otie tells you in your chat.",
       ]),
+    );
+  });
+});
+
+describe("the remove confirm screen says who loses AI", () => {
+  it("names you, and anyone else on the plan", () => {
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 0, iRelyOnPlan: false })).toBe("");
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 1, iRelyOnPlan: true })).toBe(
+      " You use Ravi's AI plan, so you lose Otie's AI until you connect a plan of your own.",
+    );
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 2, iRelyOnPlan: true })).toBe(
+      " You and 1 other person use Ravi's AI plan, so each of you loses Otie's AI until you connect a plan of your own.",
+    );
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 2, iRelyOnPlan: false })).toBe(
+      " 2 people use Ravi's AI plan and lose Otie's AI until they connect a plan of their own.",
     );
   });
 });

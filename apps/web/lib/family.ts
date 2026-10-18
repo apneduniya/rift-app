@@ -15,6 +15,7 @@ import {
   myFamily,
   redeemHouseholdInvite,
   type RedeemOutcome,
+  removalPlanEffects,
   removeHouseholdMember,
   resendHouseholdInvite,
   revokeHouseholdInvite,
@@ -145,6 +146,9 @@ export interface FamilyMember {
   /** Signed up and linked (a child profile is always "profile"). */
   status: "active" | "setting_up" | "profile";
   isMe: boolean;
+  /** Removing them: how many would lose their AI plan, and whether you would (parents only). */
+  planRelying: number;
+  iRelyOnPlan: boolean;
 }
 
 export interface FamilyInvite {
@@ -180,6 +184,7 @@ export async function getFamily(db: Database, userId: string): Promise<Family | 
       .from(schema.households)
       .where(eq(schema.households.id, me.householdId));
     const rows = await myFamily(tx);
+    const effects = new Map((await removalPlanEffects(tx)).map((e) => [e.memberId, e]));
     const invites = await tx
       .select()
       .from(schema.householdInvites)
@@ -200,6 +205,8 @@ export async function getFamily(db: Database, userId: string): Promise<Family | 
         schoolLevel: r.schoolLevel,
         status: r.role === "child_profile" ? "profile" : r.setUp ? "active" : "setting_up",
         isMe: r.userId === userId,
+        planRelying: effects.get(r.id)?.relying ?? 0,
+        iRelyOnPlan: effects.get(r.id)?.meRelying ?? false,
       })),
       invites: invites
         .filter((i) => !i.usedAt && !i.revokedAt && !i.replacedBy)

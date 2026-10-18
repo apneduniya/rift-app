@@ -82,3 +82,24 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
     newAdmin: p.canLeave === "hand_over" ? p.coAdminMemberId : null,
   };
 }
+
+/**
+ * The remove confirm screen's line about AI plans: who uses the plan of the person being removed
+ * and loses Otie's AI until they connect their own. Empty when nobody does.
+ */
+export function removalPlanLoss(m: {
+  name: string;
+  planRelying: number;
+  iRelyOnPlan: boolean;
+}): string {
+  if (m.planRelying <= 0) return "";
+  const plan = `${m.name}'s AI plan`;
+  if (!m.iRelyOnPlan)
+    return m.planRelying === 1
+      ? ` 1 person uses ${plan} and loses Otie's AI until they connect a plan of their own.`
+      : ` ${m.planRelying} people use ${plan} and lose Otie's AI until they connect a plan of their own.`;
+  const others = m.planRelying - 1;
+  return others === 0
+    ? ` You use ${plan}, so you lose Otie's AI until you connect a plan of your own.`
+    : ` You and ${plural(others, "other person", "other people")} use ${plan}, so each of you loses Otie's AI until you connect a plan of your own.`;
+}
