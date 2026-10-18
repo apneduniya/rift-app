@@ -70,6 +70,15 @@ describe("return after sign-in (?next=)", () => {
     expect(returnPageFor("/p/school/%2F%2Fevil")).toBeNull();
     expect(returnPageFor("/home")).toBeNull();
   });
+
+  it("returns to a Vault login check by its id only (Flow E1)", () => {
+    const id = "0192f000-0000-7000-8000-000000000001";
+    expect(returnPageFor(`/vault/check/${id}`)).toBe(`vault-check-${id}`);
+    expect(returnPath(`vault-check-${id}`)).toBe(`/vault/check/${id}`);
+    for (const bad of ["vault-check-", "vault-check-../x", `vault-check-${id}/x`])
+      expect(returnPage(bad)).toBeNull();
+    expect(returnPageFor("/vault/check/%2F%2Fevil")).toBeNull();
+  });
 });
 
 describe("sealed cookie values", () => {

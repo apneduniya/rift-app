@@ -11,6 +11,7 @@ const PAGES = [
   { id: "automations", href: "/automations", label: "Automations" },
   { id: "settings", href: "/settings", label: "Settings" },
   { id: "family", href: "/family", label: "Family" },
+  { id: "vault", href: "/vault", label: "Vault" },
 ] as const;
 
 export type AppPage = (typeof PAGES)[number]["id"];

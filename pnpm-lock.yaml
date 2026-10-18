@@ -275,6 +275,9 @@ importers:
       '@rift/templates':
         specifier: workspace:*
         version: link:../../packages/templates
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
