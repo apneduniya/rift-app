@@ -498,6 +498,20 @@
       "when": 1792314217067,
       "tag": "0070_vault_security",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1792314902260,
+      "tag": "0071_close_destroys_box",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1792314916450,
+      "tag": "0072_close_destroys_box_security",
+      "breakpoints": true
     }
   ]
 }

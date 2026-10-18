@@ -98,7 +98,7 @@ const boxes: Boxes = {
   forSignIn: async () => endpoint,
   forTurn: async () => ({ endpoint, account }),
   release: async () => void (released += 1),
-  sweep: async () => ({ stopped: 0, woken: 0, failed: 0 }),
+  sweep: async () => ({ stopped: 0, woken: 0, failed: 0, destroyed: 0 }),
   removeSignIns: async () => 0,
 };
 
