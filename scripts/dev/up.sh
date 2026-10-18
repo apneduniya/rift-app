@@ -60,6 +60,8 @@ add_env BOX_LOCAL_ROOT "$PWD/.box-dev/boxes"
 add_env BOX_AGENT_ENTRY "$PWD/apps/box/dist/main.js"
 add_env BOX_LOCAL_PORTS 4910-4999
 add_env BOX_SECRET_DEV_KEY "$(openssl rand -hex 32)"
+# School calendar links (ADR-0023) are sealed at rest; the portal and the toolhost share the key.
+add_env SCHOOL_FEED_DEV_KEY "$(openssl rand -hex 32)"
 # Voice notes (ADR-0014): the whisper.cpp model from scripts/dev/whisper.sh, when it's there.
 whisper_dir="${XDG_CACHE_HOME:-$HOME/.cache}/otie/whisper"
 [ -f "$whisper_dir/ggml-small.bin" ] && add_env WHISPER_MODEL "$whisper_dir/ggml-small.bin"

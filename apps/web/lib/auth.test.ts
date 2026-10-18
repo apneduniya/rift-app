@@ -20,7 +20,14 @@ import {
   microsoftAuthorizeUrl,
   microsoftVerified,
 } from "./microsoft";
-import { cookieName, expiredCookie, RETURN_PAGES, returnPage } from "./names";
+import {
+  cookieName,
+  expiredCookie,
+  RETURN_PAGES,
+  returnPage,
+  returnPageFor,
+  returnPath,
+} from "./names";
 import { clientIp, sameOrigin } from "./request";
 import { pkceChallenge, safeEqual, seal, unseal } from "./seal";
 
@@ -43,6 +50,25 @@ describe("return after sign-in (?next=)", () => {
       undefined,
     ])
       expect(returnPage(bad)).toBeNull();
+  });
+
+  it("returns to a child's School page by key only (ADR-0023)", () => {
+    expect(returnPath(returnPage("week") ?? "week")).toBe("/p/week");
+    expect(returnPage("school-aarav")).toBe("school-aarav");
+    expect(returnPath("school-aarav")).toBe("/p/school/aarav");
+    for (const bad of [
+      "school-",
+      "school-../../x",
+      "school-//evil.example.com",
+      "school-Aarav",
+      "school-a/b",
+      `school-${"a".repeat(31)}`,
+    ])
+      expect(returnPage(bad)).toBeNull();
+    expect(returnPageFor("/p/week")).toBe("week");
+    expect(returnPageFor("/p/school/aarav")).toBe("school-aarav");
+    expect(returnPageFor("/p/school/%2F%2Fevil")).toBeNull();
+    expect(returnPageFor("/home")).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { emailSignIn } from "@/lib/email-signin";
-import { RETURN_PAGES, returnPage } from "@/lib/names";
+import { returnPage, returnPath } from "@/lib/names";
 import { getProgress, landingPath } from "@/lib/onboarding";
 import { Loading, Screen } from "../../_components/ui";
 import { EmailForm } from "./email-form";
@@ -31,7 +31,7 @@ async function EmailSignIn({
   const next = returnPage((await searchParams)["next"]);
   const userId = await currentUserId();
   if (userId) {
-    if (next) redirect(RETURN_PAGES[next]);
+    if (next) redirect(returnPath(next));
     const progress = await getProgress(db(), userId);
     if (progress) redirect(landingPath(progress));
   }

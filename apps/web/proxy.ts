@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from "./lib/names";
+import { returnPageFor, SECURE_SESSION_COOKIE, SESSION_COOKIE } from "./lib/names";
 
 /**
  * Optimistic check only (ADR-0011): no session cookie on a signed-in page → sign-in. The real
@@ -11,19 +11,21 @@ export function proxy(request: NextRequest): NextResponse {
     request.cookies.has(SESSION_COOKIE) || request.cookies.has(SECURE_SESSION_COOKIE);
   if (!hasSession) {
     // Live pages come back to themselves after sign-in (an allowlisted name, never a URL).
-    const next = request.nextUrl.pathname === "/p/week" ? "?next=week" : "";
+    const page = returnPageFor(request.nextUrl.pathname);
+    const next = page ? `?next=${page}` : "";
     return NextResponse.redirect(new URL(`/signin${next}`, request.url));
   }
   return NextResponse.next();
 }
 
 export const config = {
-  // Exactly /p/week: token pages (/p/<token>) work without a session.
+  // Exactly /p/week and /p/school/<child>: token pages (/p/<token>) work without a session.
   matcher: [
     "/start/:path+",
     "/family",
     "/account",
     "/p/week",
+    "/p/school/:child",
     "/home",
     "/approvals",
     "/connections/:path*",
