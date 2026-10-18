@@ -1,8 +1,9 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { ClaudeCliDriver } from "@rift/agent-driver/claude-cli";
 import { CodexDriver } from "@rift/agent-driver/codex";
+import { MemoryWatch } from "./metrics.js";
 import { createBoxAgent, type DriverSet } from "./server.js";
 import { Transcriber } from "./transcriber.js";
 
@@ -57,7 +58,8 @@ const transcriber = new Transcriber({
   ffmpegBin: process.env["FFMPEG_BIN"] ?? "ffmpeg",
   model: process.env["WHISPER_MODEL"] || undefined,
   fallbackModel: process.env["WHISPER_FALLBACK_MODEL"] || undefined,
-  threads: Number(process.env["WHISPER_THREADS"] ?? 4),
+  // One thread per vCPU by default: boxes start at different sizes (small has 2, standard 4).
+  threads: Number(process.env["WHISPER_THREADS"] ?? availableParallelism()),
 });
 const agent = createBoxAgent({
   token,
@@ -65,6 +67,8 @@ const agent = createBoxAgent({
   signInRoot,
   drivers: driversFor,
   transcriber,
+  // Peak memory and OOM kills for the box manager's sizing (GET /metrics).
+  memory: new MemoryWatch().start(),
 });
 agent.listen(port, host, () =>
   process.stdout.write(

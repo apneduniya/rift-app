@@ -1,6 +1,6 @@
-import { BoxUnavailable } from "@rift/box-manager";
+import { boxHeaders, boxHealthy, BoxUnavailable } from "@rift/box-manager";
 import { describe, expect, it } from "vitest";
-import { BoatBoxProvider } from "./provider.js";
+import { BoatBoxProvider, type BoatBoxProviderOptions } from "./provider.js";
 
 /** Fake Boat API: answers by "METHOD path" with canned responses; records every request. */
 function fakeBoat(routes: Record<string, Array<[number, unknown]>>) {
@@ -29,16 +29,21 @@ const ID = "bx_23456789";
 const sandbox = (state: string) => ({ ok: true, sandbox: { id: ID, state } });
 const TOKEN = "t".repeat(43);
 
-function provider(routes: Record<string, Array<[number, unknown]>>) {
+function provider(
+  routes: Record<string, Array<[number, unknown]>>,
+  over: Partial<BoatBoxProviderOptions> = {},
+) {
   const boat = fakeBoat(routes);
   const p = new BoatBoxProvider({
     apiKey: "boat_test_not_real",
     template: "rift-box-v1",
     fetch: boat.f,
     sleep: async () => undefined,
+    ...over,
   });
   return { p, calls: boat.calls };
 }
+const typed = (state: string, type: string) => ({ ok: true, sandbox: { id: ID, state, type } });
 
 describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
   it("creates from the template with no account secrets and monitoring off, idempotently", async () => {
@@ -54,7 +59,11 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       ],
       [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
     });
-    const box = { boxId: "01a12c9a-3c49-7125-be96-9a19350e3001", agentToken: TOKEN };
+    const box = {
+      boxId: "01a12c9a-3c49-7125-be96-9a19350e3001",
+      agentToken: TOKEN,
+      size: "small" as const,
+    };
     expect(await p.create(box)).toEqual({ externalId: ID });
 
     const create = calls.find((c) => c.method === "POST" && c.path === "/sandboxes");
@@ -85,7 +94,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
       [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
     });
-    await p.create({ boxId: "box-1", agentToken: TOKEN, replaces: "bx_oldoldol" });
+    await p.create({ boxId: "box-1", agentToken: TOKEN, replaces: "bx_oldoldol", size: "small" });
     expect(calls[0]?.headers.get("idempotency-key")).toBe("box-1:bx_oldoldol");
   });
 
@@ -129,28 +138,199 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(calls.at(-1)?.headers.get("x-ascii-confirm-delete")).toBe(ID);
   });
 
-  it("returns the hosted route with its token as a query secret, relayed to localhost", async () => {
+  it("sends the route token as Boat's _port_auth cookie, never as ?_token (spike 2026-10-18)", async () => {
     const { p, calls } = provider({
       [`POST /sandboxes/${ID}/host`]: [
         [200, { ok: true, url: "https://swift-otter-9021-4900.on.boat.dev?_token=route-secret" }],
       ],
     });
-    expect(await p.endpoint({ boxId: "b", externalId: ID })).toEqual({
+    const access = await p.endpoint({ boxId: "b", externalId: ID });
+    expect(access).toEqual({
       url: "https://swift-otter-9021-4900.on.boat.dev",
-      query: { _token: "route-secret" },
+      headers: { cookie: "_port_auth=route-secret" },
       workspaceRoot: "/home/user/workspace",
     });
     expect(calls[0]?.body).toEqual({ port: 4900, localhost: true });
+
+    // Boat's route as measured: the cookie passes; `?_token=` redirects and fetch, following
+    // without the cookie, ends at 403; nothing at all is 403.
+    const seen: Array<{ url: string; cookie: string | null; auth: string | null }> = [];
+    const route = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const h = new Headers(init?.headers);
+      seen.push({ url: url.toString(), cookie: h.get("cookie"), auth: h.get("authorization") });
+      if (url.searchParams.has("_token")) return new Response(null, { status: 302 });
+      return new Response("{}", {
+        status: h.get("cookie") === "_port_auth=route-secret" ? 200 : 403,
+      });
+    }) as typeof fetch;
+    const endpoint = { ...access, boxId: "b", token: TOKEN };
+    expect(await boxHealthy(endpoint, 1_000, route)).toBe(true);
+    expect(seen[0]).toEqual({
+      url: "https://swift-otter-9021-4900.on.boat.dev/health",
+      cookie: "_port_auth=route-secret",
+      auth: `Bearer ${TOKEN}`,
+    });
+    expect(boxHeaders(endpoint)).toMatchObject({ "x-rift-box-token": TOKEN });
   });
 
   it("reports start limits and billing as capacity, without leaking bodies", async () => {
     const { p } = provider({
       "POST /sandboxes": [[429, { ok: false, code: "rate_limited", message: "secret-ish" }]],
     });
-    const err = await p.create({ boxId: "b", agentToken: TOKEN }).catch((e: unknown) => e);
+    const err = await p
+      .create({ boxId: "b", agentToken: TOKEN, size: "small" })
+      .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BoxUnavailable);
     expect((err as BoxUnavailable).reason).toBe("capacity");
     expect((err as Error).message).toBe("Boat create failed: 429 rate_limited");
+  });
+
+  it("creates at the type of the class asked for, and never without one", async () => {
+    const routes = {
+      "POST /sandboxes": [[202, sandbox("provisioning")]] as Array<[number, unknown]>,
+      [`GET /sandboxes/${ID}`]: [[200, typed("ready", "default")]] as Array<[number, unknown]>,
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]] as Array<[number, unknown]>,
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, { ok: true, exitCode: 0, timedOut: false }],
+      ] as Array<[number, unknown]>,
+    };
+    const { p, calls } = provider(routes);
+    const box = { boxId: "b", agentToken: TOKEN };
+    expect(await p.create({ ...box, size: "standard" })).toEqual({
+      externalId: ID,
+      size: "standard",
+    });
+    expect(calls[0]?.body).toMatchObject({ type: "default" });
+    await expect(p.create(box)).rejects.toThrow(/size/);
+    // The deprecated fixed type (BOAT_MACHINE_TYPE) applies to creates too.
+    const fixed = provider(routes, { machineType: "large" });
+    await fixed.p.create({ ...box, size: "small" });
+    expect(fixed.calls[0]?.body).toMatchObject({ type: "large" });
+  });
+
+  it("recovers a create whose lost response asked for another class (idempotency key bound to the body)", async () => {
+    // Boat: "reusing a key with a different body returns 409 idempotency_key_reused".
+    const boat = fakeBoat({
+      [`GET /sandboxes/${ID}`]: [[200, typed("ready", "small")]],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
+    });
+    const f = (async (input: string | URL, init?: RequestInit) => {
+      const body = init?.body ? (JSON.parse(String(init.body)) as { type?: string }) : {};
+      if (String(input).endsWith("/sandboxes") && body.type !== "small") {
+        await boat.f(input, init); // recorded
+        return new Response(JSON.stringify({ ok: false, code: "idempotency_key_reused" }), {
+          status: 409,
+        });
+      }
+      if (String(input).endsWith("/sandboxes")) {
+        await boat.f(input, init);
+        return new Response(JSON.stringify(sandbox("provisioning")), { status: 202 });
+      }
+      return boat.f(input, init);
+    }) as typeof fetch;
+    const p = new BoatBoxProvider({
+      apiKey: "boat_test_not_real",
+      template: "rift-box-v1",
+      fetch: f,
+      sleep: async () => undefined,
+    });
+    const created = await p.create({ boxId: "b", agentToken: TOKEN, size: "standard" });
+    // The earlier small create's sandbox, reported as what it is; the next start resizes it.
+    expect(created).toEqual({ externalId: ID, size: "small" });
+    const creates = boat.calls.filter((c) => c.method === "POST" && c.path === "/sandboxes");
+    expect(creates.map((c) => (c.body as { type: string }).type)).toEqual(["default", "small"]);
+    expect(new Set(creates.map((c) => c.headers.get("idempotency-key")))).toEqual(new Set(["b"]));
+  });
+
+  it("maps size classes to Boat types on resume", async () => {
+    const routes = {
+      [`GET /sandboxes/${ID}`]: [[200, typed("ready", "small")]] as Array<[number, unknown]>,
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]] as Array<[number, unknown]>,
+    };
+    for (const [size, over, want] of [
+      ["small", {}, "small"],
+      ["standard", {}, "default"],
+      ["large", {}, "large"],
+      // xlarge only when explicitly allowed by config.
+      ["large", { largeType: "xlarge" }, "xlarge"],
+      // The deprecated fixed type (BOAT_MACHINE_TYPE) wins over the class.
+      ["small", { machineType: "default" }, "default"],
+    ] as const) {
+      const run = provider(routes, over);
+      await run.p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN, size });
+      const resume = run.calls.find((c) => c.path.endsWith("/resume"));
+      expect(resume?.body).toEqual({ ttlSeconds: 1800, type: want });
+    }
+  });
+
+  it("resumes at a new type only once the stop has archived, and reports it", async () => {
+    const { p, calls } = provider({
+      [`GET /sandboxes/${ID}`]: [
+        [200, typed("archiving", "small")],
+        [200, typed("archived", "small")],
+        [200, typed("provisioning", "large")],
+        [200, typed("ready", "large")],
+      ],
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+    });
+    const h = { boxId: "b", externalId: ID };
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN, size: "large" })).toEqual({
+      size: "large",
+    });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      `GET /sandboxes/${ID}`,
+      `GET /sandboxes/${ID}`,
+      `POST /sandboxes/${ID}/resume`,
+      `GET /sandboxes/${ID}`,
+      `GET /sandboxes/${ID}`,
+    ]);
+    expect(calls[2]?.body).toEqual({ ttlSeconds: 1800, type: "large" });
+  });
+
+  it("keeps the current size when Boat refuses the type (shrink onto a smaller disk, plan)", async () => {
+    for (const [status, code] of [
+      [409, "type_too_small"],
+      [403, "machine_class_plan_required"],
+    ] as const) {
+      const { p, calls } = provider({
+        [`GET /sandboxes/${ID}`]: [
+          [200, typed("archived", "default")],
+          [200, typed("ready", "default")],
+        ],
+        [`POST /sandboxes/${ID}/resume`]: [
+          [status, { ok: false, code }],
+          [202, { ok: true }],
+        ],
+      });
+      const started = await p.start(
+        { boxId: "b", externalId: ID },
+        { boxId: "b", agentToken: TOKEN, size: "small" },
+      );
+      expect(started).toEqual({ size: "standard" });
+      const resumes = calls.filter((c) => c.path.endsWith("/resume")).map((c) => c.body);
+      expect(resumes).toEqual([{ ttlSeconds: 1800, type: "small" }, { ttlSeconds: 1800 }]);
+    }
+  });
+
+  it("treats another 409 on resume as already waking, and other errors as unavailable", async () => {
+    const waking = provider({
+      [`GET /sandboxes/${ID}`]: [[200, typed("ready", "small")]],
+      [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "sandbox_running_stop_first" }]],
+    });
+    const h = { boxId: "b", externalId: ID };
+    const spec = { boxId: "b", agentToken: TOKEN, size: "standard" as const };
+    // Running already (someone else woke it): used at the size it has.
+    expect(await waking.p.start(h, spec)).toEqual({ size: "small" });
+
+    const limited = provider({
+      [`GET /sandboxes/${ID}`]: [[200, typed("archived", "small")]],
+      [`POST /sandboxes/${ID}/resume`]: [[429, { ok: false, code: "rate_limited" }]],
+    });
+    const err = await limited.p.start(h, spec).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BoxUnavailable);
+    expect((err as BoxUnavailable).reason).toBe("capacity");
   });
 
   it("refuses ids that aren't Boat sandbox ids", async () => {

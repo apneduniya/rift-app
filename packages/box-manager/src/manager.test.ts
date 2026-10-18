@@ -1,15 +1,40 @@
 import { describe, expect, it } from "vitest";
 import { boxHeaders, boxUrl } from "./endpoint.js";
-import { BoxManager } from "./manager.js";
+import { BoxManager, type BoxSizeEvent } from "./manager.js";
+import type { BoxMetrics } from "./metrics.js";
+import { parseMetrics } from "./metrics.js";
 import { BoxUnavailable } from "./provider.js";
+import type { SizingLimits } from "./sizing.js";
 import { SharedBoxes } from "./shared.js";
 import { FakeBoxProvider, MemoryBoxStore } from "./testing.js";
 
-function setup(over: { healthy?: () => Promise<boolean>; fallback?: boolean } = {}) {
+const GB = 1024 ** 3;
+function metricsOf(
+  over: { peak?: number; oom?: number; turns?: number; transcriptions?: number } = {},
+): BoxMetrics {
+  return {
+    uptimeSeconds: 60,
+    memory: { totalBytes: 4 * GB, usedBytes: GB, peakUsedBytes: over.peak ?? GB, peakPressure: 0 },
+    oomKills: over.oom ?? 0,
+    busy: { turns: over.turns ?? 0, transcriptions: over.transcriptions ?? 0, signIns: 0 },
+  };
+}
+
+function setup(
+  over: {
+    healthy?: () => Promise<boolean>;
+    fallback?: boolean;
+    limits?: SizingLimits;
+  } = {},
+) {
   const provider = new FakeBoxProvider();
   const store = new MemoryBoxStore();
   let clock = Date.now();
   let token = 0;
+  const events: BoxSizeEvent[] = [];
+  /** What the box agent's /metrics answers; null: unreachable. */
+  let metrics: BoxMetrics | null = null;
+  store.now = () => new Date(clock);
   const manager = new BoxManager({
     provider,
     store,
@@ -17,11 +42,25 @@ function setup(over: { healthy?: () => Promise<boolean>; fallback?: boolean } = 
     newToken: () => `token-${++token}`.padEnd(32, "x"),
     now: () => new Date(clock),
     sleep: async (ms) => void (clock += ms),
+    metrics: async () => metrics,
+    log: (e) => events.push(e),
+    ...(over.limits ? { limits: over.limits } : {}),
     ...(over.fallback
       ? { fallback: { boxId: null, url: "http://shared", token: "t", workspaceRoot: "/ws" } }
       : {}),
   });
-  return { provider, store, manager, advance: (ms: number) => (clock += ms) };
+  return {
+    provider,
+    store,
+    manager,
+    events,
+    advance: (ms: number) => (clock += ms),
+    setMetrics: (m: BoxMetrics | null) => (metrics = m),
+    /** Make every box look idle past the warm window. */
+    idle: () => {
+      for (const b of store.boxes.values()) b.lastUsedAt = new Date(clock - 11 * 60_000);
+    },
+  };
 }
 
 describe("BoxManager (ADR-0016 §1a, §4)", () => {
@@ -168,6 +207,177 @@ describe("BoxManager (ADR-0016 §1a, §4)", () => {
     await expect(manager.destroy(box.boxId ?? "")).rejects.toThrow(/sign-in/);
     await manager.destroy(box.boxId ?? "", { force: true });
     expect(provider.ops()).toContain("destroy");
+  });
+});
+
+/** asha's household box, signed in and running at `small`, with her own plan. */
+async function running(over: Parameters<typeof setup>[0] = {}) {
+  const s = setup(over);
+  s.store.household("home-a", "asha");
+  const box = await s.manager.forSignIn("asha");
+  s.store.plan("asha", "claude");
+  return { ...s, boxId: box.boxId ?? "" };
+}
+const startsOf = (store: MemoryBoxStore) =>
+  store.starts.map((st) => [st.class, st.reason, st.resize]);
+
+describe("BoxManager dynamic sizing (ADR-0016, 2026-10-18)", () => {
+  it("picks the class on every start and records it with the reason", async () => {
+    const { provider, store, manager, idle } = await running();
+    expect(provider.sizes()).toEqual(["small"]); // sign-in: plain work
+    idle();
+    await manager.sweep();
+    // A voice note to hand over: the next start is `standard`.
+    await manager.forTurn("asha", "claude", { work: "transcription" });
+    idle();
+    await manager.sweep();
+    await manager.forTurn("asha", "claude");
+    expect(provider.ops()).toEqual(["create", "stop", "start", "stop", "start"]);
+    expect(provider.sizes()).toEqual(["small", "standard", "small"]);
+    expect(startsOf(store)).toEqual([
+      ["small", "chat", false],
+      ["standard", "transcription", false],
+      ["small", "chat", false],
+    ]);
+  });
+
+  it("starts standard after a run whose peak memory crowded small, and keeps OOM history", async () => {
+    const { provider, store, manager, idle, setMetrics, boxId } = await running();
+    setMetrics(metricsOf({ peak: 3 * GB }));
+    idle();
+    await manager.sweep();
+    expect(store.boxes.get(boxId)?.usage).toMatchObject({
+      class: "small",
+      peakMemoryBytes: 3 * GB,
+    });
+    await manager.forTurn("asha", "claude");
+    expect(store.starts.at(-1)).toMatchObject({ class: "standard", reason: "peak_memory" });
+
+    // Two runs in a row with OOM kills at standard: the next start is large.
+    for (let i = 0; i < 2; i++) {
+      setMetrics(metricsOf({ peak: 7.5 * GB, oom: 1 }));
+      idle();
+      await manager.sweep();
+      await manager.forTurn("asha", "claude");
+    }
+    expect(store.starts.at(-1)).toMatchObject({ class: "large", reason: "repeated_oom" });
+    expect(provider.sizes().at(-1)).toBe("large");
+  });
+
+  it("uses pending household work and the BOX_MIN/MAX_CLASS caps", async () => {
+    const { store, manager, idle } = await running({ limits: { min: "small", max: "standard" } });
+    idle();
+    await manager.sweep();
+    store.signalsFor = { ...store.signalsFor, pendingTranscriptions: 2 };
+    await manager.forTurn("asha", "claude", { needs: "large" });
+    expect(store.starts.at(-1)).toMatchObject({ class: "standard", reason: "max_class" });
+  });
+
+  it("records the size the provider kept when it refused the one asked for", async () => {
+    const { provider, store, manager, idle } = await running();
+    idle();
+    await manager.sweep();
+    provider.keepSize = "standard";
+    await manager.forTurn("asha", "claude");
+    expect(store.starts.at(-1)).toMatchObject({ class: "standard", reason: "provider_kept" });
+  });
+
+  it("resizes an idle running box up for an explicit need: stop, then start at the class", async () => {
+    const { provider, store, manager, events, setMetrics, boxId } = await running();
+    provider.resizable = true;
+    setMetrics(metricsOf({ peak: 1.5 * GB }));
+    const turn = await manager.forTurn("asha", "claude", { needs: "standard", work: "long_job" });
+    expect(turn?.endpoint.boxId).toBe(boxId);
+    expect(provider.ops()).toEqual(["create", "stop", "start"]);
+    expect(provider.sizes()).toEqual(["small", "standard"]);
+    expect(startsOf(store).at(-1)).toEqual(["standard", "needs", true]);
+    // The run before the stop is kept (a resume starts the counters over).
+    expect(store.boxes.get(boxId)?.usage?.peakMemoryBytes).toBe(1.5 * GB);
+    expect(events.map((e) => e.event)).toEqual(["box_start", "box_start"]);
+    // Already big enough: a smaller need never shrinks a running box.
+    await manager.forTurn("asha", "claude", { needs: "small" });
+    expect(provider.ops()).toHaveLength(3);
+  });
+
+  it("never stops a box with a turn, a voice note or a sign-in in flight", async () => {
+    const { provider, manager, events, setMetrics } = await running();
+    provider.resizable = true;
+    for (const busy of [{ turns: 1 }, { transcriptions: 1 }]) {
+      setMetrics(metricsOf(busy));
+      const turn = await manager.forTurn("asha", "claude", { needs: "large" });
+      expect(turn).not.toBeNull(); // runs at the current size
+    }
+    const signingIn = metricsOf();
+    signingIn.busy.signIns = 1;
+    setMetrics(signingIn);
+    await manager.forTurn("asha", "claude", { needs: "large" });
+    // No metrics (agent too old or unreachable): no resize either.
+    setMetrics(null);
+    await manager.forTurn("asha", "claude", { needs: "large" });
+    expect(provider.ops()).toEqual(["create"]);
+    expect(
+      events.filter((e) => e.event === "box_resize_skipped").map((e) => "why" in e && e.why),
+    ).toEqual(["busy", "busy", "busy", "no_metrics"]);
+  });
+
+  it("resizes a box at most once per 10 minutes", async () => {
+    const { provider, manager, events, setMetrics, advance } = await running();
+    provider.resizable = true;
+    setMetrics(metricsOf());
+    await manager.forTurn("asha", "claude", { needs: "standard" });
+    advance(5 * 60_000);
+    await manager.forTurn("asha", "claude", { needs: "large" });
+    expect(provider.sizes()).toEqual(["small", "standard"]);
+    expect(events.at(-1)).toMatchObject({ event: "box_resize_skipped", why: "rate_limited" });
+    advance(6 * 60_000);
+    await manager.forTurn("asha", "claude", { needs: "large" });
+    expect(provider.sizes()).toEqual(["small", "standard", "large"]);
+  });
+
+  it("never resizes a running box on a provider without sizes", async () => {
+    const { provider, manager, setMetrics } = await running();
+    setMetrics(metricsOf());
+    await manager.forTurn("asha", "claude", { needs: "large" });
+    expect(provider.ops()).toEqual(["create"]);
+  });
+
+  it("leaves a box that still has a turn running when its idle window passes", async () => {
+    const { provider, store, manager, events, idle, setMetrics, boxId } = await running();
+    setMetrics(metricsOf({ turns: 1 }));
+    idle();
+    expect(await manager.sweep()).toEqual({ stopped: 0, woken: 0, failed: 0 });
+    expect(provider.ops()).toEqual(["create"]);
+    expect(store.boxes.get(boxId)?.status).toBe("running");
+    expect(events.at(-1)).toMatchObject({ event: "box_stop_skipped", why: "busy" });
+  });
+
+  it("moves a route secret from the query to a header on the next start, kept with the secrets", async () => {
+    const { provider, store, manager, idle, boxId } = await running();
+    // A box saved before the fix: Boat's route token as `?_token=`.
+    const box = store.boxes.get(boxId);
+    if (box)
+      store.boxes.set(boxId, { ...box, secrets: { ...box.secrets, query: { _token: "r" } } });
+    idle();
+    await manager.sweep();
+    provider.route = { headers: { cookie: "_port_auth=r" } };
+    const turn = await manager.forTurn("asha", "claude");
+    expect(turn?.endpoint).toMatchObject({ headers: { cookie: "_port_auth=r" }, query: undefined });
+    expect(boxUrl(turn?.endpoint ?? { url: "http://x" }, "/health")).not.toContain("_token");
+    expect(boxHeaders(turn?.endpoint ?? { token: "" })).toMatchObject({ cookie: "_port_auth=r" });
+    expect(store.boxes.get(boxId)?.secrets).toEqual({
+      agentToken: box?.secrets.agentToken,
+      query: undefined,
+      headers: { cookie: "_port_auth=r" },
+    });
+    // The warm path uses the stored header too.
+    const warm = await manager.forTurn("asha", "claude");
+    expect(warm?.endpoint.headers).toEqual({ cookie: "_port_auth=r" });
+  });
+
+  it("parses the agent's metrics defensively", () => {
+    expect(parseMetrics(metricsOf())).toEqual(metricsOf());
+    expect(parseMetrics({ memory: {}, busy: {} })).toBeNull();
+    expect(parseMetrics("nope")).toBeNull();
   });
 });
 

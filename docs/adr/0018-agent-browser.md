@@ -13,7 +13,7 @@ The Otie MVP scope (16 Oct) needs a browser for school portals (MIMS first) and 
 1. **Secrets stay away from the AI.** Vault passwords and cards are typed into pages by the browser runner. The family box's CLIs can read files and memory there, and Codex can read the whole box (ADR-0016 §8).
 2. **Egress.** The family box is allowlisted to the AI providers and our toolhost; the browser needs the open web. Keeping them apart preserves the box's exfiltration control against prompt injection.
 3. **Blast radius.** A hostile page or browser exploit costs one throwaway VM, not every member's AI sign-ins and memory.
-4. **Resources.** Chromium (0.5–1.5 GB and up) stays out of the 8 GB family box that runs Whisper and the CLIs.
+4. **Resources.** Chromium (0.5–1.5 GB and up) stays out of the family box (4–16 GB, sized per start since 2026-10-18, ADR-0016) that runs Whisper and the CLIs.
 
 The cost is a few seconds to start a VM per task, billed only while it runs (about $0.002 for 3 minutes on a Boat `default`). The browser VM is created through the same provider-neutral box interface (packages/box-manager), so it is not tied to Boat. Singpass or code checks are handed to the parent's phone (Flow E1).
 

@@ -59,9 +59,9 @@ try {
   const devProvider = process.env["WORKER_DEV_PROVIDER"];
   const fallback = devProvider === "claude" || devProvider === "codex" ? devProvider : null;
   media = {
-    box: async (userId) => {
+    box: async (userId, need) => {
       const provider = (await planProvider(db, userId)) ?? fallback;
-      return provider ? ((await boxes.forTurn(userId, provider))?.endpoint ?? null) : null;
+      return provider ? ((await boxes.forTurn(userId, provider, need))?.endpoint ?? null) : null;
     },
     release: (endpoint) => boxes.release(endpoint),
     devHints: process.env["RIFT_ENV"] !== "production",

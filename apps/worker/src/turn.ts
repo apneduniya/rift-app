@@ -4,7 +4,7 @@ import { connectLinkUrl, uuidv7 } from "@rift/core";
 import { type Database, schema, type Scope, withUser } from "@rift/db";
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
-import { type Boxes, BoxUnavailable } from "@rift/box-manager";
+import { type BoxNeed, type Boxes, BoxUnavailable } from "@rift/box-manager";
 import { type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
 
@@ -57,6 +57,17 @@ export interface OpenedTurn {
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
+  /**
+   * What this turn needs from the box (dynamic sizing, ADR-0016 2026-10-18). Long jobs (a profile
+   * scan, a school extraction) set `{ work: "long_job" }`, plus `needs: "standard"` or `"large"`
+   * when they know they are heavy. Unset: chat, or `routine` for automation runs.
+   */
+  box?: BoxNeed;
+}
+
+/** The sizing hint for a turn: its own, else what kind of run it is. */
+export function boxNeedOf(turn: Pick<OpenedTurn, "box" | "run">): BoxNeed {
+  return turn.box ?? { work: turn.run?.kind === "automation" ? "routine" : "chat" };
 }
 
 /**
@@ -306,7 +317,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
   // sign-in this turn runs on: the user's own plan, else the household-shared one (ADR-0005).
   let target: Awaited<ReturnType<Boxes["forTurn"]>>;
   try {
-    target = await c.boxes.forTurn(userId, turn.provider);
+    target = await c.boxes.forTurn(userId, turn.provider, boxNeedOf(turn));
   } catch (error) {
     if (!(error instanceof BoxUnavailable)) throw error;
     return { status: "error", errorCode: `box_${error.reason}`, toolCalls: [], timings: {} };

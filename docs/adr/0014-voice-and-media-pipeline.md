@@ -1,6 +1,6 @@
 # ADR-0014: Process voice notes, photos and PDFs in a media sub-workflow behind provider interfaces
 
-- **Status:** Speech-to-text engine Accepted (Adarsh, 2026-10-17: whisper.cpp in the household box, decision record below). The "As built" design, in particular the gateway holding box access and the box secret key, is **Proposed: needs Harshith's review** (security and runtime boundary, conventions §1). Once accepted, it supersedes §1, §2, §3 and §5 of the original decision; §4 and §4a still apply
+- **Status:** Accepted (Adarsh, 2026-10-17 engine; 2026-10-18 as built). The gateway holds box access for media hand-off. It is already the most trusted service (it holds the WhatsApp session), and the alternative of routing media bytes through the worker adds a copy without reducing what a compromised gateway could reach. Supersedes §1, §2, §3 and §5 of the original decision; §4 and §4a still apply
 - **Date:** 2026-10-11 (as built 2026-10-17)
 - **Deciders:** Adarsh
 - **Related:** RIFT-4 (no spoofed transcription headers), RIFT-36 (forwarded documents), RIFT-41 (voice notes in), PRD IN-1, FT-1

@@ -1,6 +1,6 @@
 # ADR-0016: Run each user's agent in a per-user "box" — unmodified Claude Code / Codex in an ephemeral micro-VM over a durable workspace
 
-- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Boat** (boat.dev, §6a; Adarsh, 2026-10-12, using the team's credits) with the accepted risks listed there; the self-hosted fleet in §7 is the later target. Provider-terms review (Q1) deferred, not blocking. §1a amended 2026-10-17 (Adarsh): **one box per household**, each member with their own sign-in inside it; needs a DEC entry in the Notion Decisions Log. As built: §8
+- **Status:** Accepted for now (2026-10-12). v1 runs boxes on **Boat** (boat.dev, §6a; Adarsh, 2026-10-12, using the team's credits) with the accepted risks listed there; the self-hosted fleet in §7 is the later target. Provider-terms review (Q1) deferred, not blocking. §1a amended 2026-10-17 (Adarsh): **one box per household**, each member with their own sign-in inside it; needs a DEC entry in the Notion Decisions Log. As built: §8. Box size: dynamic per start (Adarsh, 2026-10-18, Proposed), superseding the fixed `default` of 2026-10-17; needs a DEC entry
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** implements the 2026-10-11 direction on DEC-2 (users bring their own Claude/Codex plan); to be logged
@@ -325,19 +325,21 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 **Lifecycle.**
 - Sign-in (`/onboarding/ai`, `/reconnect`) creates the household box on demand and starts it.
-- A turn starts a stopped box (cold start: local ≈ 0.15–0.5 s measured; Boat "a few seconds", unmeasured) inside the dispatched step, so a lost box is still never called twice.
+- A turn starts a stopped box (cold start: local ≈ 0.15–0.5 s measured; Boat 7–14 s from resume to the agent answering through the route, median 9 s, measured 2026-10-18) inside the dispatched step, so a lost box is still never called twice.
 - The worker's `box-sweep` (every minute) stops boxes unused for 10 minutes (`IDLE_STOP_MS`) and wakes signed-in boxes stopped for 12 days (at most 2 per sweep, to keep Boat's start budget for turns), because Boat deletes a stopped sandbox's disk after 14 days ([pricing](https://docs.boat.dev/pricing.md); this replaces the "≈ 30 days" in the research).
 - Nothing destroys a box automatically; `BoxManager.destroy` refuses a box with a plan sign-in unless forced (runbook only).
 - Boat's own auto-stop TTL (30 min) is a safety net, pushed back with `PATCH ttlSeconds` on every use, since HTTP traffic doesn't extend it.
 
-**Boat driver (verified against [openapi.yaml](https://boat.dev/openapi.yaml) and docs.boat.dev, 2026-10-17).** `POST /sandboxes` with `from: <template>`, `type`, `noEnv: true`, `monitoring: false`, `ttlSeconds`, and `Idempotency-Key: <box id>`. Then `GET /sandboxes/{id}` until `ready`/`idle`/`running`. The box token goes in via `PUT /files` to `/tmp` plus a root helper run through `POST /commands`; the command text holds no secret. `POST /host {port: 4900, localhost: true}` gives a token-gated HTTPS route. Also `/resume`, `/stop`, `PATCH`, and `DELETE` with `X-Ascii-Confirm-Delete`. 402, 429 and 503 map to "capacity". The template is a Boat named snapshot built by `apps/box/deploy/boat/bootstrap.sh`, not a Docker image. Uses REST directly instead of `@boatdev/sdk`: one less dependency, and every call is checked against the spec and tested with a fake.
+**Boat driver (verified against [openapi.yaml](https://boat.dev/openapi.yaml) and docs.boat.dev, 2026-10-17).** `POST /sandboxes` with `from: <template>`, `type`, `noEnv: true`, `monitoring: false`, `ttlSeconds`, and `Idempotency-Key: <box id>`. Then `GET /sandboxes/{id}` until `ready`/`idle`/`running`. The box token goes in via `PUT /files` to `/tmp` plus a root helper run through `POST /commands`; the command text holds no secret. `POST /host {port: 4900, localhost: true}` gives a token-gated HTTPS route. Every request to that route carries the route token as `Cookie: _port_auth=<token>`. This was fixed 2026-10-18: as `?_token=` Boat redirects, and `fetch` loses the cookie. The token is stored encrypted with the box secrets (`BoxAccess.headers`) and merged in by `boxHeaders()`. Also `/resume`, `/stop`, `PATCH`, and `DELETE` with `X-Ascii-Confirm-Delete`. 402, 429 and 503 map to "capacity". The template is a Boat named snapshot built by `apps/box/deploy/boat/bootstrap.sh`, not a Docker image. Uses REST directly instead of `@boatdev/sdk`: one less dependency, and every call is checked against the spec and tested with a fake.
 
-**Unverified, isolated in the Boat driver (spike):**
-- whether Boat's route proxy forwards `Authorization` (the agent also accepts `X-Rift-Box-Token`);
-- how long the proxy keeps a streamed `/turn` open;
-- whether the `rift` user can traverse `/home/user`;
-- the exact egress host list;
-- real wake times.
+**Spike (2026-10-18, trial account, signed out, no model turns; details in the [runbook](../engineering/box-manager.md#spike-results-2026-10-18)):**
+- **Template.** `otie-box-v1` is a named snapshot of 2.14 GB, built by `bootstrap.sh` in under a minute. A box created from it was `ready` 4.3 s after the create call and answered `/health` through the route at 18.5 s, token install included (one sample).
+- **Route auth.** The route forwards `Authorization` and `X-Rift-Box-Token` unchanged. Boat accepts its own route token only as `Cookie: _port_auth=<token>`. A `?_token=` URL answers `302` plus `Set-Cookie`, which `fetch` turns into a `403`, so the driver's query-parameter route secret does not work yet (fix pending in the provider and manager).
+- **Streams.** A streamed response stayed open through the route for 600 s with a line every 15 s, and for silent gaps of 200, 330 and 900 s.
+- **`rift` and `/home/user`.** `rift` can traverse `/home/user` only with `o+x`. Boat restores `/home/user` as `0750` on a deploy from the template, so the agent's unit now sets it before every start.
+- **Wake.** Resume to `ready` took 2.0–7.4 s; resume to the first `/health` 200 through the route took 7.0–13.8 s (5 samples, median 9.0 s).
+- **Size on resume.** `POST /resume {"type": …}` changes the size of a stopped box; on a running box it answers `409 sandbox_running_stop_first`.
+- **Egress.** The firewall rules come back on every boot. Signed out, only `api.anthropic.com` (Claude Code) and `github.com` (Codex at start, refused) were contacted. Sign-in and turn hosts are still unverified.
 
 **Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled). Members are separated by sign-in folders and, for Claude, per-turn file-tool deny rules (see the Codex gap above). Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
 - Per-member Unix users would need the agent to switch users (root or a sudo rule per CLI binary).
@@ -359,9 +361,86 @@ Attachments land in the turn folder's `inbox/`, so the §1a deny rules keep them
 
 The gateway is now a box client too: it starts the household box to hand over an attachment. It therefore needs the same `BOX_*` settings and box secret key as the worker.
 
-### Box size (decided 2026-10-17)
+### Box size (decided 2026-10-17; superseded 2026-10-18 by dynamic sizing below)
 
-Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, about $0.036 an hour, nothing while stopped. Boat has no GPUs. The peak load is the CLIs during a turn plus Whisper `small` (0.8–1.0 GB peak measured on an M2, ADR-0014 as built); `small` (4 GB) is too tight for that. The browser is **not** in this box; it runs in its own per-task VM (ADR-0018, accepted 2026-10-17). The CLI and Chromium RAM figures still have to be measured in the Boat spike.
+Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, about $0.036 an hour, nothing while stopped. Boat has no GPUs. The peak load is the CLIs during a turn plus Whisper `small` (0.8–1.0 GB peak measured on an M2, ADR-0014 as built); `small` (4 GB) is too tight for that. The browser is **not** in this box; it runs in its own per-task VM (ADR-0018, accepted 2026-10-17). Measured on Boat `default` (2026-10-18):
+- Boat's own services use 1.0–1.25 GB, leaving about 6.7 GB available.
+- Box agent idle: 72–82 MB.
+- Signed-out CLI processes: `claude auth status` peak 157 MB; `codex app-server` idle about 137 MB.
+- Whisper `small`: a 60 s note in 7–11 s, peak 819 MB.
+- The CLIs during a real turn are still unmeasured (that needs a sign-in).
+
+### Dynamic box sizing (Adarsh, 2026-10-18)
+
+- **Status:** Accepted (Adarsh, 2026-10-18; built on `feat/box-sizing`). Supersedes the fixed `default` size above. The idle sweep now skips boxes with a turn, voice note or sign-in in flight, which avoids stopping a long turn midway.
+- **Decision:** a box's size is chosen **each time it starts**, from what it is about to do, not fixed. Most households only chat, so most boxes run `small`; voice notes and long jobs get `standard`; `large` only for explicit heavy jobs or a box that keeps running out of memory.
+
+**Size classes (provider-neutral).** `small | standard | large` in `@rift/box-manager` (`sizing.ts`). The manager, the services and the database never name a vendor's machine types (§6a vendor isolation). Each provider maps a class to its own sizes and must give at least the class's memory (4, 8, 16 GB), so usage figures compare across providers.
+
+| Class | Boat type ([machines](https://docs.boat.dev/machines.md), read 2026-10-18) | vCPU / RAM / disk | $/h |
+|---|---|---|---|
+| `small` | `small` | 2 / 4 GB / 12 GB | 0.018 |
+| `standard` | `default` | 4 / 8 GB / 50 GB | 0.036 |
+| `large` | `large` (`xlarge` only with `BOAT_LARGE_TYPE=xlarge`) | 8 / 16 GB / 125 GB (xlarge 16 / 32 GB, $0.200/h, $100 plan) | 0.072 |
+
+The local provider ignores the class (a local box is a process).
+
+**Policy** (`chooseBoxClass`, pure, table-tested). Inputs: the caller's hint (`{ needs?, work? }`), household counts from `box_sizing_signals` (members with a connected plan, turns dispatched or running, routines due in 15 minutes, voice notes pending), and the last run's usage from the box agent. In order:
+1. `large`: an explicit `needs: large`, or OOM kills at `standard` two runs in a row.
+2. `standard`: an explicit `needs: standard`; a long job (`work: long_job`); a voice note to transcribe (this start's or pending in the household); an OOM kill on the last run; last run's peak memory above 60% of `small` (about 2.4 GB); or 3+ signed-in members with more than one turn or routine in flight.
+3. `small` otherwise.
+4. Clamped to `BOX_MIN_CLASS` / `BOX_MAX_CLASS`. The defaults are `small` / `standard`, because Boat's trial has no `large` until 2026-10-24. Raise the cap to `large` after that.
+
+Thresholds are constants with their reasons in `sizing.ts`.
+
+**Usage.** The box agent's authenticated `GET /metrics` reports machine-wide memory, not the agent's own RSS (the CLIs and whisper-cli are child processes). On Linux this is `MemTotal − MemAvailable` sampled every 5 s and its peak, PSI `some avg10`, and `oom_kill` from `/proc/vmstat`. It also reports what is in flight: open `/turn` streams, queued or running voice notes, and unfinished sign-ins. Counts and bytes only, no PII. The manager reads it before every idle stop, because a resume is a fresh boot and the counters start over. It stores the class, peak bytes, OOM kills and an OOM streak on `app.boxes`.
+
+**Resizing never interrupts work.**
+- A stopped box starts at the class the policy picks. This is the normal path: idle stop is unchanged, so the next start re-decides.
+- Boat resizes only from stopped ([change size](https://docs.boat.dev/machines/change-size.md)): stop, wait for `archived`, then `POST /resume {type}`.
+- A running box is resized only for an **explicit** `needs` above its class, and only if:
+  - `/metrics` shows nothing in flight;
+  - this process wins `box_claim_resize` (at most one resize per box per 10 minutes, across all processes);
+  - the provider is `resizable`.
+
+  Otherwise the job runs at the current size, and the event is logged with `busy`, `rate_limited` or `no_metrics`.
+- A voice note (`work: transcription`) sizes a cold start but never stops a warm box. Whisper `small` (about 1 GB) fits in 4 GB when no turn runs. Under memory pressure the box falls back to the `base` model (below 1.5 GB free, ADR-0014 as built), so notes on a busy `small` box may be transcribed less accurately.
+- The idle sweep now also leaves a box alone while `/metrics` shows work in flight. Before this, a turn longer than the 10-minute window could be stopped mid-turn, because a turn touches its box only at start and end.
+- Remaining race (accepted): a turn from another process that resolved the endpoint just before a resize stop fails with a box error. The 10-minute limit and the explicit-need-only rule keep this rare.
+
+**Boat specifics** (checked against [openapi.yaml](https://boat.dev/openapi.yaml), `ResumeRequest.type` and `Sandbox.type`, 2026-10-18):
+- Resume without `type` keeps the current size.
+- **Create uses the class's type**, and a create without a class is refused, so nothing is silently `small`. Boat binds `Idempotency-Key` to the request body: "reusing a key with a different body returns `409` `idempotency_key_reused`" (`IdempotencyKey` in openapi.yaml). A retry after a lost create response can carry another class, because the policy may decide differently the second time. On that 409 the driver replays the create under the same key with each other type. The one matching the lost request returns that same sandbox: no second machine, and no extra start. Its real size is read back from `Sandbox.type`, and the next start resizes it.
+- A refused type is retried without `type`, so the box keeps its current size and the manager records `provider_kept`. The refusals are:
+  - shrinking with `type_too_small` (`small` has a 12 GB disk; boxes created at `default` may not fit);
+  - `403 machine_class_plan_required` (xlarge);
+  - `trial_machine_class_not_allowed`.
+- Any other 409 on resume means it is already waking.
+- The size actually applied is read back from `Sandbox.type`.
+- Create, fork and resume each count as one start ($20 plan: 12/min, 60/h, 200/day, [limits](https://docs.boat.dev/limits.md)), so a resize costs two Boat calls and one start.
+- Memory is not restored on resume.
+- Measured in the spike (2026-10-18, [runbook](../engineering/box-manager.md#spike-results-2026-10-18)):
+  - Resume with `type` on a stopped box changes the size, both ways. On a running box it answers `409 sandbox_running_stop_first`.
+  - Resume with `ttlSeconds` resets the auto-stop deadline.
+  - Wake times: resume to `ready` took 2.0–7.4 s. The first `/health` through the route took a median of 9.0 s. The route answers 502 for about 5 s before the agent listens, and the health wait covers it.
+  - RAM: Boat's own services use 1.0–1.25 GB, the idle agent about 80 MB, and Whisper `small` peaks at 819 MB (a 60 s clip in about 10 s on 4 threads). A quiet `small` box therefore has about 2.7 GB free.
+- When standard capacity runs out, a box can land on an older fallback host at the same price, about 3× slower ([boat-dev.md](../research/boat-dev.md), [pricing](https://docs.boat.dev/pricing.md)). A larger class does not avoid this. `failFast` (503 `no_ready_machine` in about 1.5 s) is not used.
+
+**Records.** `app.boxes.size_class` (last start), `resized_at`, `usage_*`. Every start is also written to `app.box_starts` (driver, class, reason code, resize flag) and logged as a `box_start` JSON line, for cost reporting. No PII. Migrations 0055–0056.
+
+**Callers.**
+- `Boxes.forTurn(userId, provider, need?)` and `forSignIn(userId, need?)`. The hint is optional and additive, and `SharedBoxes` ignores it.
+- Worker turns pass `chat`, or `routine` for automation runs. An opened turn can carry its own `box` need: long jobs (profile scan, school extraction) set `{ work: "long_job", needs: "standard" }`, or `needs: "large"` when they know they are heavy.
+- The gateway passes `transcription` for a message with a voice note.
+- Portal sign-in passes `sign_in`.
+- The box sweep is unchanged except for the busy check.
+
+**Config.**
+- `BOX_MIN_CLASS`, `BOX_MAX_CLASS` (default `small`, `standard`).
+- `BOAT_LARGE_TYPE` (`large` or `xlarge`).
+- `BOAT_MACHINE_TYPE` is **deprecated**. It is now an override for testing only, pinning every Boat box to one type, and it no longer has a default. Remove it after the Boat spike.
+
+**Cost.** At $0.018/h a `small` box costs half a `default` one. With idle stop, a chatty household stays mostly on `small`, and only voice notes and long jobs pay for `standard`. Measure on Boat before relying on the 60% threshold: how much memory one CLI turn plus Whisper `small` actually uses (spike).
 
 ## Consequences
 

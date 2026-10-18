@@ -1,14 +1,26 @@
-import type { BoxRecord, BoxRecordPatch, BoxSecrets, BoxStore } from "@rift/box-manager";
+import type {
+  BoxRecord,
+  BoxRecordPatch,
+  BoxSecrets,
+  BoxStartRecord,
+  BoxStore,
+  BoxUsage,
+  SizingSignals,
+} from "@rift/box-manager";
 import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
 import {
   type BoxRow,
   boxForTurn,
   boxSignedIn,
+  boxSizingSignals,
+  claimBoxResize,
   type Database,
   ensureMyBox,
   getBox,
   idleBoxes,
+  recordBoxStart,
   saveBox,
+  saveBoxUsage,
   staleBoxes,
   touchBox,
   withSystem,
@@ -20,6 +32,8 @@ import { z } from "zod";
 const Secrets = z.object({
   agentToken: z.string().min(24),
   query: z.record(z.string(), z.string()).optional(),
+  /** Route headers, e.g. Boat's `Cookie: _port_auth=<route token>`. */
+  headers: z.record(z.string(), z.string()).optional(),
 });
 
 /**
@@ -89,6 +103,30 @@ export class DbBoxStore implements BoxStore {
     return withSystem(this.db, (tx) => boxSignedIn(tx, id));
   }
 
+  async signals(id: string, horizon: Date): Promise<SizingSignals> {
+    return withSystem(this.db, (tx) => boxSizingSignals(tx, id, horizon));
+  }
+
+  async recordStart(id: string, start: BoxStartRecord): Promise<void> {
+    await withSystem(this.db, (tx) => recordBoxStart(tx, id, start));
+  }
+
+  async saveUsage(id: string, usage: BoxUsage): Promise<void> {
+    await withSystem(this.db, (tx) =>
+      saveBoxUsage(tx, id, {
+        class: usage.class,
+        peakBytes: usage.peakMemoryBytes,
+        oomKills: usage.oomKills,
+        oomStreak: usage.oomStreak,
+        at: usage.at,
+      }),
+    );
+  }
+
+  async claimResize(id: string, before: Date): Promise<boolean> {
+    return withSystem(this.db, (tx) => claimBoxResize(tx, id, before));
+  }
+
   private seal(id: string, secrets: BoxSecrets): Promise<string> {
     return encrypt(this.keys, JSON.stringify(secrets), { table: "boxes", id });
   }
@@ -104,6 +142,17 @@ export class DbBoxStore implements BoxStore {
       workspaceRoot: row.workspaceRoot,
       secrets: Secrets.parse(JSON.parse(plain)),
       lastUsedAt: row.lastUsedAt,
+      size: row.sizeClass,
+      resizedAt: row.resizedAt,
+      usage: row.usage
+        ? {
+            class: row.usage.class,
+            peakMemoryBytes: row.usage.peakBytes,
+            oomKills: row.usage.oomKills,
+            oomStreak: row.usage.oomStreak,
+            at: row.usage.at,
+          }
+        : null,
     };
   }
 }

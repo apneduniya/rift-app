@@ -4,7 +4,7 @@
 -- phone sees only their own; nobody else sees anything. Calendar link URLs are encrypted by the
 -- caller and never returned to members.
 --
--- 'school' was added to app.live_page_kind in 0055, in the same transaction as this file, so it
+-- 'school' was added to app.live_page_kind in 0057, in the same transaction as this file, so it
 -- is used only inside plpgsql bodies (resolved when they run, after the commit).
 ALTER TABLE app.school_feeds FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint

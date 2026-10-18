@@ -7,8 +7,13 @@ export interface BoxEndpoint {
   boxId: string | null;
   url: string;
   token: string;
-  /** Route secrets the provider's proxy needs on every request (e.g. Boat's `_token`). */
+  /** Route secrets some providers' proxies need in the query string. Never log the URL. */
   query?: Readonly<Record<string, string>> | undefined;
+  /**
+   * Route secrets sent as headers on every request (Boat: `Cookie: _port_auth=<route token>`;
+   * its `?_token=` form redirects and loses the cookie, spike 2026-10-18). Never logged.
+   */
+  headers?: Readonly<Record<string, string>> | undefined;
   workspaceRoot: string;
 }
 
@@ -25,11 +30,18 @@ export function boxUrl(
 }
 
 /**
- * The box agent's auth headers. The token goes in both `Authorization` and `X-Rift-Box-Token`, in
- * case a provider's proxy consumes `Authorization` (not documented for Boat; spike item).
+ * The box agent's auth headers plus the provider's route headers. The token goes in both
+ * `Authorization` and `X-Rift-Box-Token`, in case a provider's proxy consumes `Authorization`
+ * (Boat passes both through, spike 2026-10-18).
  */
-export function boxHeaders(endpoint: Pick<BoxEndpoint, "token">): Record<string, string> {
-  return { authorization: `Bearer ${endpoint.token}`, "x-rift-box-token": endpoint.token };
+export function boxHeaders(
+  endpoint: Pick<BoxEndpoint, "token" | "headers">,
+): Record<string, string> {
+  return {
+    ...endpoint.headers,
+    authorization: `Bearer ${endpoint.token}`,
+    "x-rift-box-token": endpoint.token,
+  };
 }
 
 /** `GET /health`: true when the box agent answers. No side effects. */

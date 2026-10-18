@@ -60,6 +60,7 @@ export class LocalBoxProvider implements BoxProvider {
     return { externalId };
   }
 
+  /** `spec.size` is ignored: a local box is a process on this machine and has no size. */
   async start(box: BoxHandle, spec: BoxSpec): Promise<void> {
     const dir = this.dir(box.boxId);
     await mkdir(join(dir, "workspace"), { recursive: true, mode: 0o700 });

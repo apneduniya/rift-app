@@ -1,18 +1,23 @@
 import { uuidv7 } from "@rift/core";
+import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import {
   boxForTurn,
   boxSignedIn,
+  boxSizingSignals,
+  claimBoxResize,
   ensureMyBox,
   getBox,
   idleBoxes,
+  recordBoxStart,
   saveBox,
+  saveBoxUsage,
   staleBoxes,
   touchBox,
 } from "./boxes.js";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
-import { boxes } from "./schema/index.js";
+import { boxes, boxStarts } from "./schema/index.js";
 import { pgErrorOf } from "./test/fixtures.js";
 import { seed, seedUser } from "./testing.js";
 
@@ -25,6 +30,28 @@ const ensure = (userId: string) =>
   withUser(db, userId, (tx) =>
     ensureMyBox(tx, { id: uuidv7(), driver: "local", secretEnvelope: ENVELOPE }),
   );
+
+const routine = (user: string, due: string): [string, unknown[]] => [
+  `insert into app.routines (id, user_id, template_slug, template_version, name, time_zone, manifest, status, next_run_at)
+   values (uuidv7(), $1, 'daily-summary', 1, 'Summary', 'Asia/Singapore', '{}'::jsonb, 'active', now() + $2::interval)`,
+  [user, due],
+];
+const voiceNote = (c: string, state: string, mime = "audio/ogg"): [string, unknown[]] => [
+  `insert into app.messages (id, conversation_id, direction, channel_message_id, sent_at, media)
+   values (uuidv7(), $1, 'inbound', $2, now(), $3::jsonb)`,
+  [c, uuidv7(), JSON.stringify([{ kind: "audio", mimeType: mime, state }])],
+];
+
+/** Reads as the superuser (the start log has no app-role path to read it). */
+async function seedQuery(text: string, values: unknown[]): Promise<Record<string, unknown>[]> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    return (await client.query(text, values)).rows;
+  } finally {
+    await client.end();
+  }
+}
 
 /** A household with the given members (the admin who made it, then the co-admin, then children). */
 async function household(...members: string[]): Promise<string> {
@@ -171,6 +198,98 @@ describe("household boxes (ADR-0016 §1a)", () => {
     const stale = await withSystem(db, (tx) => staleBoxes(tx, new Date(Date.now() + 60_000)));
     expect(stale.map((s) => s.id)).toContain(a.id);
     expect(stale.map((s) => s.id)).not.toContain(b.id);
+  });
+
+  it("counts the household's work for sizing, records starts and usage, rate-limits resizes", async () => {
+    const mum = await seedUser(adminUrl, "Mum");
+    const kid = await seedUser(adminUrl, "Kid");
+    const home = await household(mum, kid);
+    const box = await ensure(mum);
+    await plan(mum, "claude", { householdId: home });
+    await plan(kid, "codex", { householdId: home });
+    const outsider = await seedUser(adminUrl, "Elsewhere");
+    await household(outsider);
+    await plan(outsider, "claude");
+
+    const conv = uuidv7();
+    const otherConv = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.conversations (id, channel, external_chat_id, user_id) values ($1, 'whatsapp', $2, $3)",
+        [conv, `chat-${conv}`, kid],
+      ],
+      [
+        "insert into app.conversations (id, channel, external_chat_id, user_id) values ($1, 'whatsapp', $2, $3)",
+        [otherConv, `chat-${otherConv}`, outsider],
+      ],
+      [
+        "insert into app.turns (id, user_id, conversation_id, status) values (uuidv7(), $1, $2, 'running')",
+        [kid, conv],
+      ],
+      [
+        "insert into app.turns (id, user_id, conversation_id, status) values (uuidv7(), $1, $2, 'completed')",
+        [kid, conv],
+      ],
+      [
+        "insert into app.turns (id, user_id, conversation_id, status) values (uuidv7(), $1, $2, 'running')",
+        [outsider, otherConv],
+      ],
+      routine(mum, "5 minutes"),
+      routine(mum, "3 hours"),
+      routine(outsider, "1 minute"),
+      voiceNote(conv, "pending"),
+      voiceNote(conv, "saved"),
+      voiceNote(conv, "pending", "image/jpeg"),
+      voiceNote(otherConv, "pending"),
+    ]);
+
+    const horizon = new Date(Date.now() + 15 * 60_000);
+    expect(await withSystem(db, (tx) => boxSizingSignals(tx, box.id, horizon))).toEqual({
+      signedInMembers: 2,
+      activeTurns: 1,
+      routinesDue: 1,
+      pendingTranscriptions: 1,
+    });
+
+    await withSystem(db, (tx) =>
+      recordBoxStart(tx, box.id, {
+        driver: "boat",
+        class: "standard",
+        reason: "transcription",
+        resize: false,
+      }),
+    );
+    const at = new Date("2026-10-18T03:00:00Z");
+    await withSystem(db, (tx) =>
+      saveBoxUsage(tx, box.id, {
+        class: "standard",
+        peakBytes: 5 * 1024 ** 3,
+        oomKills: 1,
+        oomStreak: 1,
+        at,
+      }),
+    );
+    expect(await withSystem(db, (tx) => getBox(tx, box.id))).toMatchObject({
+      sizeClass: "standard",
+      resizedAt: null,
+      usage: { class: "standard", peakBytes: 5 * 1024 ** 3, oomKills: 1, oomStreak: 1, at },
+    });
+    const starts = await seedQuery(
+      "select driver, size_class, reason, resize from app.box_starts where box_id = $1",
+      [box.id],
+    );
+    expect(starts).toEqual([
+      { driver: "boat", size_class: "standard", reason: "transcription", resize: false },
+    ]);
+
+    const before = new Date(Date.now() - 10 * 60_000);
+    expect(await withSystem(db, (tx) => claimBoxResize(tx, box.id, before))).toBe(true);
+    expect(await withSystem(db, (tx) => claimBoxResize(tx, box.id, before))).toBe(false);
+    expect((await withSystem(db, (tx) => getBox(tx, box.id)))?.resizedAt).toBeInstanceOf(Date);
+    // The start log is system-only too.
+    expect(await pgErrorOf(withUser(db, mum, (tx) => tx.select().from(boxStarts)))).toMatch(
+      /permission denied/,
+    );
   });
 
   it("is not readable or writable by the app role directly", async () => {
