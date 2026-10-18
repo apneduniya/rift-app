@@ -186,6 +186,7 @@ export async function runBrowserBatch(
   let vmStart: string | null = null;
   try {
     const agentToken = randomBytes(32).toString("hex");
+    const bootStart = Date.now();
     const created = await d.provider.create({ boxId: lead.taskId, agentToken, size: "small" });
     handle = { boxId: lead.taskId, externalId: created.externalId };
     vmStart = await withSystem(d.db, (tx) =>
@@ -205,6 +206,14 @@ export async function runBrowserBatch(
       }
       await sleep(500);
     }
+    // VM start time, create to the runner's first healthy answer (ADR-0025 cost and latency).
+    log(
+      JSON.stringify({
+        event: "browser_vm_up",
+        ms: Date.now() - bootStart,
+        reads: readable.length,
+      }),
+    );
     const headers = { ...boxHeaders(endpoint), "content-type": "application/json" };
 
     for (const task of readable) {

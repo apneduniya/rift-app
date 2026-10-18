@@ -41,6 +41,12 @@ export interface SchoolSimOptions {
   accounts?: SimAccount[];
   /** Testing: the assignments page echoes the username and password back (a hostile page). */
   reflectSecrets?: boolean;
+  /**
+   * Where browsers reach each server, when not at its local address (a tunnel for a Boat VM's
+   * live check). Links and redirects use these.
+   */
+  vlePublicUrl?: string;
+  idpPublicUrl?: string;
   /** Testing: SLS loads a script from this origin (it must be blocked). */
   thirdPartyScript?: string;
 }
@@ -198,6 +204,8 @@ export async function startSchoolSim(
   const typed = new Map<string, string>();
   let vleUrl = "";
   let idpUrl = "";
+  const vlePublic = () => opts.vlePublicUrl ?? vleUrl;
+  const idpPublic = () => opts.idpPublicUrl ?? idpUrl;
 
   const finish = (res: ServerResponse, username: string, returnTo: string) => {
     const ticket = randomUUID();
@@ -211,8 +219,8 @@ export async function startSchoolSim(
     const url = new URL(req.url ?? "/", vleUrl);
     const user = sessions.get(cookie(req, "sls") ?? "");
     if (url.pathname === "/login") {
-      const to = new URL("/login", idpUrl);
-      to.searchParams.set("return", new URL("/auth/callback", vleUrl).toString());
+      const to = new URL("/login", idpPublic());
+      to.searchParams.set("return", new URL("/auth/callback", vlePublic()).toString());
       return send(
         res,
         200,
@@ -280,12 +288,13 @@ export async function startSchoolSim(
       if (url.pathname === "/login" && req.method === "POST") {
         const f = await form(req);
         const returnTo = f.get("return") ?? "";
-        if (!returnTo.startsWith(vleUrl)) return send(res, 400, page("Bad", "<h1>Bad return</h1>"));
+        if (!returnTo.startsWith(vlePublic()))
+          return send(res, 400, page("Bad", "<h1>Bad return</h1>"));
         const account = accounts.find(
           (a) => a.username === f.get("username") && a.password === f.get("password"),
         );
         if (!account) {
-          const again = new URL("/login", idpUrl);
+          const again = new URL("/login", idpPublic());
           again.searchParams.set("return", returnTo);
           again.searchParams.set("error", "1");
           return redirect(res, again.toString());
