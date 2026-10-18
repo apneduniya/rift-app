@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, open, realpath, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, open, realpath, rename, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -69,17 +69,21 @@ function looksLike(cls: MediaClass, ext: string, head: Buffer): boolean {
 /**
  * Streams the request body into the inbox: size-capped per type, written to a temporary file
  * (0600) and renamed into place, so a turn never sees half a file. Returns the stored size.
+ *
+ * With separate users per member (ADR-0016) the turn's CLI is another user in the folder's group,
+ * so the inbox is 0750 and its files 0640; the folder's setgid bit gives them its group.
  */
 export async function saveUpload(
   req: IncomingMessage,
   root: string,
   file: InboxFile,
+  modes: { dir: number; file: number } = { dir: 0o700, file: 0o600 },
 ): Promise<number> {
   const max = MEDIA_LIMITS[file.class].maxBytes;
   const declared = Number(req.headers["content-length"] ?? Number.NaN);
   if (Number.isFinite(declared) && declared > max) throw new MediaError(413, "file too large");
   const dir = join(file.absolute, "..");
-  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await mkdir(dir, { recursive: true, mode: modes.dir });
   // The inbox must really be inside the workspace (no symlinked folders).
   const [realRoot, realDir] = await Promise.all([realpath(root), realpath(dir)]);
   if (!realDir.startsWith(realRoot + sep)) throw new MediaError(400, "inbox outside workspace");
@@ -109,6 +113,7 @@ export async function saveUpload(
     }
     const ext = file.path.slice(file.path.lastIndexOf(".") + 1);
     if (!looksLike(file.class, ext, head)) throw new MediaError(415, "content does not match type");
+    if (modes.file !== 0o600) await chmod(tmp, modes.file);
     await rename(tmp, file.absolute);
     return size;
   } catch (error) {
