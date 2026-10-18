@@ -39,7 +39,7 @@ Option A.
    - mail from the last 90 days, paged: headers and a preview of at most 200 characters; promotions and social are skipped; at most 200 mails per account and 300 in all;
    - calendar events from 90 days back to 60 days ahead: at most 150 per account and 200 in all.
 
-   As it goes, it writes progress (`mails_read`, `events_read`, `accounts_read`) for the live page. It stores a ref index (`m12`/`e3` → account, mail or event, provider id, date). The index holds ids only and is cleared when the scan ends. The content goes back to the worker in the response and is not stored.
+   As it goes, it writes progress (`mails_read`, `events_read`, `accounts_read`) for the live page. It stores a ref index (`m12`/`e3` → account label, connection id, mail or event, provider id, date). The index holds ids only and is cleared when the model reports or the scan ends. The content goes back to the worker in the response (each mail and event with its provider id and connection, which the prompt never shows) and is not stored.
 4. **Extract: one box turn, one tool.** In the same DBOS step (so no checkpoint holds the mail), the worker builds the prompt: fixed rules first, then the mail lines and the event lines, each block in `<untrusted source="mail|calendar">`, with closing tags inside the content broken up (`fenceUntrusted`/`escapeUntrusted`). It then runs one fresh box turn:
    - The turn token has the new run kind `profile_scan` (with the scan id) and `tainted: true`.
    - `allowedTools` is `mcp__rift__profile_report` only, which also limits Codex's `enabled_tools`.
@@ -48,12 +48,14 @@ Option A.
    - The policy sees the run as unattended (`just_tell_me`, manifest `message.self`), like `routine_report`.
    - It asks the box manager for a box sized for a long job (`{ work: "long_job", needs: "standard" }`, ADR-0016 dynamic sizing).
 5. **Report: code checks everything.** `profile_report` takes up to 60 items. Each item has typed fields per kind (`ProfileDetailsSchema` in `@rift/core`, strict, capped), the refs it was seen in and a short quote. The toolhost then:
-   - keeps only refs that are in this scan's index, from accounts that are still connected;
+   - keeps only refs that are in this scan's index, from accounts that are still connected (by connection id, so an address learned mid-scan doesn't drop them; by label where the id isn't known);
    - drops items left with no source;
    - merges items with the same kind and name;
    - counts "found in N mails" itself, as distinct sources;
-   - stores the items as `proposed` in `profile_candidates`, with one row per source in `profile_candidate_sources` (account, type, provider id, the quote on one of them);
-   - marks the scan `ready`. A turn that ends without a report, a box error or a failed read marks the scan `failed`. The page then offers "Scan again".
+   - stores the items as `proposed` in `profile_candidates`, with one row per source in `profile_candidate_sources` (account label, connection id, type, provider id, the quote on the first);
+   - clears the ref index, leaving the scan `extracting`.
+
+   **Quotes are checked by the worker** (as built 2026-10-18), still inside the step that holds the previews, so nothing is checkpointed or stored. For each candidate, its quote is kept on every cited source whose own text contains it, and nulled everywhere else. The text is that source's from, subject and preview, or its title and location, one field at a time, as read and as escaped in the prompt. Matching ignores case, whitespace runs and Unicode compatibility forms (NFKC). Sources and candidates are never dropped here: a candidate whose quotes are all made up keeps its verified source counts and shows no quote. Only then is the scan marked `ready`, so the page never shows an unchecked quote. If a restart loses the previews between the report and the check, `finishScan` marks the scan `ready` with every quote dropped. A turn that ends without a report, a box error or a failed read marks the scan `failed`. The page then offers "Scan again".
 6. **Private until confirmed.** Scans, candidates and sources are owner-only (forced RLS; inserts also require the parent scan or candidate to be the person's). The family sees nothing from them.
 7. **Review and Save** (`/start/profile`; `/profile` after sign-up; Home says "Your profile is ready").
    - The page polls while the scan runs. The person can say Yes, Edit (same kind; it also confirms) or Remove each item.
@@ -73,7 +75,7 @@ Option A.
    - the 6pm summary is the existing `daily-summary` setting.
 
    School mail, bills and trip are on by default, homework check is off, and the summary follows the person's setting (on for parents). Save is idempotent per template.
-9. **Deletion.** Removing an account (Connections, flow E7) deletes the scan's sources from that address, from any of its apps, and the candidates left with none. The confirm screen counts them. Saved memory facts and child profiles stay: the person confirmed them, and they can forget them in chat or remove them on Family. Deleting the account deletes everything (cascade).
+9. **Deletion.** Removing an account (Connections, flow E7) deletes the scan's sources read from the connections removed, and the candidates left with none. The confirm screen counts them. Sources are keyed on the connection (`connected_account_id`, migration 0059), not its label: an account connected before its address was known is read under a stand-in label ("Gmail account 1a2b"), and the address fills in later. A reconnect moves sources from the connections it retires to the new one. Rows without a connection id (before 0059, or a connection deleted some other way, which sets it null) are matched by address. Saved memory facts and child profiles stay: the person confirmed them, and they can forget them in chat or remove them on Family. Deleting the account deletes everything (cascade).
 
 We will not: read anyone else's mail, store mail content or the digest, offer the scan any read or write tool, share anything before the person confirms it, or create invites at Save.
 
@@ -83,7 +85,8 @@ We will not: read anyone else's mail, store mail content or the digest, offer th
 - Positive: the MCP call handler's new "offered only" check closes a gap for every run kind. Before, any tool could be called by name, even when it wasn't listed.
 - Negative: extraction starts once the plan is connected (step 4). The profile step (step 5) usually shows progress for a minute or two, and people can carry on.
 - Negative: one capped prompt (about 300 mail lines) can miss things in a busy inbox. The caps are a tuning knob (`SCAN_LIMITS`).
-- Negative: the evidence quote is model-supplied and isn't checked against the content, which isn't kept. It is shown as "where it was found", never as a fact.
+- Positive: an evidence quote is shown or kept only if code found it in a source the item cites. Otherwise the item stays, with its counts and no quote.
+- Negative: the check is a normalised substring match, so a genuine quote the model paraphrased or trimmed oddly is dropped. A short quote (a single name) proves little beyond that the words appear in the source. Quotes are still shown as "where it was found", never as a fact.
 - Negative: the prompt (headers and previews) is in the person's CLI session in their household box, like any routine that reads mail.
 - Follow-ups: evals for extraction quality and injection resistance (Harshith); a per-account cap tuned on real inboxes; "Scan again" from Settings; a helper role, if product wants one.
 
@@ -92,9 +95,10 @@ We will not: read anyone else's mail, store mail content or the digest, offer th
 Tests:
 
 - `packages/db/src/profile.test.ts`: RLS, the claim, deletion by account.
-- `packages/tools/src/profile.test.ts`: the paged read, the ids-only index, ref checks, merging, counting, removed accounts, tool gating.
+- `apps/web/lib/connections.test.ts`: removal deletes sources read under a stand-in label before the address was known, and after a reconnect.
+- `packages/tools/src/profile.test.ts`: the paged read, the ids-only index, ref checks, merging, counting, removed accounts, sources kept on their connection when the address arrives mid-scan, tool gating.
 - `apps/toolhost/src/server.test.ts`: the scan is offered and may call only `profile_report`, and the job reads only for the named person.
-- `apps/worker/src/profile-scan.test.ts`: one turn with one tool on the person's own plan, fencing, no report, an empty read, a failed read, no plan, and a shared plan refused.
+- `apps/worker/src/profile-scan.test.ts`: one turn with one tool on the person's own plan, fencing, the quote check (genuine kept, made up dropped with counts kept, a quote from the second cited source, a quote from an uncited mail), quotes dropped when the check is lost to a restart, no report, an empty read, a failed read, no plan, and a shared plan refused.
 - `apps/web/lib/profile.test.ts`: review, save, dedupe, facts with evidence, routines, the partner prefill.
 - `apps/web/e2e/profile.spec.ts` (Playwright, against a portal and its database).
 
@@ -103,5 +107,5 @@ Revisit if extraction quality is poor on real inboxes or prompts get too large f
 ## References
 
 - Otie MVP scope (locked 2026-10-16), Flow A step 5, Part 1 Job B, Part 6 "What I learned"
-- `packages/db/src/schema/profile.ts`; migrations `0057_profile_scan.sql`, `0058_profile_scan_security.sql`; `packages/tools/src/profile/read.ts`, `packages/tools/src/tools/profile-report.ts`; `apps/worker/src/profile-scan.ts`, `apps/worker/src/profile-prompt.ts`; `apps/web/lib/profile.ts`, `apps/web/app/start/profile`, `apps/web/app/profile`
+- `packages/db/src/schema/profile.ts`; migrations `0057_profile_scan.sql`, `0058_profile_scan_security.sql`, `0059_profile_source_connection.sql`; `packages/tools/src/profile/read.ts`, `packages/tools/src/tools/profile-report.ts`; `apps/worker/src/profile-scan.ts`, `apps/worker/src/profile-prompt.ts`, `apps/worker/src/profile-quotes.ts`; `apps/web/lib/connections.ts`; `apps/web/lib/profile.ts`, `apps/web/app/start/profile`, `apps/web/app/profile`
 - Composio Gmail `GMAIL_FETCH_EMAILS` (`page_token`/`nextPageToken`) and Outlook `OUTLOOK_LIST_MESSAGES` (`top`/`skip`) tool schemas
