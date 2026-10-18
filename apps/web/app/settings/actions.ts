@@ -4,8 +4,10 @@ import { isHhMm, MEMBER_COLOURS, type MemberColour } from "@rift/db";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { currentUserId } from "@/lib/dal";
+import { clearSessionCookie, currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { leaveFamily } from "@/lib/family";
+import { removeSignInsAfter } from "@/lib/leave";
 import { saveSettings } from "@/lib/settings";
 
 /**
@@ -60,4 +62,39 @@ export async function updateSettings(
   if (!r.ok) return { ok: false, error: ERRORS[r.error] };
   refresh();
   return { ok: true, error: null };
+}
+
+export interface LeaveState {
+  error: string | null;
+}
+
+/** The co-admin to make the admin (the admin's confirm screen sends it; nobody else does). */
+const Leave = z.object({
+  newAdmin: z.union([z.uuid(), z.literal("")]).transform((v) => (v === "" ? null : v)),
+});
+
+const LEAVE_ERRORS = {
+  needs_new_admin: "Your family changed while this page was open. Check who becomes the admin.",
+  remove_members_first:
+    "Someone still needs to run the family. Invite a co-admin, or remove the other members first.",
+} as const;
+
+/**
+ * Leave the family (ADR-0021 as built). A public endpoint: re-checks the session and leaves every
+ * rule (who may leave, the admin's handover, closing the family) to the database. Afterwards the
+ * person is signed out; their next sign-in starts a family of their own.
+ */
+export async function leave(_prev: LeaveState, formData: FormData): Promise<LeaveState> {
+  const userId = await currentUserId();
+  if (!userId) redirect("/signin");
+  const input = Leave.safeParse({ newAdmin: formData.get("newAdmin") ?? "" });
+  if (!input.success) return { error: "That didn't work. Refresh and try again." };
+  const r = await leaveFamily(db(), userId, input.data.newAdmin);
+  if (r.outcome === "not_member") redirect("/");
+  if (r.outcome === "left" || r.outcome === "closed") {
+    removeSignInsAfter(r.boxId);
+    await clearSessionCookie();
+    redirect("/left");
+  }
+  return { error: LEAVE_ERRORS[r.outcome] };
 }

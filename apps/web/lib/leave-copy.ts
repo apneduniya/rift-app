@@ -1,0 +1,82 @@
+import type { LeavePreview } from "@rift/db";
+
+/**
+ * The leave confirm screen's words (ADR-0021 as built): exactly what happens, from what the
+ * database says leaving would do. Pure, so every case is tested.
+ */
+export interface LeaveScreen {
+  title: string;
+  lead: string;
+  /** What happens, one line each. Empty when they can't leave yet. */
+  points: string[];
+  /** The confirm button; null when they can't leave yet (`lead` says what to do first). */
+  button: string | null;
+  /** The co-admin's member id, sent when the admin hands over. */
+  newAdmin: string | null;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function leaveScreen(p: LeavePreview): LeaveScreen {
+  const family = p.familyName?.trim() || "your family";
+  if (p.canLeave === "remove_members_first")
+    return {
+      title: "You run this family",
+      lead: `Someone has to run ${family} after you. Invite a co-admin and make them the admin here, or remove the other members on Family and access first.`,
+      points: [],
+      button: null,
+      newAdmin: null,
+    };
+
+  const points: string[] = [];
+  if (p.canLeave === "hand_over" && p.coAdminName)
+    points.push(`${p.coAdminName} becomes the admin of ${family}.`);
+  if (p.closes) {
+    points.push(`${family} closes: nobody else in it has an account.`);
+    if (p.childProfiles > 0)
+      points.push(
+        `${plural(p.childProfiles, "child profile", "child profiles")} you manage ${p.childProfiles === 1 ? "is" : "are"} deleted.`,
+      );
+    points.push("Invitations you haven't used stop working.");
+  }
+  points.push(
+    p.myCalendarItems > 0
+      ? `Your accounts and connections stay yours. ${plural(p.myCalendarItems, "item", "items")} from your calendars leave the family's week.`
+      : "Your accounts and connections stay yours. Nothing of yours shows on the family's week any more.",
+  );
+  if (p.itemsIOwn > 0)
+    points.push(
+      `${plural(p.itemsIOwn, "item", "items")} you look after on other people's calendars go back to them.`,
+    );
+  if (p.sharesPlan)
+    points.push(
+      p.relying > 0
+        ? `Your AI plan stops being shared. ${plural(p.relying, "person", "people")} without a plan of their own will need to connect one; Otie tells them.`
+        : "Your AI plan stops being shared with the family.",
+    );
+  points.push(
+    "Your AI plan's sign-in is removed from the family's Otie. Connect it again in your new family.",
+  );
+  points.push("You're signed out. Next time you sign in, you start a family of your own.");
+  points.push(
+    p.closes
+      ? "Otie tells you in your chat."
+      : "Otie tells you, and the family's admin, in your own chats.",
+  );
+
+  return {
+    title: p.closes ? `Close ${family} and leave?` : `Leave ${family}?`,
+    lead:
+      p.canLeave === "hand_over"
+        ? `You're the admin. Before you leave, ${p.coAdminName ?? "your co-admin"} becomes the admin.`
+        : "Here is exactly what happens.",
+    points,
+    button:
+      p.canLeave === "hand_over"
+        ? `Make ${p.coAdminName ?? "the co-admin"} the admin and leave`
+        : p.closes
+          ? "Close the family and leave"
+          : `Leave ${family}`,
+    newAdmin: p.canLeave === "hand_over" ? p.coAdminMemberId : null,
+  };
+}

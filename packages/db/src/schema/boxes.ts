@@ -97,3 +97,35 @@ export const boxStarts = app
     ],
   )
   .enableRLS();
+
+/**
+ * Sign-ins to remove from a household box (ADR-0021 as built, leaving a family): the member's
+ * `accounts/<user id>` and `members/<user id>` folders. Queued in the same transaction that ends
+ * the membership; the box manager calls the box agent's `POST /accounts/remove` when the box is
+ * running (at once from the portal, else on the next start or sweep) and marks it done. No FK on
+ * `user_id`: a deleted account's folders still have to go. System-only like `boxes`.
+ */
+export const boxAccountRemovals = app
+  .table(
+    "box_account_removals",
+    {
+      id: id(),
+      boxId: uuid("box_id")
+        .notNull()
+        .references(() => boxes.id, { onDelete: "cascade" }),
+      userId: uuid("user_id").notNull(),
+      requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+      /** Removed from the box, or no longer needed because they came back to this family. */
+      doneAt: timestamp("done_at", { withTimezone: true }),
+      outcome: text("outcome"),
+      attempts: integer("attempts").notNull().default(0),
+      lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    },
+    (t) => [
+      uniqueIndex("box_account_removals_open_uq")
+        .on(t.boxId, t.userId)
+        .where(sql`${t.doneAt} is null`),
+      check("box_account_removals_outcome", sql`${t.outcome} in ('removed', 'rejoined')`),
+    ],
+  )
+  .enableRLS();

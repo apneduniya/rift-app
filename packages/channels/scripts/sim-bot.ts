@@ -2,10 +2,10 @@
  * The demo bot against the local WhatsApp simulator (dev only, never deployed).
  *
  *   pnpm --filter @rift/wa-sim dev            # terminal 1: simulator on http://localhost:4800
- *   pnpm --filter @rift/channels sim-bot      # terminal 2: logs in as Rift
+ *   pnpm --filter @rift/channels sim-bot      # terminal 2: logs in as Otie
  *
  * Env: WA_SIM_URL (default ws://localhost:4800/bot), WA_SIM_BOT_TOKEN (default dev token),
- * WA_SIM_PROBE_TO (someone who never wrote to Rift; default the seeded "Ravi (driver)").
+ * WA_SIM_PROBE_TO (someone who never wrote to Otie; default the seeded "Ravi (driver)").
  */
 import { DemoBot, OutboundPacer, SimulatorAdapter } from "../src/index.js";
 

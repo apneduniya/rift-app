@@ -22,7 +22,7 @@ import {
 } from "./protocol.js";
 
 // Fictional +999 numbers only (AGENTS.md).
-const RIFT = { id: "p-rift", phone: "+99900000000", name: "Rift" };
+const RIFT = { id: "p-rift", phone: "+99900000000", name: "Otie" };
 const PRIYA = { id: "p-priya", phone: "+99910000001", name: "Priya" };
 const RAVI = "+99910000003";
 
@@ -42,7 +42,7 @@ const msg = (over: Partial<SimBotMessage> = {}): SimBotMessage => ({
 describe("normalizeSimMessage", () => {
   const ctx = { shard: 0, self: RIFT };
 
-  it("keeps +999 senders as E.164 and addresses direct messages to Rift", () => {
+  it("keeps +999 senders as E.164 and addresses direct messages to Otie", () => {
     expect(normalizeSimMessage(msg(), ctx)).toEqual({
       channel: "whatsapp",
       shard: 0,
@@ -57,7 +57,7 @@ describe("normalizeSimMessage", () => {
     });
   });
 
-  it("in groups, is addressed only by a mention or a quote of Rift", () => {
+  it("in groups, is addressed only by a mention or a quote of Otie", () => {
     const g = { chatId: "g-1", chatKind: "group" as const };
     expect(normalizeSimMessage(msg(g), ctx)).toMatchObject({
       groupId: "g-1",
@@ -119,7 +119,7 @@ const reaction = (over: Partial<SimBotReaction> = {}): SimBotReaction => ({
 describe("normalizeSim reactions, edits and deletes", () => {
   const ctx = { shard: 0, self: RIFT };
 
-  it("turns a reaction to Rift's message into an addressed [reacted …] on that message", () => {
+  it("turns a reaction to Otie's message into an addressed [reacted …] on that message", () => {
     expect(normalizeSimReaction(reaction(), ctx)).toMatchObject({
       messageId: "R-1",
       addressedToRift: true,
@@ -131,14 +131,14 @@ describe("normalizeSim reactions, edits and deletes", () => {
     expect(normalizeSimReaction(own, ctx)?.addressedToRift).toBe(false);
   });
 
-  it("drops removals, group reactions, Rift's own and non-emoji reactions", () => {
+  it("drops removals, group reactions, Otie's own and non-emoji reactions", () => {
     expect(normalizeSimReaction(reaction({ emoji: "" }), ctx)).toBeNull();
     expect(normalizeSimReaction(reaction({ chatKind: "group", chatId: "g-1" }), ctx)).toBeNull();
     expect(normalizeSimReaction(reaction({ from: RIFT }), ctx)).toBeNull();
     expect(normalizeSimReaction(reaction({ emoji: "ok" }), ctx)).toBeNull();
   });
 
-  it("reads an edit as a revision with the new text; group edits address Rift only by mention", () => {
+  it("reads an edit as a revision with the new text; group edits address Otie only by mention", () => {
     expect(normalizeSimEdit("E-1", msg({ text: "8pm" }), ctx)).toMatchObject({
       messageId: "E-1",
       text: "8pm",

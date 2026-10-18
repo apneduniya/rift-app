@@ -40,10 +40,10 @@ afterEach(async () => {
 });
 
 describe("bot login", () => {
-  it("welcomes the bot as Rift with the chats Rift is in", async () => {
+  it("welcomes the bot as Otie with the chats Otie is in", async () => {
     const b = await bot();
     const welcome = await b.next(is("welcome"));
-    expect(welcome.self).toMatchObject({ phone: "+99900000000", name: "Rift" });
+    expect(welcome.self).toMatchObject({ phone: "+99900000000", name: "Otie" });
     expect(welcome.chats).toEqual([
       expect.objectContaining({
         kind: "group",
@@ -77,7 +77,7 @@ describe("inbound", () => {
     expect(plain).toMatchObject({ chatKind: "group", chatName: "Family", mentions: [] });
     expect(plain.from.phone).toBe("+99910000001");
 
-    say(priya, { type: "send", chatId: familyId(), text: "@Rift add swim", quotedId: plain.id });
+    say(priya, { type: "send", chatId: familyId(), text: "@Otie add swim", quotedId: plain.id });
     const mention = (await b.next(is("message"))).message;
     expect(mention.text).toBe("@99900000000 add swim");
     expect(mention.mentions).toEqual(["+99900000000"]);
@@ -196,7 +196,7 @@ describe("reactions, edits and deletes", () => {
 
     say(priya, { type: "send", chatId: familyId(), text: "dinner at 7" });
     const original = (await b.next(is("message"))).message;
-    say(priya, { type: "edit", messageId: original.id, text: "@Rift dinner at 8" });
+    say(priya, { type: "edit", messageId: original.id, text: "@Otie dinner at 8" });
     const edited = await b.next(is("edited"));
     expect(edited.editId).not.toBe(original.id);
     expect(edited.message).toMatchObject({
@@ -212,11 +212,11 @@ describe("reactions, edits and deletes", () => {
     });
   });
 
-  it("lets the bot react as Rift and acks with the reaction's own id", async () => {
+  it("lets the bot react as Otie and acks with the reaction's own id", async () => {
     const b = await bot();
     await b.next(is("welcome"));
     const priya = await tab("Priya");
-    say(priya, { type: "send", chatId: familyId(), text: "thanks Rift!" });
+    say(priya, { type: "send", chatId: familyId(), text: "thanks Otie!" });
     const m = (await b.next(is("message"))).message;
     b.send({ type: "react", requestId: "r1", chatId: familyId(), messageId: m.id, emoji: "❤️" });
     const ack = await b.next(is("ack"));

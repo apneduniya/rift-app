@@ -21,4 +21,9 @@ export class SharedBoxes implements Boxes {
   async sweep(): Promise<SweepResult> {
     return { stopped: 0, woken: 0, failed: 0 };
   }
+
+  /** One sign-in (the developer's own) for everyone: nothing to remove. */
+  async removeSignIns(): Promise<number> {
+    return 0;
+  }
 }

@@ -10,7 +10,7 @@ export interface Person {
   phone: string;
   /** Avatar colour, CSS hex. */
   color: string;
-  /** The Rift bot account. Only the bot connection acts as it. */
+  /** The Otie bot account. Only the bot connection acts as it. */
   isRift?: boolean;
   createdAt: number;
 }
@@ -75,7 +75,7 @@ export interface Message {
   editedAt?: number;
   deleted?: boolean;
   system?: SystemInfo;
-  /** Rift wrote first to someone who never wrote to it: a reply-first violation (ADR-0002 §3). */
+  /** Otie wrote first to someone who never wrote to it: a reply-first violation (ADR-0002 §3). */
   riftFirstContact?: boolean;
 }
 

@@ -1,5 +1,5 @@
 /**
- * Wire protocol between the WhatsApp simulator (`apps/wa-sim`) and a bot logged in as the Rift
+ * Wire protocol between the WhatsApp simulator (`apps/wa-sim`) and a bot logged in as the Otie
  * account. JSON text frames over one WebSocket at `/bot`. Documented in `apps/wa-sim/PROTOCOL.md`;
  * bump `SIM_PROTOCOL_VERSION` on any breaking change.
  */
@@ -8,7 +8,7 @@ export const SIM_PROTOCOL_VERSION = 1;
 /** Close codes the server uses; the adapter treats 4401 and 4409 as terminal. */
 export const SIM_CLOSE = {
   unauthorized: 4401,
-  /** Another bot connection logged in as Rift (mirrors WhatsApp's connectionReplaced). */
+  /** Another bot connection logged in as Otie (mirrors WhatsApp's connectionReplaced). */
   replaced: 4409,
   badVersion: 4426,
 } as const;
@@ -52,7 +52,7 @@ export interface SimBotMessage {
   offline?: boolean;
 }
 
-/** Someone reacted to a message in a chat Rift is in. An empty `emoji` removes their reaction. */
+/** Someone reacted to a message in a chat Otie is in. An empty `emoji` removes their reaction. */
 export interface SimBotReaction {
   /** The reaction's own id (each reaction or removal gets a new one). */
   id: string;
@@ -129,7 +129,7 @@ export type SimBotCommand =
       chatId?: string;
       to?: string;
       messageId: string;
-      /** One emoji; "" removes Rift's reaction. */
+      /** One emoji; "" removes Otie's reaction. */
       emoji: string;
     };
 

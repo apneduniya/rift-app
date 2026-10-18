@@ -52,6 +52,13 @@ function driversFor(account: string): DriverSet {
   return set;
 }
 
+/** A member left the family: stop their CLIs and forget them (the agent deletes the folders). */
+async function forgetAccount(account: string): Promise<void> {
+  const set = cache.get(account);
+  cache.delete(account);
+  await Promise.all(Object.values(set ?? {}).map((d) => d?.close().catch(() => undefined)));
+}
+
 // Voice notes (ADR-0014): whisper.cpp and ffmpeg from the box image; locally from
 // scripts/dev/whisper.sh. Without a model, transcription answers `unavailable`.
 const transcriber = new Transcriber({
@@ -67,6 +74,8 @@ const agent = createBoxAgent({
   workspaceRoot,
   signInRoot,
   drivers: driversFor,
+  // The developer's shared box has one sign-in (their own): never removable.
+  ...(single ? {} : { forgetAccount }),
   transcriber,
   // Peak memory and OOM kills for the box manager's sizing (GET /metrics).
   memory: new MemoryWatch().start(),

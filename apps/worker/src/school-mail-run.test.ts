@@ -99,6 +99,7 @@ const boxes: Boxes = {
   forTurn: async () => ({ endpoint, account }),
   release: async () => void (released += 1),
   sweep: async () => ({ stopped: 0, woken: 0, failed: 0 }),
+  removeSignIns: async () => 0,
 };
 
 beforeAll(async () => {

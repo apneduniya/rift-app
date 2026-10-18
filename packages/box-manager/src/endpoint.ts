@@ -44,6 +44,30 @@ export function boxHeaders(
   };
 }
 
+/**
+ * `POST /accounts/remove`: deletes a member's sign-in and own folder from the box (they left the
+ * family). True when the box agent says it is done (idempotent there); false on any failure.
+ */
+export async function boxRemoveAccount(
+  endpoint: BoxEndpoint,
+  account: string,
+  timeoutMs = 15_000,
+  f: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const res = await f(boxUrl(endpoint, "/accounts/remove"), {
+      method: "POST",
+      headers: { ...boxHeaders(endpoint), "content-type": "application/json" },
+      body: JSON.stringify({ account }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    await res.body?.cancel();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** `GET /health`: true when the box agent answers. No side effects. */
 export async function boxHealthy(
   endpoint: BoxEndpoint,

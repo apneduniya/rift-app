@@ -152,7 +152,7 @@ export function Bubble({
       <div className={`bubble ${m.reactions ? "has-reactions" : ""}`}>
         {m.riftFirstContact && (
           <div className="violation">
-            ⚠ Rift messaged first: reply-first violation (ADR-0002 §3)
+            ⚠ Otie messaged first: reply-first violation (ADR-0002 §3)
           </div>
         )}
         {chat.kind === "group" && !mine && !continued && (

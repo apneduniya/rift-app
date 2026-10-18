@@ -1,4 +1,4 @@
-// Dev helper: act as a fake person in the WhatsApp simulator, send Rift a message, print replies.
+// Dev helper: act as a fake person in the WhatsApp simulator, send Otie a message, print replies.
 //   node scripts/dev/say.mjs Priya "hello" [waitSeconds]
 import { createRequire } from "node:module";
 
@@ -20,14 +20,14 @@ ws.on("message", (raw) => {
     ws.send(JSON.stringify({ type: "send", chatId, text }));
     out(`[${name}] ${text}`);
   } else if (e.type === "message" && e.message.chatId === chatId && e.message.senderId === rift) {
-    out(`[Rift +${((Date.now() - t0) / 1000).toFixed(1)}s] ${e.message.text}`);
+    out(`[Otie +${((Date.now() - t0) / 1000).toFixed(1)}s] ${e.message.text}`);
   } else if (
     e.type === "typing" &&
     e.chatId === chatId &&
     e.personId === rift &&
     e.state === "composing"
   ) {
-    out(`[Rift is typing…]`);
+    out(`[Otie is typing…]`);
   } else if (e.type === "error") out(`[error] ${e.message}`);
 });
 setTimeout(() => process.exit(0), Number(wait) * 1000);
