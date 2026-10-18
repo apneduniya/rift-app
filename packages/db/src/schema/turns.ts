@@ -11,6 +11,11 @@ export const turnStatus = app.enum("turn_status", [
   "completed",
   "failed",
   "interrupted",
+  /**
+   * The agent finished but no reply reached the person who was waiting for one (every reply tool
+   * refused or failed, or none called): Otie sent its fixed fallback instead (ADR-0006 as built).
+   */
+  "no_reply",
 ]);
 
 /**
@@ -30,7 +35,10 @@ export const turns = app
         .references(() => conversations.id, { onDelete: "cascade" }),
       status: turnStatus("status").notNull().default("assembling"),
       provider: text("provider"),
-      /** Outcome for the run log: error code, numbers of tool calls; never content. */
+      /**
+       * Outcome for the run log: error code, numbers of tool calls, and for `no_reply` why
+       * (`noReply.reason`, the reply tools that failed); never content.
+       */
       outcome: jsonb("outcome"),
       /**
        * Set by the toolhost before a tool with untrusted output (mail, calendar, Teams, Family

@@ -29,6 +29,8 @@ export interface BoxTurnOutcome {
   sessionId?: string;
   model?: string;
   toolCalls: string[];
+  /** Names of the tool calls whose result was an error (refused or failed); never the output. */
+  failedTools?: string[];
   /** Milliseconds from request to: CLI session ready, first tool call, end of turn. */
   timings: { sessionMs?: number; firstToolMs?: number; totalMs?: number };
   /** Which CLI session key the turn used and the session it continued (null: fresh). */
@@ -42,6 +44,8 @@ interface WireEvent {
   code?: string;
   sessionId?: string;
   name?: string;
+  id?: string;
+  isError?: boolean;
 }
 
 export async function runBoxTurn(
@@ -69,6 +73,7 @@ export async function runBoxTurn(
     toolCalls: [],
     timings: {},
   };
+  const names = new Map<string, string>();
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
@@ -77,21 +82,30 @@ export async function runBoxTurn(
     while (nl >= 0) {
       const line = buffer.slice(0, nl).trim();
       buffer = buffer.slice(nl + 1);
-      if (line) apply(outcome, JSON.parse(line) as WireEvent, Date.now() - started);
+      if (line) apply(outcome, JSON.parse(line) as WireEvent, Date.now() - started, names);
       nl = buffer.indexOf("\n");
     }
   }
   return outcome;
 }
 
-function apply(outcome: BoxTurnOutcome, e: WireEvent, elapsedMs: number): void {
+function apply(
+  outcome: BoxTurnOutcome,
+  e: WireEvent,
+  elapsedMs: number,
+  names: Map<string, string>,
+): void {
   if (e.type === "session_init" && e.sessionId) {
     outcome.sessionId = e.sessionId;
     if (e.model) outcome.model = e.model;
     outcome.timings.sessionMs ??= elapsedMs;
   } else if (e.type === "tool_call" && e.name) {
     outcome.toolCalls.push(e.name);
+    if (e.id) names.set(e.id, e.name);
     outcome.timings.firstToolMs ??= elapsedMs;
+  } else if (e.type === "tool_result" && e.isError && e.id) {
+    // A tool the toolhost refused or the CLI rejected: kept by name, so a silent turn says why.
+    (outcome.failedTools ??= []).push(names.get(e.id) ?? "unknown");
   } else if (e.type === "result") {
     outcome.timings.totalMs = elapsedMs;
     outcome.status =

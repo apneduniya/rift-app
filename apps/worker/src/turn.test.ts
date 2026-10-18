@@ -29,6 +29,7 @@ import {
   cfg,
   configureWorker,
   conversationTurn,
+  NO_REPLY_FALLBACK,
   planSession,
   ROTATED_NOTE,
   SESSION_TAINT_IDLE_MS,
@@ -98,18 +99,50 @@ const box = createServer((req: IncomingMessage, res) => {
       });
       return;
     }
-    res.writeHead(200, { "content-type": "application/x-ndjson" });
-    res.write(
-      `${JSON.stringify({ type: "session_init", turnId: r["turnId"], sessionId: "sess-1" })}\n`,
-    );
-    res.write(
-      `${JSON.stringify({ type: "tool_call", turnId: r["turnId"], id: "t1", name: "mcp__rift__send_to_user", input: {} })}\n`,
-    );
-    res.end(
-      `${JSON.stringify({ type: "result", turnId: r["turnId"], subtype: "success", isError: false })}\n`,
-    );
+    const turnToken = (r["mcp"] as { turnToken: string }).turnToken;
+    // Every reply tool refused (by the toolhost or the CLI): error results, nothing queued.
+    const refused = String(r["prompt"]).includes("refused-reply-test");
+    // Only a reaction came in: the agent rightly calls no tool.
+    const quiet = String(r["prompt"]).includes("[reacted 🫡]");
+    const calls = quiet ? [] : refused ? ["t1", "t2"] : ["t1"];
+    void (refused || quiet ? Promise.resolve() : queueReply(turnToken, "On it.")).then(() => {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.write(
+        `${JSON.stringify({ type: "session_init", turnId: r["turnId"], sessionId: "sess-1" })}\n`,
+      );
+      for (const id of calls) {
+        res.write(
+          `${JSON.stringify({ type: "tool_call", turnId: r["turnId"], id, name: "mcp__rift__send_to_user", input: {} })}\n`,
+        );
+        if (refused)
+          res.write(
+            `${JSON.stringify({ type: "tool_result", turnId: r["turnId"], id, output: "not allowed", isError: true })}\n`,
+          );
+      }
+      res.end(
+        `${JSON.stringify({ type: "result", turnId: r["turnId"], subtype: "success", isError: false })}\n`,
+      );
+    });
   });
 });
+
+/** Plays the toolhost's send_to_user: the reply goes into the outbox under the turn's key. */
+async function queueReply(turnToken: string, text: string): Promise<void> {
+  const claims = await verifyTurnToken(turnToken, KEY);
+  await withUser(
+    db,
+    claims.userId,
+    (tx) =>
+      tx.insert(schema.outboxMessages).values({
+        id: uuidv7(),
+        userId: claims.userId,
+        conversationId: claims.conversationId,
+        idempotencyKey: `${claims.turnId}:${uuidv7()}`,
+        payload: { text },
+      }),
+    claims.scope,
+  );
+}
 
 // +999 is an unassigned country code: never a real person (AGENTS.md).
 const PHONE = "+99944440001";
@@ -901,5 +934,144 @@ describe("session taint (ADR-0010 as built, fix/session-taint)", () => {
     const turn = await say("st7", "hello again");
     expect(String(turn.req["prompt"])).toContain("Maya's dentist is on Orchard Road");
     expect(String(turn.req["prompt"])).not.toContain("class list");
+  });
+});
+
+/** Its own person and chat, so the outbox holds only this test's rows. */
+async function silentPerson(phone: string) {
+  const id = await seedUser(inject("adminUrl"), "Ravi");
+  await seed(inject("adminUrl"), [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), id, phone],
+    ],
+  ]);
+  let n = 0;
+  const turn = async (text: string, reaction?: string) => {
+    n += 1;
+    const rec = await withSystem(db, (tx) =>
+      recordInbound(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: phone,
+        channelMessageId: `${phone}-${n}`,
+        text,
+        media: [],
+        forwarded: false,
+        addressedToRift: true,
+        ...(reaction ? { reaction, replyToChannelMessageId: "out-earlier" } : {}),
+        sentAt: new Date(),
+      }),
+    );
+    const conversationId = rec?.conversationId ?? "";
+    await (await DBOS.startWorkflow(conversationTurn)(conversationId, id)).getResult();
+    const req = received.at(-1) ?? {};
+    const claims = await verifyTurnToken((req["mcp"] as { turnToken: string }).turnToken, KEY);
+    const [row] = await withUser(db, id, (tx) =>
+      tx.select().from(schema.turns).where(eq(schema.turns.id, claims.turnId)),
+    );
+    return { turnId: claims.turnId, row };
+  };
+  const outbox = () => withUser(db, id, (tx) => tx.select().from(schema.outboxMessages));
+  const audit = () =>
+    withUser(db, id, (tx) =>
+      tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.type, "turn.no_reply")),
+    );
+  return { id, turn, outbox, audit };
+}
+
+describe("a turn that ends without a reply (fix/silent-turn)", () => {
+  it("every reply tool refused: one fixed fallback through the outbox, outcome no_reply", async () => {
+    const p = await silentPerson("+99944440091");
+    const { turnId, row } = await p.turn("refused-reply-test: what's on today?");
+    expect(row?.status).toBe("no_reply");
+    expect(row?.outcome).toMatchObject({
+      status: "success",
+      failedTools: ["mcp__rift__send_to_user", "mcp__rift__send_to_user"],
+      noReply: { reason: "reply_failed", replyCalls: 2, replyErrors: 2 },
+    });
+    const out = await p.outbox();
+    expect(out).toHaveLength(1);
+    expect(out[0]?.idempotencyKey).toBe(`${turnId}:no_reply`);
+    // Fixed words only: nothing the model or a tool wrote.
+    expect(out[0]?.payload).toEqual({ text: NO_REPLY_FALLBACK });
+    expect(out[0]).toMatchObject({ status: "queued", proactive: false });
+    const audit = await p.audit();
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      actor: "system",
+      data: { turn: turnId, reason: "reply_failed", replyCalls: 2, replyErrors: 2 },
+    });
+
+    // Once per turn: a later silent turn gets its own one fallback, nothing more for this one.
+    const next = await p.turn("refused-reply-test: and tomorrow?");
+    const keys = (await p.outbox()).map((o) => o.idempotencyKey).toSorted();
+    expect(keys).toEqual([`${turnId}:no_reply`, `${next.turnId}:no_reply`].toSorted());
+    expect(await p.audit()).toHaveLength(2);
+  });
+
+  it("a normal turn is unchanged: its own reply, completed, no fallback", async () => {
+    const p = await silentPerson("+99944440092");
+    const { turnId, row } = await p.turn("what's on today?");
+    expect(row?.status).toBe("completed");
+    expect(row?.outcome).not.toHaveProperty("noReply");
+    const out = await p.outbox();
+    expect(out.map((o) => (o.payload as { text: string }).text)).toEqual(["On it."]);
+    expect(out[0]?.idempotencyKey.startsWith(`${turnId}:`)).toBe(true);
+    expect(await p.audit()).toHaveLength(0);
+  });
+
+  it("a bare reaction waits for no reply: no fallback", async () => {
+    const p = await silentPerson("+99944440093");
+    const { row } = await p.turn("[reacted 🫡]", "🫡");
+    expect(row?.status).toBe("completed");
+    expect(await p.outbox()).toHaveLength(0);
+    expect(await p.audit()).toHaveLength(0);
+  });
+
+  it("a routine with nothing to say gets no fallback", async () => {
+    const p = await silentPerson("+99944440094");
+    await p.turn("hello"); // The chat a routine delivers into (reply-first).
+    const routineId = uuidv7();
+    const scheduledFor = new Date(Date.now() + 60_000);
+    await withUser(db, p.id, (tx) =>
+      tx.insert(schema.routines).values({
+        id: routineId,
+        userId: p.id,
+        templateSlug: "morning-brief",
+        templateVersion: 1,
+        name: "Morning brief",
+        scheduleRrule: "FREQ=DAILY",
+        scheduleAt: "07:30",
+        timeZone: "Asia/Singapore",
+        nextRunAt: scheduledFor,
+        manifest: {
+          capabilities: ["calendar.read", "memory.read", "message.self"],
+          recipients: [],
+        },
+        status: "active",
+      }),
+    );
+    let routineTurn = "";
+    routineReporter = async (turnId) => {
+      routineTurn = turnId;
+      await withUser(db, p.id, (tx) =>
+        tx
+          .update(schema.routineRuns)
+          .set({ outcome: "nothing_to_report", urgency: "normal" })
+          .where(eq(schema.routineRuns.turnId, turnId)),
+      );
+    };
+    await (
+      await DBOS.startWorkflow(routineRun)(routineId, p.id, scheduledFor.toISOString())
+    ).getResult();
+    expect(routineTurn).not.toBe("");
+    const [t] = await withUser(db, p.id, (tx) =>
+      tx.select().from(schema.turns).where(eq(schema.turns.id, routineTurn)),
+    );
+    expect(t?.status).not.toBe("no_reply");
+    const keys = (await p.outbox()).map((o) => o.idempotencyKey);
+    expect(keys.some((k) => k.endsWith(":no_reply"))).toBe(false);
+    expect(await p.audit()).toHaveLength(0);
   });
 });

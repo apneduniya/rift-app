@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { connectLinkUrl, uuidv7 } from "@rift/core";
-import { type Database, schema, type Scope, withUser } from "@rift/db";
+import { type Database, schema, type Scope, type Tx, withUser } from "@rift/db";
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { type BoxNeed, type Boxes, BoxUnavailable } from "@rift/box-manager";
@@ -126,6 +126,14 @@ export interface OpenedTurn {
    * person's (inbox photos) or anyone else's. Unset: the person's or group's folder.
    */
   folder?: string;
+  /**
+   * Someone is waiting for an answer: a chat turn with a message (a DM, or a mention in a group)
+   * rather than only reactions. If such a turn ends without a reply, Otie sends a fixed fallback
+   * (`no_reply`). Unset for routines, scans and other runs, which may have nothing to say.
+   */
+  awaitsReply?: boolean;
+  /** In a group, the channel id of the message being answered, for the fallback to quote. */
+  answering?: string;
 }
 
 /** The sizing hint for a turn: its own, else what kind of run it is. */
@@ -373,6 +381,12 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
     const files = pending.some((p) =>
       mediaOf(p.media, p.sentAt).media?.some((a) => a.state === "saved" && a.kind !== "audio"),
     );
+    // A bare reaction usually needs no reply (the prompt says call no tool), so it waits for none.
+    const awaitsReply = pending.some((p) => !p.reaction);
+    const answered = pending.findLast((p) => !p.reaction);
+    const answering = conv.groupId
+      ? (answered?.revisionOf ?? answered?.channelMessageId)
+      : undefined;
     const tainted =
       Boolean(conv.groupId) ||
       files ||
@@ -390,6 +404,8 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       rotatedPrompt,
       historyTainted,
       tainted,
+      awaitsReply,
+      ...(answering ? { answering } : {}),
       ...(images.length > 0 ? { images } : {}),
     };
   });
@@ -513,20 +529,28 @@ async function finishTurn(
   turn: OpenedTurn,
   outcome: BoxTurnOutcome,
 ): Promise<void> {
-  const status =
-    outcome.status === "success"
-      ? "completed"
-      : outcome.status === "interrupted"
-        ? "interrupted"
-        : "failed";
   await withUser(
     cfg().db,
     userId,
     async (tx) => {
+      // The agent finished, someone is waiting, and nothing reached them: every reply tool was
+      // refused or failed, or none was called. Never silence: a fixed line goes out instead.
+      const noReply =
+        outcome.status === "success" && turn.awaitsReply && !(await turnReplied(tx, turn))
+          ? noReplyReason(outcome)
+          : null;
+      const status = noReply
+        ? "no_reply"
+        : outcome.status === "success"
+          ? "completed"
+          : outcome.status === "interrupted"
+            ? "interrupted"
+            : "failed";
       await tx
         .update(schema.turns)
-        .set({ status, outcome: { ...outcome } })
+        .set({ status, outcome: { ...outcome, ...(noReply ? { noReply } : {}) } })
         .where(eq(schema.turns.id, turn.turnId));
+      if (noReply) await sendNoReplyFallback(tx, userId, turn, noReply);
       const scope = outcome.session?.scope ?? turn.scopeKey;
       const resumedFrom = outcome.session ? outcome.session.resumedFrom : turn.resumeId;
       const s = schema.cliSessions;
@@ -589,6 +613,82 @@ async function finishTurn(
         ),
     );
   }
+}
+
+/** Fixed words, written here: no model or tool text ever reaches the fallback. */
+export const NO_REPLY_FALLBACK = "Sorry, I couldn't finish that — please try again in a moment.";
+
+/** The tools that answer the person in their chat (an approval card counts too, by its row). */
+const REPLY_TOOLS = new Set(["send_to_user", "react_to_message"].map((t) => `mcp__rift__${t}`));
+
+export interface NoReply {
+  /** `reply_failed`: a reply tool was called but nothing was queued; `no_reply_tool`: none was. */
+  reason: "reply_failed" | "no_reply_tool";
+  replyCalls: number;
+  replyErrors: number;
+}
+
+function noReplyReason(outcome: BoxTurnOutcome): NoReply {
+  const replyCalls = outcome.toolCalls.filter((t) => REPLY_TOOLS.has(t)).length;
+  const replyErrors = (outcome.failedTools ?? []).filter((t) => REPLY_TOOLS.has(t)).length;
+  return { reason: replyCalls > 0 ? "reply_failed" : "no_reply_tool", replyCalls, replyErrors };
+}
+
+/**
+ * Whether the turn queued anything for the person: a message or reaction (`<turn>:…`, the tools'
+ * key), or an approval card it raised or showed again. A row the gateway already failed or
+ * blocked never reached them. The worker's own `:note` and `:no_reply` rows don't count.
+ */
+async function turnReplied(tx: Tx, turn: OpenedTurn): Promise<boolean> {
+  const o = schema.outboxMessages;
+  const own = `${turn.turnId}:%`;
+  const r = await tx.execute(sql`
+    select exists (
+      select 1 from ${o}
+      where ${o.conversationId} = ${turn.conversationId}
+        and ${o.status} not in ('failed', 'blocked')
+        and (
+          (${o.idempotencyKey} like ${own}
+            and ${o.idempotencyKey} not in (${`${turn.turnId}:note`}, ${`${turn.turnId}:no_reply`}))
+          or ${o.idempotencyKey} like ${`approval:%:${turn.turnId}`}
+          or ${o.idempotencyKey} in (
+            select 'approval:' || a.id from ${schema.approvalRequests} a
+            where a.turn_id = ${turn.turnId})
+        )
+    ) as replied`);
+  return r.rows[0]?.["replied"] === true;
+}
+
+/**
+ * The fallback for a `no_reply` turn: once per turn (its idempotency key), through the outbox and
+ * so the gateway's reply-first and group gates, quoting the mention in a group. The audit row
+ * names the turn and why, nothing else.
+ */
+async function sendNoReplyFallback(
+  tx: Tx,
+  userId: string,
+  turn: OpenedTurn,
+  noReply: NoReply,
+): Promise<void> {
+  const queued = await tx
+    .insert(schema.outboxMessages)
+    .values({
+      id: uuidv7(),
+      userId,
+      conversationId: turn.conversationId,
+      idempotencyKey: `${turn.turnId}:no_reply`,
+      payload: { text: NO_REPLY_FALLBACK, ...(turn.answering ? { replyTo: turn.answering } : {}) },
+    })
+    .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey })
+    .returning({ id: schema.outboxMessages.id });
+  if (queued.length === 0) return;
+  await tx.insert(schema.auditEvents).values({
+    id: uuidv7(),
+    userId,
+    actor: "system",
+    type: "turn.no_reply",
+    data: { turn: turn.turnId, ...noReply },
+  });
 }
 
 /**
