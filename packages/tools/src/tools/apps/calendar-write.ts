@@ -11,6 +11,7 @@ import {
   addresses,
   CALENDAR_TOOLKITS,
   dataOf,
+  echoesOutside,
   outward,
   ownWrite,
   writeAccount,
@@ -149,8 +150,11 @@ export const calendarAddEvent = riftTool({
     "Add an event to the user's calendar. Without invite it goes only on their calendar; with invite, guests get an invitation (the user approves first).",
   input: AddInput,
   prepare: prepareAdd,
-  policy: ownWrite<AddArgs>("calendar.write_own"),
-  stricter: { when: withGuests, policy: outward<AddArgs>("calendar.invite", guestScope) },
+  policy: echoesOutside(ownWrite<AddArgs>("calendar.write_own")),
+  stricter: {
+    when: withGuests,
+    policy: echoesOutside(outward<AddArgs>("calendar.invite", guestScope)),
+  },
   card: (a) =>
     `📅 Add “${a.title}” on ${describeTime(a)} to ${a.account}'s calendar and invite ${a.others.join(", ")}?`,
   record: {
@@ -349,8 +353,11 @@ export const calendarMoveEvent = riftTool({
       },
     };
   },
-  policy: ownWrite<MoveArgs>("calendar.write_own"),
-  stricter: { when: withGuests, policy: outward<MoveArgs>("calendar.invite", guestScope) },
+  policy: echoesOutside(ownWrite<MoveArgs>("calendar.write_own")),
+  stricter: {
+    when: withGuests,
+    policy: echoesOutside(outward<MoveArgs>("calendar.invite", guestScope)),
+  },
   card: (a) =>
     `📅 Move “${a.title}” (${a.account}) from ${a.from} to ${describeTime(a)}?${guestLine(a)}`,
   record: {
@@ -415,7 +422,7 @@ export const calendarDeleteEvent = riftTool({
   },
   // Always asks (Adarsh, 2026-10-18): a delete has no undo, guests or not.
   policy: {
-    ...outward<Found & { when: string }>("calendar.delete_own", guestScope),
+    ...echoesOutside(outward<Found & { when: string }>("calendar.delete_own", guestScope)),
     effect: "irreversible",
   },
   card: (a) => `🗑️ Remove “${a.title}” on ${a.when} from ${a.account}'s calendar?${guestLine(a)}`,

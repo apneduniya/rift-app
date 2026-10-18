@@ -303,6 +303,8 @@ describe("app_accounts", () => {
           },
         ],
       },
+      // Labels come from the provider: outside text (ADR-0010 as built, session taint).
+      untrusted: true,
     });
   });
 });

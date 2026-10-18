@@ -150,15 +150,33 @@ export const memorySearch = riftTool({
     limit: z.number().int().min(1).max(10).optional(),
   }),
   policy: ownDescriptor("memory.read"),
+  // A fact saved in a tainted turn (any of its sources) may hold outside text (ADR-0010 as built).
+  untrustedResult: (data) =>
+    (data as { facts?: { saved_from_outside_content?: boolean }[] }).facts?.some(
+      (f) => f.saved_from_outside_content,
+    ) === true,
   async run(ctx, args) {
     const f = schema.memoryFacts;
+    const tainted = sql<boolean>`(exists (
+      select 1 from app.memory_fact_sources fs
+      join app.source_refs sr on sr.id = fs.source_id
+      where fs.fact_id = ${f.id} and sr.tainted_turn
+    ) or exists (
+      select 1 from app.source_refs ps where ps.id = ${f.primarySourceId} and ps.tainted_turn
+    ))`;
     return withUser(
       ctx.db,
       ctx.claims.userId,
       async (tx) => {
         const tsq = sql`websearch_to_tsquery('simple', ${args.query})`;
         let rows = await tx
-          .select({ id: f.id, statement: f.statement, status: f.status, observedAt: f.observedAt })
+          .select({
+            id: f.id,
+            statement: f.statement,
+            status: f.status,
+            observedAt: f.observedAt,
+            tainted,
+          })
           .from(f)
           .where(sql`to_tsvector('simple', ${f.statement}) @@ ${tsq}`)
           .orderBy(sql`ts_rank(to_tsvector('simple', ${f.statement}), ${tsq}) desc`)
@@ -170,6 +188,7 @@ export const memorySearch = riftTool({
               statement: f.statement,
               status: f.status,
               observedAt: f.observedAt,
+              tainted,
             })
             .from(f)
             .where(sql`${f.statement} ilike ${`%${args.query.replace(/[%_]/g, "")}%`}`)
@@ -192,6 +211,7 @@ export const memorySearch = riftTool({
             fact: r.statement,
             certainty: r.status === "confirmed" ? "confirmed" : "inferred",
             noted: r.observedAt.toISOString().slice(0, 10),
+            ...(r.tainted ? { saved_from_outside_content: true } : {}),
           })),
         });
       },

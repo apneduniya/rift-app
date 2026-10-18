@@ -533,6 +533,13 @@
       "when": 1792315813435,
       "tag": "0075_turn_taint",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1792316147824,
+      "tag": "0076_session_taint",
+      "breakpoints": true
     }
   ]
 }

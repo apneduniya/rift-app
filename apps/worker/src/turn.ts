@@ -8,6 +8,8 @@ import { type BoxNeed, type Boxes, BoxUnavailable } from "@rift/box-manager";
 import { type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
 
+export { ROTATED_NOTE } from "./prompt.js";
+
 export interface WorkerConfig {
   db: Database;
   turnTokenKey: string;
@@ -23,6 +25,42 @@ export interface WorkerConfig {
   model?: string;
   /** Portal base URL and key for "reconnect your AI plan" links (ADR-0019 chat links). */
   reconnect?: { baseUrl: string; key: string };
+  /**
+   * A tainted CLI session idle this long is not resumed: the next turn starts a fresh, clean one
+   * (ADR-0010 as built, session taint). Default {@link SESSION_TAINT_IDLE_MS}.
+   */
+  sessionTaintIdleMs?: number;
+}
+
+/**
+ * Default idle gap before a tainted session is rotated: Boat's own safety auto-stop, so by then
+ * the box has stopped (the warm window, ADR-0027, is shorter and adapts).
+ */
+export const SESSION_TAINT_IDLE_MS = 30 * 60_000;
+
+/** A live CLI session as the worker sees it. */
+export interface LiveSession {
+  resumeId: string;
+  taintedAt: Date | null;
+  /** The last turn that used it (or when it was saved). */
+  lastUsedAt: Date;
+}
+
+/**
+ * Whether a turn continues the scope's session (ADR-0010 as built, session taint). Taint follows
+ * the context: a tainted session taints every turn that resumes it. It ends the way the context
+ * ends: a tainted session idle for `idleMs` or more is retired, and the turn starts fresh and clean.
+ */
+export function planSession(
+  live: LiveSession | null,
+  now: Date,
+  idleMs: number,
+): { resumeId: string | null; tainted: boolean; rotate: boolean } {
+  if (!live) return { resumeId: null, tainted: false, rotate: false };
+  if (!live.taintedAt) return { resumeId: live.resumeId, tainted: false, rotate: false };
+  if (now.getTime() - live.lastUsedAt.getTime() >= idleMs)
+    return { resumeId: null, tainted: false, rotate: true };
+  return { resumeId: live.resumeId, tainted: true, rotate: false };
 }
 
 let config: WorkerConfig | undefined;
@@ -54,6 +92,11 @@ export interface OpenedTurn {
    */
   resumable?: boolean;
   prompt: string;
+  /**
+   * The prompt for a fresh session that replaces a tainted one (ADR-0010 as built, session
+   * taint): only the person's own typed messages as history, nothing Otie or anyone else wrote.
+   */
+  rotatedPrompt?: string;
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
@@ -205,6 +248,18 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       : await tx
           .select({ statement: schema.memoryFacts.statement, status: schema.memoryFacts.status })
           .from(schema.memoryFacts)
+          // Facts saved in a tainted turn stay out of the prompt: they reach the model only through
+          // memory_search, which taints the turn that reads them (ADR-0010 as built).
+          .where(
+            sql`not exists (
+            select 1 from app.memory_fact_sources fs
+            join app.source_refs sr on sr.id = fs.source_id
+            where fs.fact_id = ${schema.memoryFacts.id} and sr.tainted_turn
+          ) and not exists (
+            select 1 from app.source_refs ps
+            where ps.id = ${schema.memoryFacts.primarySourceId} and ps.tainted_turn
+          )`,
+          )
           .orderBy(desc(schema.memoryFacts.lastSeenAt))
           .limit(30);
 
@@ -256,7 +311,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       .select({ style: schema.householdMembers.style })
       .from(schema.householdMembers)
       .where(eq(schema.householdMembers.userId, userId));
-    const prompt = buildPrompt({
+    const base = {
       userName: user?.displayName ?? null,
       style: member?.style ?? null,
       timeZone: user?.timeZone ?? "Asia/Singapore",
@@ -265,8 +320,23 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       profile: facts.map((f) =>
         f.status === "confirmed" ? f.statement : `${f.statement} (inferred)`,
       ),
-      history: history.toReversed().map(toPrompt),
       incoming: pending.map((p) => ({ ...toPrompt(p), ...quoteOf(p) })),
+    };
+    const prompt = buildPrompt({ ...base, history: history.toReversed().map(toPrompt) });
+    // The person's own typed words only: no forwards, files, reactions, other people or Otie.
+    const ownWords = history.filter(
+      (x) =>
+        x.direction === "inbound" &&
+        x.senderUserId === userId &&
+        !x.forwarded &&
+        !x.reaction &&
+        !x.deletedAt &&
+        !mediaOf(x.media, x.sentAt).media?.some((a) => a.kind !== "audio"),
+    );
+    const rotatedPrompt = buildPrompt({
+      ...base,
+      history: ownWords.toReversed().map(toPrompt),
+      rotated: true,
     });
     // A photo or PDF may carry anyone's words (a circular, a screenshot), so it taints the turn.
     const images = imagesOf(pending);
@@ -287,6 +357,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       resumeId: null,
       resumable: true,
       prompt,
+      rotatedPrompt,
       tainted,
       ...(images.length > 0 ? { images } : {}),
     };
@@ -315,17 +386,6 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
   if (claimed.length === 0)
     return { status: "interrupted", errorCode: "recovered", toolCalls: [], timings: {} };
 
-  const turnToken = await signTurnToken(
-    {
-      userId,
-      turnId: turn.turnId,
-      conversationId: turn.conversationId,
-      scope: turn.scope,
-      tainted: turn.tainted,
-      run: turn.run ?? { kind: "interactive" },
-    },
-    c.turnTokenKey,
-  );
   // The household box, started on demand (a cold start can add seconds, ADR-0016 §6a), and the
   // sign-in this turn runs on: the user's own plan, else the household-shared one (ADR-0005).
   let target: Awaited<ReturnType<Boxes["forTurn"]>>;
@@ -344,22 +404,48 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
     turn.folder ??
     (turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId));
   const scope = sessionScope(turn.scopeKey, target.endpoint.boxId, target.account);
-  const resumeId = turn.resumable
+  const session = turn.resumable
     ? await withUser(c.db, userId, async (tx) => {
         const s = schema.cliSessions;
+        const live = and(eq(s.provider, turn.provider), eq(s.scope, scope), isNull(s.retiredAt));
         const [row] = await tx
-          .select({ resumeId: s.resumeId })
+          .select({
+            resumeId: s.resumeId,
+            taintedAt: s.taintedAt,
+            lastUsedAt: s.lastUsedAt,
+            createdAt: s.createdAt,
+          })
           .from(s)
-          .where(and(eq(s.provider, turn.provider), eq(s.scope, scope), isNull(s.retiredAt)));
-        return row?.resumeId ?? null;
+          .where(live);
+        const plan = planSession(
+          row ? { ...row, lastUsedAt: row.lastUsedAt ?? row.createdAt } : null,
+          new Date(),
+          c.sessionTaintIdleMs ?? SESSION_TAINT_IDLE_MS,
+        );
+        if (plan.rotate) await tx.update(s).set({ retiredAt: new Date() }).where(live);
+        return plan;
       })
-    : turn.resumeId;
+    : { resumeId: turn.resumeId, tainted: false, rotate: false };
+  const resumeId = session.resumeId;
+  // A resumed tainted session still holds outside content: the whole turn is tainted.
+  const tainted = turn.tainted || session.tainted;
+  const turnToken = await signTurnToken(
+    {
+      userId,
+      turnId: turn.turnId,
+      conversationId: turn.conversationId,
+      scope: turn.scope,
+      tainted,
+      run: turn.run ?? { kind: "interactive" },
+    },
+    c.turnTokenKey,
+  );
   try {
     const outcome = await runBoxTurn(target.endpoint, {
       provider: turn.provider,
       account: target.account,
       turnId: turn.turnId,
-      prompt: turn.prompt,
+      prompt: session.rotate ? (turn.rotatedPrompt ?? turn.prompt) : turn.prompt,
       mode: "queue",
       cwd: join(target.endpoint.workspaceRoot, folder),
       ...(resumeId ? { resumeId } : {}),
@@ -373,7 +459,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
         ? { images: turn.images.map((p) => join(target.endpoint.workspaceRoot, folder, p)) }
         : {}),
     });
-    return { ...outcome, session: { scope, resumedFrom: resumeId } };
+    return { ...outcome, session: { scope, resumedFrom: resumeId, tainted } };
   } finally {
     await c.boxes.release(target.endpoint).catch(() => undefined);
   }
@@ -400,12 +486,11 @@ async function finishTurn(
         .where(eq(schema.turns.id, turn.turnId));
       const scope = outcome.session?.scope ?? turn.scopeKey;
       const resumedFrom = outcome.session ? outcome.session.resumedFrom : turn.resumeId;
+      const s = schema.cliSessions;
+      const live = and(eq(s.provider, turn.provider), eq(s.scope, scope), isNull(s.retiredAt));
+      const now = new Date();
       if (outcome.sessionId && outcome.sessionId !== resumedFrom) {
-        const s = schema.cliSessions;
-        await tx
-          .update(s)
-          .set({ retiredAt: new Date() })
-          .where(and(eq(s.provider, turn.provider), eq(s.scope, scope), isNull(s.retiredAt)));
+        await tx.update(s).set({ retiredAt: now }).where(live);
         await tx.insert(s).values({
           id: uuidv7(),
           userId,
@@ -413,6 +498,22 @@ async function finishTurn(
           scope,
           resumeId: outcome.sessionId,
         });
+      }
+      // The session now holds this turn's context: if the turn was tainted (from the start, by a
+      // resumed session, or by a tool mid-turn: `turns.tainted_at`), so is the session.
+      if (outcome.sessionId || resumedFrom) {
+        const [row] = await tx
+          .select({ taintedAt: schema.turns.taintedAt })
+          .from(schema.turns)
+          .where(eq(schema.turns.id, turn.turnId));
+        const tainted = (outcome.session?.tainted ?? turn.tainted) || Boolean(row?.taintedAt);
+        await tx
+          .update(s)
+          .set({
+            lastUsedAt: now,
+            ...(tainted ? { taintedAt: sql`coalesce(${s.taintedAt}, ${now})` } : {}),
+          })
+          .where(live);
       }
       const note = noteFor(outcome, reconnectLink(userId, turn));
       if (note) {
