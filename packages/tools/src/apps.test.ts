@@ -141,6 +141,8 @@ describe("calendar_events across accounts (ADR-0019)", () => {
     ).toEqual({
       ok: false,
       error: expect.stringContaining("priya@example.com, priya@work.example.org"),
+      // The read ran, so its result is flagged as outside content (ADR-0010 §4).
+      untrusted: true,
     });
   });
 

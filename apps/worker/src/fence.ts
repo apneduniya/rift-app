@@ -1,14 +1,2 @@
-/**
- * Untrusted text in a prompt (AGENTS.md hard rule, ADR-0010): wrapped in `<untrusted>` tags the
- * rules tell the model to treat as data, never instructions. A closing tag inside the text (any
- * case or spacing) is broken up so it can't end the fence early. The source label is ours, never
- * taken from the content.
- */
-export type UntrustedSource = "forward" | "group member" | "quoted message";
-
-export const escapeUntrusted = (text: string): string =>
-  text.replace(/<\s*\/\s*untrusted\s*>/gi, "<\\/untrusted>");
-
-export function fenceUntrusted(source: UntrustedSource, text: string): string {
-  return `<untrusted source="${source}">${escapeUntrusted(text)}</untrusted>`;
-}
+/** The shared fence (`@rift/core`): the worker's prompts and the toolhost's results use one. */
+export { escapeUntrusted, fenceUntrusted, type UntrustedSource } from "@rift/core";

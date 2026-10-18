@@ -7,6 +7,7 @@ export {
   looksLikeLinkMessage,
   normalizeLinkCode,
 } from "./codes.js";
+export { escapeUntrusted, fenceUntrusted, type UntrustedSource } from "./fence.js";
 export { isUuidv7, uuidv7, uuidv7Time } from "./ids.js";
 export {
   ActionSchema,
