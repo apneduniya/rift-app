@@ -28,6 +28,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0022](0022-live-pages-and-family-week.md) | Live pages from a stored page model at fixed, signed-in URLs; Family Week first (refresh in the toolhost, handovers through the policy) | Proposed (built 2026-10-18) | to be logged |
 | [0023](0023-profile-scan.md) | Build the sign-up profile from the person's own mail and calendars, on their own AI plan (one box turn whose only tool is `profile_report`), as private candidates they confirm | Proposed (built 2026-10-18) | to be logged |
 | [0024](0024-school-page-sources.md) | School page from calendar links (sealed, SSRF-guarded fetch, no model), school mail (rules, then an isolated one-tool run on the parent's plan) and chat files | Proposed (built 2026-10-18) | to be logged |
+| [0025](0025-vault-and-school-portal-browser.md) | Vault for children's school logins (vault service only holds the key; forms post to it directly) and school portal reads in a throwaway browser VM per task through the box provider interface; Flow E1 login checks on the parent's phone | Proposed (built 2026-10-18) — legal check of portal terms before real accounts | to be logged |
 | [0026](0026-separate-system-users-per-member.md) | Separate system users per member and chat group in the household box; a shared-plan run gets the access token from a root helper, never the owner's files; Codex kept to the asker's folder | Proposed (built 2026-10-18) | to be logged |
 
 ## How the ADRs fit together

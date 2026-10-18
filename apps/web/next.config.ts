@@ -1,12 +1,19 @@
 import type { NextConfig } from "next";
 
 const dev = process.env["NODE_ENV"] === "development";
+/**
+ * The vault service's origin (ADR-0025): the add-login and check-code forms post there directly,
+ * so the portal never receives a password. Read when the config loads (`next dev`, `next build`).
+ */
+const vaultOrigin = process.env["VAULT_PUBLIC_URL"]
+  ? new URL(process.env["VAULT_PUBLIC_URL"]).origin
+  : "";
 
 /**
  * Content Security Policy. Not nonce-based: nonces need every page rendered per request, which
  * Cache Components' static shells and Partial Prefetching (ADR-0011) cannot do, so inline scripts
  * Next.js emits are allowed with 'unsafe-inline'. Everything else is locked to this origin: no
- * third-party scripts, no plugins, no framing, forms post only here. `style-src 'unsafe-inline'`
+ * third-party scripts, no plugins, no framing, forms post only here and to the vault service. `style-src 'unsafe-inline'`
  * is needed for React `style` attributes. 'unsafe-eval' and ws: only in `next dev`.
  */
 const csp = [
@@ -18,7 +25,7 @@ const csp = [
   `connect-src 'self'${dev ? " ws:" : ""}`,
   "object-src 'none'",
   "base-uri 'self'",
-  "form-action 'self'",
+  `form-action 'self'${vaultOrigin ? ` ${vaultOrigin}` : ""}`,
   "frame-ancestors 'none'",
 ].join("; ");
 

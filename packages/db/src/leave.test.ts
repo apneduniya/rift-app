@@ -26,6 +26,7 @@ import {
 import { ensureMyHousehold } from "./identity.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 import { dueSchoolRefreshes } from "./school.js";
+import { browserTaskBoxGone, lostBrowserTasks } from "./vault.js";
 import {
   dueHandoverSyncs,
   dueWeekRefreshes,
@@ -721,6 +722,36 @@ describe("closing deletes the family's box (ADR-0021 as built)", () => {
     ).toEqual([{ data: expect.objectContaining({ reason: "family_closed", attempts: 2 }) }]);
     await withSystem(db, (tx) => saveBox(tx, b.id, { status: "running" }));
     expect((await withSystem(db, (tx) => getBox(tx, b.id)))?.status).toBe("destroyed");
+  });
+
+  it("ends the family's portal reads, and a running read's browser VM is still destroyed", async () => {
+    const priya = await person("Priya");
+    const household = await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const kabir = await join(household, null, "child_profile", "Kabir");
+    const item = uuidv7();
+    const task = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.vault_items (id, household_id, member_id, platform, origin, label, added_by) values ($1, $2, $3, 'other', 'https://portal.example.com', 'Kabir portal', $4)",
+        [item, household, kabir, priya],
+      ],
+      [
+        "insert into app.browser_tasks (id, household_id, item_id, requested_by, state, box_ref, lease_until, started_at) values ($1, $2, $3, $4, 'running', 'vm-kabir-1', now() + interval '5 minutes', now())",
+        [task, household, item, priya],
+      ],
+    ]);
+    expect((await withUser(db, priya, (tx) => leaveMyFamily(tx, null))).outcome).toBe("closed");
+    // The read went with Kabir's profile; its VM is kept for the lost-task sweep.
+    expect(await q("select 1 from app.browser_tasks where id = $1", [task])).toEqual([]);
+    const lost = () => withSystem(db, (tx) => lostBrowserTasks(tx, 50));
+    expect(await lost()).not.toContainEqual({ taskId: task, boxRef: "vm-kabir-1" }); // runner first
+    await q(
+      "update app.browser_vm_leftovers set created_at = now() - interval '3 minutes' where task_id = $1",
+      [task],
+    );
+    expect(await lost()).toContainEqual({ taskId: task, boxRef: "vm-kabir-1" });
+    await withSystem(db, (tx) => browserTaskBoxGone(tx, task));
+    expect(await lost()).not.toContainEqual({ taskId: task, boxRef: "vm-kabir-1" });
   });
 
   it("leaving or removal never queues the box", async () => {

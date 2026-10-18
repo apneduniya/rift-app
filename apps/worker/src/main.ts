@@ -1,8 +1,9 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { boxesFromEnv } from "@rift/box-runtime";
+import { boxesFromEnv, browserProviderFromEnv } from "@rift/box-runtime";
 import { createDatabase } from "@rift/db";
 import { pickSender } from "@rift/email";
 import { boxSweep } from "./box-sweep.js";
+import { startBrowserTasks } from "./browser-tasks.js";
 import { configureReminders, reminderSweep } from "./reminders.js";
 import { configureSetupReminders, setupReminderSweep } from "./setup-reminders.js";
 import { profileScanSweep } from "./profile-scan.js";
@@ -57,6 +58,26 @@ const linkKey = process.env["EMAIL_LINK_KEY"];
 const setupReminders = Boolean(emailSender && publicUrl && linkKey && linkKey.length >= 32);
 if (emailSender && publicUrl && linkKey && setupReminders)
   configureSetupReminders({ db, sender: emailSender, publicUrl, linkKey });
+
+// School portal reads in short-lived browser VMs (ADR-0025); BROWSER_MODE=off leaves them queued.
+const browserProvider = browserProviderFromEnv(process.env);
+if (browserProvider) {
+  const devOrigins = process.env["BROWSER_DEV_ORIGINS"];
+  if (devOrigins && process.env["RIFT_ENV"] === "production")
+    throw new Error("BROWSER_DEV_ORIGINS is for development only");
+  startBrowserTasks(
+    {
+      db,
+      provider: browserProvider,
+      vaultUrl: required("VAULT_URL"),
+      taskKey: required("VAULT_TASK_KEY"),
+      publicUrl: required("PUBLIC_URL"),
+      ...(devOrigins ? { devOrigins: JSON.parse(devOrigins) as Record<string, string> } : {}),
+      log: (line) => process.stdout.write(`${line}\n`),
+    },
+    { concurrency: Number(process.env["BROWSER_CONCURRENCY"] ?? 2) },
+  );
+}
 
 DBOS.setConfig({
   name: "rift",

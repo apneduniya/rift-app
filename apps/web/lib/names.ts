@@ -17,15 +17,21 @@ export const APPS_COOKIE = "rift_apps";
  * become an open redirect.
  */
 export const RETURN_PAGES = { week: "/p/week" } as const;
-/** A fixed page, or a child's School page (`school-<key>`, a slug or a member id only). */
-export type ReturnPage = keyof typeof RETURN_PAGES | `school-${string}`;
+/**
+ * A fixed page, a child's School page (`school-<key>`, a slug or a member id only), or a Vault
+ * login check (`vault-check-<id>`, Flow E1: the link Otie sends opens after sign-in).
+ */
+export type ReturnPage = keyof typeof RETURN_PAGES | `school-${string}` | `vault-check-${string}`;
 
 /** Same pattern as `SCHOOL_NEXT` in @rift/core (kept here so the proxy bundle stays small). */
 const SCHOOL_NEXT =
   /^school-([a-z0-9]{1,30}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
+const CHECK_NEXT = /^vault-check-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export const returnPage = (next: unknown): ReturnPage | null =>
-  typeof next === "string" && (Object.hasOwn(RETURN_PAGES, next) || SCHOOL_NEXT.test(next))
+  typeof next === "string" &&
+  (Object.hasOwn(RETURN_PAGES, next) || SCHOOL_NEXT.test(next) || CHECK_NEXT.test(next))
     ? (next as ReturnPage)
     : null;
 
@@ -33,11 +39,15 @@ export const returnPage = (next: unknown): ReturnPage | null =>
 export const returnPath = (next: ReturnPage): string =>
   next.startsWith("school-")
     ? `/p/school/${next.slice("school-".length)}`
-    : RETURN_PAGES[next as keyof typeof RETURN_PAGES];
+    : next.startsWith("vault-check-")
+      ? `/vault/check/${next.slice("vault-check-".length)}`
+      : RETURN_PAGES[next as keyof typeof RETURN_PAGES];
 
 /** The `next` value for a path the proxy sends to sign-in, if it's a live page. */
 export function returnPageFor(pathname: string): ReturnPage | null {
   if (pathname === "/p/week") return "week";
+  const check = /^\/vault\/check\/([^/]+)$/.exec(pathname);
+  if (check?.[1]) return returnPage(`vault-check-${check[1]}`);
   const m = /^\/p\/school\/([^/]+)$/.exec(pathname);
   return m?.[1] ? returnPage(`school-${m[1]}`) : null;
 }

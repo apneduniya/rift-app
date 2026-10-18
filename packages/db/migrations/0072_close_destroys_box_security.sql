@@ -4,7 +4,8 @@
 -- retried with backoff (1, 2, 4 … minutes, at most an hour) for as long as it fails, attempts
 -- and the last error code kept on the row. Then `box_destroyed` marks the row `destroyed`, clears
 -- its endpoint, closes its sign-in removals and writes the audit event `box.destroyed`.
--- Nothing brings it back: `box_for_turn` and `boxes_stale` are gated on the closed family (0068),
+-- Its portal reads end too (queued, running or waiting on a login check), so their browser VMs
+-- are destroyed, even when the task row goes with a deleted child profile (`browser_vm_leftovers`). Nothing brings the box back: `box_for_turn` and `boxes_stale` are gated on the closed family (0068),
 -- `box_ensure_mine` refuses a closed family, and `box_save` never revives a row being destroyed.
 
 CREATE OR REPLACE FUNCTION app_private.end_household_membership(p_member uuid, p_by uuid, p_how text)
@@ -85,6 +86,18 @@ CREATE OR REPLACE FUNCTION app_private.end_household_membership(p_member uuid, p
           WHERE id = v_box AND destroy_requested_at IS NULL;
         END IF;
       END IF;
+    END IF;
+    -- The family closes: its portal reads (Vault, ADR-0017/0018) end now. A running one sees its
+    -- lease refused within 30 s and its runner destroys the browser VM; a VM whose runner is
+    -- gone is destroyed by the worker's lost-task sweep (`browser_tasks_lost`, box_ref kept).
+    IF p_how = 'closed' THEN
+      UPDATE app.browser_tasks SET state = 'failed', result = 'closed', finished_at = now(),
+        lease_until = NULL, updated_at = now()
+      WHERE household_id = v_m.household_id AND state IN ('queued', 'running', 'waiting_check');
+      UPDATE app.vault_checks c SET state = 'expired'
+      WHERE c.state = 'waiting'
+        AND EXISTS (SELECT 1 FROM app.vault_items i
+                    WHERE i.id = c.item_id AND i.household_id = v_m.household_id);
     END IF;
     DELETE FROM app.household_members WHERE id = v_m.id;
     PERFORM app_private.week_bump(v_m.household_id);
@@ -205,3 +218,55 @@ GRANT EXECUTE ON FUNCTION
   app_private.box_destroyed(uuid),
   app_private.box_destroy_failed(uuid, text)
   TO rift_app;
+--> statement-breakpoint
+
+-- Browser VMs outlive a deleted task row (a closing family deletes its child profiles, whose
+-- logins and reads go with them): the VM reference is kept, and the worker's lost-task sweep
+-- destroys it once a live runner has had its chance (2 minutes). Worker code is unchanged.
+ALTER TABLE app.browser_vm_leftovers FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE FUNCTION app_private.browser_task_keep_vm() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    INSERT INTO app.browser_vm_leftovers (task_id, box_ref)
+    VALUES (OLD.id, OLD.box_ref)
+    ON CONFLICT (task_id) DO NOTHING;
+    RETURN OLD;
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.browser_task_keep_vm() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER browser_tasks_keep_vm BEFORE DELETE ON app.browser_tasks
+  FOR EACH ROW WHEN (OLD.box_ref IS NOT NULL) EXECUTE FUNCTION app_private.browser_task_keep_vm();
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.browser_tasks_lost(p_limit integer)
+  RETURNS TABLE (task_id uuid, box_ref text)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  BEGIN
+    UPDATE app.browser_tasks t SET state = 'failed', result = 'lost', finished_at = now(),
+      updated_at = now()
+    WHERE t.state IN ('running', 'waiting_check') AND t.lease_until <= now();
+    RETURN QUERY
+      (SELECT t.id, t.box_ref FROM app.browser_tasks t
+       WHERE t.box_ref IS NOT NULL AND t.state IN ('done', 'needs_check', 'failed')
+         AND t.finished_at < now() - interval '2 minutes'
+       ORDER BY t.finished_at
+       LIMIT least(greatest(p_limit, 1), 50))
+      UNION ALL
+      (SELECT l.task_id, l.box_ref FROM app.browser_vm_leftovers l
+       WHERE l.created_at < now() - interval '2 minutes'
+       ORDER BY l.created_at
+       LIMIT least(greatest(p_limit, 1), 50));
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.browser_task_box_gone(p_task uuid) RETURNS void
+  LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+    UPDATE app.browser_tasks SET box_ref = NULL WHERE id = p_task;
+    DELETE FROM app.browser_vm_leftovers WHERE task_id = p_task;
+  $$;

@@ -901,3 +901,35 @@ describe("Family Week handovers (ADR-0022)", () => {
     ]);
   });
 });
+
+describe("pasted passwords (ADR-0017, ADR-0025)", () => {
+  const CANARY = "Tiger#2026x";
+
+  it("refuses a pasted password: scrubbed before storage, no turn, the Vault link instead", async () => {
+    const turns = enqueued.length;
+    await gateway.onInbound(event(PRIYA, "pw-1", `Aarav's SLS password is ${CANARY}`));
+    expect(enqueued).toHaveLength(turns);
+    expect(adapter.sent.at(-1)?.message.text).toMatch(
+      /^I don't take passwords or codes in chat, so I've removed it from what I keep\..*\nhttps:\/\/rift\.example\.com\/vault\/add\n/s,
+    );
+    const stored = (await rows()).find((m) => m.channelMessageId === "pw-1");
+    expect(stored?.text).toBe("Aarav's SLS password is [hidden: password]");
+    expect(stored?.turnId).toBeNull();
+    expect(JSON.stringify(await rows())).not.toContain(CANARY);
+  });
+
+  it("scrubs an edit that adds a password, and leaves ordinary school chat alone", async () => {
+    await gateway.onInbound(event(PRIYA, "pw-2", "Class 4B is in room 201"));
+    const turns = enqueued.length;
+    await gateway.onInbound({
+      ...event(PRIYA, "pw-2-edit", `pw: ${CANARY}`),
+      revision: { kind: "edit", target: "pw-2" },
+    });
+    expect(enqueued).toHaveLength(turns);
+    const all = await rows();
+    expect(all.find((m) => m.channelMessageId === "pw-2")?.text).toBe("pw: [hidden: password]");
+    expect(JSON.stringify(all)).not.toContain(CANARY);
+    await gateway.onInbound(event(PRIYA, "pw-3", "PE on 12 Nov, bring the kit"));
+    expect(enqueued).toHaveLength(turns + 1);
+  });
+});
