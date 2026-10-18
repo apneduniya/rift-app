@@ -243,3 +243,67 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   }
   expect(csp).toEqual([]);
 });
+
+/** Priya (seeded in the simulator and the database) sends Otie one message; Otie's replies. */
+async function sayInSim(text: string, waitMs = 30_000): Promise<string[]> {
+  const ws = new WebSocket(process.env["RIFT_E2E_SIM_URL"] ?? "");
+  const replies: string[] = [];
+  let chatId = "";
+  let rift = "";
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () => (replies.length ? resolve() : reject(new Error("no reply"))),
+      waitMs,
+    );
+    ws.addEventListener("message", (raw) => {
+      const e = JSON.parse(String(raw.data)) as Record<string, unknown> & {
+        type: string;
+        people?: Array<{ id: string; name: string }>;
+        message?: { chatId: string; senderId: string; text: string };
+      };
+      if (e.type === "snapshot") {
+        const me = e.people?.find((p) => p.name === "Priya")?.id;
+        rift = String(e["riftId"]);
+        ws.send(JSON.stringify({ type: "act", personId: me }));
+        ws.send(JSON.stringify({ type: "chat.direct", requestId: "c", withId: rift }));
+      } else if (e.type === "result" && e["requestId"] === "c") {
+        chatId = String(e["id"]);
+        ws.send(JSON.stringify({ type: "send", chatId, text }));
+      } else if (
+        e.type === "message" &&
+        e.message?.chatId === chatId &&
+        e.message.senderId === rift
+      ) {
+        replies.push(e.message.text);
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+  ws.close();
+  return replies;
+}
+
+test("a password pasted into WhatsApp is refused and never stored", async () => {
+  test.skip(!process.env["RIFT_E2E_SIM_URL"], "needs the simulator and gateway (pnpm e2e:vault)");
+  const canary = `Tiger#${run}x`;
+  const replies = await sayInSim(`Aarav's SLS password is ${canary}`);
+  expect(replies[0]).toMatch(/^I don't take passwords or codes in chat, so I've removed it/);
+  expect(replies[0]).toContain("/vault/add");
+  const stored = await sql<{ text: string }>(
+    "select text from app.messages where text like 'Aarav''s SLS password is%' order by created_at desc limit 1",
+  );
+  expect(stored[0]?.text).toBe("Aarav's SLS password is [hidden: password]");
+  const anywhere = await sql<{ hit: string }>(
+    `select c.table_name || '.' || c.column_name as hit from information_schema.columns c
+     where c.table_schema = 'app' and c.data_type in ('text', 'jsonb', 'character varying')`,
+  );
+  for (const { hit } of anywhere) {
+    const [table, column] = hit.split(".");
+    const found = await sql(
+      `select 1 from app."${table}" where "${column}"::text like $1 limit 1`,
+      [`%${canary}%`],
+    );
+    expect(found, `${canary} in ${hit}`).toEqual([]);
+  }
+});
