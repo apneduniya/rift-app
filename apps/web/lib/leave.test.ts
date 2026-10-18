@@ -1,6 +1,6 @@
 import type { LeavePreview } from "@rift/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { leaveScreen } from "./leave-copy";
+import { leaveScreen, removalPlanLoss } from "./leave-copy";
 
 /**
  * Leaving the family on the portal (ADR-0021 as built): the confirm screen's words, the Server
@@ -135,6 +135,7 @@ const base: LeavePreview = {
   relying: 0,
   myCalendarItems: 3,
   itemsIOwn: 1,
+  mySchoolItems: 0,
 };
 
 describe("the confirm screen says exactly what happens", () => {
@@ -152,6 +153,15 @@ describe("the confirm screen says exactly what happens", () => {
       "You're signed out. Next time you sign in, you start a family of your own.",
       "Otie tells you, and the family's admin, in your own chats.",
     ]);
+  });
+
+  it("a parent whose email fed the School page", () => {
+    expect(leaveScreen({ ...base, role: "co_admin", mySchoolItems: 2 }).points).toContain(
+      "2 school items from your email leave the School page.",
+    );
+    expect(leaveScreen({ ...base, role: "co_admin", mySchoolItems: 1 }).points).toContain(
+      "1 school item from your email leaves the School page.",
+    );
   });
 
   it("a parent sharing their plan says who loses it", () => {
@@ -181,6 +191,19 @@ describe("the confirm screen says exactly what happens", () => {
       newAdmin: "m-co",
     });
     expect(s.points[0]).toBe("Ravi becomes the admin of The Chauhans.");
+    expect(s.points.at(-1)).toBe(
+      "Otie tells you, Ravi and the rest of the family in your own chats.",
+    );
+    expect(
+      leaveScreen({
+        ...base,
+        role: "admin",
+        canLeave: "hand_over",
+        others: 1,
+        coAdminMemberId: "m-co",
+        coAdminName: "Ravi",
+      }).points.at(-1),
+    ).toBe("Otie tells you and Ravi in your own chats.");
   });
 
   it("the admin with others and no co-admin can't leave yet", () => {
@@ -212,6 +235,21 @@ describe("the confirm screen says exactly what happens", () => {
         "Invitations you haven't used stop working.",
         "Otie tells you in your chat.",
       ]),
+    );
+  });
+});
+
+describe("the remove confirm screen says who loses AI", () => {
+  it("names you, and anyone else on the plan", () => {
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 0, iRelyOnPlan: false })).toBe("");
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 1, iRelyOnPlan: true })).toBe(
+      " You use Ravi's AI plan, so you lose Otie's AI until you connect a plan of your own.",
+    );
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 2, iRelyOnPlan: true })).toBe(
+      " You and 1 other person use Ravi's AI plan, so each of you loses Otie's AI until you connect a plan of your own.",
+    );
+    expect(removalPlanLoss({ name: "Ravi", planRelying: 2, iRelyOnPlan: false })).toBe(
+      " 2 people use Ravi's AI plan and lose Otie's AI until they connect a plan of their own.",
     );
   });
 });

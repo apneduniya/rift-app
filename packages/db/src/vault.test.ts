@@ -1,8 +1,10 @@
 import { uuidv7 } from "@rift/core";
 import { sql } from "drizzle-orm";
+import pgClient from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
+import { leaveMyFamily, removeHouseholdMember } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 import {
@@ -481,5 +483,103 @@ describe("login checks and the School page (Flow E1)", () => {
       result: "lost",
     });
     expect(await withSystem(db, (tx) => leaseBrowserTask(tx, taskId, 300))).toBe(false);
+  });
+});
+
+describe("Vault when people leave, and closed families (ADR-0021, ADR-0025)", () => {
+  it("removing or leaving never trips on a saved login, and leaves no unusable one behind", async () => {
+    const f = await family();
+    const miraLogin = item(f, { memberId: f.mira });
+    const raviOnly = item(f, { useBy: "me" });
+    const shared = item(f, {
+      platform: "other",
+      origin: "https://portal.school.example",
+      label: "Portal",
+    });
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, miraLogin));
+    await withUser(db, f.ravi, (tx) => vaultStoreItem(tx, raviOnly));
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, shared));
+
+    // A child profile goes, and its login with it.
+    expect((await withUser(db, f.maya, (tx) => removeHouseholdMember(tx, f.mira))).ok).toBe(true);
+    // The co-admin leaves: their "only me" login is deleted; the one for both parents stays.
+    expect((await withUser(db, f.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
+    const left = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
+    expect(left.map((i) => i.id)).toEqual([shared.id]);
+    // Gone from the table, not just hidden.
+    const admin = new pgClient.Client({ connectionString: adminUrl });
+    await admin.connect();
+    try {
+      const r = await admin.query<{ id: string }>(
+        "select id from app.vault_items where household_id = $1",
+        [f.household],
+      );
+      expect(r.rows.map((x) => x.id)).toEqual([shared.id]);
+    } finally {
+      await admin.end();
+    }
+    // The child with an account goes; then the admin, alone, closes the family.
+    expect((await withUser(db, f.maya, (tx) => removeHouseholdMember(tx, f.aarav))).ok).toBe(true);
+    expect((await withUser(db, f.maya, (tx) => leaveMyFamily(tx, null))).outcome).toBe("closed");
+  });
+
+  it("E1: a saver with no chat yet means the parent who asked gets the check", async () => {
+    const f = await family();
+    const login = item(f);
+    await withUser(db, f.ravi, (tx) => vaultStoreItem(tx, login));
+    const { taskId } = await startTask(f, login.id);
+    const checkId = uuidv7();
+    await withSystem(db, (tx) =>
+      openBrowserCheck(tx, {
+        taskId,
+        checkId,
+        kind: "singpass",
+        ttlSeconds: 600,
+        message: { outboxId: uuidv7(), payload: { text: "check" } },
+      }),
+    );
+    expect(await withUser(db, f.maya, (tx) => vaultCheckView(tx, checkId))).toMatchObject({
+      id: checkId,
+      state: "waiting",
+    });
+    expect(await withUser(db, f.ravi, (tx) => vaultCheckView(tx, checkId))).toBeNull();
+  });
+
+  it("a closed family's reads are refused and never started", async () => {
+    const f = await family();
+    const login = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, login));
+    const taskId = await withUser(db, f.maya, (tx) => vaultRequestRead(tx, login.id, uuidv7()));
+    await seed(adminUrl, [
+      ["update app.households set closed_at = now() where id = $1", [f.household]],
+    ]);
+    const claimed = await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    expect(claimed.some((c) => c.taskId === taskId)).toBe(false);
+    expect(await withUser(db, f.maya, (tx) => browserTaskView(tx, taskId))).toMatchObject({
+      state: "failed",
+      result: "closed",
+    });
+    expect(
+      await reason(withUser(db, f.maya, (tx) => vaultRequestRead(tx, login.id, uuidv7()))),
+    ).toBe("closed");
+  });
+
+  it("ends a read nobody started within 15 minutes, so the next request starts a new one", async () => {
+    const f = await family();
+    const login = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, login));
+    const first = await withUser(db, f.maya, (tx) => vaultRequestRead(tx, login.id, uuidv7()));
+    await seed(adminUrl, [
+      [
+        "update app.browser_tasks set created_at = now() - interval '16 minutes' where id = $1",
+        [first],
+      ],
+    ]);
+    const second = await withUser(db, f.maya, (tx) => vaultRequestRead(tx, login.id, uuidv7()));
+    expect(second).not.toBe(first);
+    expect(await withUser(db, f.maya, (tx) => browserTaskView(tx, first))).toMatchObject({
+      state: "failed",
+      result: "not_started",
+    });
   });
 });

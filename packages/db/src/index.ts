@@ -42,6 +42,8 @@ export {
   type FamilyMemberRow,
   MEMBER_COLOURS,
   myFamily,
+  removalPlanEffects,
+  type RemovalPlanEffect,
   type MemberColour,
   type MemberRole,
   redeemHouseholdInvite,

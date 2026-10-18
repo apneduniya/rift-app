@@ -28,6 +28,8 @@ export function FamilyView({
         schoolLevel: m.schoolLevel,
         status: m.status,
         isMe: m.isMe,
+        planRelying: m.planRelying,
+        iRelyOnPlan: m.iRelyOnPlan,
       }))}
       invites={family.invites.map((i) => ({
         id: i.id,

@@ -396,7 +396,8 @@ CREATE FUNCTION app_private.vault_fill(p_task uuid, p_item uuid, p_origin text)
       RETURN QUERY SELECT NULL::uuid, NULL::text, 'paused'::text;
       RETURN;
     END IF;
-    IF NOT app_private.vault_may_use(v_item, v_task.requested_by) THEN
+    IF NOT app_private.vault_may_use(v_item, v_task.requested_by)
+       OR NOT app_private.household_open(v_item.household_id) THEN
       RETURN QUERY SELECT NULL::uuid, NULL::text, 'not_allowed'::text;
       RETURN;
     END IF;
@@ -473,6 +474,14 @@ CREATE FUNCTION app_private.vault_request_read(p_item uuid, p_task uuid) RETURNS
                WHERE h.household_id = v_item.household_id AND h.paused_at IS NOT NULL) THEN
       RAISE EXCEPTION 'vault: paused' USING ERRCODE = 'insufficient_privilege';
     END IF;
+    -- A closed family is never woken (ADR-0021 as built, `household_open`).
+    IF NOT app_private.household_open(v_item.household_id) THEN
+      RAISE EXCEPTION 'vault: closed' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    -- A read nobody started within 15 minutes (no browser worker) ends, so a new one can start.
+    UPDATE app.browser_tasks SET state = 'failed', result = 'not_started', finished_at = now(),
+      updated_at = now()
+    WHERE item_id = v_item.id AND state = 'queued' AND created_at < now() - interval '15 minutes';
     SELECT t.id INTO v_task FROM app.browser_tasks t
     WHERE t.item_id = v_item.id AND t.state IN ('queued', 'running', 'waiting_check')
     ORDER BY t.created_at DESC LIMIT 1;
@@ -515,10 +524,13 @@ CREATE FUNCTION app_private.browser_claim_tasks(p_limit integer, p_lease interva
     UPDATE app.browser_tasks t SET state = 'failed', result = 'lost', finished_at = now(),
       updated_at = now()
     WHERE t.state IN ('running', 'waiting_check') AND t.lease_until <= now();
+    UPDATE app.browser_tasks t SET state = 'failed', result = 'closed', finished_at = now(),
+      updated_at = now()
+    WHERE t.state = 'queued' AND NOT app_private.household_open(t.household_id);
     RETURN QUERY
       WITH picked AS (
         SELECT t.id FROM app.browser_tasks t
-        WHERE t.state = 'queued'
+        WHERE t.state = 'queued' AND app_private.household_open(t.household_id)
         ORDER BY t.created_at
         LIMIT least(greatest(p_limit, 1), 20)
         FOR UPDATE SKIP LOCKED
@@ -550,7 +562,7 @@ CREATE FUNCTION app_private.browser_task_lease(p_task uuid, p_lease interval, p_
 --> statement-breakpoint
 
 -- Worker (Flow E1 step 1): the portal asks for a login check. The parent who saved the login (or,
--- if they left, the one who asked) gets a message in their own chat with the check link; the
+-- if they left or have no chat with Otie, the one who asked) gets a message in their own chat with the check link; the
 -- page shows "needs a login check". The gateway's reply-first rule still decides delivery.
 CREATE FUNCTION app_private.browser_task_open_check(
   p_task uuid, p_check uuid, p_kind text, p_ttl interval, p_outbox uuid, p_payload jsonb
@@ -572,6 +584,10 @@ CREATE FUNCTION app_private.browser_task_open_check(
     v_to := CASE WHEN v_item.added_by IS NOT NULL AND
                       app_private.vault_may_use(v_item, v_item.added_by)
                  THEN v_item.added_by ELSE v_task.requested_by END;
+    -- The saver has no chat with Otie yet (it never messages first): the parent who asked does it.
+    IF app_private.vault_private_chat(v_to) IS NULL THEN
+      v_to := v_task.requested_by;
+    END IF;
     INSERT INTO app.vault_checks (id, task_id, item_id, user_id, kind, expires_at)
     VALUES (p_check, v_task.id, v_item.id, v_to, p_kind, now() + p_ttl)
     ON CONFLICT (task_id) DO NOTHING;
@@ -761,3 +777,30 @@ GRANT EXECUTE ON FUNCTION
   app_private.browser_tasks_lost(integer),
   app_private.browser_task_box_gone(uuid)
   TO rift_app;
+--> statement-breakpoint
+
+-- Leaving or being removed from a family (ADR-0021, migrations 0064-0068): a child's logins go
+-- with the child (foreign key, cascade). A login only the leaving parent could use ("only me") can
+-- never be used again, so it is deleted rather than kept as an unusable envelope; logins for both
+-- parents stay the family's. Their open login checks end.
+CREATE FUNCTION app_private.vault_member_gone() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    IF OLD.user_id IS NOT NULL THEN
+      DELETE FROM app.vault_items i
+      WHERE i.household_id = OLD.household_id AND i.use_by = 'me' AND i.added_by = OLD.user_id;
+      UPDATE app.vault_checks c SET state = 'expired'
+      WHERE c.user_id = OLD.user_id AND c.state = 'waiting'
+        AND EXISTS (SELECT 1 FROM app.vault_items i
+                    WHERE i.id = c.item_id AND i.household_id = OLD.household_id);
+    END IF;
+    RETURN OLD;
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.vault_member_gone() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER household_members_vault_gone AFTER DELETE ON app.household_members
+  FOR EACH ROW EXECUTE FUNCTION app_private.vault_member_gone();
+

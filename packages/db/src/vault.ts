@@ -4,7 +4,7 @@ import type { Tx } from "./dal.js";
 
 /**
  * The family Vault and agent-browser tasks (ADR-0017, ADR-0018 as built): typed wrappers over the
- * `app_private` functions of migration 0069. "Current user" functions run inside `withUser`; the
+ * `app_private` functions of migration 0070. "Current user" functions run inside `withUser`; the
  * rest are system paths (`withSystem`) of the vault service and the worker. Nothing here returns
  * a secret: `vaultFill` returns an envelope only the vault service's key opens.
  */
