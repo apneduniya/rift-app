@@ -161,7 +161,19 @@ export async function runRead(
 
     // 3. A login check: the parent does it on their phone (Flow E1); the page moves on by itself.
     const until = Date.now() + task.checkTimeoutMs;
-    for (let kind = await checkOn(page); kind; kind = await checkOn(page)) {
+    // A check page may reload itself (Singpass polls): a look that races a navigation is retried.
+    const look = async () => {
+      for (let i = 0; ; i++) {
+        try {
+          await page.waitForLoadState("load");
+          return await checkOn(page);
+        } catch (error) {
+          if (i >= 10 || error instanceof ReadError) throw error;
+          await sleep(200);
+        }
+      }
+    };
+    for (let kind = await look(); kind; kind = await look()) {
       if (kind === "captcha") throw new ReadError("captcha");
       emit({ taskId: task.taskId, state: "waiting_check", check: { kind } });
       log(JSON.stringify({ event: "browser_check", kind }));
@@ -229,7 +241,14 @@ export async function runRead(
           : signal.aborted
             ? "cancelled"
             : "error";
-    log(JSON.stringify({ event: "browser_failed", error: code }));
+    // The error's class only (never its message: it can quote page text or a URL).
+    log(
+      JSON.stringify({
+        event: "browser_failed",
+        error: code,
+        ...(code === "error" && error instanceof Error ? { kind: error.name } : {}),
+      }),
+    );
     return emit({ taskId: task.taskId, state: "failed", error: code });
   } finally {
     redactor.clear();
