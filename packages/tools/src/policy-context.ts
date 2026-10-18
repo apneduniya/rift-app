@@ -18,13 +18,21 @@ export function decisionContext(
   hash: string,
   grants: readonly Grant[] = [],
 ): DecisionContext {
+  const claimed = ctx.claims.run;
+  // A profile scan is unattended, like a routine run: its one tool reports to the person only.
+  const unattended =
+    claimed.kind === "profile_scan"
+      ? { mode: "just_tell_me" as const, routineId: `profile-scan:${claimed.scanId}` }
+      : claimed.kind === "automation"
+        ? { mode: claimed.mode, routineId: claimed.routineId }
+        : null;
   const run: DecisionContext["run"] =
-    ctx.claims.run.kind === "interactive"
+    unattended === null
       ? { kind: "interactive", chatId: ctx.claims.conversationId }
       : {
           kind: "automation",
-          mode: ctx.claims.run.mode,
-          routineId: ctx.claims.run.routineId,
+          mode: unattended.mode,
+          routineId: unattended.routineId,
           routineVersion: 0,
           manifest: (ctx.manifest ?? []).flatMap((c) => {
             const parsed = CapabilitySchema.safeParse(c);

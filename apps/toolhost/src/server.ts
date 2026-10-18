@@ -14,9 +14,11 @@ import {
   answerFromPortal,
   approveByClick,
   CHAT_ONLY,
+  PROFILE_REPORT,
   callTool,
   JOB_TOOLS,
   undoAction,
+  readProfileSources,
   refreshFamilyWeek,
   type RunTool,
   runCovered,
@@ -222,7 +224,10 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     const result =
       job.job === "week_refresh"
         ? await refreshFamilyWeek(opts.db, apps, job.householdId, now(), runJob)
-        : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) };
+        : job.job === "profile_scan_read"
+          ? // The person's own accounts only (the token names them); null = nothing to read.
+            { digest: await readProfileSources(opts.db, apps, job.userId, job.scanId, now()) }
+          : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) };
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
   }
 
@@ -238,6 +243,12 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
         })),
     }));
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      // A tool that isn't offered to this turn can't be called by name either.
+      if (!offered(request.params.name, claims))
+        return {
+          content: [{ type: "text", text: `Unknown tool "${request.params.name}".` }],
+          isError: true,
+        };
       const ctx = await toolContext(claims);
       const result = await callTool(
         opts.tools,
@@ -290,6 +301,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
           ...(m.revisionOf ? { revisionOf: m.revisionOf } : {}),
         }));
         let approved: string[] | undefined;
+        // A profile scan reports to the person only (ADR-0023).
+        if (claims.run.kind === "profile_scan") approved = ["message.self"];
         if (claims.run.kind === "automation") {
           const [run] = await tx
             .select({ manifest: schema.routines.manifest })
@@ -327,7 +340,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   /** Only for a person's own chat with Rift (never groups or routine runs). */
   function connectLinkFor(claims: TurnClaims): Pick<ToolContext, "connectLink"> {
     const links = opts.connectLinks;
-    if (!links || claims.scope.kind !== "private" || claims.run.kind === "automation") return {};
+    if (!links || claims.scope.kind !== "private" || claims.run.kind !== "interactive") return {};
     return {
       connectLink: (app, o) =>
         connectLinkUrl(
@@ -348,8 +361,13 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
 /** Only in a person's own chat with Rift: connecting apps and answering approval cards. */
 const PRIVATE_CHAT_ONLY: ReadonlySet<string> = new Set(["app_connect_link", "approval_answer"]);
 
-/** Routine runs report through routine_report; chats talk through send_to_user (§3.4). */
+/**
+ * Routine runs report through routine_report; chats talk through send_to_user (§3.4). A profile
+ * scan (ADR-0023) is offered its report and nothing else: no reads, no writes, no messages.
+ */
 function offered(name: string, claims: TurnClaims): boolean {
+  if (claims.run.kind === "profile_scan") return name === PROFILE_REPORT;
+  if (name === PROFILE_REPORT) return false;
   const automation = claims.run.kind === "automation";
   if (CHAT_ONLY.has(name)) return !automation;
   if (name === "routine_report") return automation;

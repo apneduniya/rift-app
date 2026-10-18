@@ -50,7 +50,7 @@ async function weekSweepImpl(_scheduledAt: Date): Promise<void> {
   const handovers = await DBOS.runStep(() => withSystem(db, (tx) => dueHandoverSyncs(tx, BATCH)), {
     name: "dueHandoverSyncs",
   });
-  const jobs: ServiceJob[] = [
+  const jobs: Array<Extract<ServiceJob, { job: "week_refresh" | "week_handover" }>> = [
     ...families.map((householdId) => ({ job: "week_refresh" as const, householdId })),
     ...handovers.map((handoverId) => ({ job: "week_handover" as const, handoverId })),
   ];
