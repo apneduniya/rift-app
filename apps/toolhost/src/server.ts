@@ -17,9 +17,11 @@ import {
   CHAT_ONLY,
   findSchoolMail,
   SCHOOL_MAIL_TOOL,
+  PROFILE_REPORT,
   callTool,
   JOB_TOOLS,
   undoAction,
+  readProfileSources,
   refreshFamilyWeek,
   refreshSchoolFeeds,
   type RunTool,
@@ -54,7 +56,7 @@ export interface ToolhostOptions {
   portalActionKey?: string;
   /** The portal's base URL (PUBLIC_URL), for live page links such as /p/week. */
   portalUrl?: string;
-  /** Key for school calendar links (ADR-0023); absent = calendar links are off. */
+  /** Key for school calendar links (ADR-0024); absent = calendar links are off. */
   schoolFeedKeys?: KeyProvider;
 }
 
@@ -225,7 +227,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     }
     const done = (result: unknown) =>
       void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
-    // School calendar links need the key, not the app connector (ADR-0023). Without a key
+    // School calendar links need the key, not the app connector (ADR-0024). Without a key
     // nothing can be read; the family is still marked refreshed so it isn't claimed every sweep.
     if (job.job === "school_refresh") {
       const keys = opts.schoolFeedKeys;
@@ -242,7 +244,10 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     done(
       job.job === "week_refresh"
         ? await refreshFamilyWeek(opts.db, apps, job.householdId, now(), runJob)
-        : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) },
+        : job.job === "profile_scan_read"
+          ? // The person's own accounts only (the token names them); null = nothing to read.
+            { digest: await readProfileSources(opts.db, apps, job.userId, job.scanId, now()) }
+          : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) },
     );
   }
 
@@ -258,6 +263,12 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
         })),
     }));
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      // A tool that isn't offered to this turn can't be called by name either.
+      if (!offered(request.params.name, claims))
+        return {
+          content: [{ type: "text", text: `Unknown tool "${request.params.name}".` }],
+          isError: true,
+        };
       const ctx = await toolContext(claims);
       const result = await callTool(
         opts.tools,
@@ -310,6 +321,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
           ...(m.revisionOf ? { revisionOf: m.revisionOf } : {}),
         }));
         let approved: string[] | undefined;
+        // A profile scan reports to the person only (ADR-0023).
+        if (claims.run.kind === "profile_scan") approved = ["message.self"];
         if (claims.run.kind === "automation") {
           const [run] = await tx
             .select({ manifest: schema.routines.manifest })
@@ -369,9 +382,14 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
 /** Only in a person's own chat with Rift: connecting apps and answering approval cards. */
 const PRIVATE_CHAT_ONLY: ReadonlySet<string> = new Set(["app_connect_link", "approval_answer"]);
 
-/** Routine runs report through routine_report; chats talk through send_to_user (§3.4). */
+/**
+ * Routine runs report through routine_report; chats talk through send_to_user (§3.4). A profile
+ * scan (ADR-0023) is offered its report and nothing else: no reads, no writes, no messages.
+ */
 function offered(name: string, claims: TurnClaims): boolean {
-  // A school mail run (ADR-0023) sees one tool; nothing else ever sees it.
+  if (claims.run.kind === "profile_scan") return name === PROFILE_REPORT;
+  if (name === PROFILE_REPORT) return false;
+  // A school mail run (ADR-0024) sees one tool; nothing else ever sees it.
   if (claims.run.kind === "school_mail" || name === SCHOOL_MAIL_TOOL)
     return claims.run.kind === "school_mail" && name === SCHOOL_MAIL_TOOL;
   const automation = claims.run.kind === "automation";

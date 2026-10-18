@@ -38,7 +38,7 @@ import { eq } from "drizzle-orm";
 import { config } from "./config";
 
 /**
- * The School page (ADR-0023) as plain data: read from stored items through the database's own
+ * The School page (ADR-0024) as plain data: read from stored items through the database's own
  * checks (parents: every child; a child: only their own), never from the sources. Opening it asks
  * for fresh data when the family's last read is over a day old; the worker does the reading.
  */

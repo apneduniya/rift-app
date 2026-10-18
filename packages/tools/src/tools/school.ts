@@ -39,7 +39,7 @@ import { isGroupTurn, ownDescriptor, PRIVATE_ONLY, sha256 } from "./common.js";
 import { NOTICE, untrusted } from "./apps/shared.js";
 
 /**
- * The School page for the model (ADR-0023): a summary of a child's page as the asker may see it
+ * The School page for the model (ADR-0024): a summary of a child's page as the asker may see it
  * (parents: every child; a child: only their own), filing items read from a photo or PDF sent in
  * chat, and saving a school calendar link a parent pasted. No app calls; nothing outward.
  */
@@ -283,7 +283,7 @@ export const schoolFileItems = riftTool({
 });
 
 /**
- * The only tool of a school mail run (ADR-0023): the items read in one email, for one child, by
+ * The only tool of a school mail run (ADR-0024): the items read in one email, for one child, by
  * the refs the run's prompt gave ("m2", "c1"). The email must be one this run is reading.
  */
 export const schoolMailItems = riftTool({

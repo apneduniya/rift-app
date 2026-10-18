@@ -51,9 +51,10 @@ test("Flow A, then Flow C: a parent starts the family and a child joins", async 
   await shot(page, "a04-ai");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // 5 · What I learned (placeholder)
+  // 5 · What I learned: the scan may still be running (or not started without a worker), so
+  // carry on; e2e/profile.spec.ts covers the review itself.
   await expect(page.getByRole("heading", { name: "Here is what I learned" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /Carry on, I.ll look later|Skip for now/ }).click();
 
   // 6 · Personality and colour
   await expect(page.getByRole("heading", { name: "How should I talk to you?" })).toBeVisible();

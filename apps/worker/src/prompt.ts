@@ -1,4 +1,5 @@
 import { clock } from "@rift/core";
+import { fenceUntrusted } from "./fence.js";
 
 /**
  * Turn prompt (overview §7): stable rules first so the provider's prompt cache hits, then the
@@ -121,7 +122,7 @@ function content(m: PromptMessage): string {
   if (m.reaction) return `[reacted ${m.reaction}]`;
   const untrusted = m.forwarded || (m.sender !== undefined && m.sender !== "User");
   const text = untrusted
-    ? `<untrusted source="${m.forwarded ? "forward" : "group member"}">${escape(m.text)}</untrusted>`
+    ? fenceUntrusted(m.forwarded ? "forward" : "group member", m.text)
     : m.text;
   if (m.edited) return `[edited: ${untrusted ? text : `"${text}"`}]`;
   return `${attachments(m.media)}${text}`;
@@ -158,13 +159,9 @@ function quoted(q: PromptMessage["quote"]): string {
   if (q === "missing") return "(replying to an earlier message you don't have) ";
   if (q.deleted) return `(replying to ${q.who}: [deleted]) `;
   const text = q.text.length > QUOTE_CHARS ? `${q.text.slice(0, QUOTE_CHARS)}…` : q.text;
-  const body = q.untrusted
-    ? `<untrusted source="quoted message">${escape(text)}</untrusted>`
-    : `"${text}"`;
+  const body = q.untrusted ? fenceUntrusted("quoted message", text) : `"${text}"`;
   return `(replying to ${q.who}: ${body}) `;
 }
-
-const escape = (text: string) => text.replaceAll("</untrusted>", "<\\/untrusted>");
 
 export function buildPrompt(p: PromptInput): string {
   const parts = [RULES, ""];

@@ -13,7 +13,7 @@ import { app, id } from "./common.js";
 import { householdMembers, households, users } from "./identity.js";
 
 /**
- * The School page (ADR-0023, on the live pages engine of ADR-0022): one page per child, built from
+ * The School page (ADR-0024, on the live pages engine of ADR-0022): one page per child, built from
  * the ways in that need no portal login. Calendar links a parent pasted (`school_feeds`), school
  * mail in the parents' own mailboxes (`school_mail_seen` tracks what was read), and photos or
  * PDFs sent to Otie in chat. Every item is stored once per source (`school_items`) and merged

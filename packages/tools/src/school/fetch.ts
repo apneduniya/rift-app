@@ -7,7 +7,7 @@ import { normaliseFeedUrl } from "@rift/core";
 
 /**
  * Fetches a school calendar link without letting it reach anything inside our network (SSRF,
- * ADR-0023): https only, every address a name resolves to must be public (checked at connect
+ * ADR-0024): https only, every address a name resolves to must be public (checked at connect
  * time, in the socket's own lookup, so a DNS answer can't change between check and use), each
  * redirect is checked again, one time budget covers every hop, and the body is capped. No
  * cookies, no credentials, no decompression.

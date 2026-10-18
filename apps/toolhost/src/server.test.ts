@@ -5,7 +5,13 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { uuidv7, verifyConnectLink } from "@rift/core";
 import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
-import { signServiceToken, signTurnToken, type TurnClaims, v1Tools } from "@rift/tools";
+import {
+  type AppsClient,
+  signServiceToken,
+  signTurnToken,
+  type TurnClaims,
+  v1Tools,
+} from "@rift/tools";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createToolhost } from "./server.js";
@@ -115,7 +121,7 @@ describe("toolhost (ADR-0016 §1)", () => {
     await c.close();
   });
 
-  it("offers a school mail run exactly one tool, and refuses any other by name (ADR-0023)", async () => {
+  it("offers a school mail run exactly one tool, and refuses any other by name (ADR-0024)", async () => {
     const mailRun: TurnClaims = {
       ...claims,
       turnId: uuidv7(),
@@ -127,7 +133,7 @@ describe("toolhost (ADR-0016 §1)", () => {
     for (const name of ["send_to_user", "memory_write", "mail_send", "school_file_items"]) {
       const r = await c.callTool({ name, arguments: {} });
       expect(r.isError).toBe(true);
-      expect(JSON.stringify(r.content)).toContain("Only school_mail_items");
+      expect(JSON.stringify(r.content)).toContain("Unknown tool");
     }
     await c.close();
     const chat = await client(await signTurnToken(claims, KEY));
@@ -139,6 +145,24 @@ describe("toolhost (ADR-0016 §1)", () => {
       arguments: { mail: "m1", child: "c1", items: [{ kind: "test", title: "x" }] },
     });
     expect(r.isError).toBe(true);
+    await chat.close();
+  });
+
+  it("offers a profile scan its report and nothing else, even by name (ADR-0023)", async () => {
+    const scan: TurnClaims = {
+      ...claims,
+      turnId: uuidv7(),
+      tainted: true,
+      run: { kind: "profile_scan", scanId: uuidv7() },
+    };
+    const c = await client(await signTurnToken(scan, KEY));
+    expect((await c.listTools()).tools.map((t) => t.name)).toEqual(["profile_report"]);
+    const r = await c.callTool({ name: "mail_send", arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.content)).toContain('Unknown tool \\"mail_send\\"');
+    await c.close();
+    const chat = await client(await signTurnToken(claims, KEY));
+    expect((await chat.listTools()).tools.map((t) => t.name)).not.toContain("profile_report");
     await chat.close();
   });
 
@@ -227,5 +251,50 @@ describe("background jobs (ADR-0022)", () => {
   it("needs the app connector for a valid job", async () => {
     const token = await signServiceToken({ job: "week_refresh", householdId: uuidv7() }, KEY);
     expect((await post(token)).status).toBe(503);
+  });
+
+  it("reads a profile scan's sources for the person the token names only (ADR-0023)", async () => {
+    const apps: AppsClient = {
+      accounts: async (_u, toolkits) =>
+        toolkits.includes("gmail")
+          ? [
+              {
+                label: "priya@example.com",
+                provider: "google",
+                toolkit: "gmail",
+                sharing: "busy_free",
+              },
+            ]
+          : [],
+      execute: async () => ({
+        ok: true,
+        data: {
+          messages: [
+            {
+              messageId: "g1",
+              sender: "School <office@school.example.edu>",
+              subject: "PTM",
+              messageTimestamp: new Date().toISOString(),
+            },
+          ],
+        },
+      }),
+    };
+    const withApps = createToolhost({ db, turnTokenKey: KEY, tools: v1Tools(), apps });
+    await new Promise<void>((r) => withApps.listen(0, r));
+    const url = `http://127.0.0.1:${(withApps.address() as AddressInfo).port}/jobs`;
+    const scanId = uuidv7();
+    await withUser(db, claims.userId, (tx) =>
+      tx.insert(schema.profileScans).values({ id: scanId, userId: claims.userId }),
+    );
+    const run = async (userId: string) => {
+      const token = await signServiceToken({ job: "profile_scan_read", userId, scanId }, KEY);
+      const r = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+      return (await r.json()) as { digest: { mails: Array<{ subject: string }> } | null };
+    };
+    // Someone else's id with this scan reads nothing: the scan isn't theirs.
+    expect((await run(await seedUser(inject("adminUrl"), "Arjun"))).digest).toBeNull();
+    expect((await run(claims.userId)).digest?.mails.map((m) => m.subject)).toEqual(["PTM"]);
+    await new Promise<void>((r) => withApps.close(() => r()));
   });
 });

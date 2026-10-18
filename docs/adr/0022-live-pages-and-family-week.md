@@ -105,7 +105,7 @@ Adarsh's decisions of 2026-10-18, built in migrations 0050–0052. **Needs revie
 
 ## As built: the School page (feat/school-page, 2026-10-18)
 
-The second live page reuses this engine; its sources and their security are [ADR-0023](0023-school-page-sources.md).
+The second live page reuses this engine; its sources and their security are [ADR-0024](0024-school-page-sources.md).
 
 - `live_pages` kind `school`: one refresh state and revision per family (every child's sources are read together). The worker's `school-sweep` claims families due (asked for, or daily, not every 15 minutes: school data changes slowly) and runs the toolhost job `school_refresh`.
 - `/p/school/:child` (a first-name slug, or the member id when two children share it) gets the same treatment as `/p/week`: the proxy matches exactly that segment, `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`, a title that names no one, and after sign-in `?next=school-<key>` (a slug or a member id only, never a URL).

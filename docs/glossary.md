@@ -12,7 +12,7 @@ Adopted 2026-10-12 (Adarsh) from [naming.md](research/naming.md). Use these in a
 | **Update** (names may say *brief*, e.g. "Morning brief") | result document (`ResultDoc`) | What a routine sends you: short bullets, sources, anything needing your OK |
 | **Page** | `page` | A private web page Rift makes from a chat or an update; the link expires |
 | **Live page** · **Family Week** | `live_pages`, `week_items` | A page with a fixed address (`/p/week`) that only signed-in family members open, kept up to date from everyone's calendars; each item has one owner in their colour (ADR-0022) |
-| **School page** | `live_pages` kind `school`, `school_items` | A child's live page (`/p/school/aarav`): due this week, late, tests, forms to sign, grades and school dates, each with its source. Parents see every child's; a child only their own (ADR-0023) |
+| **School page** | `live_pages` kind `school`, `school_items` | A child's live page (`/p/school/aarav`): due this week, late, tests, forms to sign, grades and school dates, each with its source. Parents see every child's; a child only their own (ADR-0024) |
 | **Calendar link** (school) | `school_feeds` | A school calendar address (ICS/webcal) a parent pastes once; Otie reads it every day with no password. Kept sealed; only the site's name is shown |
 | **School mail** | `school_mail_seen`, run kind `school_mail` | Guardian summaries, platform notices and newsletters in a parent's own Gmail or Outlook, found by sender and read on that parent's AI plan with one tool: filing school items |
 | **Only you can sign** | `school_items.sign_in` | A form only a parent can sign, and where (e.g. Parents Gateway); Otie never signs or submits |

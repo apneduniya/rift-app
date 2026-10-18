@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fenceText, schoolMailPrompt } from "./school-mail.js";
 
-describe("school mail prompt (ADR-0023)", () => {
+describe("school mail prompt (ADR-0024)", () => {
   const prompt = schoolMailPrompt(
     {
       children: [

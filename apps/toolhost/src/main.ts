@@ -16,7 +16,7 @@ const { db } = createDatabase(required("DATABASE_URL"));
 const devFakeApps =
   process.env["TOOLHOST_DEV_FAKE_APPS"] === "1" && process.env["RIFT_ENV"] !== "production";
 const port = Number(process.env["PORT"] ?? 4700);
-// School calendar links (ADR-0023): KMS, or a dev key outside production; unset = off.
+// School calendar links (ADR-0024): KMS, or a dev key outside production; unset = off.
 const schoolFeedKeys = schoolFeedKeysFromEnv(process.env, process.env["RIFT_ENV"] === "production");
 createToolhost({
   db,

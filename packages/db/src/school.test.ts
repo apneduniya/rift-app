@@ -79,7 +79,7 @@ const mail = (id: string) => ({
   receivedAt: new Date(),
 });
 
-describe("School page access (ADR-0023)", () => {
+describe("School page access (ADR-0024)", () => {
   it("parents see every child; a child only themself; an outsider nothing", async () => {
     const f = await family();
     expect(names(await withUser(db, f.maya, schoolChildren))).toEqual([f.aarav, f.ethan]);

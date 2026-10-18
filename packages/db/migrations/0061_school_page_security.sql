@@ -1,10 +1,10 @@
--- The School page (ADR-0023, on ADR-0022's live pages). Every table is system-only (RLS forced,
+-- The School page (ADR-0024, on ADR-0022's live pages). Every table is system-only (RLS forced,
 -- no policies, no grants): members reach them only through the functions below. Who sees a
 -- child's page: the admin and co-admin of the child's family see every child; a child with a
 -- phone sees only their own; nobody else sees anything. Calendar link URLs are encrypted by the
 -- caller and never returned to members.
 --
--- 'school' was added to app.live_page_kind in 0057, in the same transaction as this file, so it
+-- 'school' was added to app.live_page_kind in 0060, in the same transaction as this file, so it
 -- is used only inside plpgsql bodies (resolved when they run, after the commit).
 ALTER TABLE app.school_feeds FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint

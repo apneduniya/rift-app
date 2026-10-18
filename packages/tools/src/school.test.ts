@@ -24,7 +24,7 @@ import {
 import type { FeedGet } from "./school/fetch.js";
 
 /**
- * The School page in the tool layer (ADR-0023): a calendar link saved from chat (sealed, never
+ * The School page in the tool layer (ADR-0024): a calendar link saved from chat (sealed, never
  * returned), read by the refresh through a fake fetch, a photo filed from chat, and the summary
  * as a parent, a child and an outsider see it. Fictional people only.
  */
@@ -387,7 +387,7 @@ const fakeMail = (calls: string[]): AppsClient => ({
   },
 });
 
-describe("school mail runs (ADR-0023)", () => {
+describe("school mail runs (ADR-0024)", () => {
   it("finds school mail by rules, once, and files what the model read with the email as source", async () => {
     const calls: string[] = [];
     const turnId = uuidv7();

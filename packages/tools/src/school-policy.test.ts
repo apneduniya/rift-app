@@ -10,7 +10,7 @@ import {
 } from "./tools/school.js";
 
 /**
- * Policy table for the School tools (conventions §4, ADR-0023): the owner, a tainted turn, each
+ * Policy table for the School tools (conventions §4, ADR-0024): the owner, a tainted turn, each
  * automation mode and the school mail run. All are own-data reads or internal writes: nothing
  * reaches anyone, so nothing asks; a school mail run's manifest covers note.write only.
  */
@@ -57,7 +57,7 @@ const mailRun = (): DecisionContext =>
 
 const item = { kind: "test" as const, title: "Maths WA2" };
 
-describe("School tools policy (ADR-0023)", () => {
+describe("School tools policy (ADR-0024)", () => {
   it("lets the owner read and file, also in a tainted turn", () => {
     expect(decide(schoolSummary.policy, {}, ctx()).outcome).toBe("auto");
     expect(decide(schoolSummary.policy, {}, ctx(tainted)).outcome).toBe("auto");

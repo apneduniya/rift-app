@@ -34,12 +34,13 @@ const BATCH = 5;
 export async function runJob(
   job: ServiceJob,
   d: WeekSweepDeps = weekSweepDeps(),
+  timeoutMs = 120_000,
 ): Promise<unknown> {
   const token = await signServiceToken(job, d.key);
   const r = await fetch(d.jobsUrl, {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!r.ok) throw new Error(`toolhost job ${job.job} failed: ${r.status}`);
   return r.json();

@@ -4,7 +4,7 @@ import { schoolMailRun } from "./school-mail.js";
 import { runJob, weekSweepDeps } from "./week-sweep.js";
 
 /**
- * The School page's background work (ADR-0023), every minute: families whose School pages are due
+ * The School page's background work (ADR-0024), every minute: families whose School pages are due
  * (someone asked, or once a day) get their calendar links read by a toolhost job (no model), then
  * each parent's new school mail is read on that parent's own plan (`schoolMailRun`, which makes
  * no model call when there is no new school mail). Claims last 10 minutes in the database, so a

@@ -6,7 +6,7 @@ import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { addFeed, loadSchoolPage, removeFeed, schoolSettings } from "./school";
 
-/** The School page's data (ADR-0023): who sees which child, groups, sources. Fictional people. */
+/** The School page's data (ADR-0024): who sees which child, groups, sources. Fictional people. */
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());

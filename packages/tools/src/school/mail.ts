@@ -10,7 +10,7 @@ import type { AppAccount, AppsClient } from "../context.js";
 import { MAIL_TOOLKITS } from "../tools/apps/shared.js";
 
 /**
- * Finds a parent's new school mail for one run (ADR-0023), in the toolhost (the only service that
+ * Finds a parent's new school mail for one run (ADR-0024), in the toolhost (the only service that
  * calls Composio). Sender/domain/keyword rules decide what is school mail; no model sees anything
  * else. Each email is read once (`school_mail_seen`); the bodies go back to the worker for the
  * run and are never stored.

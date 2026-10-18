@@ -5,7 +5,7 @@ import type { EncryptionContext, KeyProvider } from "./key-provider.js";
 import { CachingKeyProvider, DevKeyProvider, KmsKeyProvider } from "./providers.js";
 
 /**
- * School calendar links (ADR-0023). A link is a bearer secret: anyone holding it reads the child's
+ * School calendar links (ADR-0024). A link is a bearer secret: anyone holding it reads the child's
  * calendar. It is stored only as an envelope bound to its row (table, id, family, child), so a
  * copied ciphertext opens nowhere else. The portal (Settings) and the toolhost (chat; the daily
  * read) hold the key; nothing else does.

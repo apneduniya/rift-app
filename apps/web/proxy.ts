@@ -27,6 +27,7 @@ export const config = {
     "/p/week",
     "/p/school/:child",
     "/home",
+    "/profile",
     "/approvals",
     "/connections/:path*",
     "/automations",

@@ -3,7 +3,7 @@ import type { Tx } from "./dal.js";
 import { FamilyError } from "./family.js";
 
 /**
- * The School page (ADR-0023): typed wrappers over the `app_private` school functions. "Current
+ * The School page (ADR-0024): typed wrappers over the `app_private` school functions. "Current
  * user" functions run inside `withUser` and check who may see which child themselves (parents:
  * every child; a child: only themself); the rest are system entry points for the worker and the
  * toolhost. Calendar link URLs go in already encrypted and never come back out to members.

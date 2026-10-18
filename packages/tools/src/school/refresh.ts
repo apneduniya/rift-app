@@ -12,7 +12,7 @@ import { type FetchFeedOptions, fetchFeed } from "./fetch.js";
 import { type IcsEvent, parseIcs } from "./ics.js";
 
 /**
- * Reads a family's school calendar links (ADR-0023): each link is opened with the key, fetched
+ * Reads a family's school calendar links (ADR-0024): each link is opened with the key, fetched
  * through the SSRF guard, parsed and stored. No model, no app connector. A link that fails keeps
  * its last items (shown as not updated); one broken link doesn't stop the rest.
  */

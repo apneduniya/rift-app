@@ -1,4 +1,4 @@
-# ADR-0023: Build the School page from calendar links, school mail and chat files, with a sealed, SSRF-guarded calendar fetcher
+# ADR-0024: Build the School page from calendar links, school mail and chat files, with a sealed, SSRF-guarded calendar fetcher
 
 - **Status:** Proposed (built on feat/school-page, 2026-10-18; needs review by Harshith: data model, security boundary, the new run kind)
 - **Date:** 2026-10-18
@@ -33,7 +33,7 @@ A calendar link is a bearer secret (whoever holds it reads the calendar) and mak
 
 Option A.
 
-1. **Data** (migrations 0057–0058). System-only tables (RLS forced, no policies, no grants):
+1. **Data** (migrations 0060–0061). System-only tables (RLS forced, no policies, no grants):
    - `school_feeds`: a child's calendar link as an `@rift/crypto` envelope bound to `{table, id, household, child}`, a SHA-256 of family id and URL (no duplicates), the host (the only thing ever shown), last good and failed read. At most 5 per child.
    - `school_items`: one row per child, source (`calendar`, `mail`, `chat`) and external id: kind (`assignment`, `test`, `form`, `announcement`, `grade`, `event`), title, subject, due/at, status (`due`, `late`, `done`, only when the source says so), grade, where a parent signs ("Parents Gateway"), source label, link and whose mailbox or chat it came from.
    - `school_mail_seen`: which emails each parent's runs have read (each read once; a run that ended without reading frees them; three tries at most).
@@ -74,4 +74,4 @@ Revisit if families want items from portals the links miss (Vault), or if mail r
 - Otie MVP scope (locked 2026-10-16): Job B, Flow E5, Part 6 D, Part 7
 - Google Classroom help, "About guardian email summaries": missing work, upcoming work, class activity; no grades
 - RFC 5545; ical.js (Mozilla, MPL-2.0)
-- Migrations `0057_school_page.sql`, `0058_school_page_security.sql`; `packages/db/src/school.ts`; `packages/tools/src/school/`; `packages/tools/src/tools/school.ts`; `apps/worker/src/school-*.ts`; `apps/web/app/p/school/`
+- Migrations `0060_school_page.sql`, `0061_school_page_security.sql`; `packages/db/src/school.ts`; `packages/tools/src/school/`; `packages/tools/src/tools/school.ts`; `apps/worker/src/school-*.ts`; `apps/web/app/p/school/`

@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { addFeed, removeFeed } from "@/lib/school";
 
 /**
- * School calendar links in Family settings (ADR-0023). Public endpoints: each re-checks the
+ * School calendar links in Family settings (ADR-0024). Public endpoints: each re-checks the
  * session and validates input; who may add or remove (parents only) is decided by the database.
  * The link is sealed to its row before it is stored and never sent back to the browser.
  */

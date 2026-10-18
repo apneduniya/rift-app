@@ -1,7 +1,7 @@
 import { addDays, localDate } from "./time.js";
 
 /**
- * The School page's pure logic (ADR-0023): which school sources are acceptable (calendar links,
+ * The School page's pure logic (ADR-0024): which school sources are acceptable (calendar links,
  * school mail), how items from several sources merge, and how the page groups them. Shared by
  * the portal, the toolhost and the worker. No I/O.
  */

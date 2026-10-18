@@ -4,7 +4,7 @@ import pg from "pg";
 import { fakeSignIn, shot, watchCsp } from "./helpers";
 
 /**
- * A child's School page (/p/school/:child, ADR-0023) against a running portal and its database:
+ * A child's School page (/p/school/:child, ADR-0024) against a running portal and its database:
  * signed out → sign in → back on the page; due, late, tests, forms ("only you can sign"), grades
  * and dates, each with its source; a calendar link that failed shows as not updated; someone
  * outside the family gets "private" (a child's own-page-only view is in lib/school.test.ts); a

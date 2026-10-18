@@ -12,6 +12,11 @@ export interface AppAccount {
   toolkit: string;
   /** What the family sees from this account. */
   sharing: "family_items" | "busy_free";
+  /**
+   * Our connection's id (`connected_accounts.id`, never Composio's), when known: what profile
+   * sources are keyed on, since the label changes once a stand-in's address is known.
+   */
+  id?: string;
 }
 
 export type AppResult =
@@ -69,7 +74,7 @@ export interface ToolContext {
   pageBaseUrl?: string;
   /** The portal's base URL (PUBLIC_URL), for live pages people open signed in (`/p/week`). */
   portalUrl?: string;
-  /** Key that seals school calendar links (ADR-0023); absent = calendar links are off. */
+  /** Key that seals school calendar links (ADR-0024); absent = calendar links are off. */
   schoolFeedKeys?: KeyProvider;
   /** A signed one-tap link to connect an app for this user and chat; absent = not available. */
   connectLink?: (app: string, opts?: { another?: boolean }) => string;

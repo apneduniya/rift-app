@@ -15,7 +15,7 @@ import {
 import { addSchoolLink, removeSchoolLink, type SchoolLinkState } from "../school-actions";
 
 /**
- * "School" in Family settings (parents only, ADR-0023): each child's School page and the calendar
+ * "School" in Family settings (parents only, ADR-0024): each child's School page and the calendar
  * links Otie reads for it. A link is pasted once; Otie reads it every day with no password. Only
  * the site's name is shown afterwards: the link itself is a secret.
  */

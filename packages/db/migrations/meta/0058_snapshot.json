@@ -1,6 +1,6 @@
 {
-  "id": "3b1784b4-3281-4064-9950-3e5381b2ca15",
-  "prevId": "d1ad0df6-1d9e-438f-9900-d267bf35b679",
+  "id": "2069c9da-20e2-4806-bb83-ee37925f204a",
+  "prevId": "0466f925-114d-44c0-817c-aad5516019bc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7884,441 +7884,12 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
-    "app.school_feeds": {
-      "name": "school_feeds",
+    "app.profile_candidate_sources": {
+      "name": "profile_candidate_sources",
       "schema": "app",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "child_member_id": {
-          "name": "child_member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url_envelope": {
-          "name": "url_envelope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url_hash": {
-          "name": "url_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "host": {
-          "name": "host",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "added_by": {
-          "name": "added_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_ok_at": {
-          "name": "last_ok_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_at": {
-          "name": "last_error_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "school_feeds_url_uq": {
-          "name": "school_feeds_url_uq",
-          "columns": [
-            {
-              "expression": "child_member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "url_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "school_feeds_household_idx": {
-          "name": "school_feeds_household_idx",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "school_feeds_household_id_households_id_fk": {
-          "name": "school_feeds_household_id_households_id_fk",
-          "tableFrom": "school_feeds",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "school_feeds_child_member_id_household_members_id_fk": {
-          "name": "school_feeds_child_member_id_household_members_id_fk",
-          "tableFrom": "school_feeds",
-          "columnsFrom": [
-            "child_member_id"
-          ],
-          "tableTo": "household_members",
-          "schemaTo": "app",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "school_feeds_added_by_users_id_fk": {
-          "name": "school_feeds_added_by_users_id_fk",
-          "tableFrom": "school_feeds",
-          "columnsFrom": [
-            "added_by"
-          ],
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "school_feeds_host": {
-          "name": "school_feeds_host",
-          "value": "length(\"app\".\"school_feeds\".\"host\") between 1 and 253"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "app.school_items": {
-      "name": "school_items",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "child_member_id": {
-          "name": "child_member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "school_item_kind",
-          "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "due_at": {
-          "name": "due_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "all_day": {
-          "name": "all_day",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "status": {
-          "name": "status",
-          "type": "school_item_status",
-          "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "grade": {
-          "name": "grade",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sign_in": {
-          "name": "sign_in",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_kind": {
-          "name": "source_kind",
-          "type": "school_source_kind",
-          "typeSchema": "app",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_label": {
-          "name": "source_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_link": {
-          "name": "source_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_user_id": {
-          "name": "source_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_seen_at": {
-          "name": "first_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "school_items_source_uq": {
-          "name": "school_items_source_uq",
-          "columns": [
-            {
-              "expression": "child_member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "external_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "school_items_child_idx": {
-          "name": "school_items_child_idx",
-          "columns": [
-            {
-              "expression": "child_member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "due_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "school_items_household_idx": {
-          "name": "school_items_household_idx",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "school_items_household_id_households_id_fk": {
-          "name": "school_items_household_id_households_id_fk",
-          "tableFrom": "school_items",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "school_items_child_member_id_household_members_id_fk": {
-          "name": "school_items_child_member_id_household_members_id_fk",
-          "tableFrom": "school_items",
-          "columnsFrom": [
-            "child_member_id"
-          ],
-          "tableTo": "household_members",
-          "schemaTo": "app",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "school_items_source_user_id_users_id_fk": {
-          "name": "school_items_source_user_id_users_id_fk",
-          "tableFrom": "school_items",
-          "columnsFrom": [
-            "source_user_id"
-          ],
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "school_items_title": {
-          "name": "school_items_title",
-          "value": "length(\"app\".\"school_items\".\"title\") between 1 and 200"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "app.school_mail_seen": {
-      "name": "school_mail_seen",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
+        "candidate_id": {
+          "name": "candidate_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -8329,86 +7900,40 @@
           "primaryKey": false,
           "notNull": true
         },
-        "toolkit": {
-          "name": "toolkit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "account": {
           "name": "account",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "message_id": {
-          "name": "message_id",
+        "source_type": {
+          "name": "source_type",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "turn_id": {
-          "name": "turn_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ref": {
-          "name": "ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "label": {
-          "name": "label",
+        "source_id": {
+          "name": "source_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "link": {
-          "name": "link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "received_at": {
-          "name": "received_at",
+        "observed_at": {
+          "name": "observed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "status": {
-          "name": "status",
+        "quote": {
+          "name": "quote",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "taken_at": {
-          "name": "taken_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "now()"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
+          "notNull": false
         }
       },
       "indexes": {
-        "school_mail_seen_uq": {
-          "name": "school_mail_seen_uq",
+        "profile_candidate_sources_account_idx": {
+          "name": "profile_candidate_sources_account_idx",
           "columns": [
             {
               "expression": "user_id",
@@ -8417,34 +7942,7 @@
               "nulls": "last"
             },
             {
-              "expression": "toolkit",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
               "expression": "account",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "school_mail_seen_turn_idx": {
-          "name": "school_mail_seen_turn_idx",
-          "columns": [
-            {
-              "expression": "turn_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -8457,13 +7955,13 @@
         }
       },
       "foreignKeys": {
-        "school_mail_seen_household_id_households_id_fk": {
-          "name": "school_mail_seen_household_id_households_id_fk",
-          "tableFrom": "school_mail_seen",
+        "profile_candidate_sources_candidate_id_profile_candidates_id_fk": {
+          "name": "profile_candidate_sources_candidate_id_profile_candidates_id_fk",
+          "tableFrom": "profile_candidate_sources",
           "columnsFrom": [
-            "household_id"
+            "candidate_id"
           ],
-          "tableTo": "households",
+          "tableTo": "profile_candidates",
           "schemaTo": "app",
           "columnsTo": [
             "id"
@@ -8471,9 +7969,414 @@
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
-        "school_mail_seen_user_id_users_id_fk": {
-          "name": "school_mail_seen_user_id_users_id_fk",
-          "tableFrom": "school_mail_seen",
+        "profile_candidate_sources_user_id_users_id_fk": {
+          "name": "profile_candidate_sources_user_id_users_id_fk",
+          "tableFrom": "profile_candidate_sources",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "profile_candidate_sources_candidate_id_source_type_source_id_pk": {
+          "name": "profile_candidate_sources_candidate_id_source_type_source_id_pk",
+          "columns": [
+            "candidate_id",
+            "source_type",
+            "source_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "owner_all": {
+          "name": "owner_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"profile_candidate_sources\".\"user_id\" = app_private.current_user_id()",
+          "withCheck": "\"app\".\"profile_candidate_sources\".\"user_id\" = app_private.current_user_id() and exists (select 1 from app.profile_candidates c where c.id = \"app\".\"profile_candidate_sources\".\"candidate_id\")"
+        }
+      },
+      "checkConstraints": {
+        "profile_candidate_sources_type": {
+          "name": "profile_candidate_sources_type",
+          "value": "\"app\".\"profile_candidate_sources\".\"source_type\" in ('mail', 'event')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "app.profile_candidates": {
+      "name": "profile_candidates",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scan_id": {
+          "name": "scan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "profile_kind",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "profile_candidate_status",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'proposed'"
+        },
+        "saved_at": {
+          "name": "saved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fact_id": {
+          "name": "fact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "profile_candidates_scan_key_uq": {
+          "name": "profile_candidates_scan_key_uq",
+          "columns": [
+            {
+              "expression": "scan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "profile_candidates_user_idx": {
+          "name": "profile_candidates_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "profile_candidates_user_id_users_id_fk": {
+          "name": "profile_candidates_user_id_users_id_fk",
+          "tableFrom": "profile_candidates",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "profile_candidates_scan_id_profile_scans_id_fk": {
+          "name": "profile_candidates_scan_id_profile_scans_id_fk",
+          "tableFrom": "profile_candidates",
+          "columnsFrom": [
+            "scan_id"
+          ],
+          "tableTo": "profile_scans",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "profile_candidates_member_id_household_members_id_fk": {
+          "name": "profile_candidates_member_id_household_members_id_fk",
+          "tableFrom": "profile_candidates",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "tableTo": "household_members",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "profile_candidates_fact_id_memory_facts_id_fk": {
+          "name": "profile_candidates_fact_id_memory_facts_id_fk",
+          "tableFrom": "profile_candidates",
+          "columnsFrom": [
+            "fact_id"
+          ],
+          "tableTo": "memory_facts",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "owner_all": {
+          "name": "owner_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"profile_candidates\".\"user_id\" = app_private.current_user_id()",
+          "withCheck": "\"app\".\"profile_candidates\".\"user_id\" = app_private.current_user_id() and exists (select 1 from app.profile_scans s where s.id = \"app\".\"profile_candidates\".\"scan_id\")"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "app.profile_scans": {
+      "name": "profile_scans",
+      "schema": "app",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "profile_scan_status",
+          "typeSchema": "app",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mails_read": {
+          "name": "mails_read",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "events_read": {
+          "name": "events_read",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "accounts_read": {
+          "name": "accounts_read",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refs": {
+          "name": "refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "saved_at": {
+          "name": "saved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "profile_scans_one_open_uq": {
+          "name": "profile_scans_one_open_uq",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"app\".\"profile_scans\".\"status\" in ('queued', 'reading', 'extracting')",
+          "concurrently": false
+        },
+        "profile_scans_queued_idx": {
+          "name": "profile_scans_queued_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"app\".\"profile_scans\".\"status\" = 'queued'",
+          "concurrently": false
+        },
+        "profile_scans_user_idx": {
+          "name": "profile_scans_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "profile_scans_user_id_users_id_fk": {
+          "name": "profile_scans_user_id_users_id_fk",
+          "tableFrom": "profile_scans",
           "columnsFrom": [
             "user_id"
           ],
@@ -8488,11 +8391,22 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
+      "policies": {
+        "owner_all": {
+          "name": "owner_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"app\".\"profile_scans\".\"user_id\" = app_private.current_user_id()",
+          "withCheck": "\"app\".\"profile_scans\".\"user_id\" = app_private.current_user_id()"
+        }
+      },
       "checkConstraints": {
-        "school_mail_seen_status": {
-          "name": "school_mail_seen_status",
-          "value": "\"app\".\"school_mail_seen\".\"status\" in ('pending', 'done')"
+        "profile_scans_counts": {
+          "name": "profile_scans_counts",
+          "value": "\"app\".\"profile_scans\".\"mails_read\" >= 0 and \"app\".\"profile_scans\".\"events_read\" >= 0"
         }
       },
       "isRLSEnabled": true
@@ -8994,38 +8908,42 @@
       "name": "live_page_kind",
       "schema": "app",
       "values": [
-        "week",
-        "school"
+        "week"
       ]
     },
-    "app.school_item_kind": {
-      "name": "school_item_kind",
+    "app.profile_candidate_status": {
+      "name": "profile_candidate_status",
       "schema": "app",
       "values": [
-        "assignment",
-        "test",
-        "form",
-        "announcement",
-        "grade",
-        "event"
+        "proposed",
+        "confirmed",
+        "removed"
       ]
     },
-    "app.school_item_status": {
-      "name": "school_item_status",
+    "app.profile_kind": {
+      "name": "profile_kind",
       "schema": "app",
       "values": [
-        "due",
-        "late",
-        "done"
+        "child",
+        "partner",
+        "helper",
+        "school",
+        "platform",
+        "work",
+        "regular_event",
+        "key_contact",
+        "upcoming_date"
       ]
     },
-    "app.school_source_kind": {
-      "name": "school_source_kind",
+    "app.profile_scan_status": {
+      "name": "profile_scan_status",
       "schema": "app",
       "values": [
-        "calendar",
-        "mail",
-        "chat"
+        "queued",
+        "reading",
+        "extracting",
+        "ready",
+        "failed"
       ]
     }
   },

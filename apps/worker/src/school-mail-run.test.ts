@@ -21,7 +21,7 @@ import { configureWorker } from "./turn.js";
 import { configureWeekSweep } from "./week-sweep.js";
 
 /**
- * A school mail run with a fake toolhost job and a fake box (ADR-0023): the box gets one tool, its
+ * A school mail run with a fake toolhost job and a fake box (ADR-0024): the box gets one tool, its
  * own folder, a fresh session and a token for a tainted school_mail run; a sign-in on someone
  * else's plan is refused before any turn; no new mail means no box call; a failed run leaves the
  * emails to try again. Fictional people only.
@@ -113,7 +113,7 @@ beforeAll(async () => {
   parent = await seedUser(adminUrl, "Maya Chauhan");
   account = parent;
   const household = await withUser(db, parent, (tx) => ensureMyHousehold(tx));
-  const phone = "+99955550001";
+  const phone = "+99955550024"; // distinct from profile-scan.test.ts (same test database)
   await seed(adminUrl, [
     [
       "insert into app.household_members (id, household_id, role, display_name, colour) values ($1, $2, 'child_profile', 'Aarav', 'sage')",
@@ -191,7 +191,7 @@ async function run() {
   return { p, outcome };
 }
 
-describe("school mail run (ADR-0023)", () => {
+describe("school mail run (ADR-0024)", () => {
   it("sends the box one tool, its own folder, no session and a tainted school_mail token", async () => {
     turns.length = 0;
     boxFails = true;

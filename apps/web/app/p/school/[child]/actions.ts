@@ -8,7 +8,7 @@ import { refreshSchool } from "@/lib/school";
 
 /**
  * "Refresh" on a School page: a public endpoint, so it re-checks the session; the database
- * decides the family. The worker reads the family's school sources within a minute (ADR-0023).
+ * decides the family. The worker reads the family's school sources within a minute (ADR-0024).
  */
 export async function refreshSchoolPage(): Promise<void> {
   const userId = await currentUserId();

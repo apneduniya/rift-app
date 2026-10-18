@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 /**
- * A child's School page (MVP scope Part 6 D, Flow E5; ADR-0023 on ADR-0022's engine). A fixed,
+ * A child's School page (MVP scope Part 6 D, Flow E5; ADR-0024 on ADR-0022's engine). A fixed,
  * signed-in URL: parents open every child's page, a child only their own, and the database checks
  * it on every read. A forwarded link grants nothing: signed out goes to sign-in (and back here);
  * anyone else sees "This page is private to its family."

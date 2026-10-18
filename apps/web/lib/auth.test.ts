@@ -52,7 +52,7 @@ describe("return after sign-in (?next=)", () => {
       expect(returnPage(bad)).toBeNull();
   });
 
-  it("returns to a child's School page by key only (ADR-0023)", () => {
+  it("returns to a child's School page by key only (ADR-0024)", () => {
     expect(returnPath(returnPage("week") ?? "week")).toBe("/p/week");
     expect(returnPage("school-aarav")).toBe("school-aarav");
     expect(returnPath("school-aarav")).toBe("/p/school/aarav");

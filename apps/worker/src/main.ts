@@ -5,6 +5,7 @@ import { pickSender } from "@rift/email";
 import { boxSweep } from "./box-sweep.js";
 import { configureReminders, reminderSweep } from "./reminders.js";
 import { configureSetupReminders, setupReminderSweep } from "./setup-reminders.js";
+import { profileScanSweep } from "./profile-scan.js";
 import { routineSweep } from "./routines.js";
 import { summarySyncSweep } from "./summaries.js";
 import { configureWorker } from "./turn.js";
@@ -80,6 +81,12 @@ await DBOS.applySchedules([
   { scheduleName: "box-sweep", workflowFn: boxSweep, schedule: "0 * * * * *" },
   { scheduleName: "week-sweep", workflowFn: weekSweep, schedule: "15 * * * * *" },
   { scheduleName: "school-sweep", workflowFn: schoolSweep, schedule: "45 * * * * *" },
+  // Profile scans (ADR-0023): queued at sign-up, started once the person has their own plan.
+  {
+    scheduleName: "profile-scan-sweep",
+    workflowFn: profileScanSweep,
+    schedule: "*/15 * * * * *",
+  },
 ]);
 process.stdout.write(
   `worker running${setupReminders ? "" : " (setup reminder emails off: set PUBLIC_URL, EMAIL_LINK_KEY and RESEND_API_KEY)"}\n`,

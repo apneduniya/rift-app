@@ -16,6 +16,7 @@ import { memoryForget, memorySearch, memoryWrite } from "./tools/memory.js";
 import { noteSave, noteSearch } from "./tools/notes.js";
 import { pageManage, pagePublish } from "./tools/pages.js";
 import { reactToMessage } from "./tools/react.js";
+import { profileReport } from "./tools/profile-report.js";
 import { routineReport } from "./tools/report.js";
 import { routineControl, routineList, routineUpsert } from "./tools/routines.js";
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
@@ -43,6 +44,7 @@ export {
   actionHash,
   CHAT_ONLY,
   SCHOOL_MAIL_TOOL,
+  PROFILE_REPORT,
   callTool,
   type Prepared,
   type RiftTool,
@@ -88,6 +90,13 @@ export {
   type SchoolMail,
   type SchoolMailBatch,
 } from "./school/mail.js";
+export {
+  readProfileSources,
+  SCAN_LIMITS,
+  type ScanDigest,
+  type ScanEvent,
+  type ScanMail,
+} from "./profile/read.js";
 export { type RunTool, type SyncOutcome, syncHandover } from "./week/handover-sync.js";
 export {
   calendarSetEventColour,
@@ -124,6 +133,7 @@ export const V1_TOOLS: readonly RiftTool[] = [
   routineList,
   routineControl,
   routineReport,
+  profileReport,
   pagePublish,
   pageManage,
   calendarEvents,

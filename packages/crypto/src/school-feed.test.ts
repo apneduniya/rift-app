@@ -11,7 +11,7 @@ import {
 const FEED_URL = "https://cal.example.com/ical/secret-token.ics";
 const feed = { id: "f1", householdId: "h1", childMemberId: "c1" };
 
-describe("school calendar link secrets (ADR-0023)", () => {
+describe("school calendar link secrets (ADR-0024)", () => {
   it("round-trips, and opens only for its own row", async () => {
     const keys = new DevKeyProvider(new Uint8Array(randomBytes(32)));
     const sealed = await sealSchoolFeedUrl(keys, feed, FEED_URL);

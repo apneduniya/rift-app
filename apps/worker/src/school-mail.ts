@@ -9,7 +9,7 @@ import { callBox, cfg, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
 /**
- * A parent's school mail, read for the School page (ADR-0023), on the parent's own AI plan in the
+ * A parent's school mail, read for the School page (ADR-0024), on the parent's own AI plan in the
  * household box: the toolhost finds new school mail by rules (no model), and the model reads only
  * those emails, fenced as untrusted, with exactly one tool (`school_mail_items`) and its own empty
  * folder. Nothing outward is offered, nothing is said in the chat, and the email bodies are never
@@ -123,10 +123,9 @@ export async function readAndRun(userId: string, p: Prepared): Promise<ReadOutco
     }),
     tainted: true,
     box: { work: "long_job", needs: "standard" },
-    isolated: {
-      allowedTools: [`mcp__rift__${SCHOOL_MAIL_TOOL}`],
-      folder: join("members", `school-mail-${userId}`),
-    },
+    allowedTools: [`mcp__rift__${SCHOOL_MAIL_TOOL}`],
+    ownPlanOnly: true,
+    folder: join("members", `school-mail-${userId}`),
   };
   const outcome = await callBox(userId, turn);
   return { ...outcome, mails: batch.mails.length };
