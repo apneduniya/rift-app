@@ -1,12 +1,18 @@
 import { uuidv7 } from "@rift/core";
 import { sql } from "drizzle-orm";
 import pgClient from "pg";
-import { afterAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
 import { leaveMyFamily, removeHouseholdMember } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
-import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+import {
+  HOLD_QUEUE_TIMEOUT_MS,
+  holdTestQueue,
+  pgErrorOf,
+  seed,
+  seedUser,
+} from "./test/fixtures.js";
 import {
   browserCheckPassed,
   browserTaskView,
@@ -37,6 +43,12 @@ import {
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
+// Creates and claims browser tasks: no other file of this package does so meanwhile.
+let releaseQueue: (() => Promise<void>) | undefined;
+beforeAll(async () => {
+  releaseQueue = await holdTestQueue(adminUrl, "browser_tasks");
+}, HOLD_QUEUE_TIMEOUT_MS);
+afterAll(() => releaseQueue?.());
 
 const MIMS = "https://vle.learning.moe.edu.sg";
 /** Stands in for an envelope: the database never sees anything but what the vault service made. */
@@ -399,12 +411,9 @@ describe("login checks and the School page (Flow E1)", () => {
       needsCheck: false,
     });
     await seed(adminUrl, [
-      [
-        "update app.browser_tasks set finished_at = now() - interval '5 minutes' where id = $1",
-        [taskId],
-      ],
+      ["update app.browser_tasks set finished_at = '2000-01-01' where id = $1", [taskId]],
     ]);
-    expect(await withSystem(db, (tx) => lostBrowserTasks(tx, 10))).toContainEqual({
+    expect(await withSystem(db, (tx) => lostBrowserTasks(tx, 50))).toContainEqual({
       taskId,
       boxRef: "local-browser-1",
     });

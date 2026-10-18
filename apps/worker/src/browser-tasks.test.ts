@@ -19,7 +19,7 @@ import {
   withSystem,
   withUser,
 } from "@rift/db";
-import { seed, seedUser } from "@rift/db/testing";
+import { HOLD_QUEUE_TIMEOUT_MS, holdTestQueue, seed, seedUser } from "@rift/db/testing";
 import { type TaskStatus, verifyTaskToken } from "@rift/vault";
 import { like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -38,6 +38,12 @@ import {
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
+// Queues and claims browser tasks: no other file of this package does so meanwhile.
+let releaseQueue: (() => Promise<void>) | undefined;
+beforeAll(async () => {
+  releaseQueue = await holdTestQueue(adminUrl, "browser_tasks");
+}, HOLD_QUEUE_TIMEOUT_MS);
+afterAll(() => releaseQueue?.());
 const TASK_KEY = "t".repeat(32);
 const MIMS = "https://vle.learning.moe.edu.sg";
 const ENVELOPE = '{"v":1,"k":"dev-local","w":"x","i":"y","c":"z","t":"t"}';

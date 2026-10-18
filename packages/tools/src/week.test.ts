@@ -13,7 +13,7 @@ import {
   withSystem,
   withUser,
 } from "@rift/db";
-import { seed, seedUser } from "@rift/db/testing";
+import { claimRolledBack, seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -394,7 +394,9 @@ describe("Family Week refresh and tools", () => {
     // own calendar and her card said it would come off it, so her one yes covers the removal:
     // no second card (Adarsh, 2026-10-18).
     const cardsBefore = await approvalCards(mayaChat);
-    const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
+    const due = (await claimRolledBack(db, (tx) => dueHandoverSyncs(tx, 1000))).find(
+      (id) => id === open?.id,
+    );
     const outcome = await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "");
     expect(outcome).toBe("moved");
     // A retry (or a second job) never adds it twice.
@@ -499,7 +501,9 @@ describe("Family Week refresh and tools", () => {
         payload: { text: "Arjun took it" },
       }),
     );
-    const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
+    const due = (await claimRolledBack(db, (tx) => dueHandoverSyncs(tx, 1000))).find(
+      (id) => id === open?.id,
+    );
     expect(await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "")).toBe("moved");
     expect(apps.calls.map((c) => `${c.action} ${c.account}`)).toEqual([
       `GOOGLECALENDAR_CREATE_EVENT ${ARJUN_HOME}`,
@@ -565,7 +569,9 @@ describe("Family Week refresh and tools", () => {
     });
 
     const arjunCards = await approvalCards(arjunChat);
-    const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
+    const due = (await claimRolledBack(db, (tx) => dueHandoverSyncs(tx, 1000))).find(
+      (id) => id === open?.id,
+    );
     expect(await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "")).toBe("moved");
     // Added to Maya's calendar, then removed from Arjun's with no second card.
     expect(apps.calls.map((c) => `${c.action} ${c.account}`)).toEqual([
@@ -689,7 +695,9 @@ describe("Family Week refresh and tools", () => {
       }),
     );
     const mayaCards = await approvalCards(mayaChat);
-    const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
+    const due = (await claimRolledBack(db, (tx) => dueHandoverSyncs(tx, 1000))).find(
+      (id) => id === open?.id,
+    );
     expect(await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "")).toBe("moved");
     // A coach is on it now: removing it would tell them, so Maya decides on a card.
     expect(apps.calls.map((c) => c.action)).not.toContain("GOOGLECALENDAR_DELETE_EVENT");
@@ -743,7 +751,9 @@ describe("Family Week refresh and tools", () => {
       ),
     ).toEqual([{ asked: true, answer_approval_id: null, remove_external_id: null }]);
     const arjunCards = await approvalCards(arjunChat);
-    const [due] = await withSystem(db, (tx) => dueHandoverSyncs(tx, 5));
+    const due = (await claimRolledBack(db, (tx) => dueHandoverSyncs(tx, 1000))).find(
+      (id) => id === open?.id,
+    );
     expect(await syncHandover({ db, apps, run: jobRun(apps) }, due ?? "")).toBe("moved");
     expect(apps.calls.map((c) => `${c.action} ${c.account}`)).toEqual([
       `GOOGLECALENDAR_CREATE_EVENT ${RIYA_CAL}`,

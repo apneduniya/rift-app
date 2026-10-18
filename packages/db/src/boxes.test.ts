@@ -198,6 +198,11 @@ describe("household boxes (ADR-0016 §1a)", () => {
       await withSystem(db, (tx) => saveBox(tx, id, { status: "stopped" }));
     expect(await withSystem(db, (tx) => boxSignedIn(tx, a.id))).toBe(true);
     expect(await withSystem(db, (tx) => boxSignedIn(tx, b.id))).toBe(false);
+    // The sweep returns the 20 longest unused: oldest first, so other files' boxes can't crowd
+    // these out.
+    await seed(adminUrl, [
+      ["update app.boxes set last_used_at = '2000-01-01' where id = any($1)", [[a.id, b.id]]],
+    ]);
     const stale = await withSystem(db, (tx) => staleBoxes(tx, new Date(Date.now() + 60_000)));
     expect(stale.map((s) => s.id)).toContain(a.id);
     expect(stale.map((s) => s.id)).not.toContain(b.id);

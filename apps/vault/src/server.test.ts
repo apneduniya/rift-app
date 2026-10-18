@@ -12,7 +12,7 @@ import {
   withSystem,
   withUser,
 } from "@rift/db";
-import { seed, seedUser } from "@rift/db/testing";
+import { HOLD_QUEUE_TIMEOUT_MS, holdTestQueue, seed, seedUser } from "@rift/db/testing";
 import { type FormClaims, signCheckToken, signFormToken, signTaskToken } from "@rift/vault";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -37,6 +37,12 @@ const server = createVaultService({
   log: (l) => lines.push(l),
 });
 let base = "";
+// Claims browser tasks: no other file of this package does so meanwhile.
+let releaseQueue: (() => Promise<void>) | undefined;
+beforeAll(async () => {
+  releaseQueue = await holdTestQueue(adminUrl, "browser_tasks");
+}, HOLD_QUEUE_TIMEOUT_MS);
+afterAll(() => releaseQueue?.());
 beforeAll(async () => {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

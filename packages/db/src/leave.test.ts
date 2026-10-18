@@ -1,7 +1,7 @@
 import { uuidv7 } from "@rift/core";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { afterAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   boxAccountRemovalsDue,
   boxAccountRemoved,
@@ -24,7 +24,14 @@ import {
   removeHouseholdMember,
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
-import { claimRolledBack, pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+import {
+  claimRolledBack,
+  HOLD_QUEUE_TIMEOUT_MS,
+  holdTestQueue,
+  pgErrorOf,
+  seed,
+  seedUser,
+} from "./test/fixtures.js";
 import { dueSchoolRefreshes } from "./school.js";
 import { browserTaskBoxGone, lostBrowserTasks } from "./vault.js";
 import {
@@ -42,6 +49,13 @@ import {
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
+// Creates browser tasks and runs the lost-task sweep: no other file of this package does so
+// meanwhile.
+let releaseQueue: (() => Promise<void>) | undefined;
+beforeAll(async () => {
+  releaseQueue = await holdTestQueue(adminUrl, "browser_tasks");
+}, HOLD_QUEUE_TIMEOUT_MS);
+afterAll(() => releaseQueue?.());
 
 async function q<T = Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T[]> {
   const c = new pg.Client({ connectionString: adminUrl });
@@ -730,10 +744,9 @@ describe("closing deletes the family's box (ADR-0021 as built)", () => {
     expect(await q("select 1 from app.browser_tasks where id = $1", [task])).toEqual([]);
     const lost = () => withSystem(db, (tx) => lostBrowserTasks(tx, 50));
     expect(await lost()).not.toContainEqual({ taskId: task, boxRef: "vm-kabir-1" }); // runner first
-    await q(
-      "update app.browser_vm_leftovers set created_at = now() - interval '3 minutes' where task_id = $1",
-      [task],
-    );
+    await q("update app.browser_vm_leftovers set created_at = '2000-01-01' where task_id = $1", [
+      task,
+    ]);
     expect(await lost()).toContainEqual({ taskId: task, boxRef: "vm-kabir-1" });
     await withSystem(db, (tx) => browserTaskBoxGone(tx, task));
     expect(await lost()).not.toContainEqual({ taskId: task, boxRef: "vm-kabir-1" });

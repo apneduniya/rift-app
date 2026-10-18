@@ -8,7 +8,7 @@ import {
   withSystem,
   withUser,
 } from "@rift/db";
-import { seed, seedUser } from "@rift/db/testing";
+import { HOLD_QUEUE_TIMEOUT_MS, holdTestQueue, seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
@@ -30,6 +30,12 @@ import { untrusted } from "./tools/apps/shared.js";
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
+// Queues browser tasks (school_portal_read): no other file of this package claims them meanwhile.
+let releaseQueue: (() => Promise<void>) | undefined;
+beforeAll(async () => {
+  releaseQueue = await holdTestQueue(adminUrl, "browser_tasks");
+}, HOLD_QUEUE_TIMEOUT_MS);
+afterAll(() => releaseQueue?.());
 const tools = toolMap(V1_TOOLS);
 const MIMS = "https://vle.learning.moe.edu.sg";
 const ENVELOPE = '{"v":1,"k":"dev-local","w":"x","i":"y","c":"z","t":"t"}';
