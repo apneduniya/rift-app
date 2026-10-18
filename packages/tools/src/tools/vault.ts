@@ -120,9 +120,24 @@ export const schoolPortalRead = riftTool({
       );
     let targets;
     try {
-      targets = await withUser(ctx.db, ctx.claims.userId, (tx) =>
-        vaultReadTarget(tx, args.child, args.platform),
-      );
+      targets = await withUser(ctx.db, ctx.claims.userId, async (tx) => {
+        const exact = await vaultReadTarget(tx, args.child, args.platform);
+        if (exact.some((t) => t.hasSecret)) return exact;
+        // "Mira" for "Mira Lim": the model often uses the first name. Only when exactly one
+        // child with a login on this platform has it (live run 2 said "no login saved").
+        const first = args.child.trim().toLowerCase();
+        const names = new Set(
+          (await vaultLoginsForModel(tx))
+            .filter(
+              (l) =>
+                l.platform === args.platform &&
+                l.memberName.trim().toLowerCase().split(/\s+/)[0] === first,
+            )
+            .map((l) => l.memberName),
+        );
+        const [only] = names;
+        return names.size === 1 && only ? vaultReadTarget(tx, only, args.platform) : exact;
+      });
     } catch (error) {
       if (error instanceof VaultError) return ownError(NOT_PARENT);
       throw error;

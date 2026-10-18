@@ -335,6 +335,45 @@ describe("school_portal_read through the toolhost", () => {
     }
   });
 
+  it("finds a child's login by first name when the family has the full name", async () => {
+    const sofia = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', 'Sofia Tan')",
+        [sofia, household],
+      ],
+    ]);
+    await withUser(db, maya, (tx) =>
+      vaultStoreItem(tx, {
+        id: uuidv7(),
+        nonce: uuidv7(),
+        householdId: household,
+        memberId: sofia,
+        platform: "mims",
+        origin: MIMS,
+        label: "MIMS",
+        usernameHint: "so•••",
+        envelope: ENVELOPE,
+        useBy: "parents",
+      }),
+    );
+    const asked = await callTool(
+      tools,
+      "school_portal_read",
+      { child: "Sofia", platform: "mims" },
+      ctx(said("how is sofia doing in sls?")),
+    );
+    expect(asked).toMatchObject({ ok: true, data: { needs_approval: true } });
+    await seed(adminUrl, [
+      [
+        "delete from app.approval_requests where user_id = $1 and turn_id is not null and preview::text like '%Sofia%'",
+        [maya],
+      ],
+      ["delete from app.vault_items where member_id = $1", [sofia]],
+      ["delete from app.household_members where id = $1", [sofia]],
+    ]);
+  });
+
   it("gives a child nothing, and the model names only", async () => {
     const kid = await seedUser(adminUrl, "Kid");
     await seed(adminUrl, [
