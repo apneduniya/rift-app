@@ -204,8 +204,13 @@ export async function runRead(
     }
     emit({ taskId: task.taskId, state: "running" });
 
-    // 4. Back on SLS: read the work list.
+    // 4. Back on SLS: signed in. A sign-in check after saving stops here and reads nothing.
     await page.waitForURL((u) => u.origin === originOf(home), { timeout: 20_000 });
+    ensureAllowed();
+    if (task.verifyOnly) {
+      log(JSON.stringify({ event: "browser_signed_in" }));
+      return emit({ taskId: task.taskId, state: "done", items: [] });
+    }
     if (!new URL(page.url()).pathname.startsWith("/assignments"))
       await page.goto(new URL("/assignments", home).toString());
     ensureAllowed();

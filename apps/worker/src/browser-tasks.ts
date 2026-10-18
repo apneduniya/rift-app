@@ -77,8 +77,8 @@ export const browserMessages = {
     return `${task.label} wants a login check before Otie can read ${firstName(task.memberName)}'s work. ${how}:\n${link}\n\nOtie carries on once it's done. Until then the School page keeps the last data.`;
   },
   /** The sign-in check right after saving a login (purpose `verify`). */
-  verified(task: ClaimedBrowserTask, link: string): string {
-    return `Checked ${firstName(task.memberName)}'s ${task.label} login: it signs in. What Otie read is on the School page:\n${link}`;
+  verified(task: ClaimedBrowserTask): string {
+    return `Checked ${firstName(task.memberName)}'s ${task.label} login: it signs in. Otie asks you before it reads anything with it.`;
   },
   verifyFailed(task: ClaimedBrowserTask, error: TaskError | "vm", vaultLink: string): string {
     return error === "login_failed"
@@ -225,6 +225,7 @@ export async function runBrowserBatch(
           d.taskKey,
         ),
         checkTimeoutMs,
+        ...(ops.verify ? { verifyOnly: true } : {}),
       };
       const started = await f(boxUrl(endpoint, "/tasks"), {
         method: "POST",
@@ -281,9 +282,10 @@ export async function runBrowserBatch(
           await ops.finish(
             "done",
             "ok",
-            status.items ?? [],
+            // A sign-in check reads nothing, whatever a VM says.
+            ops.verify ? [] : (status.items ?? []),
             ops.verify
-              ? browserMessages.verified(task, ops.schoolLink)
+              ? browserMessages.verified(task)
               : browserMessages.done(task, status.items ?? [], ops.schoolLink),
           );
           log(JSON.stringify({ event: "browser_done", items: status.items?.length ?? 0 }));

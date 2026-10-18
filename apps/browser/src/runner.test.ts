@@ -121,6 +121,12 @@ describe("browser runner, mims_sls reader (fake portal)", () => {
     expect(JSON.stringify(result)).not.toContain(AARAV.username);
   });
 
+  it("a sign-in check after saving signs in and reads nothing", async () => {
+    const { result } = await read(task({ verifyOnly: true }));
+    expect(result).toEqual({ taskId: expect.any(String), state: "done", items: [] });
+    expect(fills).toEqual([SLS]);
+  });
+
   it("stops on a wrong password and when the vault refuses", async () => {
     login = { username: AARAV.username, password: "wrong-one" };
     expect((await read(task())).result).toMatchObject({ state: "failed", error: "login_failed" });

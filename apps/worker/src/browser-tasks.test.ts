@@ -269,6 +269,7 @@ describe("browser tasks in the worker", () => {
     );
     const [row] = await withUser(db, maya, (tx) => vaultItemsMine(tx));
     expect(row?.verifyState).toBe("login_failed");
+    expect(provider.started).toEqual([expect.objectContaining({ verifyOnly: true })]);
   });
 
   it("runs a family's queued reads in one VM, counted once against the start limit", async () => {

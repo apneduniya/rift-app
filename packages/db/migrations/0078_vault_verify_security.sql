@@ -1,8 +1,9 @@
 -- Sign in once after saving (ADR-0017 scope, ADR-0025 as built 2026-10-18), and the saver sees a
 -- pending login check (Flow E1) on their Vault page even when it was sent to the parent who asked.
 
--- Vault service, as the parent who just saved a login on the portal: one read to check it signs
--- in. Saving it is the parent's own act on the portal, so no card. Skipped (null) while paused,
+-- Vault service, as the parent who just saved a login on the portal: one sign-in to check it
+-- works. It reads nothing (the runner stops once signed in), so it is not a `vault.use` read and
+-- has no card: saving it on the portal is the parent's own act. Skipped (null) while paused,
 -- for a closed family, without a secret, or while another read of this login is under way.
 CREATE FUNCTION app_private.vault_verify_item(p_item uuid, p_task uuid) RETURNS uuid
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
@@ -213,6 +214,82 @@ CREATE OR REPLACE FUNCTION app_private.box_fleet_usage(
 
 ALTER TABLE app.browser_vm_starts FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
+-- A `verify` task (the sign-in check after saving) only signs in: finishing it `done` keeps the
+-- last portal read and its time, and clears "needs a login check". Otherwise as in 0070.
+CREATE OR REPLACE FUNCTION app_private.browser_task_finish(
+  p_task uuid, p_state text, p_result text, p_items jsonb, p_outbox uuid, p_payload jsonb
+) RETURNS boolean
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE
+    v_task app.browser_tasks%ROWTYPE;
+    v_item app.vault_items%ROWTYPE;
+    v_chat uuid;
+    v_now timestamptz := now();
+  BEGIN
+    IF p_state NOT IN ('done', 'needs_check', 'failed') THEN
+      RAISE EXCEPTION 'vault: bad_state' USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT * INTO v_task FROM app.browser_tasks t
+    WHERE t.id = p_task AND t.state IN ('running', 'waiting_check') FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN false;
+    END IF;
+    SELECT * INTO v_item FROM app.vault_items i WHERE i.id = v_task.item_id FOR UPDATE;
+    UPDATE app.browser_tasks SET state = p_state, result = p_result, finished_at = v_now,
+      lease_until = NULL, updated_at = v_now
+    WHERE id = v_task.id;
+    IF p_state = 'done' AND v_task.purpose = 'verify' THEN
+      -- The sign-in check after saving reads nothing: the last snapshot and its time stay.
+      UPDATE app.vault_checks SET state = 'done', done_at = v_now
+      WHERE task_id = v_task.id AND state = 'waiting';
+      UPDATE app.vault_items SET check_state = NULL, updated_at = v_now WHERE id = v_item.id;
+    ELSIF p_state = 'done' THEN
+      INSERT INTO app.school_portal_items AS s (id, household_id, child_member_id, item_id, kind,
+        title, subject, due_at, status, grade, source_label, external_id, seen_at)
+      SELECT uuidv7(), v_item.household_id, v_item.member_id, v_item.id, x.kind,
+             left(x.title, 200), left(x.subject, 80), x.due_at, x.status, left(x.grade, 40),
+             left(x.source_label, 60), left(x.external_id, 200), v_now
+      FROM jsonb_to_recordset(coalesce(p_items, '[]'::jsonb)) AS x(
+        kind text, title text, subject text, due_at timestamptz, status text, grade text,
+        source_label text, external_id text)
+      ON CONFLICT (item_id, external_id) DO UPDATE SET
+        kind = excluded.kind, title = excluded.title, subject = excluded.subject,
+        due_at = excluded.due_at, status = excluded.status, grade = excluded.grade,
+        source_label = excluded.source_label, seen_at = v_now, removed_at = NULL;
+      UPDATE app.school_portal_items SET removed_at = v_now
+      WHERE item_id = v_item.id AND seen_at < v_now AND removed_at IS NULL;
+      UPDATE app.vault_checks SET state = 'done', done_at = v_now
+      WHERE task_id = v_task.id AND state = 'waiting';
+      UPDATE app.vault_items SET last_read_ok_at = v_now, check_state = NULL, updated_at = v_now
+      WHERE id = v_item.id;
+    ELSE
+      UPDATE app.vault_checks SET state = 'expired'
+      WHERE task_id = v_task.id AND state = 'waiting';
+      IF p_state = 'needs_check' THEN
+        UPDATE app.vault_items SET check_state = 'needs_check', updated_at = v_now
+        WHERE id = v_item.id;
+      END IF;
+    END IF;
+    UPDATE app.vault_activity SET
+      result = CASE p_state WHEN 'done' THEN 'ok' WHEN 'needs_check' THEN 'needs_check'
+                            ELSE 'failed' END,
+      at = v_now
+    WHERE task_id = v_task.id AND result = 'started';
+    IF p_payload IS NOT NULL THEN
+      v_chat := app_private.vault_private_chat(v_task.requested_by);
+      IF v_chat IS NOT NULL THEN
+        INSERT INTO app.outbox_messages (id, user_id, conversation_id, idempotency_key, payload)
+        VALUES (p_outbox, v_task.requested_by, v_chat, 'browser-task:' || v_task.id::text,
+                p_payload)
+        ON CONFLICT (idempotency_key) DO NOTHING;
+      END IF;
+    END IF;
+    RETURN true;
+  END
+  $$;
+--> statement-breakpoint
+
 REVOKE ALL ON FUNCTION
   app_private.vault_verify_item(uuid, uuid),
   app_private.vault_items_mine(),

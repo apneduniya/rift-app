@@ -576,6 +576,47 @@ describe("Vault when people leave, and closed families (ADR-0021, ADR-0025)", ()
     );
     [row] = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
     expect(row?.verifyState).toBe("login_failed");
+    // A sign-in check that works reads nothing: the last snapshot and its time stay.
+    const read = await withUser(db, f.maya, (tx) => vaultRequestRead(tx, login.id, uuidv7()));
+    await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    const portalItem = {
+      kind: "assignment" as const,
+      title: "Science worksheet",
+      subject: null,
+      dueAt: null,
+      status: "due" as const,
+      grade: null,
+      sourceLabel: "SLS",
+      externalId: "a-1",
+    };
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: read,
+        state: "done",
+        result: "ok",
+        items: [portalItem],
+        message: null,
+      }),
+    );
+    const [{ lastReadOkAt } = { lastReadOkAt: null }] = await withUser(db, f.maya, (tx) =>
+      vaultItemsMine(tx),
+    );
+    const again = await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()));
+    await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: again ?? "",
+        state: "done",
+        result: "ok",
+        items: [],
+        message: null,
+      }),
+    );
+    [row] = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
+    expect(row).toMatchObject({ verifyState: "ok", lastReadOkAt });
+    expect(await withUser(db, f.maya, (tx) => schoolPortalItemsFor(tx, f.aarav))).toEqual([
+      expect.objectContaining({ title: "Science worksheet" }),
+    ]);
     // Paused: no check.
     await withUser(db, f.maya, (tx) => vaultSetPaused(tx, true));
     expect(await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()))).toBeNull();
