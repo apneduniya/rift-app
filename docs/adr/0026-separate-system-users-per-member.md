@@ -71,7 +71,7 @@ Option B.
    - Only the two pinned CLIs can be started.
    - Its configuration is root-owned (`/etc/rift/userctl.conf`).
    - Inside a member's or group's home, it acts only as that user.
-   - `remove-member` also deletes every other member's and group's copy of the leaver's plan token, acting as each of them.
+   - `remove-member` stops the leaver's processes, deletes their folders, user and group, and also deletes every other member's and group's copy of the leaver's plan token, acting as each of them. The agent's `POST /accounts/remove` (leaving a family, ADR-0021) calls it.
 
    It needs `jq` (added to the template and the image).
 9. **Unit hardening.** The agent's systemd unit drops `NoNewPrivileges` (sudo needs it; each CLI gets it from `setpriv`). It also:

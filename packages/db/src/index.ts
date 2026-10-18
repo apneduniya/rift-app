@@ -32,6 +32,10 @@ export {
   createHouseholdInvite,
   FamilyError,
   householdInvitePreview,
+  leaveFamilyPreview,
+  type LeavePreview,
+  leaveMyFamily,
+  type LeaveOutcome,
   type InvitePreview,
   type InviteRole,
   type InviteStatus,
@@ -93,7 +97,7 @@ export {
   suppressEmail,
 } from "./email.js";
 export { createPage, dailySummariesToSync, dueRoutines, viewPage } from "./routines-dal.js";
-export { accountItemCount, forgetAccountData } from "./account-data.js";
+export { accountItemCount, forgetAccountData, repointWeekConnection } from "./account-data.js";
 export {
   DAILY_SUMMARY,
   type SummaryLevel,
@@ -133,6 +137,35 @@ export {
   type WeekState,
   weekState,
 } from "./week.js";
+export {
+  addSchoolFeed,
+  dueSchoolRefreshes,
+  type FeedAdd,
+  fileSchoolItems,
+  finishSchoolMail,
+  noteSchoolMail,
+  removeSchoolFeed,
+  requestSchoolRefresh,
+  type SchoolChildRow,
+  schoolChildren,
+  type SchoolFeedRow,
+  schoolFeeds,
+  type SchoolFeedToRead,
+  type SchoolItemInput,
+  type SchoolItemKind,
+  type SchoolItemRow,
+  schoolItems,
+  type SchoolItemStatus,
+  type SchoolMailCandidate,
+  schoolMailParents,
+  schoolMailSource,
+  schoolRefreshed,
+  schoolRefreshFeeds,
+  type SchoolSourceKind,
+  type SchoolState,
+  schoolState,
+  storeSchoolFeed,
+} from "./school.js";
 export { waAuthClear, waAuthDelete, waAuthGet, waAuthSet } from "./wa-auth.js";
 export {
   type BoxPatch,
@@ -141,6 +174,9 @@ export {
   type BoxSizingSignals,
   type BoxStatus,
   type BoxUsageRow,
+  boxAccountRemovalsDue,
+  boxAccountRemoved,
+  boxesWithRemovals,
   boxForTurn,
   boxSignedIn,
   boxSizingSignals,

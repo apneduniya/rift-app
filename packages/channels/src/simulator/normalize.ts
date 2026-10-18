@@ -4,7 +4,7 @@ import type { SimBotDeletion, SimBotMessage, SimBotReaction, SimPersonRef } from
 
 export interface SimNormalizeContext {
   shard: number;
-  /** Rift's own account in the simulator (from the `welcome` frame). */
+  /** Otie's own account in the simulator (from the `welcome` frame). */
   self: SimPersonRef;
 }
 
@@ -20,9 +20,9 @@ export const simMediaHandle = (mediaId: string): string => `sim-media:${mediaId}
 const CAPTIONED = new Set<MediaRef["kind"]>(["image", "video", "document"]);
 
 /**
- * Simulator message → the same `InboundEvent` the Baileys adapter produces, or null when Rift
+ * Simulator message → the same `InboundEvent` the Baileys adapter produces, or null when Otie
  * should ignore it (its own messages, malformed senders, empty messages). Direct messages are
- * always addressed to Rift; in groups only when Rift is @-mentioned or one of its messages is
+ * always addressed to Otie; in groups only when Otie is @-mentioned or one of its messages is
  * quoted (ADR-0002 §7).
  */
 export function normalizeSimMessage(
@@ -87,8 +87,8 @@ function base(
 }
 
 /**
- * A reaction, like the Baileys adapter: private chats only, addressed to Rift when it reacts to
- * Rift's message; removals and anything that isn't one emoji are dropped.
+ * A reaction, like the Baileys adapter: private chats only, addressed to Otie when it reacts to
+ * Otie's message; removals and anything that isn't one emoji are dropped.
  */
 export function normalizeSimReaction(
   r: SimBotReaction,

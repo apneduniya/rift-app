@@ -6,6 +6,10 @@ import {
   householdInvitePreview,
   type InvitePreview,
   type InviteRole,
+  leaveFamilyPreview,
+  type LeaveOutcome,
+  type LeavePreview,
+  leaveMyFamily,
   type MemberColour,
   type MemberRole,
   myFamily,
@@ -85,8 +89,33 @@ export async function revokeInvite(db: Database, userId: string, inviteId: strin
   return withUser(db, userId, (tx) => revokeHouseholdInvite(tx, inviteId));
 }
 
-export async function removeMember(db: Database, userId: string, memberId: string) {
+/**
+ * Remove a member: the same database path as leaving (ADR-0021 as built). `boxId`: the household
+ * box whose sign-in removal was queued; the caller asks the box manager to do it.
+ */
+export async function removeMember(
+  db: Database,
+  userId: string,
+  memberId: string,
+): Promise<{ ok: boolean; boxId: string | null }> {
   return withUser(db, userId, (tx) => removeHouseholdMember(tx, memberId));
+}
+
+/** What leaving would do, for the confirm screen. Null when the person is in no family. */
+export async function leavePreview(db: Database, userId: string): Promise<LeavePreview | null> {
+  return withUser(db, userId, (tx) => leaveFamilyPreview(tx));
+}
+
+/**
+ * Leave the family; the admin names the co-admin to make the admin (or, alone, closes it). Every
+ * rule is the database's. `boxId`: as for `removeMember`.
+ */
+export async function leaveFamily(
+  db: Database,
+  userId: string,
+  newAdminMemberId: string | null,
+): Promise<{ outcome: LeaveOutcome; boxId: string | null }> {
+  return withUser(db, userId, (tx) => leaveMyFamily(tx, newAdminMemberId));
 }
 
 export async function saveProfile(

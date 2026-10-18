@@ -23,6 +23,11 @@ export const TurnClaimsSchema = z.strictObject({
       mode: z.enum(["do_it", "draft_for_me", "just_tell_me"]),
     }),
     /**
+     * A parent's school mail read for the School page (ADR-0024): the turn may call only
+     * `school_mail_items`. Unattended, untrusted content, nothing outward.
+     */
+    z.strictObject({ kind: z.literal("school_mail") }),
+    /**
      * A profile scan (ADR-0023): the person's own mail and calendar headers are in the prompt,
      * and the only tool it may call is `profile_report`, for this scan.
      */

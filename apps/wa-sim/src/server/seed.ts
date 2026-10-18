@@ -4,8 +4,8 @@ import { SimState } from "./state.js";
 export const EMPTY: SimData = { version: 1, people: [], chats: [], messages: [], media: [] };
 
 /**
- * First-run data: three fictional people on +999 numbers plus Rift, and a family group with Priya,
- * Arjun and Rift. Ravi has never written to Rift, which makes him the reply-first probe target.
+ * First-run data: three fictional people on +999 numbers plus Otie, and a family group with Priya,
+ * Arjun and Otie. Ravi has never written to Otie, which makes him the reply-first probe target.
  */
 export function seed(state: SimState): void {
   const priya = state.createPerson("Priya", { phone: "+99910000001" });

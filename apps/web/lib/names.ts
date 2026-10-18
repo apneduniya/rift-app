@@ -17,10 +17,30 @@ export const APPS_COOKIE = "rift_apps";
  * become an open redirect.
  */
 export const RETURN_PAGES = { week: "/p/week" } as const;
-export type ReturnPage = keyof typeof RETURN_PAGES;
+/** A fixed page, or a child's School page (`school-<key>`, a slug or a member id only). */
+export type ReturnPage = keyof typeof RETURN_PAGES | `school-${string}`;
+
+/** Same pattern as `SCHOOL_NEXT` in @rift/core (kept here so the proxy bundle stays small). */
+const SCHOOL_NEXT =
+  /^school-([a-z0-9]{1,30}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 export const returnPage = (next: unknown): ReturnPage | null =>
-  typeof next === "string" && Object.hasOwn(RETURN_PAGES, next) ? (next as ReturnPage) : null;
+  typeof next === "string" && (Object.hasOwn(RETURN_PAGES, next) || SCHOOL_NEXT.test(next))
+    ? (next as ReturnPage)
+    : null;
+
+/** The path for an allowlisted return page. */
+export const returnPath = (next: ReturnPage): string =>
+  next.startsWith("school-")
+    ? `/p/school/${next.slice("school-".length)}`
+    : RETURN_PAGES[next as keyof typeof RETURN_PAGES];
+
+/** The `next` value for a path the proxy sends to sign-in, if it's a live page. */
+export function returnPageFor(pathname: string): ReturnPage | null {
+  if (pathname === "/p/week") return "week";
+  const m = /^\/p\/school\/([^/]+)$/.exec(pathname);
+  return m?.[1] ? returnPage(`school-${m[1]}`) : null;
+}
 
 export const sessionCookieName = (secure: boolean): string =>
   secure ? SECURE_SESSION_COOKIE : SESSION_COOKIE;

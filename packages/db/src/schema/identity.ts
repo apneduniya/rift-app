@@ -82,6 +82,11 @@ export const households = app
     {
       id: id(),
       name: text("name"),
+      /**
+       * Set when the last member with an account left (ADR-0021 as built: the admin alone closes
+       * the family). The row and its box stay; nobody can join, and the box is the runbook's.
+       */
+      closedAt: timestamp("closed_at", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [

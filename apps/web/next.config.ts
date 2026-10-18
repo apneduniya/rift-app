@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
   ...(process.env["NEXT_OUTPUT"] === "standalone" ? { output: "standalone" as const } : {}),
   poweredByHeader: false,
   // The box runtime spawns local box agents and talks to KMS: plain Node require, not bundled.
-  serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk", "@rift/box-runtime"],
+  serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk", "@rift/box-runtime", "@rift/crypto"],
   // Sign-up moved from /onboarding/* to /start/* (Otie, 2026-10-17); sign-in resumes the step.
   async redirects() {
     return [{ source: "/onboarding/:path*", destination: "/signin", permanent: false }];
@@ -56,14 +56,14 @@ const nextConfig: NextConfig = {
       // Not /p/<token>: shared result pages send their own, stricter headers (packages/render).
       { source: "/((?!p/).*)", headers: securityHeaders },
       // Live pages (ADR-0022) are portal pages: the same headers, never cached or indexed.
-      {
-        source: "/p/week",
+      ...["/p/week", "/p/school/:child"].map((source) => ({
+        source,
         headers: [
           ...securityHeaders,
           { key: "Cache-Control", value: "private, no-store" },
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
         ],
-      },
+      })),
     ];
   },
 };

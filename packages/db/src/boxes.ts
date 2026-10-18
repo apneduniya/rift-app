@@ -190,3 +190,28 @@ export async function boxSizingSignals(
     pendingTranscriptions: Number(row["pending_transcriptions"] ?? 0),
   };
 }
+
+/**
+ * Sign-ins waiting to be removed from this box (people who left its family, ADR-0021 as built).
+ * Anyone back in the family since is dropped from the queue. System path.
+ */
+export async function boxAccountRemovalsDue(tx: Tx, id: string): Promise<string[]> {
+  const r = await tx.execute(sql`select * from app_private.box_account_removals_due(${id}) as u`);
+  return r.rows.map((row) => row["u"] as string);
+}
+
+/** The box agent removed (`ok`) or failed to remove a sign-in. System path. */
+export async function boxAccountRemoved(
+  tx: Tx,
+  id: string,
+  userId: string,
+  ok: boolean,
+): Promise<void> {
+  await tx.execute(sql`select app_private.box_account_removed(${id}, ${userId}, ${ok})`);
+}
+
+/** Running boxes with sign-ins waiting to be removed (the sweep). System path. */
+export async function boxesWithRemovals(tx: Tx): Promise<BoxRow[]> {
+  const r = await tx.execute(sql`select * from app_private.boxes_with_removals()`);
+  return r.rows.map(toRow);
+}

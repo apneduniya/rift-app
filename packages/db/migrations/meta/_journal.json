@@ -421,6 +421,48 @@
       "when": 1792300903568,
       "tag": "0059_profile_source_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1792311249246,
+      "tag": "0060_school_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1792311257319,
+      "tag": "0061_school_page_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1792311693754,
+      "tag": "0062_week_source_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1792311694436,
+      "tag": "0063_week_source_connection_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1792312119222,
+      "tag": "0064_leave_family",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1792312119977,
+      "tag": "0065_leave_family_security",
+      "breakpoints": true
     }
   ]
 }
