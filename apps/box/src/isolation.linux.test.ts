@@ -59,7 +59,7 @@ describe.skipIf(!docker)("box isolation on Linux (Docker)", () => {
     );
     const lines = stdout.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
     expect(lines.filter((l) => l.startsWith("FAIL"))).toEqual([]);
-    expect(lines.length).toBeGreaterThanOrEqual(77);
+    expect(lines.length).toBeGreaterThanOrEqual(81);
     expect(stdout).toContain("\ndone");
   }, 480_000);
 });

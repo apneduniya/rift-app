@@ -112,8 +112,21 @@ fix_dir() { # path owner group mode recursive-mode
     else
       chown -h "$owner:$group" -- "$path"
     fi
+    # chown clears a directory's setgid bit: read the mode again rather than trust the old one
+    # (live run 2: a member folder left 0770 after a Boat resume, so its inbox got rift's group).
+    now=$(stat -c '%U:%G:%a' "$path")
   fi
   [ "${now##*:}" = "$mode" ] || chmod "$mode" -- "$path"
+}
+
+# The agent's inbox in a member's or group's folder: the folder's group and setgid, every file
+# group-readable, so the turn's user can open what the agent saved. Small (30 days of files).
+fix_inbox() { # path group
+  local path=$1 group=$2
+  [ -d "$path" ] && [ ! -L "$path" ] || return 0
+  chown -R -P "$AGENT_USER:$group" -- "$path"
+  chmod -R u+rwX,g+rX,g-w,o-rwx -- "$path"
+  chmod 2750 -- "$path"
 }
 
 top_dirs() {
@@ -157,8 +170,7 @@ ensure_member() {
   fix_dir "$WORKSPACE/members/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
   # The agent's inbox: the folder's group and setgid, so the turn's user reads what the agent
   # saves. Fixed recursively when it was made without that group (live run 2).
-  [ -d "$WORKSPACE/members/$id/inbox" ] && [ ! -L "$WORKSPACE/members/$id/inbox" ] &&
-    fix_dir "$WORKSPACE/members/$id/inbox" "$AGENT_USER" "$name" 2750 "u+rwX,g+rX,g-w,o-rwx"
+  fix_inbox "$WORKSPACE/members/$id/inbox" "$name"
   return 0
 }
 
@@ -171,8 +183,7 @@ ensure_group() {
   fix_dir "$home" "$name" "$name" 700 "go-rwx"
   fix_dir "$home/.tmp" "$name" "$name" 700 "go-rwx"
   fix_dir "$WORKSPACE/groups/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
-  [ -d "$WORKSPACE/groups/$id/inbox" ] && [ ! -L "$WORKSPACE/groups/$id/inbox" ] &&
-    fix_dir "$WORKSPACE/groups/$id/inbox" "$AGENT_USER" "$name" 2750 "u+rwX,g+rX,g-w,o-rwx"
+  fix_inbox "$WORKSPACE/groups/$id/inbox" "$name"
   return 0
 }
 
