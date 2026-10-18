@@ -173,10 +173,14 @@ describe("box agent with separate users", () => {
   const prepared: string[] = [];
   // Shared-plan token states the fake helper reports, in order; then `fresh`.
   const planStates: PlanStatus[] = [];
-  const isolation: Pick<Isolation, "mode" | "account" | "folder" | "planStatus" | "inboxModes"> = {
+  const isolation: Pick<
+    Isolation,
+    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved"
+  > = {
     mode: "users",
     account: async (id) => void prepared.push(`account ${id}`),
     folder: async (f) => void prepared.push(`folder ${f.slice(root.length + 1)}`),
+    inboxSaved: async (f) => void prepared.push(`saved ${f.slice(root.length + 1)}`),
     planStatus: async (owner, folder) =>
       folder.endsWith(`/members/${owner}`) ? "own" : (planStates.shift() ?? "fresh"),
     inboxModes: { dir: 0o750, file: 0o640 },
@@ -251,6 +255,20 @@ describe("box agent with separate users", () => {
     expect((await call(`/auth/status?provider=claude&account=${A}`)).status).toBe(200);
     expect((await call("/auth/start", { provider: "codex", account: B })).status).toBe(200);
     expect(prepared).toEqual([`account ${A}`, `account ${B}`]);
+  });
+
+  it("has the helper set the folder up again after a file lands in its inbox", async () => {
+    prepared.length = 0;
+    const res = await fetch(
+      `${base}/media/upload?folder=members/${B}&name=${crypto.randomUUID()}.png`,
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/octet-stream" },
+        body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(prepared).toEqual([`folder members/${B}`, `saved members/${B}`]);
   });
 
   it("runs the CLI in the turn folder itself, never below it", async () => {

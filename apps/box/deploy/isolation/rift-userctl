@@ -155,9 +155,10 @@ ensure_member() {
   # Every member who runs a turn has a user, also a child who never signs in to a plan.
   ensure_account "$id"
   fix_dir "$WORKSPACE/members/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
-  # The agent's inbox: setgid like its parent, so files the agent writes get the folder's group.
+  # The agent's inbox: the folder's group and setgid, so the turn's user reads what the agent
+  # saves. Fixed recursively when it was made without that group (live run 2).
   [ -d "$WORKSPACE/members/$id/inbox" ] && [ ! -L "$WORKSPACE/members/$id/inbox" ] &&
-    chmod g+s -- "$WORKSPACE/members/$id/inbox"
+    fix_dir "$WORKSPACE/members/$id/inbox" "$AGENT_USER" "$name" 2750 "u+rwX,g+rX,g-w,o-rwx"
   return 0
 }
 
@@ -171,7 +172,7 @@ ensure_group() {
   fix_dir "$home/.tmp" "$name" "$name" 700 "go-rwx"
   fix_dir "$WORKSPACE/groups/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
   [ -d "$WORKSPACE/groups/$id/inbox" ] && [ ! -L "$WORKSPACE/groups/$id/inbox" ] &&
-    chmod g+s -- "$WORKSPACE/groups/$id/inbox"
+    fix_dir "$WORKSPACE/groups/$id/inbox" "$AGENT_USER" "$name" 2750 "u+rwX,g+rX,g-w,o-rwx"
   return 0
 }
 

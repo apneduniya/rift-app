@@ -48,7 +48,10 @@ export interface BoxAgentOptions {
    * Separate system users per member (ADR-0026). Sets up each sign-in owner's user and each turn
    * folder before use. Default: off (everything as the agent's user, folders 0700).
    */
-  isolation?: Pick<Isolation, "mode" | "account" | "folder" | "planStatus" | "inboxModes">;
+  isolation?: Pick<
+    Isolation,
+    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved"
+  >;
   now?: () => number;
 }
 
@@ -224,8 +227,10 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
     if (url.pathname === "/media/upload") {
       // Raw body: the file. Only the gateway calls this, for a known user's message (ADR-0014).
       const file = inboxFile(root, url.searchParams.get("folder"), url.searchParams.get("name"));
-      await isolation.folder(dirname(dirname(file.absolute)));
+      const folder = dirname(dirname(file.absolute));
+      await isolation.folder(folder);
       const bytes = await saveUpload(req, root, file, isolation.inboxModes);
+      await isolation.inboxSaved?.(folder);
       return json(res, 200, { path: file.path, bytes });
     }
     const body = (await readJson(req)) as Record<string, unknown>;
