@@ -128,6 +128,113 @@ A missing mail or calendar connection is not a reason to report "blocked": use w
 ${REPORT}`,
 };
 
+/*
+ * The profile step's suggestions (MVP scope Flow A step 5, ADR-0023). v1 templates only read and
+ * report to the person, so these say what they find and leave the doing to the person (or to a
+ * chat where Otie asks first). Adding to the family calendar by itself, trip pages and the school
+ * portals come in Phase 2; the summaries say so.
+ */
+const schoolMail: Template = {
+  slug: "school-mail-calendar",
+  version: 1,
+  name: "School mail to the family calendar",
+  summary:
+    "Each evening, the dates in today's school mail, ready to add to the family calendar. For now Otie lists them; you add them.",
+  trigger: { rrule: "FREQ=DAILY", at: "19:00" },
+  quietIfEmpty: true,
+  defaultMode: "just_tell_me",
+  manifest: {
+    capabilities: ["mail.read", "calendar.read", "memory.read", "message.self"],
+    recipients: [],
+  },
+  needs: ["mail"],
+  output: {
+    sections: [{ key: "dates", title: "Dates from school mail", maxItems: 8, required: true }],
+    whatsappMaxLines: 12,
+  },
+  instructions: `Find dates in today's school mail that belong on the family calendar.
+1. Use mail_recent for the last 24 hours with search words like school, class, teacher, PTM, exam, excursion, CCA.
+2. Use calendar_events for the dates you found, and leave out anything already on a calendar.
+3. Use memory_search for the children's names and schools, so each date says who it's for.
+Section "dates": one item per date, with "when" (like "Tue 3 Nov, 2pm"), who it's for and the source ("school email, 13 Oct"). Say in the detail that the person can reply "add it" to put it on the calendar.
+If there are no new school dates, report "nothing_to_report".
+${REPORT}`,
+};
+
+const billsDue: Template = {
+  slug: "bills-due",
+  version: 1,
+  name: "Bills due in 3 days",
+  summary: "A heads-up each morning for bills and payments in your mail due within 3 days.",
+  trigger: { rrule: "FREQ=DAILY", at: "09:00" },
+  quietIfEmpty: true,
+  defaultMode: "just_tell_me",
+  manifest: { capabilities: ["mail.read", "memory.read", "message.self"], recipients: [] },
+  needs: ["mail"],
+  output: {
+    sections: [{ key: "due", title: "Due soon", maxItems: 6, required: true }],
+    whatsappMaxLines: 10,
+  },
+  instructions: `Find bills and payments due in the next 3 days.
+1. Use mail_recent for the last 7 days with search words like bill, invoice, payment due, statement, renewal, fees.
+2. Keep only those with a due date from today to 3 days ahead that aren't marked paid.
+Section "due": one item per bill, with the payee, the due date as "when" and the source ("bank email, 13 Oct"). Never include card or account numbers. Amounts only as the email states them.
+If nothing is due in 3 days, report "nothing_to_report".
+${REPORT}`,
+};
+
+const tripFromBooking: Template = {
+  slug: "trip-page",
+  version: 1,
+  name: "Trip page from booking mail",
+  summary:
+    "When a flight or hotel booking arrives, a short trip summary. Full trip pages the family can open come later.",
+  trigger: { rrule: "FREQ=DAILY", at: "20:00" },
+  quietIfEmpty: true,
+  defaultMode: "just_tell_me",
+  manifest: {
+    capabilities: ["mail.read", "calendar.read", "memory.read", "message.self"],
+    recipients: [],
+  },
+  needs: ["mail"],
+  output: {
+    sections: [
+      { key: "trip", title: "Trip", maxItems: 6, required: true },
+      { key: "to_do", title: "To do before you go", maxItems: 4 },
+    ],
+    whatsappMaxLines: 12,
+  },
+  instructions: `Look for new travel bookings and summarise the trip.
+1. Use mail_recent for the last 24 hours with search words like booking, confirmation, itinerary, flight, hotel, e-ticket.
+2. If you find one, use calendar_events for the trip dates to see what else is on.
+Section "trip": flights (airline, flight number, times), hotel (name, check-in and out), who is travelling if the mail says. Section "to_do": things the booking asks for (check-in opens, passport validity, visa). Each item names its source ("SQ email, 13 Oct"). Never include booking passwords, card or passport numbers.
+If there's no new booking, report "nothing_to_report".
+${REPORT}`,
+};
+
+const homeworkCheck: Template = {
+  slug: "homework-check",
+  version: 1,
+  name: "Homework check",
+  summary:
+    "After school, homework and deadlines from school mail. Reading the school portals themselves comes later.",
+  trigger: { rrule: "FREQ=DAILY", at: "17:00" },
+  quietIfEmpty: true,
+  defaultMode: "just_tell_me",
+  manifest: { capabilities: ["mail.read", "memory.read", "message.self"], recipients: [] },
+  needs: ["mail"],
+  output: {
+    sections: [{ key: "homework", title: "Homework and deadlines", maxItems: 8, required: true }],
+    whatsappMaxLines: 12,
+  },
+  instructions: `Find homework and school deadlines for the children.
+1. Use mail_recent for the last 3 days with search words like homework, assignment, due, SLS, Classroom, worksheet, test.
+2. Use memory_search for the children's names, levels and schools.
+Section "homework": one item per task, with the child, the subject, "when" it's due and the source ("SLS notification, 13 Oct"). Only what the mail says; you can't open the school portals yet.
+If there's nothing new, report "nothing_to_report".
+${REPORT}`,
+};
+
 const custom: Template = {
   slug: "custom",
   version: 1,
@@ -154,6 +261,10 @@ export const TEMPLATES: readonly Template[] = [
   familyWeekAhead,
   weeklyReview,
   dailySummary,
+  schoolMail,
+  billsDue,
+  tripFromBooking,
+  homeworkCheck,
   custom,
 ].map((t) => TemplateSchema.parse(t));
 
@@ -165,6 +276,19 @@ export const SUGGESTED: readonly Template[] = TEMPLATES.filter((t) => !t.managed
  * fewer lines, only what needs them, and nothing at all on a quiet day.
  */
 export const LESS_SUMMARY = `The person asked for less. Use only "needs_you" and at most 2 items of "tomorrow" that need preparing. If nothing needs them, report "nothing_to_report".`;
+
+/**
+ * What the profile step suggests, in order (MVP scope Flow A step 5): the first three on by
+ * default, the 6pm summary as the person's setting says (on by default for parents), homework
+ * check off until the school portals can be read.
+ */
+export const PROFILE_SUGGESTIONS: ReadonlyArray<{ slug: string; on: boolean | "setting" }> = [
+  { slug: "school-mail-calendar", on: true },
+  { slug: "bills-due", on: true },
+  { slug: "trip-page", on: true },
+  { slug: "daily-summary", on: "setting" },
+  { slug: "homework-check", on: false },
+];
 
 export function template(slug: string): Template | undefined {
   return TEMPLATES.find((t) => t.slug === slug);
