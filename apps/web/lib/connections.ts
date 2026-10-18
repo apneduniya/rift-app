@@ -11,6 +11,7 @@ import {
   forgetProfileAccount,
   profileAccountItemCount,
   repointProfileSources,
+  repointWeekConnection,
   schema,
   setAccountEmail,
   setAccountSharing,
@@ -147,14 +148,19 @@ export async function removeConnection(
         account,
         gone.map((r) => r.id),
       );
+    // Its calendar is gone: Family Week forgets what it read from it now (keyed by connection, so
+    // items read under a stand-in label count too), even if another app on the same address (say
+    // Teams) couldn't be removed yet. Before the rows go, while the ids still match.
+    if (gone.some((r) => CALENDARS.has(r.toolkit)))
+      await forgetAccountData(
+        tx,
+        account,
+        gone.map((r) => r.id),
+      );
     const n = await deleteAppAccounts(
       tx,
       gone.map((r) => r.id),
     );
-    // Its calendar is gone: Family Week forgets its items now, even if another app on the same
-    // address (say Teams) couldn't be removed yet. A calendar still connected there is read
-    // again at the next refresh.
-    if (n > 0 && gone.some((r) => CALENDARS.has(r.toolkit))) await forgetAccountData(tx, account);
     if (n > 0 && n === rows.length) await confirmInChat(tx, userId, account);
     return n;
   });
@@ -173,7 +179,7 @@ export async function storedItemCount(db: Database, userId: string, account: str
       .filter((r) => accountLabel(r).toLowerCase() === account.trim().toLowerCase())
       .map((r) => r.id);
     return (
-      (await accountItemCount(tx, account)) + (await profileAccountItemCount(tx, account, ids))
+      (await accountItemCount(tx, account, ids)) + (await profileAccountItemCount(tx, account, ids))
     );
   });
 }
@@ -294,8 +300,10 @@ export async function retireReplaced(
     }
   }
   return withUser(db, userId, async (tx) => {
-    // Profile sources read from the old connections now belong to the new one (ADR-0023 §9).
+    // What the profile scan and Family Week read from the old connections now belongs to the
+    // new one (ADR-0023 §9, ADR-0022), so removing the account later still finds it.
     await repointProfileSources(tx, gone, fresh.id);
+    await repointWeekConnection(tx, gone, fresh.id);
     return deleteAppAccounts(tx, gone);
   });
 }

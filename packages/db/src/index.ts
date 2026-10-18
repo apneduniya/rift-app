@@ -93,7 +93,7 @@ export {
   suppressEmail,
 } from "./email.js";
 export { createPage, dailySummariesToSync, dueRoutines, viewPage } from "./routines-dal.js";
-export { accountItemCount, forgetAccountData } from "./account-data.js";
+export { accountItemCount, forgetAccountData, repointWeekConnection } from "./account-data.js";
 export {
   DAILY_SUMMARY,
   type SummaryLevel,

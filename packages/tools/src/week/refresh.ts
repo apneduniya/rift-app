@@ -78,6 +78,7 @@ export async function refreshFamilyWeek(
           storeWeekAccount(tx, {
             toolkit: account.toolkit,
             account: account.label,
+            connectionId: account.id ?? null,
             from,
             to,
             ok: read.ok,
