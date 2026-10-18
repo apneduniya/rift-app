@@ -100,6 +100,16 @@ const box = createServer((req: IncomingMessage, res) => {
       return;
     }
     const turnToken = (r["mcp"] as { turnToken: string }).turnToken;
+    // The reply went out, then the CLI never said it was done (the wall clock ran out).
+    if (String(r["prompt"]).includes("replied-then-timeout-test")) {
+      void queueReply(turnToken, "Laksa, you said.").then(() => {
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        res.end(
+          `${JSON.stringify({ type: "error", turnId: r["turnId"], code: "turn_timeout" })}\n`,
+        );
+      });
+      return;
+    }
     // Every reply tool refused (by the toolhost or the CLI): error results, nothing queued.
     const refused = String(r["prompt"]).includes("refused-reply-test");
     // Only a reaction came in: the agent rightly calls no tool.
@@ -1041,6 +1051,14 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     const keys = (await p.outbox()).map((o) => o.idempotencyKey).toSorted();
     expect(keys).toEqual([`${turnId}:no_reply`, `${next.turnId}:no_reply`].toSorted());
     expect(await p.audit()).toHaveLength(2);
+  });
+
+  it("a turn that already replied and then failed adds no 'something went wrong' note", async () => {
+    const p = await silentPerson("+99944440096");
+    const { row } = await p.turn("replied-then-timeout-test: what did I say?");
+    expect(row?.status).toBe("failed");
+    const out = await p.outbox();
+    expect(out.map((o) => (o.payload as { text: string }).text)).toEqual(["Laksa, you said."]);
   });
 
   it("a normal turn is unchanged: its own reply, completed, no fallback", async () => {

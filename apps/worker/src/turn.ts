@@ -582,7 +582,14 @@ async function finishTurn(
           })
           .where(live);
       }
-      const note = noteFor(outcome, reconnectLink(userId, turn));
+      // A turn that already answered and then failed (say, the CLI never reported it was done)
+      // needs no "something went wrong" under its answer. A sign-out still gets its link.
+      const note =
+        outcome.status !== "success" &&
+        outcome.errorCode !== "auth_required" &&
+        (await turnReplied(tx, turn))
+          ? null
+          : noteFor(outcome, reconnectLink(userId, turn));
       if (note) {
         await tx
           .insert(schema.outboxMessages)
