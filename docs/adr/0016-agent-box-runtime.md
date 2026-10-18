@@ -319,7 +319,7 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 **Routing a turn.** `box_for_turn(provider)`: the member's own connected plan first, else one shared with a household they belong to (ADR-0005). Own plan → the member's household box; shared plan → the box of the household it is shared with. The box agent gets `account` (whose sign-in) and `cwd` (`members/<user_id>` or `groups/<group_id>`), and denies the turn's file tools on `accounts/` and every other member's and group's folder (`TurnRequest.denyPaths` in the driver).
 
-**Codex gap.** Path deny rules exist only in the Claude driver. Codex runs with a read-only sandbox that can still read the whole filesystem, so a Codex turn could read another member's folder or a sign-in folder. Its only mitigation today is that its shell tool is off. Fix before a household with more than one member uses Codex: a per-turn Codex sandbox or separate Unix users (below).
+**Codex gap (closed 2026-10-18 by ADR-0026).** Path deny rules exist only in the Claude driver, and Codex's read-only sandbox can read the whole filesystem. Since `otie-box-v3`, each turn's CLI runs as its folder's own Unix user, so the kernel keeps Codex to the asking member's or group's folders. Its shell tool stays off.
 
 **CLI sessions.** A session is keyed by conversation scope, box and sign-in (`me|<box id>|<account>`), because it lives in that sign-in's config folder. A member who moves from the household plan to their own, or a box rebuilt after losing its disk, starts a fresh session instead of resuming one that isn't there.
 
@@ -347,10 +347,10 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
   - After the next idle stop, a plain start came back `small` (`chat`).
   - `/metrics` showed 4.11 GB total on `small` and 8.33 GB on `standard`. `/proc/pressure/memory` and `oom_kill` exist in the Boat guest.
 
-**Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled). Members are separated by sign-in folders and, for Claude, per-turn file-tool deny rules (see the Codex gap above). Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
-- Per-member Unix users would need the agent to switch users (root or a sudo rule per CLI binary).
-- A shared plan would also need the owner's sign-in readable by another member's user, or a broker.
-- The later step is one Unix user per *account* (sign-in owner), with member folders group-shared.
+**Separate Unix users per member: built (2026-10-18), see [ADR-0026](0026-separate-system-users-per-member.md).**
+- Every member and chat group is a Unix user, and each turn's CLI runs as its folder's user.
+- `rift` reaches the root helper `rift-userctl` through one sudoers rule.
+- A shared-plan run gets the plan's access token from the helper, never the owner's files.
 
 **Development.**
 - `BOX_MODE=local` (the `pnpm dev:up` default) runs one box agent per household under `.box-dev/boxes/<box id>/` on ports 4910–4999, each with its own `HOME`, workspace and sign-ins.

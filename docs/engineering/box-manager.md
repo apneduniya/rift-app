@@ -26,7 +26,7 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOX_SECRET_DEV_KEY` | local, boat outside production | 64 hex characters; encrypts box secrets in Postgres |
 | `BOX_SECRET_KMS_KEY_ID` | boat (required in production) | KMS key for box secret envelopes (`@rift/crypto`) |
 | `BOAT_API_KEY` | boat | Boat service API key (`boat_…`). Give it the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host |
-| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v2` (built 2026-10-18) |
+| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v3` (built 2026-10-18, separate users per member, ADR-0026). `otie-box-v2` stays until every environment has switched |
 | `BOX_MIN_CLASS`, `BOX_MAX_CLASS` | local, boat | Caps on the size class a start may pick (`small`, `standard`, `large`; defaults `small` and `standard`). Set both to `standard` to pin every box to 8 GB. `BOX_MAX_CLASS=large` once Boat is past its trial (the trial has no `large`) |
 | `BOAT_LARGE_TYPE` | boat | What the `large` class runs on: `large` (default; 8 vCPU, 16 GB) or `xlarge` (16 vCPU, 32 GB; needs Boat's $100 plan) |
 | `BOAT_MACHINE_TYPE` | boat | **Deprecated, testing only.** Pins every Boat box to one type (`small`, `default`, `large`, `xlarge`) and overrides dynamic sizing. Unset by default; remove after the Boat spike |
@@ -54,10 +54,10 @@ Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work 
 3. Copy `/tmp/rift-box.tgz` and `apps/box/deploy/boat/bootstrap.sh` to `/tmp` in the sandbox: `PUT /sandboxes/{id}/files` with `encoding: base64` (5 MiB limit).
 4. Optional: put the toolhost's hostname in `/etc/rift/egress-hosts` first. The script keeps it and adds the provider hosts.
 5. Run the script detached, since it outlasts the 600 s limit on synchronous commands: `POST /sandboxes/{id}/commands {"command": "nohup bash -c 'bash /tmp/bootstrap.sh > /tmp/bs.log 2>&1; echo $? > /tmp/bs.rc' >/dev/null 2>&1 &"}`. Then poll `/tmp/bs.rc`.
-6. Optional: check the agent. Install a throwaway token, `curl` `/health` on `127.0.0.1:4900`, then **remove it before saving**: `systemctl stop rift-box`, `rm /etc/rift/box.env`, `rm -rf /home/user/workspace/accounts`. Otherwise every box starts with that token.
+6. Optional: check the agent. Install a throwaway token, `curl` `/health` on `127.0.0.1:4900`, then **remove it before saving**: `systemctl stop rift-box`, `rm /etc/rift/box.env`, `rm -rf /home/user/workspace/accounts`. Otherwise every box starts with that token. Since v3, any sign-in or turn call also creates members' Unix users (uids 70000–79999); run such checks on a box deployed from the template, not in the build sandbox.
 7. Save the template: `POST /named-snapshots {"sandboxId": "<id>", "name": "otie-box-v<N>"}`, then poll `GET /named-snapshots/otie-box-v<N>` until `status` is `ready` (7–10 s). Saving an existing name replaces it; boxes already deployed keep their copy ([named snapshots](https://docs.boat.dev/snapshots/templates.md)). Set `BOAT_TEMPLATE`, then delete the build sandbox (`DELETE` with `X-Ascii-Confirm-Delete: <id>`).
 
-Current template: **`otie-box-v2`** (2026-10-18; 2.14 GB; box agent from `chore/boat-v2` at `ed32015`, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds `GET /metrics` (dynamic sizing), the 30-day inbox sweep, and `/etc/codex/config.toml` with Codex plugins off. `otie-box-v1` was deleted once v2 passed the e2e below.
+Current template: **`otie-box-v3`** (2026-10-18; 2.15 GB; built on `small`; box agent from `feat/box-member-users`, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds separate system users per member (ADR-0026): the root helper `rift-userctl`, its one sudoers rule, `jq`, `BOX_ISOLATION=users`, the members' uid range in the egress firewall and the unit hardening. `otie-box-v2` (2.14 GB) is kept until `BOAT_TEMPLATE` is switched everywhere; delete it then.
 
 Existing boxes keep their old image. To move a household to a new template, run the re-fork step from ADR-0016 §6a (not built yet).
 
@@ -218,3 +218,29 @@ The sequence, each start's class and reason from `app.box_starts`:
 **Driver bugs (fixed on `feat/box-sizing`, 2026-10-18)**
 1. **Route token.** `BoatBoxProvider.endpoint()` put `_token` in `BoxAccess.query`, and `boxUrl()` added it to every request. Boat answered with a redirect, and `fetch` ended at `403`, so no Boat box was reachable. Fixed: the route token now goes as a header, `Cookie: _port_auth=<token>`. `BoxAccess.headers` is stored encrypted with the box secrets and merged in by `boxHeaders()`. Boxes saved with the old `query` are migrated on their next start.
 2. `BoatBoxProvider.create` fell back to `machineType ?? "small"`. Fixed: the size class decides the type, and a create without a class is refused (dynamic sizing, ADR-0016).
+
+**Template v3 and live member isolation (2026-10-18)**
+
+Trial account, fictional members and tokens, nobody signed in, no model turns. A leftover build sandbox from an earlier attempt (`default`, archived) was deleted first.
+
+- **Build:** `bootstrap.sh` on a `small` sandbox ran in under 2 minutes, exit 0. The named snapshot was `ready` within seconds (2.15 GB).
+- **Live box:** deployed from `otie-box-v3` (`small`, Ubuntu 24.04.4, kernel 6.8). A throwaway agent token was installed, and the agent logged `isolation: users`. Two fictional members took part: a parent A with fake Claude and Codex sign-ins (fictional tokens, the Codex one JWT-shaped), and a child B with none. There was also a chat group G. Codex's own sandbox (`codex sandbox -- <command>`), started through the helper as a turn's Codex is, did the reads.
+
+| Check (36, all passed) | Result |
+|---|---|
+| Sign-in status through the agent creates A's and B's users from the members' range, each owning a 0700 sign-in folder | ok |
+| Member folders are `rift:<member>` 2770 | ok |
+| `plan-status`: A's Claude `fresh`, B (never signed in) `missing` | ok |
+| B's turn on A's plan: real Claude 2.1.296 reports signed in on the handed-over token; B's own Claude is signed out; no Claude sign-in file in B's plan folder | ok |
+| Codex sandbox engaged under the helper: reads B's folder, refuses a write B's user could make | ok |
+| B on A's plan cannot read A's folder, A's Claude or Codex sign-in, A's transcripts, the group's folder, or list the members | ok |
+| B's Codex copy holds A's access token and an empty refresh token; A's refresh token is nowhere under B's folders | ok |
+| A's own turn cannot read B's folder or B's shared-plan transcripts, and reads A's own folder | ok |
+| A group turn runs as the group's user, reads the group's folder, and cannot read A's or B's folder or A's sign-in | ok |
+| The agent (`rift`) cannot read A's sign-in, B's copy of A's token, or a running turn's environment; its only sudo is the helper | ok |
+| Members' uids (70000–79999) are under the egress firewall | ok |
+| `remove-member A` deletes A's sign-in, folder, user, and B's copy of A's plan | ok |
+
+- The same box then ran the Docker scenario (`apps/box/test/isolation/scenario.sh`, fake CLIs): 77 of 77 checks passed on Boat's kernel.
+- Not covered: a real model turn on a shared plan, and a real token refresh by either CLI (both need a real sign-in).
+- Cost: build sandbox 150 s and test box 137 s, both `small` (about $0.0015 in all). The template uses 2 of the 10 free named snapshots. Both sandboxes were deleted.
