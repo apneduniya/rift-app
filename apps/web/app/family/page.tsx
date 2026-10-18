@@ -6,9 +6,11 @@ import { requireProgress } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getFamily } from "@/lib/family";
 import { pathFor } from "@/lib/onboarding";
+import { schoolSettings } from "@/lib/school";
 import { Eyebrow, Lead, Loading, Notice, Screen, Title } from "../_components/ui";
 import { SignOut } from "../start/_components/signout";
 import { FamilyView } from "./_components/family-view";
+import { SchoolLinks } from "./_components/school-links";
 
 export const metadata: Metadata = { title: "Family and access" };
 
@@ -30,6 +32,7 @@ async function FamilyAndAccess() {
   const p = await requireProgress();
   if (p.status === "onboarding" && p.step !== "family") redirect(pathFor(p));
   const family = await getFamily(db(), p.userId);
+  const school = await schoolSettings(db(), p.userId, new Date());
   return (
     <Screen header={<SignOut />}>
       <Eyebrow>{family?.name ?? "Your family"}</Eyebrow>
@@ -42,6 +45,7 @@ async function FamilyAndAccess() {
       ) : (
         <Notice className="mt-8">You&rsquo;re not in a family yet.</Notice>
       )}
+      {school && school.length > 0 && p.status !== "onboarding" && <SchoolLinks kids={school} />}
       <Notice tone="info" className="mt-8">
         <span className="flex gap-2.5">
           <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />

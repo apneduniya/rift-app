@@ -20,7 +20,7 @@ let deps: WeekSweepDeps | undefined;
 export function configureWeekSweep(d: WeekSweepDeps): void {
   deps = d;
 }
-const need = (): WeekSweepDeps => {
+export const weekSweepDeps = (): WeekSweepDeps => {
   if (!deps) throw new Error("week sweep not configured");
   return deps;
 };
@@ -33,7 +33,7 @@ const BATCH = 5;
 /** Runs one job on the toolhost; throws on anything but 200 so the step can retry. */
 export async function runJob(
   job: ServiceJob,
-  d: WeekSweepDeps = need(),
+  d: WeekSweepDeps = weekSweepDeps(),
   timeoutMs = 120_000,
 ): Promise<unknown> {
   const token = await signServiceToken(job, d.key);
@@ -47,7 +47,7 @@ export async function runJob(
 }
 
 async function weekSweepImpl(_scheduledAt: Date): Promise<void> {
-  const { db } = need();
+  const { db } = weekSweepDeps();
   const families = await DBOS.runStep(() => withSystem(db, (tx) => dueWeekRefreshes(tx, BATCH)), {
     name: "dueWeekRefreshes",
   });

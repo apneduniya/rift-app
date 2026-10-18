@@ -1,0 +1,322 @@
+import "server-only";
+import {
+  agoText,
+  childKeys,
+  dueText,
+  mergeSchoolItems,
+  normaliseFeedUrl,
+  SCHOOL_STALE_MS,
+  type SchoolEntry,
+  type SchoolMerged,
+  schoolSections,
+  uuidv7,
+} from "@rift/core";
+import {
+  type KeyProvider,
+  schoolFeedKeysFromEnv,
+  schoolFeedUrlHash,
+  sealSchoolFeedUrl,
+} from "@rift/crypto";
+import {
+  addSchoolFeed,
+  type Database,
+  FamilyError,
+  type FeedAdd,
+  type MemberColour,
+  myFamily,
+  removeSchoolFeed,
+  requestSchoolRefresh,
+  schema,
+  schoolChildren,
+  schoolFeeds,
+  schoolItems,
+  schoolState,
+  type Tx,
+  withUser,
+} from "@rift/db";
+import { eq } from "drizzle-orm";
+import { config } from "./config";
+
+/**
+ * The School page (ADR-0024) as plain data: read from stored items through the database's own
+ * checks (parents: every child; a child: only their own), never from the sources. Opening it asks
+ * for fresh data when the family's last read is over a day old; the worker does the reading.
+ */
+export interface SchoolCard {
+  id: string;
+  title: string;
+  subject: string | null;
+  /** "Due Thu 5 Nov", "Tue 3 Nov, 9 am", "" (undated). */
+  when: string;
+  badge: "Due" | "Late" | "Done" | "Test" | "Form" | "Grade" | "Notice" | "Date";
+  grade: string | null;
+  /** "Parents Gateway · only you can sign" for a parent; where to sign for a child. */
+  sign: string | null;
+  sources: Array<{ label: string; link: string | null }>;
+  /** "checked 5 min ago". */
+  checked: string;
+  stale: boolean;
+}
+
+export interface SchoolChildTab {
+  key: string;
+  name: string;
+  current: boolean;
+}
+
+export interface SchoolView {
+  child: { name: string; colour: MemberColour | null; schoolLevel: string | null };
+  /** Other children's pages (parents only). */
+  tabs: SchoolChildTab[];
+  parent: boolean;
+  updated: string;
+  refreshing: boolean;
+  /** Calendar links whose last read failed: their items are the last good read. */
+  notUpdated: string[];
+  sections: {
+    dueThisWeek: SchoolCard[];
+    late: SchoolCard[];
+    tests: SchoolCard[];
+    forms: SchoolCard[];
+    grades: SchoolCard[];
+    announcements: SchoolCard[];
+  };
+  empty: boolean;
+}
+
+export type SchoolPage = { kind: "page"; view: SchoolView } | { kind: "private" };
+
+const first = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/** Every child's URL key in the viewer's family (stable whoever looks). */
+async function keysOf(tx: Tx): Promise<Map<string, string>> {
+  const family = await myFamily(tx);
+  return childKeys(
+    family
+      .filter((m) => m.role === "child" || m.role === "child_profile")
+      .map((m) => ({ id: m.id, name: m.name })),
+  );
+}
+
+function badgeOf(i: SchoolMerged): SchoolCard["badge"] {
+  if (i.status === "late") return "Late";
+  if (i.status === "done") return "Done";
+  if (i.kind === "test") return "Test";
+  if (i.kind === "form") return "Form";
+  if (i.kind === "grade" || i.grade) return "Grade";
+  if (i.kind === "assignment") return "Due";
+  return i.kind === "announcement" ? "Notice" : "Date";
+}
+
+export async function loadSchoolPage(
+  db: Database,
+  userId: string,
+  key: string,
+  now: Date,
+): Promise<SchoolPage> {
+  return withUser(db, userId, async (tx) => {
+    const family = await myFamily(tx);
+    const me = family.find((m) => m.userId === userId);
+    if (!me) return { kind: "private" };
+    const keys = await keysOf(tx);
+    const visible = await schoolChildren(tx);
+    const child = visible.find((c) => keys.get(c.memberId) === key || c.memberId === key);
+    if (!child) return { kind: "private" };
+    const [user] = await tx
+      .select({ timeZone: schema.users.timeZone })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId));
+    const zone = user?.timeZone ?? "Asia/Singapore";
+    const rows = await schoolItems(tx, child.memberId);
+    const state = await schoolState(tx);
+    const feeds = await schoolFeeds(tx, child.memberId);
+    const refreshing =
+      !state.refreshedAt || now.getTime() - state.refreshedAt.getTime() > SCHOOL_STALE_MS;
+    if (refreshing) await requestSchoolRefresh(tx);
+    const parent = me.role === "admin" || me.role === "co_admin";
+
+    const merged = mergeSchoolItems(
+      rows.map((r): SchoolEntry => ({ ...r, childMemberId: child.memberId })),
+      zone,
+    );
+    const s = schoolSections(merged, now, zone);
+    const card = (i: SchoolMerged): SchoolCard => {
+      const when = dueText(i.dueAt, i.allDay, zone, now);
+      const badge = badgeOf(i);
+      return {
+        id: i.ids[0] ?? i.id,
+        title: i.title,
+        subject: i.subject,
+        when:
+          when === ""
+            ? ""
+            : badge === "Due" || badge === "Form"
+              ? `Due ${when}`
+              : badge === "Late"
+                ? `Was due ${when}`
+                : when[0]?.toUpperCase() + when.slice(1),
+        badge,
+        grade: i.grade,
+        sign: i.signIn
+          ? parent
+            ? `${i.signIn} · only you can sign`
+            : `${i.signIn} · a parent signs`
+          : null,
+        sources: i.sources.map((x) => ({ label: x.label, link: x.link })),
+        checked: agoText(i.seenAt, now).replace("updated", "checked"),
+        stale: i.stale,
+      };
+    };
+    const failing = feeds.filter(
+      (f) => f.lastErrorAt && (!f.lastOkAt || f.lastErrorAt > f.lastOkAt),
+    );
+    return {
+      kind: "page",
+      view: {
+        child: {
+          name: first(child.name),
+          colour: (child.colour as MemberColour | null) ?? null,
+          schoolLevel: child.schoolLevel,
+        },
+        tabs: parent
+          ? visible.map((c) => ({
+              key: keys.get(c.memberId) ?? c.memberId,
+              name: first(c.name),
+              current: c.memberId === child.memberId,
+            }))
+          : [],
+        parent,
+        updated: agoText(state.refreshedAt, now),
+        refreshing,
+        notUpdated: failing.map((f) => `the ${f.host} calendar`),
+        sections: {
+          dueThisWeek: s.dueThisWeek.map(card),
+          late: s.late.map(card),
+          tests: s.tests.map(card),
+          forms: s.forms.map(card),
+          grades: s.grades.map(card),
+          announcements: s.announcements.map(card),
+        },
+        empty: rows.length === 0,
+      },
+    };
+  });
+}
+
+/** "Refresh": the worker reads the family's school sources within a minute. */
+export async function refreshSchool(db: Database, userId: string): Promise<void> {
+  await withUser(db, userId, async (tx) => {
+    const family = await myFamily(tx);
+    if (family.some((m) => m.userId === userId)) await requestSchoolRefresh(tx);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings: calendar links per child (parents only)
+// ---------------------------------------------------------------------------------------------
+
+export interface SchoolSettingsChild {
+  id: string;
+  name: string;
+  key: string;
+  feeds: Array<{ id: string; host: string; status: string; failing: boolean }>;
+}
+
+let keyCache: KeyProvider | null | undefined;
+/** The calendar link key (SCHOOL_FEED_KMS_KEY_ID or a dev key); null = calendar links are off. */
+export function schoolFeedKeys(): KeyProvider | null {
+  keyCache ??= schoolFeedKeysFromEnv(process.env, config().production);
+  return keyCache;
+}
+
+/** Parents: every child with their calendar links (host only). Null for anyone else. */
+export async function schoolSettings(
+  db: Database,
+  userId: string,
+  now: Date,
+): Promise<SchoolSettingsChild[] | null> {
+  return withUser(db, userId, async (tx) => {
+    const family = await myFamily(tx);
+    const me = family.find((m) => m.userId === userId);
+    if (!me || (me.role !== "admin" && me.role !== "co_admin")) return null;
+    const keys = await keysOf(tx);
+    const children = await schoolChildren(tx);
+    const out: SchoolSettingsChild[] = [];
+    for (const c of children) {
+      const feeds = await schoolFeeds(tx, c.memberId);
+      out.push({
+        id: c.memberId,
+        name: first(c.name),
+        key: keys.get(c.memberId) ?? c.memberId,
+        feeds: feeds.map((f) => {
+          const failing = Boolean(f.lastErrorAt && (!f.lastOkAt || f.lastErrorAt > f.lastOkAt));
+          return {
+            id: f.id,
+            host: f.host,
+            failing,
+            status: failing
+              ? "Couldn't read it last time"
+              : f.lastOkAt
+                ? agoText(f.lastOkAt, now).replace("updated", "read")
+                : "Reading it in a minute",
+          };
+        }),
+      });
+    }
+    return out;
+  });
+}
+
+export type AddFeedResult =
+  { ok: true; status: FeedAdd } | { ok: false; reason: "off" | "bad_link" | "not_allowed" };
+
+/** A parent pastes a link for a child: checked, sealed to its row, stored. */
+export async function addFeed(
+  db: Database,
+  userId: string,
+  childMemberId: string,
+  raw: string,
+  keys: KeyProvider | null = schoolFeedKeys(),
+): Promise<AddFeedResult> {
+  if (!keys) return { ok: false, reason: "off" };
+  const url = normaliseFeedUrl(raw);
+  if (!url.ok) return { ok: false, reason: "bad_link" };
+  return withUser(db, userId, async (tx) => {
+    const [me] = await tx
+      .select({ householdId: schema.householdMembers.householdId })
+      .from(schema.householdMembers)
+      .where(eq(schema.householdMembers.userId, userId));
+    if (!me) return { ok: false, reason: "not_allowed" } as const;
+    const id = uuidv7();
+    const envelope = await sealSchoolFeedUrl(
+      keys,
+      { id, householdId: me.householdId, childMemberId },
+      url.url,
+    );
+    try {
+      const status = await addSchoolFeed(tx, {
+        id,
+        childMemberId,
+        envelope,
+        urlHash: schoolFeedUrlHash(me.householdId, url.url),
+        host: url.host,
+      });
+      return { ok: true, status } as const;
+    } catch (error) {
+      if (error instanceof FamilyError) return { ok: false, reason: "not_allowed" } as const;
+      throw error;
+    }
+  });
+}
+
+/** A parent removes a link (and its items). */
+export async function removeFeed(db: Database, userId: string, feedId: string): Promise<boolean> {
+  return withUser(db, userId, async (tx) => {
+    try {
+      return await removeSchoolFeed(tx, feedId);
+    } catch (error) {
+      if (error instanceof FamilyError) return false;
+      throw error;
+    }
+  });
+}

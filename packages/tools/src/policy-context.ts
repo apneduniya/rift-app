@@ -19,13 +19,19 @@ export function decisionContext(
   grants: readonly Grant[] = [],
 ): DecisionContext {
   const claimed = ctx.claims.run;
-  // A profile scan is unattended, like a routine run: its one tool reports to the person only.
+  // Unattended runs: a routine, a profile scan (its one tool reports to the person only), or a
+  // school mail run (ADR-0024), whose only approved capability is filing School items
+  // (note.write); `callTool` lets it call nothing but school_mail_items anyway.
   const unattended =
     claimed.kind === "profile_scan"
       ? { mode: "just_tell_me" as const, routineId: `profile-scan:${claimed.scanId}` }
-      : claimed.kind === "automation"
-        ? { mode: claimed.mode, routineId: claimed.routineId }
-        : null;
+      : claimed.kind === "school_mail"
+        ? { mode: "do_it" as const, routineId: "school_mail" }
+        : claimed.kind === "automation"
+          ? { mode: claimed.mode, routineId: claimed.routineId }
+          : null;
+  const manifest: string[] =
+    claimed.kind === "school_mail" ? ["note.write"] : [...(ctx.manifest ?? [])];
   const run: DecisionContext["run"] =
     unattended === null
       ? { kind: "interactive", chatId: ctx.claims.conversationId }
@@ -34,7 +40,7 @@ export function decisionContext(
           mode: unattended.mode,
           routineId: unattended.routineId,
           routineVersion: 0,
-          manifest: (ctx.manifest ?? []).flatMap((c) => {
+          manifest: manifest.flatMap((c) => {
             const parsed = CapabilitySchema.safeParse(c);
             return parsed.success ? [{ capability: parsed.data, target: {} }] : [];
           }),

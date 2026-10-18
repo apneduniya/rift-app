@@ -61,7 +61,7 @@ Option A.
    - `answer_invite_renewal` is the gateway's handler for the parent's answer. It is limited to the latest open request within 7 days in a family they run, and makes the new link.
    - The portal rate-limits asks per IP.
 5. **Plan sharing** (ADR-0005, 2026-10-17): a trigger on `ai_plans` refuses `shared_with_household` unless the owner is the admin or co-admin of that family. A migration unshares any existing plan that breaks the rule. Turns use your own plan first, else one shared by a parent (`box_for_turn`, unchanged).
-6. **Leaving, and removal** (as built 2026-10-18; migrations `0060_leave_family.sql`, `0061_leave_family_security.sql`). One core, `end_household_membership`, serves both `leave_my_family` (the member, from Settings → Leave the family) and `remove_household_member` (a parent, on Family and access), so cleanup is identical:
+6. **Leaving, and removal** (as built 2026-10-18; migrations `0062_leave_family.sql`, `0063_leave_family_security.sql`). One core, `end_household_membership`, serves both `leave_my_family` (the member, from Settings → Leave the family) and `remove_household_member` (a parent, on Family and access), so cleanup is identical:
    - every AI plan of the person stops being shared, leaves the family and needs signing in again (`signed_out`); people who relied on it need to connect their own (the confirm screen counts them);
    - their calendars stop feeding Family Week (their items, sources, suppressions and views there are deleted; their connections stay theirs); items they owned on other members' calendars go back to that calendar's owner;
    - their portal sessions end, so their next sign-in starts a family of their own;
@@ -82,4 +82,4 @@ Option A.
 ## References
 
 - Otie MVP scope (locked 2026-10-16), Parts 3, 5, 6; founder frontend README "Wire these boundaries first"
-- Migrations `0042_otie_family.sql`, `0043_otie_family_security.sql`, `0060_leave_family.sql`, `0061_leave_family_security.sql`; `packages/db/src/family.ts`; `apps/web/lib/family.ts`, `apps/web/lib/leave-copy.ts`, `apps/web/app/settings/leave/`
+- Migrations `0042_otie_family.sql`, `0043_otie_family_security.sql`, `0062_leave_family.sql`, `0063_leave_family_security.sql`; `packages/db/src/family.ts`; `apps/web/lib/family.ts`, `apps/web/lib/leave-copy.ts`, `apps/web/app/settings/leave/`

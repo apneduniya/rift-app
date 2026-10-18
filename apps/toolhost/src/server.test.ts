@@ -121,6 +121,33 @@ describe("toolhost (ADR-0016 §1)", () => {
     await c.close();
   });
 
+  it("offers a school mail run exactly one tool, and refuses any other by name (ADR-0024)", async () => {
+    const mailRun: TurnClaims = {
+      ...claims,
+      turnId: uuidv7(),
+      tainted: true,
+      run: { kind: "school_mail" },
+    };
+    const c = await client(await signTurnToken(mailRun, KEY));
+    expect((await c.listTools()).tools.map((t) => t.name)).toEqual(["school_mail_items"]);
+    for (const name of ["send_to_user", "memory_write", "mail_send", "school_file_items"]) {
+      const r = await c.callTool({ name, arguments: {} });
+      expect(r.isError).toBe(true);
+      expect(JSON.stringify(r.content)).toContain("Unknown tool");
+    }
+    await c.close();
+    const chat = await client(await signTurnToken(claims, KEY));
+    const names = (await chat.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("school_summary");
+    expect(names).not.toContain("school_mail_items");
+    const r = await chat.callTool({
+      name: "school_mail_items",
+      arguments: { mail: "m1", child: "c1", items: [{ kind: "test", title: "x" }] },
+    });
+    expect(r.isError).toBe(true);
+    await chat.close();
+  });
+
   it("offers a profile scan its report and nothing else, even by name (ADR-0023)", async () => {
     const scan: TurnClaims = {
       ...claims,
