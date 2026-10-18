@@ -349,11 +349,20 @@ const MAYA_MAIL = "maya@example.com";
 const fakeMail = (calls: string[]): AppsClient => ({
   async accounts(userId, toolkits) {
     return userId === maya && toolkits.includes("gmail")
-      ? [{ label: MAYA_MAIL, provider: "google", toolkit: "gmail", sharing: "family_items" }]
+      ? [
+          { label: MAYA_MAIL, provider: "google", toolkit: "gmail", sharing: "family_items" },
+          // A work mailbox shared as busy/free: never read for the family's pages.
+          {
+            label: "maya@work.example.org",
+            provider: "microsoft",
+            toolkit: "outlook",
+            sharing: "busy_free",
+          },
+        ]
       : [];
   },
-  async execute(_userId, action, args) {
-    calls.push(`${action} ${String(args["query"] ?? "")}`);
+  async execute(_userId, action, args, account) {
+    calls.push(`${action} ${account ?? ""} ${String(args["query"] ?? "")}`);
     return {
       ok: true,
       data: {
@@ -383,6 +392,8 @@ describe("school mail runs (ADR-0023)", () => {
     const calls: string[] = [];
     const turnId = uuidv7();
     const batch = await findSchoolMail(db, fakeMail(calls), maya, turnId, new Date());
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain(`GMAIL_FETCH_EMAILS ${MAYA_MAIL}`);
     expect(calls[0]).toContain("from:classroom.google.com");
     expect(batch.children.map((c) => [c.ref, c.name])).toEqual([
       ["c1", "Aarav Chauhan"],

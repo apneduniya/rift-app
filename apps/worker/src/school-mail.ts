@@ -54,7 +54,7 @@ export function schoolMailPrompt(
   ].join("\n\n");
 }
 
-interface Prepared {
+export interface Prepared {
   turnId: string;
   conversationId: string;
   provider: "claude" | "codex";
@@ -63,7 +63,7 @@ interface Prepared {
 }
 
 /** The run's turn row, on the parent's own plan only. Null: nothing to do (no chat, no plan). */
-async function prepare(userId: string): Promise<Prepared | null> {
+export async function prepareSchoolMail(userId: string): Promise<Prepared | null> {
   const { db, devProvider } = cfg();
   return withUser(db, userId, async (tx) => {
     const [conversation] = await tx
@@ -102,10 +102,10 @@ async function prepare(userId: string): Promise<Prepared | null> {
   });
 }
 
-type ReadOutcome = BoxTurnOutcome & { mails: number };
+export type ReadOutcome = BoxTurnOutcome & { mails: number };
 
 /** One step: find the new school mail, then (if any) run the model on it. Returns no content. */
-async function readAndRun(userId: string, p: Prepared): Promise<ReadOutcome> {
+export async function readAndRun(userId: string, p: Prepared): Promise<ReadOutcome> {
   const batch = (await runJob({ job: "school_mail", userId, turnId: p.turnId })) as SchoolMailBatch;
   if (!batch?.mails?.length) return { status: "success", toolCalls: [], timings: {}, mails: 0 };
   const turn: OpenedTurn = {
@@ -132,7 +132,11 @@ async function readAndRun(userId: string, p: Prepared): Promise<ReadOutcome> {
   return { ...outcome, mails: batch.mails.length };
 }
 
-async function finish(userId: string, p: Prepared, outcome: ReadOutcome): Promise<void> {
+export async function finishSchoolMailRun(
+  userId: string,
+  p: Prepared,
+  outcome: ReadOutcome,
+): Promise<void> {
   const ok = outcome.status === "success";
   await withUser(cfg().db, userId, async (tx) => {
     // No emails noted (none new, or a replayed step): nothing to mark read.
@@ -148,7 +152,7 @@ async function finish(userId: string, p: Prepared, outcome: ReadOutcome): Promis
 }
 
 async function schoolMailRunImpl(userId: string): Promise<void> {
-  const p = await DBOS.runStep(() => prepare(userId), { name: "prepare" });
+  const p = await DBOS.runStep(() => prepareSchoolMail(userId), { name: "prepare" });
   if (!p) return;
   const outcome = await DBOS.runStep(
     () =>
@@ -161,7 +165,7 @@ async function schoolMailRunImpl(userId: string): Promise<void> {
       })),
     { name: "readAndRun" },
   );
-  await DBOS.runStep(() => finish(userId, p, outcome), { name: "finish" });
+  await DBOS.runStep(() => finishSchoolMailRun(userId, p, outcome), { name: "finish" });
 }
 
 export const schoolMailRun = DBOS.registerWorkflow(schoolMailRunImpl, { name: "schoolMailRun" });

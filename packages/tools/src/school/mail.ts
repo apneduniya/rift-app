@@ -156,7 +156,11 @@ export async function findSchoolMail(
   turnId: string,
   now: Date,
 ): Promise<SchoolMailBatch> {
-  const accounts = await apps.accounts(userId, MAIL_TOOLKITS).catch(() => []);
+  // Only addresses the parent shares with the family as items (ADR-0019 sharing): what is filed
+  // shows to the other parent and the child. A busy/free address (a work mailbox) is never read.
+  const accounts = (await apps.accounts(userId, MAIL_TOOLKITS).catch(() => [])).filter(
+    (a) => a.sharing === "family_items",
+  );
   const found: Found[] = [];
   for (const a of accounts) {
     const got = await (
