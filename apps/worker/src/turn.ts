@@ -8,6 +8,8 @@ import { type BoxNeed, type Boxes, BoxUnavailable } from "@rift/box-manager";
 import { type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
 
+export { ROTATED_NOTE } from "./prompt.js";
+
 export interface WorkerConfig {
   db: Database;
   turnTokenKey: string;
@@ -35,10 +37,6 @@ export interface WorkerConfig {
  * the box has stopped (the warm window, ADR-0027, is shorter and adapts).
  */
 export const SESSION_TAINT_IDLE_MS = 30 * 60_000;
-
-/** The code-made line a rotated session starts with, instead of the old session's context. */
-export const ROTATED_NOTE =
-  "(Fresh session: tool results from earlier turns are no longer here. Use the conversation below and call tools again if you need something.)";
 
 /** A live CLI session as the worker sees it. */
 export interface LiveSession {
@@ -94,6 +92,11 @@ export interface OpenedTurn {
    */
   resumable?: boolean;
   prompt: string;
+  /**
+   * The prompt for a fresh session that replaces a tainted one (ADR-0010 as built, session
+   * taint): only the person's own typed messages as history, nothing Otie or anyone else wrote.
+   */
+  rotatedPrompt?: string;
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
@@ -308,7 +311,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       .select({ style: schema.householdMembers.style })
       .from(schema.householdMembers)
       .where(eq(schema.householdMembers.userId, userId));
-    const prompt = buildPrompt({
+    const base = {
       userName: user?.displayName ?? null,
       style: member?.style ?? null,
       timeZone: user?.timeZone ?? "Asia/Singapore",
@@ -317,8 +320,23 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       profile: facts.map((f) =>
         f.status === "confirmed" ? f.statement : `${f.statement} (inferred)`,
       ),
-      history: history.toReversed().map(toPrompt),
       incoming: pending.map((p) => ({ ...toPrompt(p), ...quoteOf(p) })),
+    };
+    const prompt = buildPrompt({ ...base, history: history.toReversed().map(toPrompt) });
+    // The person's own typed words only: no forwards, files, reactions, other people or Otie.
+    const ownWords = history.filter(
+      (x) =>
+        x.direction === "inbound" &&
+        x.senderUserId === userId &&
+        !x.forwarded &&
+        !x.reaction &&
+        !x.deletedAt &&
+        !mediaOf(x.media, x.sentAt).media?.some((a) => a.kind !== "audio"),
+    );
+    const rotatedPrompt = buildPrompt({
+      ...base,
+      history: ownWords.toReversed().map(toPrompt),
+      rotated: true,
     });
     // A photo or PDF may carry anyone's words (a circular, a screenshot), so it taints the turn.
     const images = imagesOf(pending);
@@ -339,6 +357,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       resumeId: null,
       resumable: true,
       prompt,
+      rotatedPrompt,
       tainted,
       ...(images.length > 0 ? { images } : {}),
     };
@@ -426,7 +445,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       provider: turn.provider,
       account: target.account,
       turnId: turn.turnId,
-      prompt: session.rotate ? `${ROTATED_NOTE}\n\n${turn.prompt}` : turn.prompt,
+      prompt: session.rotate ? (turn.rotatedPrompt ?? turn.prompt) : turn.prompt,
       mode: "queue",
       cwd: join(target.endpoint.workspaceRoot, folder),
       ...(resumeId ? { resumeId } : {}),

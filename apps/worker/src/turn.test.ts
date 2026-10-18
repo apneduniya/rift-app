@@ -757,6 +757,13 @@ describe("session taint (ADR-0010 as built, fix/session-taint)", () => {
     expect(second.resumeId).toBe("sess-1");
     expect(second.tainted).toBe(true);
 
+    // Otie's reply in the tainted session, which may quote what it read.
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.messages (id, conversation_id, channel_message_id, direction, text, sent_at) select $1, conversation_id, 'out-st2', 'outbound', 'The office says: bring the consent form', now() from app.turns where user_id = $2 limit 1",
+        [uuidv7(), maya],
+      ],
+    ]);
     // Idle past the gap: the tainted session is retired and the next turn starts clean.
     await seed(inject("adminUrl"), [
       [
@@ -767,7 +774,12 @@ describe("session taint (ADR-0010 as built, fix/session-taint)", () => {
     const third = await say("st3", "ok and Saturday?");
     expect(third.resumeId).toBeNull();
     expect(third.tainted).toBe(false);
-    expect(String(third.req["prompt"]).startsWith(ROTATED_NOTE)).toBe(true);
+    // Only the person's own typed words come along: not the forward, not Otie's replies.
+    const rotated = String(third.req["prompt"]);
+    expect(rotated).toContain(ROTATED_NOTE);
+    expect(rotated).toContain("thanks, what's on Friday?");
+    expect(rotated).not.toContain("from the school office");
+    expect(rotated).not.toContain("consent form");
     const sessions = await withUser(db, maya, (tx) => tx.select().from(schema.cliSessions));
     expect(sessions.filter((x) => x.retiredAt !== null)).toHaveLength(1);
     expect((await live())[0]?.taintedAt).toBeNull();
@@ -777,6 +789,8 @@ describe("session taint (ADR-0010 as built, fix/session-taint)", () => {
     expect(fourth.resumeId).toBe("sess-1");
     expect(fourth.tainted).toBe(false);
     expect(String(fourth.req["prompt"])).not.toContain(ROTATED_NOTE);
+    // A normal prompt has the whole recent conversation, Otie included.
+    expect(String(fourth.req["prompt"])).toContain("consent form");
   });
 
   it("a tool that read outside content mid-turn taints the session too", async () => {
