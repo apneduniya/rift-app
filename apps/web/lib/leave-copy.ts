@@ -44,6 +44,10 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
       ? `Your accounts and connections stay yours. ${plural(p.myCalendarItems, "item", "items")} from your calendars leave the family's week.`
       : "Your accounts and connections stay yours. Nothing of yours shows on the family's week any more.",
   );
+  if (p.mySchoolItems > 0)
+    points.push(
+      `${plural(p.mySchoolItems, "school item", "school items")} from your email leave${p.mySchoolItems === 1 ? "s" : ""} the School page.`,
+    );
   if (p.itemsIOwn > 0)
     points.push(
       `${plural(p.itemsIOwn, "item", "items")} you look after on other people's calendars go back to them.`,
@@ -61,7 +65,11 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
   points.push(
     p.closes
       ? "Otie tells you in your chat."
-      : "Otie tells you, and the family's admin, in your own chats.",
+      : p.canLeave === "hand_over"
+        ? p.others > 1
+          ? `Otie tells you, ${p.coAdminName ?? "the new admin"} and the rest of the family in your own chats.`
+          : `Otie tells you and ${p.coAdminName ?? "the new admin"} in your own chats.`
+        : "Otie tells you, and the family's admin, in your own chats.",
   );
 
   return {
@@ -79,4 +87,25 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
           : `Leave ${family}`,
     newAdmin: p.canLeave === "hand_over" ? p.coAdminMemberId : null,
   };
+}
+
+/**
+ * The remove confirm screen's line about AI plans: who uses the plan of the person being removed
+ * and loses Otie's AI until they connect their own. Empty when nobody does.
+ */
+export function removalPlanLoss(m: {
+  name: string;
+  planRelying: number;
+  iRelyOnPlan: boolean;
+}): string {
+  if (m.planRelying <= 0) return "";
+  const plan = `${m.name}'s AI plan`;
+  if (!m.iRelyOnPlan)
+    return m.planRelying === 1
+      ? ` 1 person uses ${plan} and loses Otie's AI until they connect a plan of their own.`
+      : ` ${m.planRelying} people use ${plan} and lose Otie's AI until they connect a plan of their own.`;
+  const others = m.planRelying - 1;
+  return others === 0
+    ? ` You use ${plan}, so you lose Otie's AI until you connect a plan of your own.`
+    : ` You and ${plural(others, "other person", "other people")} use ${plan}, so each of you loses Otie's AI until you connect a plan of your own.`;
 }
