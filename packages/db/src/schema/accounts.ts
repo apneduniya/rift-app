@@ -106,6 +106,13 @@ export const aiPlans = app
       /** The substrate's machine id for this workspace (Boat in v1). */
       boxId: text("box_id"),
       signedInAt: timestamp("signed_in_at", { withTimezone: true }),
+      /**
+       * The owner's pick of which of their plans Otie uses first (Settings). Without one, the plan
+       * connected first (`created_at`) goes first (ADR-0005, choosing between two plans).
+       */
+      preferred: boolean("preferred").notNull().default(false),
+      /** The plan hit its usage limit; skipped for the owner's turns until then (reset time). */
+      limitedUntil: timestamp("limited_until", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [

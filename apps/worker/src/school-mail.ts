@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
-import { finishSchoolMail, schema, withUser } from "@rift/db";
+import { choosePlanProvider, finishSchoolMail, schema, withUser } from "@rift/db";
 import { SCHOOL_MAIL_TOOL, type SchoolMailBatch } from "@rift/tools";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { callBox, cfg, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
@@ -74,12 +74,8 @@ export async function prepareSchoolMail(userId: string): Promise<Prepared | null
       .orderBy(desc(schema.conversations.lastMessageAt))
       .limit(1);
     if (!conversation) return null;
-    const [plan] = await tx
-      .select({ provider: schema.aiPlans.provider })
-      .from(schema.aiPlans)
-      .where(and(eq(schema.aiPlans.ownerUserId, userId), eq(schema.aiPlans.status, "connected")))
-      .limit(1);
-    const provider = plan?.provider ?? devProvider;
+    const plan = await choosePlanProvider(tx, userId, { ownOnly: true });
+    const provider = plan ?? devProvider;
     if (!provider) return null; // zero Otie-paid tokens: no own plan, no run (ADR-0005)
     const [user] = await tx
       .select({ name: schema.users.displayName, timeZone: schema.users.timeZone })

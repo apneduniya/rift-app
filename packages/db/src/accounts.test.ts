@@ -8,6 +8,7 @@ import {
   setAccountEmail,
   setAccountSharing,
 } from "./app-accounts.js";
+import { choosePlanProvider } from "./accounts-dal.js";
 import { withUser } from "./dal.js";
 import { aiPlans, connectedAccounts } from "./schema/index.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
@@ -183,6 +184,10 @@ async function plan(owner: string, shared: boolean, provider: "claude" | "codex"
   );
   return id;
 }
+/** The provider `user`'s next turn runs on (the one selection rule). */
+const pick = (user: string, ownOnly = false) =>
+  withUser(db, user, (tx) => choosePlanProvider(tx, user, { ownOnly }));
+
 const seen = (userId: string, id: string) =>
   withUser(db, userId, (tx) =>
     tx.select({ id: aiPlans.id }).from(aiPlans).where(eq(aiPlans.id, id)),
@@ -218,6 +223,39 @@ describe("AI plans (ADR-0005)", () => {
     expect(await pgErrorOf(plan(priya, false, "claude"))).toMatch(
       /ai_plans_one_live_per_provider_uq|duplicate key/,
     );
+  });
+
+  it("picks one plan per turn: own first, not at its limit, preferred, then connected first", async () => {
+    const mei = await seedUser(adminUrl, "Mei");
+    const kid = await seedUser(adminUrl, "Kid");
+    const fam = uuidv7();
+    const [claude, codex] = [uuidv7(), uuidv7()];
+    await seed(adminUrl, [
+      ["insert into app.households (id) values ($1)", [fam]],
+      [
+        "insert into app.household_members (id, household_id, user_id, role) values (uuidv7(), $1, $2, 'admin'), (uuidv7(), $1, $3, 'child')",
+        [fam, mei, kid],
+      ],
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, created_at) values ($1, $3, $4, 'codex', 'connected', true, now() - interval '1 day'), ($2, $3, null, 'claude', 'connected', false, now())",
+        [codex, claude, mei, fam],
+      ],
+    ]);
+    expect(await pick(mei)).toBe("codex"); // connected first
+    await seed(adminUrl, [["update app.ai_plans set preferred = true where id = $1", [claude]]]);
+    expect(await pick(mei)).toBe("claude"); // her pick
+    await seed(adminUrl, [
+      ["update app.ai_plans set limited_until = now() + interval '1 hour' where id = $1", [claude]],
+    ]);
+    expect(await pick(mei)).toBe("codex"); // at its limit: the other one
+    await seed(adminUrl, [
+      ["update app.ai_plans set status = 'signed_out' where id = $1", [codex]],
+    ]);
+    expect(await pick(mei)).toBe("claude"); // the only one left, limit or not
+    // The child: no plan of his own, so the shared one; none with ownOnly.
+    await seed(adminUrl, [["update app.ai_plans set status = 'connected' where id = $1", [codex]]]);
+    expect(await pick(kid)).toBe("codex");
+    expect(await pick(kid, true)).toBeNull();
   });
 
   it("can't be shared without a household", async () => {

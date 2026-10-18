@@ -4,8 +4,12 @@ import { isHhMm, MEMBER_COLOURS, type MemberColour } from "@rift/db";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { setPreferredPlan } from "@/lib/connections";
 import { clearSessionCookie, currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { getProgress, maySharePlan } from "@/lib/onboarding";
+import { pollPlan, sendPlanCode, type StartResult, startPlanSignIn } from "@/lib/plan";
+import { currentStep } from "@/lib/steps";
 import { leaveFamily } from "@/lib/family";
 import { removeSignInsAfter } from "@/lib/leave";
 import { saveSettings } from "@/lib/settings";
@@ -97,4 +101,51 @@ export async function leave(_prev: LeaveState, formData: FormData): Promise<Leav
     redirect("/left");
   }
   return { error: LEAVE_ERRORS[r.outcome] };
+}
+
+/**
+ * Adding a second AI plan after sign-up (ADR-0005, choosing between two plans): the same real
+ * sign-in as the onboarding step, in the person's own box, for a parent who has finished signing
+ * up (children use a parent's shared plan). A new plan is never shared until they share it on
+ * Connections.
+ */
+async function signedUpParent(): Promise<string | null> {
+  const userId = await currentUserId();
+  if (!userId) redirect("/signin");
+  const p = await getProgress(db(), userId);
+  if (!p || currentStep(p) !== "done" || !maySharePlan(p.role)) return null;
+  return userId;
+}
+
+const PlanProvider = z.enum(["claude", "codex"]);
+
+export async function settingsPlanStart(provider: unknown): Promise<StartResult> {
+  const userId = await signedUpParent();
+  if (!userId) return { kind: "unavailable" };
+  return startPlanSignIn(userId, PlanProvider.parse(provider));
+}
+
+export async function settingsPlanCode(code: unknown): Promise<{ ok: boolean }> {
+  const userId = await signedUpParent();
+  const parsed = z.string().trim().min(4).max(400).safeParse(code);
+  if (!userId || !parsed.success) return { ok: false };
+  return { ok: await sendPlanCode(userId, parsed.data) };
+}
+
+export async function settingsPlanStatus(
+  provider: unknown,
+): Promise<{ kind: string; planType?: string }> {
+  const userId = await signedUpParent();
+  if (!userId) return { kind: "unavailable" };
+  const r = await pollPlan(userId, PlanProvider.parse(provider));
+  return "planType" in r && r.planType ? { kind: r.kind, planType: r.planType } : { kind: r.kind };
+}
+
+/** "Otie uses first": which of their own two plans their turns try first. */
+export async function choosePreferredPlan(formData: FormData): Promise<void> {
+  const userId = await currentUserId();
+  if (!userId) redirect("/signin");
+  const provider = PlanProvider.safeParse(formData.get("provider"));
+  if (provider.success) await setPreferredPlan(db(), userId, provider.data);
+  refresh();
 }

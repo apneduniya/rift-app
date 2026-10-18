@@ -82,6 +82,18 @@ const box = createServer((req: IncomingMessage, res) => {
       });
       return;
     }
+    if (String(r["prompt"]).includes("rate-limit-test")) {
+      // The plan's limit was hit during the turn (Claude's rate_limit_event, rejected).
+      const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.write(
+        `${JSON.stringify({ type: "rate_limits", turnId: r["turnId"], limits: { status: "rejected", primary: { usedPercent: 100, resetsAt } } })}\n`,
+      );
+      res.end(
+        `${JSON.stringify({ type: "result", turnId: r["turnId"], subtype: "error_during_execution", isError: true })}\n`,
+      );
+      return;
+    }
     if (String(r["prompt"]).includes("signed-out-test")) {
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       res.end(`${JSON.stringify({ type: "error", turnId: r["turnId"], code: "auth_required" })}\n`);
@@ -730,6 +742,41 @@ describe("signed out of the AI plan", () => {
     );
     const plans = await withUser(db, priya, (tx) => tx.select().from(schema.aiPlans));
     expect(plans.map((p) => p.status)).toContain("signed_out");
+  });
+});
+
+describe("two plans of one's own (ADR-0005, choosing between two plans)", () => {
+  it("uses the first connected, then the preferred, and falls back past a limit or a sign-out", async () => {
+    const person = await newPerson("+99944440090");
+    const claude = uuidv7();
+    const codex = uuidv7();
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.ai_plans (id, owner_user_id, provider, plan_type, status, signed_in_at, created_at) values ($1, $3, 'claude', 'max', 'connected', now(), now() - interval '2 days'), ($2, $3, 'codex', 'plus', 'connected', now(), now() - interval '1 day')",
+        [claude, codex, person.id],
+      ],
+    ]);
+    // The one connected first.
+    expect((await person.say("tp1", "hi")).req["provider"]).toBe("claude");
+    // At its limit: marked until the reset, and the next turn runs on the other plan.
+    expect((await person.say("tp2", "rate-limit-test: what's on?")).req["provider"]).toBe("claude");
+    const [limited] = await withUser(db, person.id, (tx) =>
+      tx.select().from(schema.aiPlans).where(eq(schema.aiPlans.id, claude)),
+    );
+    expect(limited?.limitedUntil?.getTime()).toBeGreaterThan(Date.now() + 50 * 60_000);
+    expect((await person.say("tp3", "and now?")).req["provider"]).toBe("codex");
+    // Past the reset, the preferred plan goes first again; a signed-out one never does.
+    await seed(inject("adminUrl"), [
+      [
+        "update app.ai_plans set limited_until = now() - interval '1 minute', preferred = (provider = 'codex') where owner_user_id = $1",
+        [person.id],
+      ],
+    ]);
+    expect((await person.say("tp4", "again")).req["provider"]).toBe("codex");
+    await seed(inject("adminUrl"), [
+      ["update app.ai_plans set status = 'signed_out' where id = $1", [codex]],
+    ]);
+    expect((await person.say("tp5", "once more")).req["provider"]).toBe("claude");
   });
 });
 

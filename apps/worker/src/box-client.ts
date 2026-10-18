@@ -35,10 +35,48 @@ export interface BoxTurnOutcome {
   timings: { sessionMs?: number; firstToolMs?: number; totalMs?: number };
   /** Which CLI session key the turn used and the session it continued (null: fresh). */
   session?: { scope: string; resumedFrom: string | null; tainted?: boolean };
+  /** The sign-in (plan owner) the turn ran on. */
+  account?: string;
+  /**
+   * What the CLI said about the plan's usage limits during the turn: the time it is limited
+   * until (ISO), or null when it said the plan is usable. Absent when it said nothing.
+   */
+  limitedUntil?: string | null;
+}
+
+/** A plan limit window as the box streams it (`rate_limits` events, agent-driver `RateLimits`). */
+interface WireWindow {
+  usedPercent?: number;
+  resetsAt?: number;
+}
+interface WireLimits {
+  primary?: WireWindow;
+  secondary?: WireWindow;
+  weeklySonnet?: WireWindow;
+  status?: string;
+}
+
+/** If no reset time is known, a limited plan is tried again after this long. */
+const LIMIT_RETRY_MS = 60 * 60_000;
+
+/**
+ * From a `rate_limits` event: until when the plan is at its limit (Claude says `rejected`; a
+ * Codex window at 100%), or null when it isn't. The latest reset of a full window, else an hour.
+ */
+export function limitedUntilOf(limits: WireLimits, now = Date.now()): string | null {
+  const windows = [limits.primary, limits.secondary].filter((w): w is WireWindow => Boolean(w));
+  const full = windows.filter((w) => (w.usedPercent ?? 0) >= 100);
+  if (limits.status !== "rejected" && full.length === 0) return null;
+  const resets = (full.length > 0 ? full : windows)
+    .map((w) => w.resetsAt)
+    .filter((t): t is number => typeof t === "number" && t * 1000 > now)
+    .map((t) => t * 1000);
+  return new Date(resets.length > 0 ? Math.max(...resets) : now + LIMIT_RETRY_MS).toISOString();
 }
 
 interface WireEvent {
   type: string;
+  limits?: WireLimits;
   model?: string;
   subtype?: string;
   code?: string;
@@ -111,6 +149,8 @@ function apply(
     outcome.status =
       e.subtype === "success" ? "success" : e.subtype === "interrupted" ? "interrupted" : "error";
     delete outcome.errorCode;
+  } else if (e.type === "rate_limits" && e.limits) {
+    outcome.limitedUntil = limitedUntilOf(e.limits);
   } else if (e.type === "error") {
     outcome.timings.totalMs = elapsedMs;
     outcome.status = "error";

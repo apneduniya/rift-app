@@ -1,5 +1,5 @@
 import { schema, withUser } from "@rift/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Check, MessageCircle } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -62,18 +62,26 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
   const claims = readPlanLink(token);
   if (!claims) redirect("/connected?state=expired");
   const sp = await searchParams;
-  const connected = await withUser(db(), claims.userId, (tx) =>
+  const own = await withUser(db(), claims.userId, (tx) =>
     tx
-      .select({ provider: schema.aiPlans.provider })
+      .select({ provider: schema.aiPlans.provider, status: schema.aiPlans.status })
       .from(schema.aiPlans)
       .where(
-        and(eq(schema.aiPlans.ownerUserId, claims.userId), eq(schema.aiPlans.status, "connected")),
+        and(
+          eq(schema.aiPlans.ownerUserId, claims.userId),
+          inArray(schema.aiPlans.status, ["connected", "signed_out"]),
+        ),
       ),
   );
+  const connected = own.filter((p) => p.status === "connected");
+  // With two plans, the other one connected doesn't mean this one is back: offer the signed-out
+  // ones (or both, when neither is known).
+  const signedOut = own.filter((p) => p.status === "signed_out").map((p) => p.provider);
+  const rows = signedOut.length > 0 ? PROVIDERS.filter((p) => signedOut.includes(p.id)) : PROVIDERS;
   const c = config();
   const back = whatsAppLink({ riftNumber: c.whatsappNumber, simUrl: c.waSimUrl });
 
-  if (connected.length > 0) {
+  if (connected.length > 0 && signedOut.length === 0) {
     return (
       <Screen
         actions={
@@ -106,7 +114,7 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
         </Notice>
       )}
       <Group className="mt-8">
-        {PROVIDERS.map((p) => (
+        {rows.map((p) => (
           <section key={p.id} aria-labelledby={`card-${p.id}`} className="p-4">
             <ReconnectRow
               token={token}

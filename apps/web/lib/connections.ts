@@ -21,7 +21,7 @@ import {
   type Tx,
   withUser,
 } from "@rift/db";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { AppConnector } from "./composio";
 
 /** Calendar toolkits: what Family Week stores items from (ADR-0022). */
@@ -267,6 +267,62 @@ export async function listPlans(db: Database, userId: string): Promise<PlanView[
       shared: p.sharedWithHousehold,
     }))
     .toSorted((a, b) => Number(b.own) - Number(a.own) || a.provider.localeCompare(b.provider));
+}
+
+/** One of the person's own plans, for Settings: connected or signed out, and which goes first. */
+export interface OwnPlan {
+  id: string;
+  provider: "claude" | "codex";
+  planType: string | null;
+  status: "connecting" | "connected" | "signed_out";
+  /** Otie uses this plan first: their pick, else the one connected first (ADR-0005). */
+  first: boolean;
+}
+
+/** The person's own plans (not removed), in the order they were connected. */
+export async function myPlans(db: Database, userId: string): Promise<OwnPlan[]> {
+  const rows = await withUser(db, userId, (tx) =>
+    tx
+      .select()
+      .from(schema.aiPlans)
+      .where(and(eq(schema.aiPlans.ownerUserId, userId), ne(schema.aiPlans.status, "removed")))
+      .orderBy(asc(schema.aiPlans.createdAt)),
+  );
+  const connected = rows.filter((p) => p.status === "connected");
+  const first = connected.find((p) => p.preferred) ?? connected[0];
+  return rows.map((p) => ({
+    id: p.id,
+    provider: p.provider,
+    planType: p.planType,
+    status: p.status as OwnPlan["status"],
+    first: p.id === first?.id,
+  }));
+}
+
+/**
+ * With two plans of their own: which one Otie uses first (the other is the fallback when it's
+ * signed out or at its limit). Only a connected plan of theirs can be picked.
+ */
+export async function setPreferredPlan(
+  db: Database,
+  userId: string,
+  provider: "claude" | "codex",
+): Promise<boolean> {
+  return withUser(db, userId, async (tx) => {
+    const own = and(eq(schema.aiPlans.ownerUserId, userId), ne(schema.aiPlans.status, "removed"));
+    const [pick] = await tx
+      .select({ id: schema.aiPlans.id })
+      .from(schema.aiPlans)
+      .where(
+        and(own, eq(schema.aiPlans.provider, provider), eq(schema.aiPlans.status, "connected")),
+      );
+    if (!pick) return false;
+    await tx
+      .update(schema.aiPlans)
+      .set({ preferred: sql`${schema.aiPlans.provider} = ${provider}::app.ai_provider` })
+      .where(own);
+    return true;
+  });
 }
 
 /**

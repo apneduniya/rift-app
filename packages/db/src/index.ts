@@ -78,6 +78,7 @@ export {
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export {
+  choosePlanProvider,
   hasConnectedPlan,
   hasOwnConnectedPlan,
   isSettingUp,

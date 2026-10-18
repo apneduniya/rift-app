@@ -1,9 +1,17 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { nextOccurrence, ResultDocSchema, uuidv7 } from "@rift/core";
-import { DAILY_SUMMARY, dueRoutines, inQuietHours, schema, withSystem, withUser } from "@rift/db";
+import {
+  choosePlanProvider,
+  DAILY_SUMMARY,
+  dueRoutines,
+  inQuietHours,
+  schema,
+  withSystem,
+  withUser,
+} from "@rift/db";
 import { renderWhatsAppDoc } from "@rift/render";
 import { LESS_SUMMARY, template } from "@rift/templates";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { STYLE_LINES } from "./prompt.js";
 import { callBox, cfg, type OpenedTurn } from "./turn.js";
 
@@ -128,12 +136,7 @@ async function prepare(
       .orderBy(desc(schema.conversations.lastMessageAt))
       .limit(1);
     if (!conversation) return null; // Never messaged Rift: reply-first means we can't deliver.
-    const [plan] = await tx
-      .select({ provider: schema.aiPlans.provider })
-      .from(schema.aiPlans)
-      .where(sql`${schema.aiPlans.status} = 'connected'`)
-      .limit(1);
-    const provider = plan?.provider ?? devProvider;
+    const provider = (await choosePlanProvider(tx, userId)) ?? devProvider;
     if (!provider) return null; // No plan: no run (zero Rift tokens, ADR-0005 §0).
 
     const runId = uuidv7();

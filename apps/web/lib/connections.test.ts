@@ -22,8 +22,10 @@ import { connectableApp } from "./apps";
 import type { AppConnector } from "./composio";
 import {
   listConnections,
+  myPlans,
   removeConnection,
   setConnectionSharing,
+  setPreferredPlan,
   settleNewConnection,
   storedItemCount,
 } from "./connections";
@@ -421,5 +423,29 @@ describe("Connections page data (ADR-0019 as built)", () => {
   it("lets chat links connect Teams before the portal lists it", () => {
     expect(connectableApp("teams")).toBeNull();
     expect(connectableApp("teams", { fromChat: true })?.toolkit).toBe("microsoft_teams");
+  });
+});
+
+describe("two AI plans of one's own (ADR-0005)", () => {
+  it("goes first with the one connected first until the person picks the other", async () => {
+    const mei = await seedUser(inject("adminUrl"), "Mei");
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.ai_plans (id, owner_user_id, provider, plan_type, status, created_at) values ($1, $3, 'codex', 'plus', 'connected', now() - interval '1 day'), ($2, $3, 'claude', 'max', 'signed_out', now())",
+        [uuidv7(), uuidv7(), mei],
+      ],
+    ]);
+    const firsts = async () =>
+      (await myPlans(db, mei)).map((p) => `${p.provider}:${p.status}${p.first ? ":first" : ""}`);
+    expect(await firsts()).toEqual(["codex:connected:first", "claude:signed_out"]);
+    // A signed-out plan can't be picked.
+    expect(await setPreferredPlan(db, mei, "claude")).toBe(false);
+    await seed(inject("adminUrl"), [
+      ["update app.ai_plans set status = 'connected' where owner_user_id = $1", [mei]],
+    ]);
+    expect(await setPreferredPlan(db, mei, "claude")).toBe(true);
+    expect(await firsts()).toEqual(["codex:connected", "claude:connected:first"]);
+    expect(await setPreferredPlan(db, mei, "codex")).toBe(true);
+    expect(await firsts()).toEqual(["codex:connected:first", "claude:connected"]);
   });
 });

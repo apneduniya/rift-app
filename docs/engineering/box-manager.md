@@ -347,12 +347,15 @@ The second live run: the real product path on one Boat box from `otie-box-v4`, w
 10. A child asking about his football training got a "connect your calendar" link instead of the family's week (`c7cbd26`).
 
 **Still open (findings, not fixed):**
-- There is no way to add a second AI plan after sign-up: `/start/ai` redirects to `/start/done` and Connections only toggles sharing. Claude was connected through co-admin Daniel's sign-up instead.
-- With both plans connected, which plan a turn uses is undefined (`ORDER BY owner = me` only).
-- No tool sends a WhatsApp message to another family member; "text Daniel" is answered honestly with a draft. Handovers reach the other parent.
-- A co-admin still setting up is refused in his own chat (the setup script) but gets model turns in a family group on the other parent's shared plan.
-- Portal read results arrive as a terse system line ("Read Mira's MIMS: 1 due") after the model has already said "the parent who saved the login has a link", even when that parent is the person asking; nobody tells them what is due.
+- No tool sends a WhatsApp message to another family member; "text Daniel" is answered honestly with a draft. Handovers reach the other parent. (A product decision.)
 - The fixture calendar's one-off events move by a day at Singapore midnight (dev only).
+
+**Fixed after the run** (on `fix/run2-findings`, each with a test; not yet verified live):
+- Scenario 3: school questions answer from `school_summary` first. It now lists its sources and, per portal, a code-decided `read` (`offer` only for a saved login with no or a day-old read), and it never suggests adding a saved login (ADR-0025 §2).
+- Scenario 10: a portal read's message is a code-built summary of the checked items (due, late, tests, what's new, due dates), stored as outside content, so later turns fence it and count it as taint. The "the parent who saved the login has a link" line is no longer said to that parent (ADR-0025 §4).
+- Daniel's link message counts as having messaged Otie: Family Week's reachability uses the gateway's reply-first rule (migration 0083, ADR-0002).
+- A member still setting up with no plan of his own gets the setup line in a group, quoted, instead of a model turn on the other parent's shared plan (ADR-0002).
+- A parent can add a second plan in Settings, and pick which one Otie uses first. Turns fall back to the other plan when the first is signed out or at its limit (ADR-0005, migration 0086).
 
 ## Live walkthrough 2026-10-18
 

@@ -1,6 +1,7 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
 import {
+  choosePlanProvider,
   claimProfileScans,
   clearScanQuotes,
   scanSourceQuotes,
@@ -60,14 +61,10 @@ export async function prepareScan(scanId: string, userId: string): Promise<Prepa
       .from(S)
       .where(and(eq(S.id, scanId), eq(S.status, "queued")));
     if (!scan) return null;
-    const [plan] = await tx
-      .select({ provider: schema.aiPlans.provider })
-      .from(schema.aiPlans)
-      .where(and(eq(schema.aiPlans.ownerUserId, userId), eq(schema.aiPlans.status, "connected")))
-      .limit(1);
+    const plan = await choosePlanProvider(tx, userId, { ownOnly: true });
     // Their own plan only: a plan a parent shares would put this person's mail in the parent's
     // sign-in (ADR-0023). Zero Otie tokens: no plan, no scan (ADR-0005).
-    const provider = plan?.provider ?? devProvider;
+    const provider = plan ?? devProvider;
     if (!provider) return null;
     const [conversation] = await tx
       .select({ id: schema.conversations.id })

@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { connectLinkUrl, uuidv7 } from "@rift/core";
-import { type Database, schema, type Scope, type Tx, withUser } from "@rift/db";
+import { choosePlanProvider, type Database, schema, type Scope, type Tx, withUser } from "@rift/db";
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { type BoxNeed, type Boxes, BoxUnavailable } from "@rift/box-manager";
 import { type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
@@ -232,13 +232,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
     if (cut >= 0) pending.splice(cut);
     if (pending.length === 0) return null;
 
-    const [plan] = await tx
-      .select({ provider: schema.aiPlans.provider })
-      .from(schema.aiPlans)
-      .where(sql`${schema.aiPlans.status} = 'connected'`)
-      .orderBy(sql`${schema.aiPlans.ownerUserId} = ${userId} desc`)
-      .limit(1);
-    const provider = plan?.provider ?? devProvider;
+    const provider = (await choosePlanProvider(tx, userId)) ?? devProvider;
     if (!provider) return null; // No plan: onboarding model path (ADR-0005), not in this build yet.
 
     const turnId = uuidv7();
@@ -521,7 +515,11 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
         ? { images: turn.images.map((p) => join(target.endpoint.workspaceRoot, folder, p)) }
         : {}),
     });
-    return { ...outcome, session: { scope, resumedFrom: resumeId, tainted } };
+    return {
+      ...outcome,
+      account: target.account,
+      session: { scope, resumedFrom: resumeId, tainted },
+    };
   } finally {
     await c.boxes.release(target.endpoint).catch(() => undefined);
   }
@@ -611,6 +609,24 @@ async function finishTurn(
     },
     turn.scope,
   );
+  // At its usage limit (or usable again): the user's own plan is skipped for their next turns
+  // until the reset, so a second plan takes over (ADR-0005, choosing between two plans). A shared
+  // plan's row is its owner's: it isn't marked from someone else's turn.
+  if (outcome.limitedUntil !== undefined && outcome.account === userId) {
+    const until = outcome.limitedUntil ? new Date(outcome.limitedUntil) : null;
+    await withUser(cfg().db, userId, (tx) =>
+      tx
+        .update(schema.aiPlans)
+        .set({ limitedUntil: until })
+        .where(
+          and(
+            eq(schema.aiPlans.ownerUserId, userId),
+            eq(schema.aiPlans.provider, turn.provider),
+            ne(schema.aiPlans.status, "removed"),
+          ),
+        ),
+    );
+  }
   // Further messages get the reconnect link from the gateway until the plan is back.
   if (outcome.errorCode === "auth_required") {
     await withUser(cfg().db, userId, (tx) =>
