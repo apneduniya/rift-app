@@ -105,7 +105,15 @@ const box = createServer((req: IncomingMessage, res) => {
     // Only a reaction came in: the agent rightly calls no tool.
     const quiet = String(r["prompt"]).includes("[reacted 🫡]");
     const calls = quiet ? [] : refused ? ["t1", "t2"] : ["t1"];
-    void (refused || quiet ? Promise.resolve() : queueReply(turnToken, "On it.")).then(() => {
+    // The agent's only answer is an approval card (raised in this turn).
+    const card = String(r["prompt"]).includes("approval-card-test");
+    const answer =
+      refused || quiet
+        ? Promise.resolve()
+        : card
+          ? queueCard(turnToken)
+          : queueReply(turnToken, "On it.");
+    void answer.then(() => {
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       res.write(
         `${JSON.stringify({ type: "session_init", turnId: r["turnId"], sessionId: "sess-1" })}\n`,
@@ -125,6 +133,31 @@ const box = createServer((req: IncomingMessage, res) => {
     });
   });
 });
+
+/** Plays the toolhost's approval gate: a card for this turn, queued as `approval:<id>`. */
+async function queueCard(turnToken: string): Promise<void> {
+  const claims = await verifyTurnToken(turnToken, KEY);
+  const approvalId = uuidv7();
+  await withUser(db, claims.userId, async (tx) => {
+    await tx.insert(schema.approvalRequests).values({
+      id: approvalId,
+      userId: claims.userId,
+      capability: "calendar.write",
+      tool: "calendar_create_event",
+      actionHash: `test-${approvalId}`,
+      preview: { card: "Add Swim on Friday at 4pm?" },
+      turnId: claims.turnId,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    await tx.insert(schema.outboxMessages).values({
+      id: uuidv7(),
+      userId: claims.userId,
+      conversationId: claims.conversationId,
+      idempotencyKey: `approval:${approvalId}`,
+      payload: { text: "Add Swim on Friday at 4pm?\n\nShall I go ahead? Reply *yes* or *no*." },
+    });
+  });
+}
 
 /** Plays the toolhost's send_to_user: the reply goes into the outbox under the turn's key. */
 async function queueReply(turnToken: string, text: string): Promise<void> {
@@ -1018,6 +1051,16 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     const out = await p.outbox();
     expect(out.map((o) => (o.payload as { text: string }).text)).toEqual(["On it."]);
     expect(out[0]?.idempotencyKey.startsWith(`${turnId}:`)).toBe(true);
+    expect(await p.audit()).toHaveLength(0);
+  });
+
+  it("an approval card is a reply: no fallback under it", async () => {
+    const p = await silentPerson("+99944440095");
+    const { row } = await p.turn("approval-card-test: add swim on Friday");
+    expect(row?.status).toBe("completed");
+    const keys = (await p.outbox()).map((o) => o.idempotencyKey);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]?.startsWith("approval:")).toBe(true);
     expect(await p.audit()).toHaveLength(0);
   });
 
