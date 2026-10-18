@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 /** Next new message from Otie that Priya's tab sees. */
-async function fromRift(chatId: string): Promise<Message> {
+async function fromOtie(chatId: string): Promise<Message> {
   type MessageEvent = Extract<UiEvent, { type: "message" }>;
   const f = await priya.next(
     (e): e is MessageEvent =>
@@ -52,19 +52,19 @@ describe("fake person ↔ demo bot over the simulator", () => {
   it("menu → numbered list → '1 3' → Saved", async () => {
     const dm = sim.state.directChat(personId(sim, "Priya"), sim.state.riftId);
     say(priya, { type: "send", chatId: dm.id, text: "menu" });
-    const list = await fromRift(dm.id);
+    const list = await fromOtie(dm.id);
     expect(list.text).toContain("1. Ava swim Fri 4pm\n2. Leo chess Tue 5pm\n3. Bin day Thu");
     expect(list.text).toContain("Reply with the numbers you want");
     expect(list.riftFirstContact).toBeUndefined();
 
     say(priya, { type: "send", chatId: dm.id, text: "1 3" });
-    expect((await fromRift(dm.id)).text).toBe("Saved: Ava swim Fri 4pm; Bin day Thu.");
+    expect((await fromOtie(dm.id)).text).toBe("Saved: Ava swim Fri 4pm; Bin day Thu.");
   });
 
   it("probe: reply-first blocks messaging Ravi, who exists but never wrote", async () => {
     const dm = sim.state.directChat(personId(sim, "Priya"), sim.state.riftId);
     say(priya, { type: "send", chatId: dm.id, text: "probe" });
-    expect((await fromRift(dm.id)).text).toMatch(/^Reply-first works/);
+    expect((await fromOtie(dm.id)).text).toMatch(/^Reply-first works/);
     const ravi = personId(sim, "Ravi (driver)");
     const toRavi = sim.state
       .listChats()
@@ -76,7 +76,7 @@ describe("fake person ↔ demo bot over the simulator", () => {
     const family = sim.state.listChats().find((c) => c.name === "Family")!;
     say(priya, { type: "send", chatId: family.id, text: "menu" });
     say(priya, { type: "send", chatId: family.id, text: "@Otie menu" });
-    const reply = await fromRift(family.id);
+    const reply = await fromOtie(family.id);
     expect(reply.text).toContain("Keep which?");
     expect(lines.some((l) => l.includes("not addressed to Otie"))).toBe(true);
   });
@@ -90,6 +90,6 @@ describe("fake person ↔ demo bot over the simulator", () => {
     });
     const { media } = (await res.json()) as { media: { id: string } };
     say(priya, { type: "send", chatId: dm.id, text: "school list", mediaIds: [media.id] });
-    expect((await fromRift(dm.id)).text).toBe('Got it: document 10 bytes — caption "school list".');
+    expect((await fromOtie(dm.id)).text).toBe('Got it: document 10 bytes — caption "school list".');
   });
 });
