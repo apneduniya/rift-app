@@ -1,0 +1,172 @@
+import { uuidv7 } from "@rift/core";
+import { expect, type Page, test } from "@playwright/test";
+import pg from "pg";
+import { fakeSignIn, shot, watchCsp } from "./helpers";
+
+/**
+ * The family Vault end to end (ADR-0025), run by `pnpm e2e:vault` (scripts/e2e/vault.sh): a
+ * production build of the portal (its CSP applies), the vault service, the real worker with local
+ * browser runners, and the fake MIMS/SLS. A parent saves a child's login on /vault/add (the form
+ * posts to the vault service, so a CSP form-action block fails here), Otie signs in once to check
+ * it, and the two login checks of Flow E1 are done: Singpass approved on the fake phone, and an
+ * SMS code typed on /vault/check/:id (posted to the vault service too). Fictional people only.
+ */
+const dbUrl = process.env["RIFT_E2E_DATABASE_URL"];
+const phoneUrl = process.env["RIFT_E2E_PHONE_URL"] ?? "";
+test.skip(!dbUrl || !phoneUrl, "run through scripts/e2e/vault.sh (pnpm e2e:vault)");
+test.setTimeout(240_000);
+
+const run = Math.random().toString(36).slice(2, 7);
+const [AARAV_PW, MIRA_PW, DEV_PW] = ["Fake-Sim-Pass-1", "Fake-Sim-Pass-2", "Fake-Sim-Pass-3"];
+
+async function sql<T = Record<string, unknown>>(
+  text: string,
+  values: unknown[] = [],
+): Promise<T[]> {
+  const client = new pg.Client({ connectionString: dbUrl });
+  await client.connect();
+  try {
+    return (await client.query(text, values)).rows as T[];
+  } finally {
+    await client.end();
+  }
+}
+
+/** Maya has finished sign-up, has a WhatsApp chat with Otie, and three children. */
+async function seedFamily(email: string) {
+  const [maya] = await sql<{ user_id: string; household_id: string }>(
+    `select m.user_id, m.household_id from app.user_emails e
+     join app.household_members m on m.user_id = e.user_id where e.email = $1`,
+    [email],
+  );
+  if (!maya) throw new Error("Maya has no family");
+  const phone = `+9997${Math.floor(Math.random() * 1e7)}`;
+  await sql("update app.users set status = 'active', onboarding_step = null where id = $1", [
+    maya.user_id,
+  ]);
+  await sql(
+    "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+    [uuidv7(), maya.user_id, phone],
+  );
+  await sql(
+    "insert into app.conversations (id, channel, external_chat_id, user_id, last_message_at) values ($1, 'whatsapp', $2, $3, now())",
+    [uuidv7(), phone, maya.user_id],
+  );
+  for (const name of ["Aarav", "Mira", "Dev"])
+    await sql(
+      "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', $3)",
+      [uuidv7(), maya.household_id, name],
+    );
+  return maya;
+}
+
+/** Saves a MIMS login for `child` through the real form (posted to the vault service). */
+async function addLogin(page: Page, child: string, username: string, password: string) {
+  await page.goto("/vault");
+  await page.getByRole("link", { name: `Add a login for ${child}` }).click();
+  await expect(page.getByRole("heading", { name: `Which portal is ${child}'s?` })).toBeVisible();
+  await page.getByRole("link", { name: /^MIMS/ }).click();
+  await expect(page.getByRole("heading", { name: `Add ${child}'s MIMS login` })).toBeVisible();
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Save" }).click();
+  // Back from the vault service: a blocked form-action never gets here.
+  await expect(page).toHaveURL(/\/vault\?saved=/);
+  await expect(page.getByText("Saved. Otie asks you before it uses a login")).toBeVisible();
+}
+
+const section = (page: Page, child: string) =>
+  page.locator("section").filter({ has: page.getByRole("heading", { name: child }) });
+
+/** Reloads /vault until `child`'s login shows `text` (the worker runs the read meanwhile). */
+async function waitOnVault(page: Page, child: string, text: string | RegExp) {
+  await expect(async () => {
+    await page.goto("/vault");
+    await expect(section(page, child)).toContainText(text, { timeout: 1_000 });
+  }).toPass({ timeout: 150_000, intervals: [2_000] });
+}
+
+test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)", async ({
+  page,
+  context,
+}) => {
+  const csp = watchCsp(page);
+  const email = `maya.vault.${run}@example.com`;
+  await page.goto("/signin");
+  await page.getByRole("link", { name: "Continue with Google" }).click();
+  await fakeSignIn(page, { name: "Maya Chauhan", email });
+  const maya = await seedFamily(email);
+
+  // 1. Save Aarav's login; Otie signs in once to check it.
+  await addLogin(page, "Aarav", "aarav_k@students.example.edu.sg", AARAV_PW);
+  await expect(section(page, "Aarav")).toContainText("aa•••@students.example.edu.sg");
+  await waitOnVault(page, "Aarav", "Signs in");
+  await shot(page, "vault-1");
+
+  // 2. Mira's portal asks for Singpass: the check reaches Maya's chat and her Vault page.
+  await addLogin(page, "Mira", "mira_k@students.example.edu.sg", MIRA_PW);
+  await waitOnVault(page, "Mira", "Needs a login check");
+  const [message] = await sql<{ text: string }>(
+    `select o.payload->>'text' as text from app.outbox_messages o
+     where o.user_id = $1 and o.idempotency_key like 'vault-check:%'`,
+    [maya.user_id],
+  );
+  expect(message?.text).toMatch(/^MIMS wants a login check before Otie can read Mira's work\./);
+  expect(message?.text).toMatch(/\/vault\/check\/[0-9a-f-]{36}/);
+  await section(page, "Mira").getByRole("link", { name: "Do the login check" }).click();
+  await expect(
+    page.getByRole("heading", { name: "MIMS wants a login check for Mira" }),
+  ).toBeVisible();
+  await expect(page.getByText("Open the Singpass app on your phone")).toBeVisible();
+  const phone = await context.newPage();
+  await phone.goto(phoneUrl);
+  await phone.getByRole("button", { name: "Approve" }).click();
+  await phone.close();
+  // The check page refreshes itself once the read carries on.
+  await expect(page.getByRole("heading", { name: "Done, thank you" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await waitOnVault(page, "Mira", "Signs in");
+
+  // 3. Dev's portal sends an SMS code: Maya types it on the check page (posted to the vault).
+  await addLogin(page, "Dev", "dev_k@students.example.edu.sg", DEV_PW);
+  await waitOnVault(page, "Dev", "Needs a login check");
+  await section(page, "Dev").getByRole("link", { name: "Do the login check" }).click();
+  await expect(page.getByLabel("Code")).toBeVisible();
+  const sms = await context.newPage();
+  await sms.goto(phoneUrl);
+  const code =
+    /your code is (\d{6})/.exec((await sms.locator("body").textContent()) ?? "")?.[1] ?? "";
+  await sms.close();
+  expect(code).toMatch(/^\d{6}$/);
+  await page.getByLabel("Code").fill(code);
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page).toHaveURL(/\/vault\/check\/[0-9a-f-]{36}\?sent=1$/);
+  await expect(page.getByRole("heading", { name: "Done, thank you" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await waitOnVault(page, "Dev", "Signs in");
+  await shot(page, "vault-2");
+
+  // 4. The School page has what Otie read; no password or code is stored anywhere.
+  await page.goto("/vault");
+  await expect(page.getByRole("region", { name: "Activity" })).toContainText(
+    "Otie used Aarav's MIMS for you: read",
+  );
+  for (const secret of [AARAV_PW, MIRA_PW, DEV_PW, code]) {
+    const hits = await sql<{ hit: string }>(
+      `select c.table_name || '.' || c.column_name as hit from information_schema.columns c
+       where c.table_schema = 'app' and c.data_type in ('text', 'jsonb', 'character varying')
+`,
+    );
+    for (const { hit } of hits) {
+      const [table, column] = hit.split(".");
+      const found = await sql(
+        `select 1 from app."${table}" where "${column}"::text like $1 limit 1`,
+        [`%${secret}%`],
+      );
+      expect(found, `${secret} in ${hit}`).toEqual([]);
+    }
+  }
+  expect(csp).toEqual([]);
+});

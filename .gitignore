@@ -39,3 +39,4 @@ test-results/
 # wa-sim local state (fictional data only)
 .data/
 .dev/
+.e2e-vault/
