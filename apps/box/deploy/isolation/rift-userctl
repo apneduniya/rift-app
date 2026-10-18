@@ -1,0 +1,280 @@
+#!/bin/bash
+# rift-userctl: the box's only privileged helper (ADR-0016, "Separate system users per member").
+#
+# The box agent runs as an unprivileged user (`rift`) and calls this through one sudoers rule
+# (install.sh). It does five things and nothing else:
+#   prepare                     fix the workspace's top-level folders and every member's, sign-in's
+#                               and group's folder (agent start; migrates older boxes)
+#   ensure-account <id>         a Unix user for a sign-in owner, owning accounts/<id> (0700)
+#   ensure-member  <id>         a Unix group for a member's folder, members/<id> (rift:group, 2770)
+#   ensure-group   <id>         a Unix group for a chat group's folder, groups/<id> (rift:group, 2770)
+#   run <account> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]
+#                               run a pinned CLI as the sign-in owner's user, with the turn folder's
+#                               group as its only group, no new privileges and no capabilities
+#   remove-member <id>          stop the member's processes, delete their sign-in and folder, user
+#                               and group (leaving the family)
+#
+# Every argument is matched against a fixed pattern; ids are lowercase UUIDs and Unix names are
+# derived from them here, never passed in. Nothing is evaluated: no `eval`, no `sh -c`. The CLI is
+# exec'd through setpriv (not spawned), so sudo stays its parent: sudo relays the agent's signals,
+# and the CLI gets SIGKILL if sudo is killed (parent-death signal, set after the uid change).
+# Configuration comes only from the root-owned /etc/rift/userctl.conf. Bash, not Node: the run
+# path must exec, and Node cannot.
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+CONF=/etc/rift/userctl.conf
+
+die() {
+  echo "rift-userctl: $*" >&2
+  exit 2
+}
+[ "$(id -u)" = 0 ] || die "must run as root (through sudo)"
+
+# --- configuration ---------------------------------------------------------------------------
+WORKSPACE="" AGENT_USER="" CLAUDE_BIN="" CODEX_BIN="" CLI_PATH="" ARG_ROOT=""
+[ -f "$CONF" ] && [ ! -L "$CONF" ] || die "missing $CONF"
+read -r conf_owner conf_mode < <(stat -c '%u %a' "$CONF")
+[ "$conf_owner" = 0 ] && (((8#$conf_mode & 8#022) == 0)) || die "$CONF must be root-owned, not group/world writable"
+while IFS='=' read -r key value; do
+  case "$key" in '' | '#'*) continue ;; esac
+  case "$key" in
+    AGENT_USER) [[ "$value" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || die "bad $key" ;;
+    CLI_PATH) [[ "$value" =~ ^/[A-Za-z0-9._/:-]+$ ]] || die "bad $key" ;;
+    WORKSPACE | CLAUDE_BIN | CODEX_BIN | ARG_ROOT) [[ "$value" =~ ^/[A-Za-z0-9._/-]+$ && "$value" != *..* ]] || die "bad $key" ;;
+    *) die "unknown setting $key" ;;
+  esac
+  printf -v "$key" '%s' "$value"
+done <"$CONF"
+for key in WORKSPACE AGENT_USER CLAUDE_BIN CODEX_BIN CLI_PATH ARG_ROOT; do
+  [ -n "${!key}" ] || die "$key is not set in $CONF"
+done
+getent passwd "$AGENT_USER" >/dev/null || die "no user $AGENT_USER"
+
+# --- names and lookups -----------------------------------------------------------------------
+UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+uuid() { [[ "$1" =~ $UUID_RE ]] || die "not an id"; }
+# 96 bits of SHA-256 of the id: short enough for useradd (32), long enough never to collide.
+unix_name() { printf '%s_%s' "$1" "$(printf '%s' "$2" | sha256sum | cut -c1-24)"; }
+member_name() { unix_name m "$1"; }
+group_name() { unix_name g "$1"; }
+
+# Members' users and groups get ids from their own range, so the egress firewall can match every
+# member's CLI by uid (rift-firewall) without touching the system's or Boat's own users.
+ID_MIN=70000
+ID_MAX=79999
+RANGE=(-K "SYS_UID_MIN=$ID_MIN" -K "SYS_UID_MAX=$ID_MAX" -K "SYS_GID_MIN=$ID_MIN" -K "SYS_GID_MAX=$ID_MAX")
+
+ensure_unix_group() {
+  getent group "$1" >/dev/null && return 0
+  groupadd --system "${RANGE[@]}" "$1" 2>/dev/null || getent group "$1" >/dev/null || die "groupadd failed"
+}
+ensure_unix_user() { # name home
+  ensure_unix_group "$1"
+  getent passwd "$1" >/dev/null && return 0
+  useradd --system "${RANGE[@]}" --no-create-home --home-dir "$2" --shell /usr/sbin/nologin \
+    --gid "$1" "$1" 2>/dev/null || getent passwd "$1" >/dev/null || die "useradd failed"
+}
+
+# A folder directly under the workspace: a real directory (never a symlink), created if missing.
+# Its owner, group and mode are fixed when they differ. With a recursive mode, a wrong owner or
+# group is fixed for the whole tree. That happens only on a box's first start with this helper or
+# after a rebuild that renumbered the users, never because of a member's process: it cannot give
+# files away, and the member and group folders belong to the agent. So it never walks a tree a
+# running CLI controls.
+fix_dir() { # path owner group mode recursive-mode
+  local path=$1 owner=$2 group=$3 mode=$4 rmode=${5:-}
+  [ -L "$path" ] && die "symlink in the workspace"
+  [ -e "$path" ] || mkdir "$path"
+  [ -d "$path" ] || die "not a directory"
+  local now
+  now=$(stat -c '%U:%G:%a' "$path")
+  if [ "${now%:*}" != "$owner:$group" ]; then
+    if [ -n "$rmode" ]; then
+      chown -R -P "$owner:$group" -- "$path"
+      chmod -R "$rmode" -- "$path"
+    else
+      chown -h "$owner:$group" -- "$path"
+    fi
+  fi
+  [ "${now##*:}" = "$mode" ] || chmod "$mode" -- "$path"
+}
+
+top_dirs() {
+  fix_dir "$WORKSPACE" "$AGENT_USER" "$AGENT_USER" 711
+  local d
+  for d in accounts members groups; do fix_dir "$WORKSPACE/$d" "$AGENT_USER" "$AGENT_USER" 711; done
+}
+
+ensure_account() {
+  local id=$1 name home
+  name=$(member_name "$id")
+  home="$WORKSPACE/accounts/$id"
+  ensure_unix_user "$name" "$home"
+  fix_dir "$home" "$name" "$name" 700 "go-rwx"
+  local d
+  for d in .claude .codex .tmp; do fix_dir "$home/$d" "$name" "$name" 700 "go-rwx"; done
+}
+
+ensure_member() {
+  local id=$1 name
+  name=$(member_name "$id")
+  ensure_unix_group "$name"
+  fix_dir "$WORKSPACE/members/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
+  # The agent's inbox: setgid like its parent, so files the agent writes get the folder's group.
+  [ -d "$WORKSPACE/members/$id/inbox" ] && [ ! -L "$WORKSPACE/members/$id/inbox" ] &&
+    chmod g+s -- "$WORKSPACE/members/$id/inbox"
+  return 0
+}
+
+ensure_group() {
+  local id=$1 name
+  name=$(group_name "$id")
+  ensure_unix_group "$name"
+  fix_dir "$WORKSPACE/groups/$id" "$AGENT_USER" "$name" 2770 "u+rwX,g+rwX,o-rwx"
+  [ -d "$WORKSPACE/groups/$id/inbox" ] && [ ! -L "$WORKSPACE/groups/$id/inbox" ] &&
+    chmod g+s -- "$WORKSPACE/groups/$id/inbox"
+  return 0
+}
+
+each_id() { # folder function
+  local entry
+  for entry in "$WORKSPACE/$1"/*; do
+    [ -d "$entry" ] && [ ! -L "$entry" ] || continue
+    [[ "${entry##*/}" =~ $UUID_RE ]] || continue # e.g. `default`, the developer's own sign-in
+    "$2" "${entry##*/}"
+  done
+}
+
+# Environment for the CLI: only these names survive from the agent (sudo's env_keep holds the
+# same list), then the helper sets the sign-in's own folders. Nothing goes on argv.
+KEEP_ENV=" RIFT_TURN_TOKEN CLAUDE_CODE_DISABLE_AUTO_MEMORY DISABLE_AUTOUPDATER ENABLE_TOOL_SEARCH LANG LANGUAGE TZ HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR "
+
+cmd_run() {
+  [ $# -ge 5 ] || die "usage: run <account> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]"
+  local account=$1 scope=$2 scope_id=$3 grant=""
+  shift 3
+  uuid "$account"
+  if [ "$1" = "--grant" ]; then
+    grant=$2
+    shift 2
+  fi
+  [ "${1:-}" = "--" ] || die "expected --"
+  shift
+  local bin
+  case "${1:-}" in
+    claude) bin=$CLAUDE_BIN ;;
+    codex) bin=$CODEX_BIN ;;
+    *) die "unknown CLI" ;;
+  esac
+  shift
+
+  local user home gid cwd
+  user=$(member_name "$account")
+  home="$WORKSPACE/accounts/$account"
+  getent passwd "$user" >/dev/null || die "no sign-in user (ensure-account first)"
+  local uid
+  uid=$(id -u "$user")
+  ((uid >= ID_MIN && uid <= ID_MAX)) || die "sign-in user outside the members' range"
+  [ -d "$home" ] && [ ! -L "$home" ] && [ "$(stat -c %U "$home")" = "$user" ] || die "sign-in folder not ready"
+  case "$scope" in
+    members)
+      uuid "$scope_id"
+      gid=$(getent group "$(member_name "$scope_id")" | cut -d: -f3)
+      cwd="$WORKSPACE/members/$scope_id"
+      ;;
+    groups)
+      uuid "$scope_id"
+      gid=$(getent group "$(group_name "$scope_id")" | cut -d: -f3)
+      cwd="$WORKSPACE/groups/$scope_id"
+      ;;
+    none)
+      [ "$scope_id" = "-" ] || die "none takes -"
+      gid=$(getent group "$user" | cut -d: -f3)
+      cwd=$home
+      ;;
+    *) die "unknown scope" ;;
+  esac
+  [ -n "$gid" ] || die "no group for the folder (ensure-member/ensure-group first)"
+  [ -d "$cwd" ] && [ ! -L "$cwd" ] || die "folder not ready"
+  if [ "$scope" != none ]; then
+    [ "$(stat -c %G "$cwd")" = "$(getent group "$gid" | cut -d: -f1)" ] || die "folder not ready"
+  fi
+
+  # The turn's argument files (settings, MCP config with the turn token), written by the agent
+  # (owner rift, 0750/0640): handed to the folder's group, so only this turn's process reads them.
+  if [ -n "$grant" ]; then
+    [[ "$grant" =~ ^"$ARG_ROOT"/rift-claude-args-[A-Za-z0-9]{6}$ ]] || die "bad --grant"
+    [ -d "$grant" ] && [ ! -L "$grant" ] || die "bad --grant"
+    [ "$(stat -c %U "$grant")" = "$AGENT_USER" ] || die "bad --grant"
+    chgrp -R -P -h "$gid" -- "$grant"
+  fi
+
+  local name
+  for name in $(compgen -e); do
+    [[ "$KEEP_ENV" == *" $name "* ]] || [[ "$name" == LC_* ]] || unset "$name" 2>/dev/null || true
+  done
+  export HOME="$home" USER="$user" LOGNAME="$user" SHELL=/bin/sh PATH="$CLI_PATH" TMPDIR="$home/.tmp"
+  export CLAUDE_CONFIG_DIR="$home/.claude" CODEX_HOME="$home/.codex"
+  cd -- "$cwd"
+  umask 007
+  exec setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
+    --inh-caps=-all --pdeathsig=KILL -- "$bin" "$@"
+}
+
+cmd_remove_member() {
+  local id=$1 name
+  uuid "$id"
+  name=$(member_name "$id")
+  if getent passwd "$name" >/dev/null; then
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      pkill -KILL -u "$name" 2>/dev/null || break
+      sleep 0.2
+    done
+  fi
+  local d
+  for d in "$WORKSPACE/accounts/$id" "$WORKSPACE/members/$id"; do
+    [ -L "$d" ] && die "symlink in the workspace"
+    rm -rf --one-file-system -- "$d"
+  done
+  if getent passwd "$name" >/dev/null; then userdel "$name" 2>/dev/null || die "userdel failed"; fi
+  if getent group "$name" >/dev/null; then groupdel "$name" 2>/dev/null || die "groupdel failed"; fi
+}
+
+[ $# -ge 1 ] || die "usage: rift-userctl <prepare|ensure-account|ensure-member|ensure-group|run|remove-member> ..."
+command=$1
+shift
+case "$command" in
+  prepare)
+    [ $# -eq 0 ] || die "prepare takes no arguments"
+    top_dirs
+    each_id accounts ensure_account
+    each_id members ensure_member
+    each_id groups ensure_group
+    ;;
+  ensure-account)
+    [ $# -eq 1 ] || die "usage: ensure-account <id>"
+    uuid "$1"
+    top_dirs
+    ensure_account "$1"
+    ;;
+  ensure-member)
+    [ $# -eq 1 ] || die "usage: ensure-member <id>"
+    uuid "$1"
+    top_dirs
+    ensure_member "$1"
+    ;;
+  ensure-group)
+    [ $# -eq 1 ] || die "usage: ensure-group <id>"
+    uuid "$1"
+    top_dirs
+    ensure_group "$1"
+    ;;
+  run) cmd_run "$@" ;;
+  remove-member)
+    [ $# -eq 1 ] || die "usage: remove-member <id>"
+    cmd_remove_member "$1"
+    ;;
+  *) die "unknown command" ;;
+esac

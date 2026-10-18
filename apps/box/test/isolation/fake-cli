@@ -1,0 +1,28 @@
+#!/bin/bash
+# Stands in for `claude` and `codex` in the Linux isolation test: reports who it runs as and what
+# it can read or write. Never a real CLI, never a real sign-in.
+case "${1:-}" in
+  whoami)
+    echo "uid=$(id -un) gid=$(id -gn) groups=$(id -Gn | tr ' ' ',')"
+    echo "nnp=$(awk '/^NoNewPrivs/ {print $2}' /proc/self/status) capeff=$(awk '/^CapEff/ {print $2}' /proc/self/status)"
+    echo "cwd=$PWD home=$HOME claude=${CLAUDE_CONFIG_DIR:-} codex=${CODEX_HOME:-} tmp=${TMPDIR:-}"
+    echo "token=${RIFT_TURN_TOKEN:-none} foo=${FOO:-none} sudo_user=${SUDO_USER:-none} umask=$(umask)"
+    ;;
+  read)
+    shift
+    for p in "$@"; do
+      if cat -- "$p" >/dev/null 2>&1; then echo "read $p yes"; else echo "read $p no"; fi
+    done
+    ;;
+  list)
+    shift
+    for p in "$@"; do
+      if ls -- "$p" >/dev/null 2>&1; then echo "list $p yes"; else echo "list $p no"; fi
+    done
+    ;;
+  write)
+    if (echo written >"$2") 2>/dev/null; then echo "write $2 yes"; else echo "write $2 no"; fi
+    ;;
+  sleep) exec sleep "$2" ;;
+  *) echo "fake-cli: $*" ;;
+esac
