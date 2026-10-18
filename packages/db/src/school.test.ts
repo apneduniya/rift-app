@@ -156,16 +156,23 @@ describe("School page access (ADR-0024)", () => {
 
   it("shows an email's link only to the parent whose mailbox it is in", async () => {
     const f = await family();
-    await withUser(db, f.maya, (tx) =>
-      fileSchoolItems(tx, {
-        childMemberId: f.aarav,
-        sourceKind: "mail",
-        sourceId: uuidv7(),
-        label: "Google Classroom email",
-        link: "https://mail.google.com/mail/u/0/#all/abc",
-        items: [essay],
-      }),
-    );
+    const run = uuidv7();
+    await withUser(db, f.maya, async (tx) => {
+      await noteSchoolMail(tx, run, [mail("abc")], 1);
+      const source = await schoolMailSource(tx, run, "m1");
+      // Only from an email this parent's run noted: a made-up source files nothing.
+      const filing = (sourceId: string) =>
+        fileSchoolItems(tx, {
+          childMemberId: f.aarav,
+          sourceKind: "mail",
+          sourceId,
+          label: "Google Classroom email",
+          link: "https://mail.google.com/mail/u/0/#all/abc",
+          items: [essay],
+        });
+      expect(await filing(uuidv7())).toBe(0);
+      expect(await filing(source?.id ?? "")).toBe(1);
+    });
     const [mine] = await withUser(db, f.maya, (tx) => schoolItems(tx, f.aarav));
     const [theirs] = await withUser(db, f.arjun, (tx) => schoolItems(tx, f.aarav));
     const [child] = await withUser(db, f.aaravUser, (tx) => schoolItems(tx, f.aarav));
@@ -366,10 +373,31 @@ describe("school mail runs", () => {
       ),
     ).toEqual([]);
 
+    // An old mail row stays while an item still comes from it, so removal still finds the item.
+    await seed(adminUrl, [
+      [
+        "update app.school_mail_seen set created_at = now() - interval '91 days' where id = $1",
+        [source?.id],
+      ],
+    ]);
+    await withSystem(db, (tx) => schoolRefreshed(tx, f.household));
     expect(await withUser(db, f.maya, (tx) => schoolMailItemCount(tx, address))).toBe(0);
     expect(await withUser(db, f.maya, (tx) => schoolMailItemCount(tx, address, [conn]))).toBe(1);
     expect(await withUser(db, f.maya, (tx) => forgetSchoolMail(tx, address, [conn]))).toBe(1);
     expect(await withUser(db, f.maya, (tx) => schoolItems(tx, f.aarav))).toEqual([]);
+    // A run still holding that email files nothing once it is gone.
+    expect(
+      await withUser(db, f.maya, (tx) =>
+        fileSchoolItems(tx, {
+          childMemberId: f.aarav,
+          sourceKind: "mail",
+          sourceId: source?.id ?? "",
+          label: "Google Classroom email",
+          link: null,
+          items: [essay],
+        }),
+      ),
+    ).toBe(0);
     // Its mail rows went too: a reconnected mailbox reads it afresh.
     expect(
       await withUser(db, f.maya, (tx) => noteSchoolMail(tx, uuidv7(), [at(address, "late1")], 5)),

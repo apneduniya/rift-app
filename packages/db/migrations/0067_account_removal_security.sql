@@ -12,6 +12,9 @@
 --    the address was known. `school_forget_account` deletes the mail read from removed
 --    connections and the School items filed from it; `school_account_item_count` counts those
 --    items for the confirm screen; `school_repoint_connection` moves rows on a reconnect.
+--    `school_file_items` files mail items only from an email the caller's run noted whose mailbox
+--    is still connected (with the same lock), and `school_refreshed` keeps the mail rows items
+--    still come from, so removal always finds them.
 
 -- 1. Skip a calendar whose connection is gone (same signature and grants as 0063).
 CREATE OR REPLACE FUNCTION app_private.week_store_account(
@@ -361,6 +364,80 @@ CREATE FUNCTION app_private.school_repoint_connection(p_from uuid[], p_to uuid) 
     WHERE s.user_id = v_user AND s.connected_account_id = ANY (p_from);
     GET DIAGNOSTICS v_n = ROW_COUNT;
     RETURN v_n;
+  END
+  $$;
+--> statement-breakpoint
+-- Mail items only from a noted email of a still-connected mailbox (same signature and grants).
+CREATE OR REPLACE FUNCTION app_private.school_file_items(
+  p_child uuid, p_source_kind app.school_source_kind, p_source_id uuid, p_label text,
+  p_link text, p_items jsonb
+) RETURNS integer
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE
+    v_me app.household_members%ROWTYPE := app_private.week_me();
+    v_child app.household_members%ROWTYPE := app_private.school_child(p_child);
+    v_n integer;
+    v_conn uuid;
+  BEGIN
+    IF p_source_kind = 'calendar' OR p_source_id IS NULL
+       OR length(p_label) NOT BETWEEN 1 AND 80 OR length(p_link) > 2048 THEN
+      RAISE EXCEPTION 'school: bad_source';
+    END IF;
+    IF v_me.role NOT IN ('admin', 'co_admin') AND p_source_kind <> 'chat' THEN
+      RAISE EXCEPTION 'family: not_allowed' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF jsonb_typeof(p_items) IS DISTINCT FROM 'array' OR jsonb_array_length(p_items) > 50 THEN
+      RAISE EXCEPTION 'school: bad_items';
+    END IF;
+    -- From an email: it must be one the caller's run noted, and its mailbox still connected. The
+    -- key-share lock on the connection makes a removal wait for this filing (and its forget then
+    -- sees these items), or this filing find the mailbox gone and file nothing.
+    IF p_source_kind = 'mail' THEN
+      SELECT s.connected_account_id INTO v_conn FROM app.school_mail_seen s
+      WHERE s.id = p_source_id AND s.user_id = v_me.user_id;
+      IF NOT FOUND THEN
+        RETURN 0;
+      END IF;
+      IF v_conn IS NOT NULL THEN
+        PERFORM 1 FROM app.connected_accounts c WHERE c.id = v_conn FOR KEY SHARE;
+        IF NOT FOUND THEN
+          RETURN 0;
+        END IF;
+      END IF;
+    END IF;
+    v_n := app_private.school_upsert(v_child.household_id, v_child.id, p_source_kind,
+                                     p_source_id, p_label, p_link, v_me.user_id, p_items);
+    IF v_n > 0 THEN
+      PERFORM app_private.school_bump(v_child.household_id);
+    END IF;
+    RETURN v_n;
+  END
+  $$;
+--> statement-breakpoint
+
+-- Keeps the mail rows School items still come from (same signature and grants).
+CREATE OR REPLACE FUNCTION app_private.school_refreshed(p_household uuid) RETURNS void
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    UPDATE app.live_pages p
+    SET refreshed_at = now(),
+        refresh_requested_at = CASE
+          WHEN p.refresh_requested_at <= coalesce(p.refresh_claimed_at, now()) THEN NULL
+          ELSE p.refresh_requested_at END,
+        refresh_claimed_at = NULL
+    WHERE p.household_id = p_household AND p.kind = 'school'::app.live_page_kind;
+    DELETE FROM app.school_items i
+    WHERE i.household_id = p_household
+      AND (i.due_at < now() - interval '60 days' OR i.removed_at < now() - interval '14 days'
+           OR (i.due_at IS NULL AND i.seen_at < now() - interval '60 days'));
+    -- Old mail rows go, except those items still come from: removing the mailbox finds those
+    -- items through them.
+    DELETE FROM app.school_mail_seen s
+    WHERE s.household_id = p_household AND s.created_at < now() - interval '90 days'
+      AND NOT EXISTS (SELECT 1 FROM app.school_items i
+                      WHERE i.source_kind = 'mail' AND i.source_id = s.id);
   END
   $$;
 --> statement-breakpoint
