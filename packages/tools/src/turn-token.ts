@@ -22,6 +22,11 @@ export const TurnClaimsSchema = z.strictObject({
       routineId: z.string(),
       mode: z.enum(["do_it", "draft_for_me", "just_tell_me"]),
     }),
+    /**
+     * A parent's school mail read for the School page (ADR-0023): the turn may call only
+     * `school_mail_items`. Unattended, untrusted content, nothing outward.
+     */
+    z.strictObject({ kind: z.literal("school_mail") }),
   ]),
 });
 export type TurnClaims = z.infer<typeof TurnClaimsSchema>;

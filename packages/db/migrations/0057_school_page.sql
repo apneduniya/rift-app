@@ -58,6 +58,7 @@ CREATE TABLE "app"."school_mail_seen" (
 	"received_at" timestamp with time zone,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"attempts" integer DEFAULT 1 NOT NULL,
+	"taken_at" timestamp with time zone DEFAULT now(),
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "school_mail_seen_status" CHECK ("app"."school_mail_seen"."status" in ('pending', 'done'))
 );

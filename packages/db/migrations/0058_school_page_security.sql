@@ -463,8 +463,8 @@ CREATE FUNCTION app_private.school_refreshed(p_household uuid) RETURNS void
 --> statement-breakpoint
 
 -- The current parent's school mail run: which of these candidate emails to read now. New ones,
--- and ones an earlier run didn't finish (at most three tries each), up to p_max, each with a short
--- ref ("m1") the model uses. Everything else was read already.
+-- and ones an earlier run ended without reading or left for 30 minutes (three tries at most), up
+-- to p_max, each with a short ref ("m1") the model uses. Everything else was read already.
 CREATE FUNCTION app_private.school_mail_note(p_turn uuid, p_mails jsonb, p_max integer)
   RETURNS TABLE (ref text, toolkit text, account text, message_id text)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
@@ -498,9 +498,9 @@ CREATE FUNCTION app_private.school_mail_note(p_turn uuid, p_mails jsonb, p_max i
                 left(coalesce(nullif(v_mail ->> 'label', ''), 'School email'), 80),
                 left(v_mail ->> 'link', 2048), (v_mail ->> 'received_at')::timestamptz);
       ELSIF v_row.status = 'pending' AND v_row.attempts < 3 AND v_row.turn_id IS DISTINCT FROM p_turn
-      THEN
+            AND (v_row.taken_at IS NULL OR v_row.taken_at < now() - interval '30 minutes') THEN
         UPDATE app.school_mail_seen
-        SET turn_id = p_turn, ref = v_ref, attempts = attempts + 1
+        SET turn_id = p_turn, ref = v_ref, attempts = attempts + 1, taken_at = now()
         WHERE id = v_row.id;
       ELSE
         CONTINUE;
@@ -539,9 +539,10 @@ CREATE FUNCTION app_private.school_mail_finish(p_turn uuid, p_ok boolean) RETURN
   AS $$
   DECLARE v_me app.household_members%ROWTYPE := app_private.school_parent();
   BEGIN
-    UPDATE app.school_mail_seen s SET status = 'done'
-    WHERE s.user_id = v_me.user_id AND s.turn_id = p_turn AND s.status = 'pending'
-      AND (p_ok OR s.attempts >= 3);
+    UPDATE app.school_mail_seen s
+    SET status = CASE WHEN p_ok OR s.attempts >= 3 THEN 'done' ELSE 'pending' END,
+        taken_at = NULL
+    WHERE s.user_id = v_me.user_id AND s.turn_id = p_turn AND s.status = 'pending';
   END
   $$;
 --> statement-breakpoint

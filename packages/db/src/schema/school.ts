@@ -148,6 +148,11 @@ export const schoolMailSeen = app
       /** `pending` while a run reads it, `done` after. */
       status: text("status").notNull().default("pending"),
       attempts: integer("attempts").notNull().default(1),
+      /**
+       * When a run took it. Another run takes a pending email only once this run has ended
+       * without reading it (cleared) or 30 minutes have passed (a run that died).
+       */
+      takenAt: timestamp("taken_at", { withTimezone: true }).defaultNow(),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [

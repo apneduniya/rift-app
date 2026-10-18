@@ -21,7 +21,12 @@ import { routineControl, routineList, routineUpsert } from "./tools/routines.js"
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
 import { sendToUser } from "./tools/send.js";
 import { familyWeekAskHandover, familyWeekSummary } from "./tools/week.js";
-import { schoolCalendarLink, schoolFileItems, schoolSummary } from "./tools/school.js";
+import {
+  schoolCalendarLink,
+  schoolFileItems,
+  schoolMailItems,
+  schoolSummary,
+} from "./tools/school.js";
 import { calendarSetEventColour } from "./week/colours.js";
 
 export {
@@ -37,6 +42,7 @@ export {
 export {
   actionHash,
   CHAT_ONLY,
+  SCHOOL_MAIL_TOOL,
   callTool,
   type Prepared,
   type RiftTool,
@@ -75,6 +81,13 @@ export {
   isBlockedAddress,
 } from "./school/fetch.js";
 export { type IcsEvent, parseIcs } from "./school/ics.js";
+export {
+  findSchoolMail,
+  mailText,
+  SCHOOL_MAIL_PER_RUN,
+  type SchoolMail,
+  type SchoolMailBatch,
+} from "./school/mail.js";
 export { type RunTool, type SyncOutcome, syncHandover } from "./week/handover-sync.js";
 export {
   calendarSetEventColour,
@@ -131,6 +144,7 @@ export const V1_TOOLS: readonly RiftTool[] = [
   schoolSummary,
   schoolFileItems,
   schoolCalendarLink,
+  schoolMailItems,
 ] as readonly RiftTool[];
 
 export const v1Tools = () => toolMap(V1_TOOLS);

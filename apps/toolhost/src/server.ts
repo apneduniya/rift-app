@@ -15,6 +15,8 @@ import {
   answerFromPortal,
   approveByClick,
   CHAT_ONLY,
+  findSchoolMail,
+  SCHOOL_MAIL_TOOL,
   callTool,
   JOB_TOOLS,
   undoAction,
@@ -235,6 +237,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     }
     const apps = opts.apps;
     if (!apps) return void res.writeHead(503).end();
+    if (job.job === "school_mail")
+      return done(await findSchoolMail(opts.db, apps, job.userId, job.turnId, now()));
     done(
       job.job === "week_refresh"
         ? await refreshFamilyWeek(opts.db, apps, job.householdId, now(), runJob)
@@ -344,7 +348,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   /** Only for a person's own chat with Rift (never groups or routine runs). */
   function connectLinkFor(claims: TurnClaims): Pick<ToolContext, "connectLink"> {
     const links = opts.connectLinks;
-    if (!links || claims.scope.kind !== "private" || claims.run.kind === "automation") return {};
+    if (!links || claims.scope.kind !== "private" || claims.run.kind !== "interactive") return {};
     return {
       connectLink: (app, o) =>
         connectLinkUrl(
@@ -367,6 +371,9 @@ const PRIVATE_CHAT_ONLY: ReadonlySet<string> = new Set(["app_connect_link", "app
 
 /** Routine runs report through routine_report; chats talk through send_to_user (§3.4). */
 function offered(name: string, claims: TurnClaims): boolean {
+  // A school mail run (ADR-0023) sees one tool; nothing else ever sees it.
+  if (claims.run.kind === "school_mail" || name === SCHOOL_MAIL_TOOL)
+    return claims.run.kind === "school_mail" && name === SCHOOL_MAIL_TOOL;
   const automation = claims.run.kind === "automation";
   if (CHAT_ONLY.has(name)) return !automation;
   if (name === "routine_report") return automation;

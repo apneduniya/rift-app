@@ -1,15 +1,18 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { dueSchoolRefreshes, withSystem } from "@rift/db";
+import { dueSchoolRefreshes, schoolMailParents, withSystem } from "@rift/db";
+import { schoolMailRun } from "./school-mail.js";
 import { runJob, weekSweepDeps } from "./week-sweep.js";
 
 /**
  * The School page's background work (ADR-0023), every minute: families whose School pages are due
- * (someone asked, or once a day) get their calendar links read by a toolhost job (no model).
- * Claims last 10 minutes in the database, so a failed job is picked up again later.
+ * (someone asked, or once a day) get their calendar links read by a toolhost job (no model), then
+ * each parent's new school mail is read on that parent's own plan (`schoolMailRun`, which makes
+ * no model call when there is no new school mail). Claims last 10 minutes in the database, so a
+ * failed job is picked up again later.
  */
 const BATCH = 5;
 
-async function schoolSweepImpl(_scheduledAt: Date): Promise<void> {
+async function schoolSweepImpl(scheduledAt: Date): Promise<void> {
   const { db } = weekSweepDeps();
   const families = await DBOS.runStep(() => withSystem(db, (tx) => dueSchoolRefreshes(tx, BATCH)), {
     name: "dueSchoolRefreshes",
@@ -24,6 +27,14 @@ async function schoolSweepImpl(_scheduledAt: Date): Promise<void> {
     } catch {
       // Still claimed: a later sweep takes it again once the claim lapses.
     }
+    const parents = await DBOS.runStep(
+      () => withSystem(db, (tx) => schoolMailParents(tx, householdId)),
+      { name: `schoolMailParents:${householdId}` },
+    );
+    for (const p of parents)
+      await DBOS.startWorkflow(schoolMailRun, {
+        workflowID: `school-mail:${p.userId}:${scheduledAt.toISOString()}`,
+      })(p.userId);
   }
 }
 

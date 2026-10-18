@@ -18,20 +18,32 @@ export function decisionContext(
   hash: string,
   grants: readonly Grant[] = [],
 ): DecisionContext {
+  const claimed = ctx.claims.run;
+  // A school mail run (ADR-0023) is unattended with one approved capability: filing School items
+  // (note.write). `callTool` lets it call nothing but school_mail_items anyway.
   const run: DecisionContext["run"] =
-    ctx.claims.run.kind === "interactive"
+    claimed.kind === "interactive"
       ? { kind: "interactive", chatId: ctx.claims.conversationId }
-      : {
-          kind: "automation",
-          mode: ctx.claims.run.mode,
-          routineId: ctx.claims.run.routineId,
-          routineVersion: 0,
-          manifest: (ctx.manifest ?? []).flatMap((c) => {
-            const parsed = CapabilitySchema.safeParse(c);
-            return parsed.success ? [{ capability: parsed.data, target: {} }] : [];
-          }),
-          preview: false,
-        };
+      : claimed.kind === "school_mail"
+        ? {
+            kind: "automation",
+            mode: "do_it",
+            routineId: "school_mail",
+            routineVersion: 0,
+            manifest: [{ capability: "note.write", target: {} }],
+            preview: false,
+          }
+        : {
+            kind: "automation",
+            mode: claimed.mode,
+            routineId: claimed.routineId,
+            routineVersion: 0,
+            manifest: (ctx.manifest ?? []).flatMap((c) => {
+              const parsed = CapabilitySchema.safeParse(c);
+              return parsed.success ? [{ capability: parsed.data, target: {} }] : [];
+            }),
+            preview: false,
+          };
   return {
     now: ctx.now.getTime(),
     actor: { tier: "owner", verified: true },

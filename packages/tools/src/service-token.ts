@@ -12,6 +12,15 @@ export const ServiceJobSchema = z.discriminatedUnion("job", [
   z.strictObject({ job: z.literal("week_handover"), handoverId: z.string().uuid() }),
   /** Read a family's school calendar links (ADR-0023). */
   z.strictObject({ job: z.literal("school_refresh"), householdId: z.string().uuid() }),
+  /**
+   * A parent's new school mail for one run of theirs (ADR-0023): returns the emails to read, never
+   * stored. The worker then runs the model on the parent's own plan.
+   */
+  z.strictObject({
+    job: z.literal("school_mail"),
+    userId: z.string().uuid(),
+    turnId: z.string().uuid(),
+  }),
 ]);
 export type ServiceJob = z.infer<typeof ServiceJobSchema>;
 

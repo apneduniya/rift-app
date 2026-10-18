@@ -99,6 +99,9 @@ export function descriptorFor<P>(tool: RiftTool<z.ZodType, P>, args: P): PolicyD
   return tool.stricter?.when(args) ? tool.stricter.policy : tool.policy;
 }
 
+/** The only tool a school mail run may call (ADR-0023). */
+export const SCHOOL_MAIL_TOOL = "school_mail_items";
+
 /** Tools that talk to the user in the chat; routine runs use routine_report instead. */
 export const CHAT_ONLY: ReadonlySet<string> = new Set(["send_to_user", "react_to_message"]);
 
@@ -135,6 +138,14 @@ export async function callTool(
   // An approval id is only ever set by `executeApproval` for the action it approved.
   const { approvalId: _approval, ...base } = context;
   const ctx: ToolContext = { ...base, tools };
+  // A school mail run reads untrusted email: it may file School items and nothing else, whatever
+  // the model asks for (ADR-0023). Nothing else may file from mail.
+  if ((ctx.claims.run.kind === "school_mail") !== (name === SCHOOL_MAIL_TOOL))
+    return fail(
+      name === SCHOOL_MAIL_TOOL
+        ? "school_mail_items is only for school mail runs."
+        : `Only ${SCHOOL_MAIL_TOOL} can be used while reading school mail.`,
+    );
   // Routine runs speak only through routine_report and the notification gate (updates-and-pages §3.4).
   const automation = ctx.claims.run.kind === "automation";
   if (automation && CHAT_ONLY.has(name))

@@ -25,6 +25,7 @@ import {
   schoolChildren,
   type SchoolItemInput,
   schoolItems,
+  schoolMailSource,
   schoolFeeds,
   schoolState,
   type Tx,
@@ -277,6 +278,47 @@ export const schoolFileItems = riftTool({
       } catch (error) {
         return notAllowed(error, "Only a parent can file items for another child.");
       }
+    });
+  },
+});
+
+/**
+ * The only tool of a school mail run (ADR-0023): the items read in one email, for one child, by
+ * the refs the run's prompt gave ("m2", "c1"). The email must be one this run is reading.
+ */
+export const schoolMailItems = riftTool({
+  name: "school_mail_items",
+  description:
+    "School mail runs only: file the school items one email contains for one child (call once per email and child that has items).",
+  input: z.strictObject({
+    mail: z
+      .string()
+      .regex(/^m\d{1,2}$/)
+      .describe("The email's ref, e.g. m1"),
+    child: z
+      .string()
+      .regex(/^c\d{1,2}$/)
+      .describe("The child's ref, e.g. c1"),
+    items: z.array(SchoolItemArg).min(1).max(20),
+  }),
+  policy: ownDescriptor("note.write"),
+  async run(ctx, args) {
+    if (ctx.claims.run.kind !== "school_mail") return fail("Only for school mail runs.");
+    return withUser(ctx.db, ctx.claims.userId, async (tx) => {
+      const source = await schoolMailSource(tx, ctx.claims.turnId, args.mail);
+      if (!source) return fail(`No email ${args.mail} in this run.`);
+      const kids = await schoolChildren(tx);
+      const child = kids[Number(args.child.slice(1)) - 1];
+      if (!child) return fail(`No child ${args.child}. Use the refs from the list.`);
+      const changed = await fileSchoolItems(tx, {
+        childMemberId: child.memberId,
+        sourceKind: "mail",
+        sourceId: source.id,
+        label: source.label,
+        link: source.link,
+        items: toInputs(source.id, args.items, ctx.timeZone),
+      });
+      return ok({ filed: args.items.length, changed });
     });
   },
 });
