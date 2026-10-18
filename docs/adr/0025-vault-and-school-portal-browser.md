@@ -60,7 +60,7 @@ Option C, built as follows.
 
 ### 3. The browser VM and runner
 
-- **One VM per family batch** (as built 2026-10-18): the worker claims a family's queued reads together (up to 5) and runs them one after another in one VM, because Boat's daily start limit counts starts, not reads. Each read still has its own task token, browser and redactor. Each VM start is recorded in `browser_vm_starts`, and `box_fleet_usage` counts those starts with household box starts against the daily start limit, and their run time as `small` compute against the monthly cost cap (ADR-0016 §8, `docs/engineering/cost-model.md`). The VM is created by the worker through a **second `BoxProvider` instance** (`BROWSER_MODE`: `local` = one runner process per read in development; `boat` = a Boat sandbox from the browser template `BROWSER_BOAT_TEMPLATE`, at the smallest size, with Boat's auto-stop at 20 minutes as a backstop). The worker **destroys** the VM after the read. For household boxes, the only automatic `destroy` is a closed family's box (ADR-0021 as built 2026-10-18); otherwise it stays a person's action. VMs left by a lost lease are swept (`browser_tasks_lost`), and so are VMs whose task row was deleted mid-read (a login, child profile or family going): a trigger keeps the VM reference in `browser_vm_leftovers`, which the same sweep destroys after 2 minutes (migration `0072_close_destroys_box_security.sql`).
+- **One VM per family and portal origin** (as built 2026-10-18; narrowed to one origin by Adarsh the same day, migration 0079): the worker claims a family's queued reads of one site together (up to 5) and runs them one after another in one VM, because Boat's daily start limit counts starts, not reads. Each read still has its own task token, browser and redactor. Each VM start is recorded in `browser_vm_starts`, and `box_fleet_usage` counts those starts with household box starts against the daily start limit, and their run time as `small` compute against the monthly cost cap (ADR-0016 §8, `docs/engineering/cost-model.md`). The VM is created by the worker through a **second `BoxProvider` instance** (`BROWSER_MODE`: `local` = one runner process per read in development; `boat` = a Boat sandbox from the browser template `BROWSER_BOAT_TEMPLATE`, at the smallest size, with Boat's auto-stop at 20 minutes as a backstop). The worker **destroys** the VM after the read. For household boxes, the only automatic `destroy` is a closed family's box (ADR-0021 as built 2026-10-18); otherwise it stays a person's action. VMs left by a lost lease are swept (`browser_tasks_lost`), and so are VMs whose task row was deleted mid-read (a login, child profile or family going): a trigger keeps the VM reference in `browser_vm_leftovers`, which the same sweep destroys after 2 minutes (migration `0072_close_destroys_box_security.sql`).
 - **The runner** (`apps/browser`, Playwright + headless Chromium) has a fixed HTTP API: start a task, get its status, cancel. No route accepts a script, a selector or a URL. The reader for each platform is code (`mims_sls`). The model never drives the browser.
 - **Secrets**: the runner fetches the login from the vault service for its own task and types it into the page. It registers the login and any code with a redactor. Every status that leaves the VM goes through the redactor. If the output contains a secret (typed, URL-encoded, JSON-escaped or base64), the read fails with `redaction_blocked` and nothing is returned. If the page shows the password anywhere, the read is treated as hostile and stops the same way. No screenshots, HTML or page text leave the VM, only items validated by a strict schema (short plain titles, enums, ISO dates). The worker validates them again.
 - **Origins**: every request outside the platform's allowlist is aborted, for pages and subresources alike (MIMS: `vle.learning.moe.edu.sg`, `idp.mims.moe.gov.sg`, `mims.moe.gov.sg`). Service workers and downloads are off.
@@ -82,7 +82,30 @@ When the portal asks for Singpass or a one-time code, the runner reports `waitin
 
 Boat `small` (2 vCPU, 4 GB) is $0.018 an hour, or $0.0003 a minute (docs.boat.dev/machines.md, read 2026-10-18). A read is about 2–3 minutes including boot, so about **$0.001 per read**. A read that waits the full 10 minutes for a check costs about $0.004. At 100 users, say 60 families × 2 children × 1 read a day, that is about 3,600 reads a month, roughly **$4 a month**.
 
-**Open:** Boat's pricing page states no billing increment or minimum. If it bills per started hour, the same volume costs about $65 a month, which is the whole budget. Then we batch reads (one VM per family per sweep) or move to a per-second provider. This must be confirmed before launch.
+Boat bills per second with no minimum per start (docs/engineering/cost-model.md, "Boat's billing increment").
+
+**Measured on Boat, 2026-10-18** (`otie-browser-v1` on `small`, the live check below, fake portal only):
+
+| What | Measured |
+|---|---|
+| VM start: create to the runner's first healthy answer | 7.7–12.4 s (5 starts; smoke test 13.3 s) |
+| Boat create to `ready` | 1.4–2.1 s |
+| VM lifetime per read (start record to destroy), including a Singpass wait | 12.4–23.4 s, 101 s for 5 reads |
+| Cost per read at $0.018/h | ≈ $0.0001 (≈ $0.0005 for the 5) |
+| Sandboxes left afterwards | 0 |
+
+So a read costs about a tenth of the earlier estimate: 3,600 reads a month is about **$0.40**. What limits reads is the 200-starts-a-day limit, not cost (one start per family-and-site batch).
+
+### 5a. The Boat template (`otie-browser-v1`, built 2026-10-18)
+
+`apps/browser/deploy/boat/bootstrap.sh`, built and saved by `apps/browser/deploy/boat/build-template.ts` (runbook: docs/engineering/box-manager.md, "Browser VM template"). It contains:
+- pinned Node and the runner bundle under `/opt/rift`
+- Playwright's Chromium 1248 with its system libraries; Chromium's own sandbox stays on, with unprivileged user namespaces allowed in this VM only
+- the runner as the systemd unit `rift-browser`: user `rift`, `NODE_ENV=production`, `127.0.0.1:4900`, started by the same `rift-install-token` contract as household boxes
+- egress denied for `rift` from boot (loopback and DNS only); before each read the runner calls the root helper `rift-browser-egress` (its one sudoers rule) to allow exactly the vault service and that read's origins, by host and port
+- fake-portal origins refused in it: the runner accepts `originMap` in production only with `BROWSER_DEV_ORIGINS_ALLOWED=1`, which only the throwaway dev-check copy (`otie-browser-devcheck`, deleted after the check) sets
+
+Bootstrap takes 33–34 s; the saved template is 1.25 GB.
 
 ### 6. Legal check (before any real account)
 
@@ -99,11 +122,10 @@ MIMS, SLS and Singpass have their own terms of use. Automated access with a chil
 
 - Positive: a child's portal work reaches the School page and chat without the AI ever seeing the login, and a hostile page can at most fail its own read. Parents approve once per site, can pause everything, and see every use.
 - Negative / accepted risks:
-  - One VM runs up to five reads of the same family in a row, so the blast radius of a hostile page is now that family's batch, not one read. It is never another family's. Each read gets a fresh browser, task token and redactor. we write and maintain a reader for each portal, and it breaks when the portal's markup changes (`layout_changed`). A cold VM adds seconds to each read. Pasted-password detection misses bare passwords with no context.
+  - One VM runs up to five reads of the same family and the same portal origin in a row, so a hostile page can reach only reads of its own site, never another site's or another family's. Each read gets a fresh browser, task token and redactor.
+  - We write and maintain a reader for each portal, and it breaks when the portal's markup changes (`layout_changed`). A cold VM adds seconds to each read. Pasted-password detection misses bare passwords with no context.
 - Follow-ups:
   - legal check of the portal terms (Shaurya)
-  - confirm Boat's billing increment (Adarsh)
-  - build the browser Boat template: a systemd unit for the runner on the agent port, Chromium and its dependencies, and the token install helper (Adarsh)
   - live spike against MIMS with a consenting test family once cleared
   - the production web image must get `VAULT_PUBLIC_URL` at build time, because Next.js writes headers, and so the CSP `form-action`, at build. There is no web Dockerfile yet; whoever adds one must pass it as a build argument (Adarsh)
 
@@ -114,6 +136,10 @@ After a parent saves a login for a portal Otie can read, the vault service queue
 ### 8. Audit record
 
 The activity log (`vault_activity`) has no foreign key to the login or its reads, so it outlives them. A login deleted any way other than Remove gets a "removed" entry with no actor: its child profile was removed, or the parent who alone could use it left. The member reference is dropped when the member is gone. Only codes and pseudonymous ids are kept, never a secret.
+
+### 9. Why the sign-in check after saving stays outside `runTool` (Adarsh, 2026-10-18)
+
+`runTool` exists so that a model's tool call with untrusted output marks its turn tainted. The sign-in check after saving has no model, no turn and no tool call: the vault service queues it when a parent saves a login on the portal, it reads nothing (§7), and nothing it sees reaches a model. Putting it through `runTool` would add a policy card for an action the parent just took with their own hands, and taint nothing. Every read that returns portal content, including the first one after saving, goes through the policy and `runTool`.
 
 ## Validation
 
@@ -129,6 +155,7 @@ The activity log (`vault_activity`) has no foreign key to the login or its reads
   - afterwards, every app column is scanned for each password and code
 
   It is not part of `pnpm check`. The e2e found a real race: while a Singpass page reloads itself, the runner could briefly see no check marker, decide the check was over, and fail. "No check" must now be seen twice, half a second apart, and a submitted form waits for its next page.
+- **Live check on Boat (2026-10-18):** `BROWSER=boat pnpm e2e:vault` ran the full e2e against real Boat VMs from the dev-check copy of `otie-browser-v1`. The vault service and the fake MIMS/SLS were reached through trycloudflare.com tunnels. There were 5 VM starts: three sign-in checks after saving (one plain, one with Singpass approved on the fake phone, one with a typed SMS code), a model read approved on the Approvals page, and a read under a site grant. Both tests passed. Every VM was destroyed (0 sandboxes left), the tunnels were closed and the dev-check snapshot deleted. No live portal was touched.
 - Tests:
   - the vault service scans every app column for a canary password
   - the runner drives real Chromium against the fake MIMS/SLS: sign-in, Singpass approval on the fake phone, a typed code, a wrong password, a check timeout, a page that echoes the password, and a third-party script that must be blocked

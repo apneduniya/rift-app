@@ -51,6 +51,15 @@ The box image sets these (`/opt/whisper` in the Docker image, `/opt/rift/whisper
 
 `scripts/dev/up.sh` adds the `local` settings to `.dev/env.sh` once. It never overwrites settings that are already there.
 
+## Browser VM template (`otie-browser-v1`, ADR-0025)
+
+School-portal reads run in throwaway VMs from their own template, never the household box. To build it (≈ 2 minutes; the bootstrap takes about 35 s):
+
+1. Bundle the runner: `pnpm --filter "@rift/browser-runner..." build && pnpm --filter @rift/browser-runner deploy --prod --legacy /tmp/otie-browser`, remove `src` and the tests from it, then `COPYFILE_DISABLE=1 tar --no-xattrs -czf /tmp/otie-browser.tgz -C /tmp/otie-browser .` (≈ 5.3 MB; the script uploads it in parts).
+2. `BOAT_API_KEY=… pnpm --filter @rift/school-sim exec tsx "$PWD/apps/browser/deploy/boat/build-template.ts" --name otie-browser-v1 --smoke`. This creates a `small` build sandbox, runs `apps/browser/deploy/boat/bootstrap.sh`, saves the named snapshot, deletes the sandbox, then deploys one VM from the template, checks the runner answers, checks that `rift` can't reach the internet, and deletes that VM too.
+3. Set `BROWSER_MODE=boat` and `BROWSER_BOAT_TEMPLATE=otie-browser-v1` for the worker and the toolhost.
+4. Live check against the fake portal only: add `--devcheck otie-browser-devcheck` to step 2 (a copy that accepts fake-portal origins), run `BROWSER=boat BOAT_ENV_FILE=<path to .dev/env.sh> pnpm e2e:vault`, then delete `otie-browser-devcheck` (`DELETE /named-snapshots/otie-browser-devcheck`).
+
 ## Building the Boat template
 
 Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work too). It took about 5 minutes; the bootstrap itself ran in 49–98 s.
