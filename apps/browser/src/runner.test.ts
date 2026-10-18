@@ -5,7 +5,7 @@ import { type SchoolSim, startSchoolSim } from "@rift/school-sim";
 import type { StartTask, TaskStatus } from "@rift/vault";
 import { chromium } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { runRead } from "./runner.js";
+import { egressTargets, runRead } from "./runner.js";
 import { createRunnerServer } from "./server.js";
 
 /**
@@ -170,6 +170,48 @@ describe("browser runner, mims_sls reader (fake portal)", () => {
     login = MIRA;
     const { result } = await read(task({ checkTimeoutMs: 1_000 }));
     expect(result).toMatchObject({ state: "failed", error: "check_timeout" });
+  });
+});
+
+describe("browser runner, the VM's egress", () => {
+  it("allows only the vault service and this read's origins, before the browser starts", async () => {
+    const seen: string[][] = [];
+    const t = task();
+    const result = await runRead(
+      t,
+      { ...deps, egress: async (targets) => void seen.push(targets) },
+      () => undefined,
+      new AbortController().signal,
+    );
+    expect(result.state).toBe("done");
+    expect(seen).toEqual([egressTargets(vaultUrl, [sim.vleUrl, sim.idpUrl])]);
+    expect(egressTargets("https://vault.example.com", ["http://127.0.0.1:4822"])).toEqual([
+      "vault.example.com:443",
+      "127.0.0.1:4822",
+    ]);
+    const refused = await runRead(
+      task(),
+      { ...deps, egress: async () => Promise.reject(new Error("helper")) },
+      () => undefined,
+      new AbortController().signal,
+    );
+    expect(refused).toMatchObject({ state: "failed", error: "error" });
+  });
+
+  it("refuses fake-portal origins in a production VM unless explicitly allowed", async () => {
+    const env = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production";
+    try {
+      expect((await read(task())).result).toMatchObject({
+        state: "failed",
+        error: "blocked_origin",
+      });
+      process.env["BROWSER_DEV_ORIGINS_ALLOWED"] = "1";
+      expect((await read(task())).result.state).toBe("done");
+    } finally {
+      process.env["NODE_ENV"] = env;
+      delete process.env["BROWSER_DEV_ORIGINS_ALLOWED"];
+    }
   });
 });
 

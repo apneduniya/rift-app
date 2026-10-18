@@ -28,7 +28,19 @@ export class ReadError extends Error {
   }
 }
 
+/** `host:port` of each URL, for the VM's egress allowlist. */
+export function egressTargets(vaultUrl: string, origins: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const u of [vaultUrl, ...origins]) {
+    const url = new URL(u);
+    out.add(`${url.hostname}:${url.port || (url.protocol === "https:" ? "443" : "80")}`);
+  }
+  return [...out];
+}
+
 export interface RunnerDeps {
+  /** Sets the VM's egress allowlist to these `host:port` targets before the browser starts. */
+  egress?: (targets: string[]) => Promise<void>;
   browser: () => Promise<Browser>;
   fetch?: typeof fetch;
   /** Codes only (never page text, URLs with queries, or values). */
@@ -73,7 +85,13 @@ export async function runRead(
   const pollMs = deps.pollMs ?? 1_000;
   const redactor = new SecretRedactor();
   const map = task.originMap ?? {};
-  if (Object.keys(map).length > 0 && process.env["NODE_ENV"] === "production")
+  // Fake-portal origins only where explicitly allowed (development, or a dev-check template):
+  // never in a production VM.
+  if (
+    Object.keys(map).length > 0 &&
+    process.env["NODE_ENV"] === "production" &&
+    process.env["BROWSER_DEV_ORIGINS_ALLOWED"] !== "1"
+  )
     return { taskId: task.taskId, state: "failed", error: "blocked_origin" };
   const allowed = new Set(mapOrigins(task.allowedOrigins, map));
   const home = map[task.origin] ?? task.origin;
@@ -112,6 +130,8 @@ export async function runRead(
 
   let browser: Browser | undefined;
   try {
+    // The VM's own egress allowlist (ADR-0025): the vault service and this read's origins only.
+    await deps.egress?.(egressTargets(task.vaultUrl, [...allowed]));
     browser = await deps.browser();
     const context = await browser.newContext({
       serviceWorkers: "block",
