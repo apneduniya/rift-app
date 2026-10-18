@@ -246,6 +246,27 @@ describe("leaving a family (ADR-0021 as built)", () => {
     expect(await messages(nadia)).toEqual([]);
   });
 
+  it("a parent's school mail leaves the School page; what they filed from chat stays", async () => {
+    const f = await family();
+    const item = (source: string, ext: string): [string, unknown[]] => [
+      "insert into app.school_items (id, household_id, child_member_id, kind, title, source_kind, source_label, source_user_id, external_id) values ($1, $2, $3, 'form', 'Trip form', $4, 'School', $5, $6)",
+      [uuidv7(), f.household, f.aaravMember, source, f.ravi, ext],
+    ];
+    await seed(adminUrl, [
+      item("mail", "m-1"),
+      item("chat", "c-1"),
+      [
+        "insert into app.school_mail_seen (id, household_id, user_id, toolkit, account, message_id, label) values ($1, $2, $3, 'gmail', 'ravi@example.com', 'm-1', 'School')",
+        [uuidv7(), f.household, f.ravi],
+      ],
+    ]);
+    expect((await withUser(db, f.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
+    expect(
+      await q("select source_kind from app.school_items where household_id = $1", [f.household]),
+    ).toEqual([{ source_kind: "chat" }]);
+    expect(await q("select 1 from app.school_mail_seen where user_id = $1", [f.ravi])).toEqual([]);
+  });
+
   it("nobody is told about the plan when another parent's plan is still shared", async () => {
     const f = await family();
     await plan(f.ravi, f.household, true);

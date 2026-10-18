@@ -42,7 +42,8 @@ CREATE FUNCTION app_private.member_name(p_member uuid) RETURNS text
 --  * every AI plan of theirs stops being shared and leaves the family; it needs signing in again
 --    (`signed_out`), because its sign-in lived in this family's box and is removed from it;
 --  * their calendars stop feeding Family Week here (their items, sources, suppressions and
---    views in this family are deleted); their connections themselves stay theirs;
+--    views in this family are deleted), and their mail stops feeding the School page (items read
+--    from it, and what was seen, are deleted); their connections themselves stay theirs;
 --  * their portal sessions end, so their next sign-in starts a family of their own;
 --  * their sign-in folder in the household box is queued for removal.
 -- Items they owned on other members' calendars go back to that calendar's owner (owner null,
@@ -109,6 +110,16 @@ CREATE FUNCTION app_private.end_household_membership(p_member uuid, p_by uuid, p
       DELETE FROM app.week_suppressed
       WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id;
       DELETE FROM app.week_views WHERE user_id = v_m.user_id;
+      -- School items read from their mailbox leave the School page too (ADR-0024); items
+      -- they filed from chat, and calendar links, stay the family's.
+      DELETE FROM app.school_items
+      WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id
+        AND source_kind = 'mail';
+      IF FOUND THEN
+        PERFORM app_private.school_bump(v_m.household_id);
+      END IF;
+      DELETE FROM app.school_mail_seen
+      WHERE household_id = v_m.household_id AND user_id = v_m.user_id;
       UPDATE app.web_sessions SET revoked_at = now()
       WHERE user_id = v_m.user_id AND revoked_at IS NULL;
       SELECT b.id INTO v_box FROM app.boxes b
