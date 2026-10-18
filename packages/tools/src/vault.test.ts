@@ -14,7 +14,7 @@ import {
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { type DecisionContext, decide, type Grant } from "@rift/policy";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { ToolContext, TriggerMessage } from "./context.js";
 import { callTool, toolMap, V1_TOOLS } from "./index.js";
@@ -357,13 +357,37 @@ describe("school_portal_read through the toolhost", () => {
         useBy: "parents",
       }),
     );
-    const asked = await callTool(
-      tools,
-      "school_portal_read",
-      { child: "Sofia", platform: "mims" },
-      ctx(said("how is sofia doing in sls?")),
-    );
-    expect(asked).toMatchObject({ ok: true, data: { needs_approval: true } });
+    const ask = (tainted: boolean) =>
+      callTool(
+        tools,
+        "school_portal_read",
+        { child: "Sofia", platform: "mims" },
+        ctx(said("how is sofia doing in sls?"), { tainted }),
+      ) as Promise<{ ok: boolean; data: { needs_approval: boolean; approval_id: string } }>;
+    const cards = async (id: string) =>
+      (
+        await withUser(db, maya, (tx) =>
+          tx
+            .select()
+            .from(schema.outboxMessages)
+            .where(like(schema.outboxMessages.idempotencyKey, `approval:${id}%`)),
+        )
+      ).map((o) => (o.payload as { choices: { label: string }[] }).choices.map((c) => c.label));
+
+    // Tainted: a card with no "Always". Asked again in a later turn: the same card, shown again
+    // (so that turn has a reply). From a clean session: a new card that offers "Always".
+    const tainted = await ask(true);
+    expect(tainted).toMatchObject({ ok: true, data: { needs_approval: true } });
+    expect(await cards(tainted.data.approval_id)).toEqual([["Yes", "No"]]);
+    const again = await ask(true);
+    expect(again.data.approval_id).toBe(tainted.data.approval_id);
+    expect(await cards(tainted.data.approval_id)).toEqual([
+      ["Yes", "No"],
+      ["Yes", "No"],
+    ]);
+    const clean = await ask(false);
+    expect(clean.data.approval_id).not.toBe(tainted.data.approval_id);
+    expect(await cards(clean.data.approval_id)).toEqual([["Yes", "No", "Always for this site"]]);
     await seed(adminUrl, [
       [
         "delete from app.approval_requests where user_id = $1 and turn_id is not null and preview::text like '%Sofia%'",
