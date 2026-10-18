@@ -2,7 +2,7 @@
 
 > Status: **Draft** · 2026-10-17, sizing 2026-10-18 · Owner: Adarsh · Running, inspecting and moving the per-household agent boxes (ADR-0016 §1a, §6a, §8 as built).
 
-Each household has one box: a machine running the box agent and the unmodified Claude Code and Codex CLIs. Every member who connects a plan signs in inside it, in their own folder. The box manager creates the box at the first sign-in, starts it when a turn arrives, and stops it after 10 idle minutes; each start picks a size (below). It never deletes a box on its own.
+Each household has one box: a machine running the box agent and the unmodified Claude Code and Codex CLIs. Every member who connects a plan signs in inside it, in their own folder. The box manager creates the box at the first sign-in, starts it as soon as a message arrives, and stops it once its warm window has passed (10, 2 or 1 minutes; [below](#warm-window-and-wake-on-the-first-message-adr-0027)). Each start picks a size (below). It never deletes a box on its own.
 
 ## Modes (`BOX_MODE`)
 
@@ -31,6 +31,12 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOAT_LARGE_TYPE` | boat | What the `large` class runs on: `large` (default; 8 vCPU, 16 GB) or `xlarge` (16 vCPU, 32 GB; needs Boat's $100 plan) |
 | `BOAT_MACHINE_TYPE` | boat | **Deprecated, testing only.** Pins every Boat box to one type (`small`, `default`, `large`, `xlarge`) and overrides dynamic sizing. Unset by default; remove after the Boat spike |
 | `BOAT_ORG`, `BOAT_API_BASE` | boat | Optional: bill to an organization; API base (default `https://boat.dev/api/v1`) |
+| `BOX_WARM_ACTIVE_MIN`, `BOX_WARM_QUIET_MIN`, `BOX_WARM_NIGHT_MIN` | local, boat | Warm window in minutes: the household's active hours or a conversation going on (default 10), its other daytime hours (2), and night (1). Each is at most 25, under Boat's 30-minute safety stop |
+| `BOX_WARM_NIGHT_HOURS` | local, boat | Night in the household admin's local time, `from-to` (default `22-7`) |
+| `BOX_MONTHLY_BUDGET_USD` | boat | The fleet cost cap for box compute in a calendar month (default `20`, the Boat plan's returned credit; `0` turns it off). [cost-model.md](cost-model.md) |
+| `BOAT_STARTS_PER_DAY` | boat | The plan's daily start limit (default `200`, the $20 plan; `840` on $100). Near 80% of it, windows lengthen |
+| `BOAT_POLL_MS` | boat | How often to read a sandbox's state while it comes up (default `500`, at least 250) |
+| `BOX_WAKE_ON_MESSAGE` | gateway | `0` turns off waking the box on the first message |
 
 Voice notes (ADR-0014 as built), read by the box agent:
 
@@ -64,10 +70,40 @@ Existing boxes keep their old image. To move a household to a new template, run 
 ## Operating
 
 - **Look up a box:** `select id, household_id, driver, external_id, status, endpoint, last_used_at from app.boxes where household_id = …` (as the migration role; the app role has no access). Never select `secret_envelope` into logs or tickets.
-- **Stop a box now:** set `last_used_at` to more than 10 minutes ago. The next `box-sweep` (every minute) stops it. Stopping keeps everyone's sign-ins.
+- **Stop a box now:** set `last_used_at` to more than 25 minutes ago (the longest window). The next `box-sweep` (every minute) stops it. Stopping keeps everyone's sign-ins.
 - **Delete a box:** only on account deletion or on a support request. Use `BoxManager.destroy(boxId)`. It refuses while any member has a plan sign-in, unless forced. Deleting signs everyone in that household out and removes their CLI history; Rift's own data stays in Postgres.
 - **Local boxes:** `scripts/dev/down.sh` stops them. To start over, `rm -rf .box-dev/boxes` and delete the `app.boxes` rows.
-- **Cold start:** a turn for a stopped box waits for the start, up to 90 s. Measured locally: 0.15–0.5 s. On Boat, resume to the first `/health` 200 through the route took 7–14 s (spike results below).
+- **Cold start:** a turn for a stopped box waits for the start, up to 90 s. Measured locally: 0.15–0.5 s. On Boat, a full resume took 7–13 s to the first `/health` 200 through the route, median 9.4 s (one outlier at 25 s). A box still stopping is taken back in 1.3–1.8 s ([wake latency](#wake-latency-2026-10-18-fast-wake)).
+
+## Warm window and wake on the first message (ADR-0027)
+
+- **Wake on the first message.** The gateway starts the sender's box as the message arrives, before storing or gating it (`apps/gateway/src/wake.ts`). It skips:
+  - strangers, people without a plan, and people still setting up;
+  - reactions, edits and deletes;
+  - messages not addressed to Otie;
+  - the `page` and summary shortcuts.
+
+  One wake per sender per 30 s. A failed wake logs `box wake: <error name>` and nothing else; the turn then starts the box as before.
+- **Warm window.** After its last use, a box stays awake for:
+  - 10 minutes in the hours its household uses Otie (3+ turns in that hour or the next over 14 days), during a conversation (2+ turns in 20 minutes), or for a household with under 10 turns of history by day;
+  - 2 minutes in its other daytime hours;
+  - 1 minute at night (22:00–07:00 in the admin's time zone).
+- **Fleet rules.** The sweep meters this month's box spend from `app.box_starts` (`stopped_at`) at the provider's prices:
+  - spending ahead of `BOX_MONTHLY_BUDGET_USD` pro rata (10% slack): windows of at most 2 minutes;
+  - at or over the budget: 1 minute;
+  - 80% of `BOAT_STARTS_PER_DAY` used in the last 24 h: at least 10 minutes, unless over budget.
+- **Why a box stopped:** each stop logs a `box_stop` JSON line with `idleMs`, the window `ms` and its `reason`: `active_hours`, `conversation`, `new_household`, `quiet`, `night`, `start_pressure`, `over_pace` or `over_budget`.
+- **This month's spend and awake hours:**
+  ```sql
+  select size_class,
+         sum(extract(epoch from coalesce(stopped_at, now()) - started_at)) / 3600 as hours
+  from app.box_starts
+  where started_at >= date_trunc('month', now())
+  group by 1;
+  ```
+  Run it as the migration role. `box_fleet_usage` counts a run left open by a crash as at most 30 minutes.
+- **Two starts, one run:** when the gateway's wake and the worker's turn both resume a box, the second start within a minute adds no row to `box_starts`.
+- **Works with separate users per member (ADR-0026).** Wake and the warm window only start and stop the machine. Who runs a turn inside the box is unchanged. The sweep removes pending sign-ins of people who left first, then applies the windows.
 - **Stopped too long:** Boat deletes a stopped sandbox's disk after 14 days. The sweep wakes signed-in boxes after 12 days, at most 2 per sweep. Each wake counts as a Boat start (12/min, 60/h, 200/day on the $20 plan).
 
 ## Box sizes (ADR-0016 dynamic sizing, 2026-10-18)
@@ -250,3 +286,24 @@ Trial account, fictional members and tokens, nobody signed in, no model turns. A
 - The same box then ran the Docker scenario (`apps/box/test/isolation/scenario.sh`, fake CLIs): 77 of 77 checks passed on Boat's kernel.
 - Not covered: a real model turn on a shared plan, and a real token refresh by either CLI (both need a real sign-in).
 - Cost: three builds (150, 114 and 225 s) and three test boxes (137, 21 and 83 s), all `small`: 730 s, about $0.004. The template uses 2 of the 10 free named snapshots. All six sandboxes were deleted.
+
+## Wake latency 2026-10-18 (fast wake)
+
+Trial account, `otie-box-v2`, `small`, signed out, synthetic data only, measured from a developer machine in Singapore through `BoxManager.forTurn` with the real Boat provider and an in-memory store. Each figure runs from `forTurn` to the agent's first `/health` 200 through the route. Each cycle: an idle-stop sweep, then a wait for `archived` (or none, for "stopping"), then a cold `forTurn`.
+
+| Run | Code | Samples (s) | Median |
+|---|---|---|---|
+| Before | `launch` at the branch point: resume with `type` waits for `archived`, health back-off up to 2 s, keep-alive PATCH awaited | 11.2, 9.8, 10.0, 25.0, 9.9 | 10.0 s |
+| After, full resume | No `type` when the class is unchanged, 500 ms state and health polls, keep-alive not awaited | 9.4, 7.2, 8.1, 12.6, 10.9 | 9.4 s |
+| After, box still stopping | A message right after the idle stop: Boat takes back the same machine | 6.3, 1.8, 1.3 | 1.8 s |
+
+- **Where a full resume goes:**
+  - Resume call 0.6–1.9 s;
+  - `ready` at 1.8–3.7 s;
+  - the route lookup (`POST /host`) 0.3–1.1 s;
+  - then **5–8 s of guest boot before the agent listens**. Boat restores `/etc`, `/opt` and the rest before systemd starts `rift-box`.
+- **Boat's hydration playbook in the template** (ADR-0027 follow-up) is the next lever.
+- **The route URL was the same after every resume** (13 of 13), so a later change could skip `POST /host` on a resume. Not done: Boat does not document it as stable.
+- **The 25 s outlier:** `ready` took 3.7 s, then the agent took 18 s to listen. Possibly a fallback host. Not checked: `machineProvider` was not read on that cycle.
+- **Wake on the first message** takes whatever overlaps with the gateway, the queue and prompt assembly off this figure: under a second with an idle queue, more when the turn queue is busy. **Not measured end to end** with a real WhatsApp message and a model turn.
+- **Cost:** about 0.5 `small` box-hours and ~20 starts (≈ $0.01), including one run that the stale-wake path kept awake for ~17 minutes. Every sandbox these runs created was deleted, confirmed with `GET /sandboxes`.
