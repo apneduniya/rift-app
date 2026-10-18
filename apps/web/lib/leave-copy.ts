@@ -51,7 +51,7 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
   if (p.sharesPlan)
     points.push(
       p.relying > 0
-        ? `Your AI plan stops being shared. ${plural(p.relying, "person", "people")} without a plan of their own will be asked to connect one.`
+        ? `Your AI plan stops being shared. ${plural(p.relying, "person", "people")} without a plan of their own will need to connect one.`
         : "Your AI plan stops being shared with the family.",
     );
   points.push(
