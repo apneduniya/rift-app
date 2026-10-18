@@ -85,14 +85,25 @@ export interface ToolContext {
    * portal). A tool may bind a follow-up the card named to it (a handover's calendar move).
    */
   approvalId?: string;
+  /**
+   * Records, durably, that outside content reaches the model in this turn (ADR-0010 §4, sticky
+   * taint): every later call in the turn then has `claims.tainted`. Set by the toolhost; called by
+   * `runTool` before a tool with untrusted output runs. Absent: nothing persists past this call.
+   */
+  markTainted?: () => Promise<void>;
   /** School portal reads run here (a browser worker is configured, ADR-0025). Unset: off. */
   browserReads?: boolean;
   /** How long `school_portal_read` waits for a quick read before answering (default 20 s). */
   browserWaitMs?: number;
 }
 
-/** Tool results are written for the model: what happened, or what failed and what to try. */
-export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
+/**
+ * Tool results are written for the model: what happened, or what failed and what to try.
+ * `untrusted`: set by `runTool` (never by a tool) when outside content may be in it; the toolhost
+ * then fences it before it reaches the model.
+ */
+export type ToolResult =
+  { ok: true; data: unknown; untrusted?: true } | { ok: false; error: string; untrusted?: true };
 
 export const ok = (data: unknown): ToolResult => ({ ok: true, data });
 export const fail = (error: string): ToolResult => ({ ok: false, error });

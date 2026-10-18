@@ -115,6 +115,33 @@ export const CHAT_ONLY: ReadonlySet<string> = new Set(["send_to_user", "react_to
 /** The one tool a profile scan run may call, and only it (ADR-0023). */
 export const PROFILE_REPORT = "profile_report";
 
+/** The tool's result may carry outside content: its descriptor declares `untrustedOutput`. */
+export function hasUntrustedOutput<P>(tool: RiftTool<z.ZodType, P>, args: P): boolean {
+  return tool.policy.untrustedOutput || descriptorFor(tool, args).untrustedOutput;
+}
+
+/**
+ * The one way a tool's `run` is called (`callTool`, an approved card, a covered follow-up). For a
+ * tool with untrusted output (ADR-0010 §4) it first marks the turn tainted, durably, so every
+ * later call in the turn is tainted however the turn goes on (sticky taint), and flags the result
+ * so the toolhost fences it. Marked before running, whatever the outcome: an error can carry
+ * outside text too, and if the mark can't be stored nothing is read.
+ */
+export async function runTool<P>(
+  tool: RiftTool<z.ZodType, P>,
+  ctx: ToolContext,
+  args: P,
+): Promise<ToolResult> {
+  if (!hasUntrustedOutput(tool, args)) return tool.run(ctx, args);
+  await ctx.markTainted?.();
+  const result = await tool.run(ctx, args);
+  return { ...result, untrusted: true };
+}
+
+/** Keeps the `untrusted` flag of an inner result on the result that wraps it. */
+export const keepUntrusted = (inner: ToolResult, outer: ToolResult): ToolResult =>
+  inner.untrusted ? { ...outer, untrusted: true } : outer;
+
 /** Validates and prepares the arguments of a call, or says what was wrong. */
 export async function prepareCall(
   tool: RiftTool,
@@ -199,7 +226,7 @@ export async function callTool(
       `This needs the user's OK first (${decision.reason}). Ask them in plain words before trying again.`,
     );
   }
-  const result = await tool.run(ctx, args);
+  const result = await runTool(tool, ctx, args);
   const grant = decision.grantId ? grants.find((g) => g.id === decision.grantId) : undefined;
   if (result.ok && grant) await useStandingGrant(ctx, grant.id).catch(() => undefined);
   if (result.ok && tool.record && opts.record !== false) {

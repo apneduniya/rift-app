@@ -1,0 +1,1 @@
+ALTER TABLE "app"."turns" ADD COLUMN "tainted_at" timestamp with time zone;

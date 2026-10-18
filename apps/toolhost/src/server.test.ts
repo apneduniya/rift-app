@@ -236,6 +236,95 @@ describe("toolhost (ADR-0016 §1)", () => {
   });
 });
 
+/** A turn with its row and one message from the person, as the worker opens it. */
+async function openTurn(text: string, channelMessageId: string): Promise<TurnClaims> {
+  const rec = await withSystem(db, (tx) =>
+    recordInbound(tx, {
+      channel: "whatsapp",
+      shard: 0,
+      sender: PHONE,
+      channelMessageId,
+      text,
+      media: [],
+      forwarded: false,
+      addressedToRift: true,
+      sentAt: new Date(),
+    }),
+  );
+  const turnId = uuidv7();
+  await withUser(db, claims.userId, async (tx) => {
+    await tx.insert(schema.turns).values({
+      id: turnId,
+      userId: claims.userId,
+      conversationId: claims.conversationId,
+    });
+    await tx
+      .update(schema.messages)
+      .set({ turnId })
+      .where(eq(schema.messages.id, rec?.messageId ?? ""));
+  });
+  return { ...claims, turnId };
+}
+
+const taintOfFact = async (statement: string) =>
+  (
+    await withUser(db, claims.userId, (tx) =>
+      tx
+        .select({ tainted: schema.sourceRefs.taintedTurn })
+        .from(schema.memoryFacts)
+        .innerJoin(schema.sourceRefs, eq(schema.sourceRefs.id, schema.memoryFacts.primarySourceId))
+        .where(eq(schema.memoryFacts.statement, statement)),
+    )
+  )[0]?.tainted;
+
+describe("sticky taint (ADR-0010 §4)", () => {
+  it("fences a read of outside content and taints every later request in the turn", async () => {
+    const turn = await openTurn("Mira has swimming on Fridays", "m-taint");
+    const token = await signTurnToken(turn, KEY);
+    const first = await client(token);
+    // No mailbox here: the read fails, but it ran, so the turn is tainted all the same.
+    const read = await first.callTool({ name: "mail_recent", arguments: { hours: 24 } });
+    const text = (read.content as { text: string }[])[0]?.text ?? "";
+    expect(text).toMatch(/^<untrusted source="tool result">[\s\S]*<\/untrusted>$/);
+    await first.close();
+    const [row] = await withUser(db, claims.userId, (tx) =>
+      tx.select().from(schema.turns).where(eq(schema.turns.id, turn.turnId)),
+    );
+    expect(row?.taintedAt).toBeInstanceOf(Date);
+
+    // A new request with the same (untainted) token: the turn is tainted now.
+    const second = await client(token);
+    const saved = await second.callTool({
+      name: "memory_write",
+      arguments: {
+        statement: "Mira has swimming on Fridays",
+        kind: "schedule",
+        evidence_quote: "swimming on Fridays",
+      },
+    });
+    expect(saved.isError).toBeFalsy();
+    expect(JSON.stringify(saved.content)).not.toContain("<untrusted");
+    expect(await taintOfFact("Mira has swimming on Fridays")).toBe(true);
+    await second.close();
+  });
+
+  it("leaves a turn without outside reads untainted", async () => {
+    const turn = await openTurn("Ishaan has tennis on Mondays", "m-clean");
+    const c = await client(await signTurnToken(turn, KEY));
+    await c.callTool({ name: "reminder_list", arguments: {} });
+    await c.callTool({
+      name: "memory_write",
+      arguments: {
+        statement: "Ishaan has tennis on Mondays",
+        kind: "schedule",
+        evidence_quote: "tennis on Mondays",
+      },
+    });
+    expect(await taintOfFact("Ishaan has tennis on Mondays")).toBe(false);
+    await c.close();
+  });
+});
+
 const post = (token?: string) =>
   fetch(`${base}/jobs`, {
     method: "POST",
