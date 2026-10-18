@@ -7,18 +7,22 @@ export {
   uploadToBox,
 } from "./media.js";
 export {
+  ASSUMED_CLASS,
   BoxManager,
   type BoxManagerOptions,
+  type BoxSizeEvent,
   COLD_START_TIMEOUT_MS,
   IDLE_STOP_MS,
   STALE_WAKE_MS,
   STALE_WAKES_PER_SWEEP,
 } from "./manager.js";
+export { type BoxMetrics, boxBusy, boxMetrics, parseMetrics } from "./metrics.js";
 export {
   type BoxAccess,
   type BoxHandle,
   type BoxProvider,
   type BoxSpec,
+  type BoxStarted,
   type BoxState,
   BoxUnavailable,
   type BoxUnavailableReason,
@@ -30,6 +34,7 @@ export type {
   BoxRecordPatch,
   BoxRecordStatus,
   BoxSecrets,
+  BoxStartRecord,
   BoxStore,
   SweepResult,
   TurnBox,

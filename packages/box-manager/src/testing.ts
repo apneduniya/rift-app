@@ -1,5 +1,13 @@
-import type { BoxAccess, BoxHandle, BoxProvider, BoxSpec, BoxState } from "./provider.js";
-import type { BoxRecord, BoxRecordPatch, BoxSecrets, BoxStore } from "./store.js";
+import type {
+  BoxAccess,
+  BoxHandle,
+  BoxProvider,
+  BoxSpec,
+  BoxStarted,
+  BoxState,
+} from "./provider.js";
+import type { BoxClass, BoxUsage, SizingSignals } from "./sizing.js";
+import type { BoxRecord, BoxRecordPatch, BoxSecrets, BoxStartRecord, BoxStore } from "./store.js";
 
 /**
  * Test doubles: an in-memory provider whose boxes are whatever URLs the test maps them to, and an
@@ -13,11 +21,15 @@ export class FakeBoxProvider implements BoxProvider {
   readonly specs: BoxSpec[] = [];
   /** Make `stop` throw (e.g. the substrate already stopped it on its own). */
   failStop = false;
+  /** Set to make the fake substrate able to start a box at another size. */
+  resizable = false;
+  /** Make every start keep this size whatever `spec.size` asks (e.g. a refused shrink). */
+  keepSize: BoxClass | undefined;
   private next = 1;
 
   constructor(private readonly urlFor: (boxId: string) => string = (id) => `http://box-${id}`) {}
 
-  async create(spec: BoxSpec): Promise<{ externalId: string }> {
+  async create(spec: BoxSpec): Promise<{ externalId: string } & BoxStarted> {
     this.calls.push({ op: "create", boxId: spec.boxId });
     this.specs.push(spec);
     const externalId = `fake-${this.next++}`;
@@ -25,10 +37,16 @@ export class FakeBoxProvider implements BoxProvider {
     this.tokens.set(externalId, spec.agentToken);
     return { externalId };
   }
-  async start(box: BoxHandle, spec: BoxSpec): Promise<void> {
+  async start(box: BoxHandle, spec: BoxSpec): Promise<BoxStarted> {
     this.calls.push({ op: "start", boxId: box.boxId });
+    this.specs.push(spec);
     this.state.set(box.externalId, "running");
     this.tokens.set(box.externalId, spec.agentToken);
+    return this.keepSize ? { size: this.keepSize } : {};
+  }
+  /** The size each create or start asked for, in order. */
+  sizes(): Array<BoxClass | undefined> {
+    return this.specs.map((s) => s.size);
   }
   async stop(box: BoxHandle): Promise<void> {
     this.calls.push({ op: "stop", boxId: box.boxId });
@@ -62,6 +80,16 @@ export class MemoryBoxStore implements BoxStore {
   /** user → households, first is their own. */
   readonly households = new Map<string, string[]>();
   readonly plans: Plan[] = [];
+  readonly starts: Array<BoxStartRecord & { boxId: string }> = [];
+  /** What `signals` reports for every box (tests set it). */
+  signalsFor: SizingSignals = {
+    signedInMembers: 1,
+    activeTurns: 0,
+    routinesDue: 0,
+    pendingTranscriptions: 0,
+  };
+  /** The clock `claimResize` stamps with. */
+  now: () => Date = () => new Date();
   private next = 1;
 
   household(id: string, ...members: string[]): void {
@@ -86,6 +114,9 @@ export class MemoryBoxStore implements BoxStore {
       workspaceRoot: null,
       secrets: newSecrets(),
       lastUsedAt: new Date(0),
+      size: null,
+      usage: null,
+      resizedAt: null,
     };
     this.boxes.set(box.id, box);
     return box;
@@ -123,6 +154,25 @@ export class MemoryBoxStore implements BoxStore {
   async signedIn(id: string): Promise<boolean> {
     const box = this.boxes.get(id);
     return Boolean(box && this.plans.some((p) => this.homeOf(p.owner) === box.householdId));
+  }
+
+  async signals(_id: string, _horizon: Date): Promise<SizingSignals> {
+    return { ...this.signalsFor };
+  }
+  async recordStart(id: string, start: BoxStartRecord): Promise<void> {
+    this.starts.push({ boxId: id, ...start });
+    const box = this.boxes.get(id);
+    if (box) this.boxes.set(id, { ...box, size: start.class });
+  }
+  async saveUsage(id: string, usage: BoxUsage): Promise<void> {
+    const box = this.boxes.get(id);
+    if (box) this.boxes.set(id, { ...box, usage });
+  }
+  async claimResize(id: string, before: Date): Promise<boolean> {
+    const box = this.boxes.get(id);
+    if (!box || (box.resizedAt && box.resizedAt >= before)) return false;
+    this.boxes.set(id, { ...box, resizedAt: this.now() });
+    return true;
   }
 
   private homeOf(userId: string): string {

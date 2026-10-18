@@ -90,7 +90,9 @@ export type SizingReason =
   | "oom"
   | "repeated_oom"
   | "min_class"
-  | "max_class";
+  | "max_class"
+  /** The provider kept another size than asked (e.g. Boat refuses to shrink onto a smaller disk). */
+  | "provider_kept";
 
 export interface SizingDecision {
   class: BoxClass;

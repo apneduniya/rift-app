@@ -1,4 +1,5 @@
 import type { BoxEndpoint } from "./endpoint.js";
+import type { BoxClass, BoxNeed, BoxUsage, SizingReason, SizingSignals } from "./sizing.js";
 
 /** Where boxes are recorded (Postgres in the services; memory in tests). */
 export type BoxRecordStatus = "new" | "running" | "stopped" | "error" | "destroyed";
@@ -18,6 +19,12 @@ export interface BoxRecord {
   workspaceRoot: string | null;
   secrets: BoxSecrets;
   lastUsedAt: Date;
+  /** The size class of the last start; null before the first start with dynamic sizing. */
+  size: BoxClass | null;
+  /** The last run's memory and OOM kills, from the box agent (no PII). */
+  usage: BoxUsage | null;
+  /** The last stop-to-resize, for the rate limit. */
+  resizedAt: Date | null;
 }
 
 export type BoxRecordPatch = Partial<
@@ -44,6 +51,25 @@ export interface BoxStore {
   stale(before: Date): Promise<BoxRecord[]>;
   /** Does any household member have a plan sign-in in this box? */
   signedIn(id: string): Promise<boolean>;
+  /** Household counts for the sizing policy; routines count when due before `horizon`. */
+  signals(id: string, horizon: Date): Promise<SizingSignals>;
+  /** Records a start's class (on the box) and adds it to the start log for cost reporting. */
+  recordStart(id: string, start: BoxStartRecord): Promise<void>;
+  saveUsage(id: string, usage: BoxUsage): Promise<void>;
+  /**
+   * Claims the box's one resize per window, across processes: true (and `resized_at` set to now)
+   * only if the last resize was before `before`.
+   */
+  claimResize(id: string, before: Date): Promise<boolean>;
+}
+
+/** One box start, for cost reporting: no PII, no content. */
+export interface BoxStartRecord {
+  driver: string;
+  class: BoxClass;
+  reason: SizingReason;
+  /** True when the box was stopped and started again to change size. */
+  resize: boolean;
 }
 
 /** A box ready for a turn: where it is and whose sign-in to use (ADR-0005 plan scope). */
@@ -61,9 +87,12 @@ export interface SweepResult {
 /** What the portal and the worker use; the box manager and the shared dev box implement it. */
 export interface Boxes {
   /** The user's household box, created on demand and running (plan sign-in, ADR-0016 §3). */
-  forSignIn(userId: string): Promise<BoxEndpoint>;
-  /** The box and sign-in for a turn of `userId`, running; null if they have no usable plan. */
-  forTurn(userId: string, provider: "claude" | "codex"): Promise<TurnBox | null>;
+  forSignIn(userId: string, need?: BoxNeed): Promise<BoxEndpoint>;
+  /**
+   * The box and sign-in for a turn of `userId`, running; null if they have no usable plan.
+   * `need` says what the caller is about to do (dynamic sizing); omit it for plain chat.
+   */
+  forTurn(userId: string, provider: "claude" | "codex", need?: BoxNeed): Promise<TurnBox | null>;
   /** Mark the box used (end of a turn, sign-in poll). */
   release(endpoint: BoxEndpoint): Promise<void>;
   /** Stop idle boxes; wake signed-in boxes before the substrate drops a stopped disk. */
