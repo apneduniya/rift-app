@@ -343,6 +343,45 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect((err as BoxUnavailable).reason).toBe("capacity");
   });
 
+  it("resumes a stopping box at once when the size is unchanged, without waiting for the archive", async () => {
+    const { p, calls } = provider({
+      [`GET /sandboxes/${ID}`]: [[200, typed("ready", "small")]],
+      [`POST /sandboxes/${ID}/resume`]: [[202, typed("archiving", "small")]],
+    });
+    const h = { boxId: "b", externalId: ID };
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ size: "small" });
+    // No state read before the resume: "a resume during `stopping` takes back the same machine".
+    expect(calls.map((c) => c.method)).toEqual(["POST", "GET"]);
+  });
+
+  it("waits for the archive and resumes again when Boat turns a resume of a stopping box away", async () => {
+    const { p, calls } = provider({
+      [`POST /sandboxes/${ID}/resume`]: [
+        [409, { ok: false, code: "sandbox_stopping" }],
+        [202, typed("archived", "small")],
+      ],
+      [`GET /sandboxes/${ID}`]: [
+        [200, typed("archiving", "small")],
+        [200, typed("archiving", "small")],
+        [200, typed("archived", "small")],
+        [200, typed("ready", "small")],
+      ],
+    });
+    const h = { boxId: "b", externalId: ID };
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ size: "small" });
+    expect(calls.filter((c) => c.path.endsWith("/resume"))).toHaveLength(2);
+  });
+
+  it("reports Boat's prices and the plan's start limit for the fleet's cost cap", () => {
+    expect(provider({}).p.pricing).toEqual({
+      hourlyUsd: { small: 0.018, standard: 0.036, large: 0.072 },
+      startsPerDay: 200,
+    });
+    const big = provider({}, { largeType: "xlarge", startsPerDay: 840 }).p.pricing;
+    expect(big.hourlyUsd.large).toBe(0.2);
+    expect(big.startsPerDay).toBe(840);
+  });
+
   it("refuses ids that aren't Boat sandbox ids", async () => {
     const { p } = provider({});
     await expect(p.status({ boxId: "b", externalId: "../../me" })).rejects.toThrow(/sandbox id/);

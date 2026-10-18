@@ -1,5 +1,5 @@
 {
-  "id": "ac4522e1-9e13-4a24-b865-17d6027b44f5",
+  "id": "95e074bf-c82a-4035-9463-aa4580306d12",
   "prevId": "70958f5b-6124-456d-98b8-89507c9104b7",
   "version": "7",
   "dialect": "postgresql",
@@ -5013,12 +5013,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "tainted_at": {
-          "name": "tainted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6475,6 +6469,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

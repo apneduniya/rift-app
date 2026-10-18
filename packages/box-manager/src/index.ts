@@ -11,8 +11,11 @@ export {
   BoxManager,
   type BoxManagerOptions,
   type BoxSizeEvent,
+  ACTIVITY_CACHE_MS,
   COLD_START_TIMEOUT_MS,
+  HEALTH_POLL_MAX_MS,
   IDLE_STOP_MS,
+  MAX_OPEN_RUN_MS,
   STALE_WAKE_MS,
   STALE_WAKES_PER_SWEEP,
 } from "./manager.js";
@@ -20,6 +23,7 @@ export { type BoxMetrics, boxBusy, boxMetrics, parseMetrics } from "./metrics.js
 export {
   type BoxAccess,
   type BoxHandle,
+  type BoxPricing,
   type BoxProvider,
   type BoxSpec,
   type BoxStarted,
@@ -36,9 +40,22 @@ export type {
   BoxSecrets,
   BoxStartRecord,
   BoxStore,
+  FleetUsage,
   SweepResult,
   TurnBox,
 } from "./store.js";
+export {
+  DEFAULT_WARM_POLICY,
+  type FleetState,
+  type HouseholdActivity,
+  localHour,
+  monthProgress,
+  shortestWindow,
+  type WarmDecision,
+  type WarmPolicy,
+  type WarmReason,
+  warmWindow,
+} from "./warm.js";
 export {
   BOX_CLASSES,
   type BoxClass,

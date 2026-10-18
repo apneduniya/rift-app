@@ -91,6 +91,44 @@ describe("box configuration", () => {
     expect(() => parseBoxConfig({ ...boat, BOX_MAX_CLASS: "xlarge" })).toThrow(BoxConfigError);
   });
 
+  it("reads the warm window, the budget and Boat's limits, with defaults inside the cost model", () => {
+    const boat = {
+      BOX_MODE: "boat",
+      BOAT_API_KEY: "boat_not_real",
+      BOAT_TEMPLATE: "rift-box-v1",
+      BOX_SECRET_DEV_KEY: DEV_KEY,
+    };
+    expect(parseBoxConfig(boat)).toMatchObject({
+      warm: {
+        policy: { activeMs: 10 * 60_000, quietMs: 2 * 60_000, nightMs: 60_000, nightFrom: 22 },
+        monthlyBudgetUsd: 20,
+      },
+      startsPerDay: 200,
+      pollMs: 500,
+    });
+    expect(
+      parseBoxConfig({
+        ...boat,
+        BOX_WARM_ACTIVE_MIN: "15",
+        BOX_WARM_QUIET_MIN: "3",
+        BOX_WARM_NIGHT_MIN: "0.5",
+        BOX_WARM_NIGHT_HOURS: "23-6",
+        BOX_MONTHLY_BUDGET_USD: "0",
+        BOAT_STARTS_PER_DAY: "840",
+      }),
+    ).toMatchObject({
+      warm: {
+        policy: { activeMs: 15 * 60_000, quietMs: 3 * 60_000, nightMs: 30_000, nightTo: 6 },
+        monthlyBudgetUsd: undefined,
+      },
+      startsPerDay: 840,
+    });
+    // Longer than Boat's 30-minute safety stop would silently cut the window.
+    expect(() => parseBoxConfig({ ...boat, BOX_WARM_ACTIVE_MIN: "45" })).toThrow(BoxConfigError);
+    expect(() => parseBoxConfig({ ...boat, BOX_WARM_NIGHT_HOURS: "25-6" })).toThrow(BoxConfigError);
+    expect(() => parseBoxConfig({ ...boat, BOAT_POLL_MS: "100" })).toThrow(BoxConfigError);
+  });
+
   it("never echoes secret values in configuration errors", () => {
     const err = (() => {
       try {
