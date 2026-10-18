@@ -16,7 +16,12 @@ import { verifyServiceToken, verifyTurnToken } from "@rift/tools";
 import { eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { finishSchoolMailRun, prepareSchoolMail, readAndRun } from "./school-mail.js";
+import {
+  finishSchoolMailRun,
+  prepareSchoolMail,
+  readAndRun,
+  schoolMailFolderId,
+} from "./school-mail.js";
 import { configureWorker } from "./turn.js";
 import { configureWeekSweep } from "./week-sweep.js";
 
@@ -201,7 +206,12 @@ describe("school mail run (ADR-0024)", () => {
     expect(turns).toHaveLength(1);
     const t = turns[0] ?? {};
     expect(t["allowedTools"]).toEqual(["mcp__rift__school_mail_items"]);
-    expect(String(t["cwd"])).toBe(`/workspace/members/school-mail-${parent}`);
+    expect(String(t["cwd"])).toBe(`/workspace/members/${schoolMailFolderId(parent)}`);
+    // Its own folder, named as the box helper accepts (a UUID), never the parent's own.
+    expect(schoolMailFolderId(parent)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(schoolMailFolderId(parent)).not.toBe(parent);
     expect(t["resumeId"]).toBeUndefined();
     expect(String(t["prompt"])).toContain('<untrusted source="email m1"');
     const token = (t["mcp"] as { turnToken: string }).turnToken;
