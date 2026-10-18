@@ -28,7 +28,7 @@ There are three exceptions, counted below:
 | Box busy time per conversation | 1.5 min (≈ 3 CLI turns plus one voice note) | Turns 4–7 s each (ADR-0016 §2a); a 60 s note takes 7–11 s on `standard` |
 | Voice notes | ~1 per user per day. 30% of cold starts run at `standard` (4 vCPU / 8 GB), the rest at `small` | Dynamic sizing (ADR-0016) |
 | When conversations happen (household's local time) | 70% in ~5 active hours, 25% across the other 10 daytime hours, 5% in 9 night hours | Morning and evening family peaks |
-| Browser VMs (ADR-0018) | 0.05 tasks per user per day, 4 min each at `standard` | A weekly school-portal check per family |
+| School-portal reads (ADR-0025): one throwaway `small` VM per read | 2 reads per household per day, 3 min each including boot. **Each read is also a Boat start** | ADR-0025 §5: 2 children × 1 read a day |
 | Box model | Conversations arrive at random in each band. A box stays awake for its warm window plus ~30 s of sweep lag. A conversation inside the window is warm; otherwise it is a cold start | `scripts/cost-model.mjs` |
 
 ### Monthly lines
@@ -46,12 +46,12 @@ There are three exceptions, counted below:
 | App hosting for app.heyotie.com | 0 extra | On the same server (ADR-0012 v1). Alternatives: Vercel Pro $20 per seat (Hobby is non-commercial only), Fly `shared-cpu-1x` ≈ $3.69 (iad), Cloudflare Workers Paid $5 |
 | Domain heyotie.com (.com renewal $18.48 a year) | 1.54 | [Namecheap](https://www.namecheap.com/domains/registration/gtld/com/) |
 | WhatsApp: one prepaid SIM kept active (SIMBA SGD 10 per 30 days at 0.7817 USD/SGD). Baileys has no per-message fee | 7.93 | [simba.sg](https://simba.sg/personal-prepaid). Register it on an NRIC or FIN, not a passport |
-| Monitoring: Sentry Developer (free, 5k errors), plus an uptime check (Better Stack or UptimeRobot free) | 0 | [sentry.io/pricing](https://sentry.io/pricing/), [betterstack.com](https://betterstack.com/pricing), [uptimerobot.com](https://uptimerobot.com/pricing/). Both free tiers say "personal/hobby"; Sentry Team is $26–29 |
+| Monitoring and alerting: Sentry Developer (free: 5k errors, 1 cron monitor, 1 uptime monitor) plus Better Stack free (10 monitors **and heartbeats**, email and Slack alerts) | 0 | [sentry.io/pricing](https://sentry.io/pricing/), [betterstack.com/pricing](https://betterstack.com/pricing). Both free tiers are labelled "personal/hobby". Next step up: UptimeRobot Solo $12–13 or Sentry Team $26–29. See [Alerting](#alerting-recommended-not-built) |
 | Email: Resend (setup reminders) | 0 | Free tier, **not verified** today |
 | Transcription | 0 | whisper.cpp in the box (ADR-0014); in the box line |
 | Embeddings (exception 2) | 0.05 | Above |
 | **Fixed lines, total** | **52.45** | |
-| **Boat** (boxes and browser VMs): the $20 plan, which comes back in full as sandbox time | **max(20, compute)** | [pricing](https://docs.boat.dev/pricing.md): `small` $0.018/h, `default` $0.036/h, billed per second, $0 while stopped, egress free, 10 named snapshots free. [limits](https://docs.boat.dev/limits.md): $20 plan 200 starts a day (12/min, 60/h), 100 at once; $100 plan 840 a day |
+| **Boat** (household boxes and school-portal browser VMs): the $20 plan, which comes back in full as sandbox time | **max(20, compute)** | [pricing](https://docs.boat.dev/pricing.md): `small` $0.018/h, `default` $0.036/h, **billed per second** ([billing increment](#boats-billing-increment)), $0 while stopped, egress free, 10 named snapshots free. Seats: "an organization pays the plan price once per seat", and each seat adds the plan's time, sandboxes and starts. [limits](https://docs.boat.dev/limits.md): $20 plan 200 starts a day (12/min, 60/h), 100 at once; $100 plan 840 a day |
 
 **Counted exceptions (not in the totals below; add them if chosen):**
 
@@ -63,29 +63,66 @@ There are three exceptions, counted below:
 
 ### Totals
 
-Fixed lines plus Boat, with the adaptive warm window defaults (10 / 2 / 1 min, below):
+These are the fixed lines plus Boat (household boxes and school-portal reads), with the adaptive warm window defaults (10 / 2 / 1 min, below). `node scripts/cost-model.mjs` produces this table.
 
-| Users | Households | Box hours/mo | Box compute | Boat bill | Starts/day (limit 200) | **Total** | Same with the old fixed 10-min window |
-|---|---|---|---|---|---|---|---|
-| 50 | 20 | 698 | $16.52 | $20.00 | 139 | **$72.45** | $73.40 (138 starts/day) |
-| 50 | 25 | 740 | $17.51 | $20.00 | 149 | **$72.45** | $74.61 (148 starts/day) |
-| 100 | 40 | 1,397 | $33.05 | $33.05 | 279 ⚠ over | $85.50 before the cap (see below) | $94.34 (277 starts/day) |
-| 100 | 50 | 1,481 | $35.01 | $35.01 | 298 ⚠ over | $87.47 before the cap | $96.77 (296 starts/day) |
+| Users | Households | Box hours/mo | Browser-read hours/mo | Boat compute | Boat bill | Starts/day (limit 200) | **Total** | Same with the old fixed 10-min window |
+|---|---|---|---|---|---|---|---|---|
+| 50 | 20 | 698 | 61 ($1.09) | $17.43 | $20.00 | 177 (>80%) | **$72.45** | $74.31 (176 starts/day) |
+| 50 | 25 | 740 | 76 ($1.37) | $18.69 | $20.00 | 196 (>80%) | **$72.45** | $75.80 (195 starts/day) |
+| 100 | 40 | 1,397 | 122 ($2.19) | $34.87 | $34.87 | 354 ⚠ over | $87.32 before the cap; **not workable on one $20 seat** (starts) | $96.17 (352 starts/day) |
+| 100 | 50 | 1,481 | 152 ($2.74) | $37.39 | $37.39 | 393 ⚠ over | $89.84 before the cap; same | $99.14 (391 starts/day) |
 
-**Budget left for box compute after the fixed lines:** $70 − $52.45 = **$17.55**. That is less than Boat's $20 floor. So any month on the $20 plan costs **$72.45**, and box compute is free up to $20 (it comes back as sandbox time) and costs extra above that. The fleet cost cap (`BOX_MONTHLY_BUDGET_USD`, default 20) therefore aims at exactly that $20 of credit.
+**Budget left for box compute after the fixed lines:** $70 − $52.45 = **$17.55**. That is less than Boat's $20 floor. So any month on one $20 seat costs **$72.45**. Box compute and browser reads are free up to $20 (it comes back as sandbox time) and cost extra above that. The fleet cost cap (`BOX_MONTHLY_BUDGET_USD`, default 20) aims at that $20 of credit, less what browser reads use.
 
 **What this says:**
 
-1. **At 50 users the stack lands at ≈ $72.45 at list price, about $2.50 over the soft ceiling.** All of it is fixed lines: box compute ($16.50–17.50) fits inside the Boat plan's returned credit. To get under $70:
+1. **At 50 users the stack lands at ≈ $72.45 at list price, about $2.50 over the soft ceiling.** All of the overshoot is fixed lines: Boat compute ($17.40–18.70, browser reads included) fits inside the plan's returned credit. Ways to get under $70:
    - The team's AWS Activate credits (DEC-6) make the $43 of AWS lines $0 in cash while they last.
-   - A 1-year Compute Savings Plan or reserved t4g.medium cuts EC2 by about 30–40%. That figure is from memory, **not verified** today.
-   - Dropping the public IPv4 (IPv6-only egress) is untested with WhatsApp, Boat and Composio.
-2. **At 100 users the $20 Boat plan does not work. Starts bind, not dollars.** At ~7.75 conversations per household per day, 40–50 households need 280–300 cold starts a day, against the plan's 200. No warm window fixes that: 30-minute windows still need ~250 a day. The cost cap holds compute near $20 (at the 1-minute floor, compute is $11–12), but once the 200 are used up Boat refuses starts with 429 and messages wait.
-   - The options are Boat's $100 plan (840 starts a day; total ≈ **$152**) or extra organisation seats. Boat multiplies limits per seat, but the seat price is **not found**.
-   - Lower real usage changes this. At 1.5 conversations per user per day, 40 households fit in 198 starts a day and the total is ≈ $75. **Needs a decision before 100 users.** Measure starts per household in the first weeks.
-3. Composio Pro (+$29) is the largest discretionary line. With it, the 50-user total is ≈ $101.
+   - A 1-year Compute Savings Plan or reserved t4g.medium (≈ 30–40% off EC2, **not verified** today).
+   - IPv6-only egress, to drop the public IPv4. Untested with WhatsApp, Boat and Composio.
+2. **Starts, not dollars, are the limit, and school-portal reads use them too.**
+   - **At 50 users** the fleet needs 177–196 starts a day, against 200: 137–146 box wakes plus 40–50 reads.
+   - **Batch each family's reads into one VM per sweep** (both children, one start) instead of one VM per child. That brings it to 157–171. Recommended before launch.
+   - **At 100 users** it needs 354–393 a day on one $20 seat. No warm window fixes that: 30-minute windows still need ~250 box wakes alone.
+   - The cheapest fix is a **second Boat seat**: an organization pays the plan price per seat, and each seat adds 200 starts and $20 of returned time. That makes 400 starts and ≈ **$92.45** in total. The $100 plan (840 starts) would bring the total to ≈ $152.
+   - The cost cap holds compute near the credit (compute is $11–12 at the 1-minute floor), but once the starts run out Boat answers 429 and messages wait.
+   - **Needs a decision before about 60 users.** Measure starts per household in the first weeks: at 1.5 conversations per user a day and batched reads, 40 households fit in about 230 starts.
+3. **Composio Pro (+$29) is the largest discretionary line.** With it, the 50-user total is ≈ $101.
+4. **The start-limit rule sees household boxes only.** Browser VMs are created by a second provider instance and are not in `app.box_starts`. Until they are counted, set `BOAT_STARTS_PER_DAY` to the plan's limit minus the expected daily reads, for example 150 at 50 users.
 
-**Box-hours spent on this estimate's live measurements (2026-10-18):** about 0.5 `small`-hours and ~20 starts (≈ $0.01). Every test sandbox was deleted.
+### Boat's billing increment
+
+**Per second, with no minimum per start.** Checked three ways on 2026-10-18:
+
+- [pricing.md](https://docs.boat.dev/pricing.md): "You pay per second, only while a sandbox runs. A stopped sandbox costs no machine time." The page header says "billed per second". The page lists no minimum per start. "There is no fee per start", but starts count against the start limits.
+- The spike's usage readings (box-manager.md, 2026-10-18) were not multiples of a minute: "34 billable seconds" for the e2e box, and 257 s and 2,549 s for others.
+- The account's own counter. `GET /limits` reported `creditUsedSeconds` = 14,782 `default`-equivalent seconds for the whole day, across about 46 starts by two sessions (all `small`, which bills 0.5 s per second). Billing per started hour would have charged at least 46 × 1,800 = 82,800, and per started minute at least 1,380. The counter rules out per-hour.
+- **Not done:** a clean before-and-after delta on a single sandbox (`GET /sandboxes/{id}/usage` before deleting it). The trial's 25 starts an hour were used up when this was written.
+
+So a 3-minute portal read costs ≈ $0.0009, and ADR-0025's volume (≈ 3,600 reads a month at 100 users) costs ≈ $3, as ADR-0025 §5 estimated. No redesign is needed for billing. Batching reads is still worth doing, for the start limit. If Boat ever billed per started hour, the same reads would cost ≈ $65 a month (`--set boat.minBilledMinPerStart=60`). The cheapest design that still works would then be one VM per family per sweep. Running the browser inside the household box under a separate Unix user would break ADR-0018/0025 ("never in the agent box").
+
+**Box-hours spent on this estimate's live measurements (2026-10-18):** about 0.5 `small`-hours and ~21 starts (≈ $0.01). Every test sandbox was deleted.
+
+### Alerting (recommended, not built)
+
+**Cheapest option that fits the budget: $0.**
+- **Sentry Developer** for errors, with one cron monitor.
+- **Better Stack free** for uptime and heartbeats: 10 monitors and heartbeats, email and Slack.
+- **AWS Budgets** alarms at $40 and $60 (ADR-0012).
+
+Each check below is either a Sentry error event or a **heartbeat** URL the worker pings only while the check passes. A missed ping alerts. So no new paid service is needed. If the free tiers' "personal/hobby" terms rule them out, UptimeRobot Solo ($12–13) is the cheapest paid fallback, and it does not fit the budget at 50 users.
+
+| Alert on | Signal (all exist today, or are one query away) |
+|---|---|
+| A closed family's box delete keeps failing | `boxes.destroy_attempts > 24` (about a day of hourly retries), or `box_destroy_failed` log lines |
+| Worker workflow or step failures | DBOS workflows in `ERROR`; errors reported to Sentry from the turn, routine and sweep workflows |
+| Outbox messages stuck | `outbox_messages` queued more than 10 minutes, or failed with `daily_cap` or `not_connected` |
+| WhatsApp disconnected | Gateway `/health` (`lastInboundAt`, connected); ADR-0012 says alert after 2 minutes |
+| Box cost and starts | Month-to-date box spend (`box_fleet_usage`) past 80% of `BOX_MONTHLY_BUDGET_USD`; starts in 24 h past 80% of the plan; any Boat `429` or `402` (`capacity`) |
+| Boxes | `box_stop` with reason `over_budget`; boxes in `error` state; a `box wake` failure rate above a few per hour |
+| Backups | WAL archive older than 15 minutes; a restore drill overdue (ADR-0012) |
+| School-portal reads | Reads ending `redaction_blocked` (any), `layout_changed`, or browser tasks left by a lost lease (`browser_tasks_lost`) |
+| Server | Disk at 70% and 85%; container OOM restarts; the EC2 status check (CloudWatch free alarms) |
 
 ### Warm window defaults and their cost
 
@@ -106,7 +143,9 @@ node scripts/cost-model.mjs                                   # the tables above
 node scripts/cost-model.mjs --set convPerUserDay=1.5          # change usage
 node scripts/cost-model.mjs --set warm.activeMin=15           # try another window
 node scripts/cost-model.mjs --set composio=29 --set staging=6.5
-node scripts/cost-model.mjs --set boat.planUsd=100 --set boat.startsPerDay=840
+node scripts/cost-model.mjs --set boat.planUsd=40 --set boat.startsPerDay=400   # two $20 seats
+node scripts/cost-model.mjs --set readsPerHouseholdDay=1                        # batched portal reads
+node scripts/cost-model.mjs --set boat.minBilledMinPerStart=60                  # if billing were per started hour
 ```
 
 Measured inputs to replace the assumptions with, once there is traffic:

@@ -227,6 +227,10 @@ sequenceDiagram
 
 Notes:
 - **Box path (ADR-0016):** for a connected user, the `agent loop` above runs inside their household's box, on their own sign-in (or the plan shared with the household): the worker asks the box manager for the box (starting it if it is stopped), sends the turn prompt to the box agent, and the CLI calls Rift tools through the toolhost; the final reply arrives only via `send_to_user`. Before the user connects a plan, the loop runs in-process on the onboarding model.
+- **Box wake-ups (ADR-0027):**
+  - The gateway starts the sender's box the moment a message arrives, before storing or gating it, so the cold start (~9 s on Boat) overlaps with the queue and prompt assembly.
+  - After its last use, a box stays awake for an adaptive window: 10 min in the family's usual hours or during a conversation, 2 min in other daytime hours, 1 min at night.
+  - The fleet's monthly box budget can shorten every window; the daily start limit can lengthen them ([cost-model.md](../engineering/cost-model.md)).
 - A new user message arriving mid-turn cancels lower-priority background work for that user and is batched into the next turn ([ADR-0006](../adr/0006-durable-execution.md)).
 - Each tool call is a DBOS step, so a crash after a calendar write does not redo it.
 - Turn latency budget: ingest < 150 ms, context load < 300 ms, first model token is the dominant cost (Notion's OpenClaw measurements were 3–5 s simple, 16–25 s with email reads — our target is p50 < 4 s for no-tool replies).

@@ -46,12 +46,25 @@
 5. **Not done, follow-ups:**
    - **Boat's hydration playbook** (`~/.ascii/playbook.json`: files opened first are fetched first on the next start) and a `.boatignore` belong in the template. Templates are owned by the v3 work and were not touched here. Bake the playbook into `otie-box-v3` and measure: the ~6 s guest boot is now the largest part of a cold start.
    - **Pinning `machineProvider: baremetal`** (by asking Boat support) may remove the slow outliers (one resume took 25 s). Not verified.
+   - **Count browser-VM starts** (ADR-0025 school-portal reads, a second provider instance) in the start-limit rule. Until then, set `BOAT_STARTS_PER_DAY` to the plan's limit minus the expected daily reads. Batch each family's reads into one VM per sweep.
+6. **Billing:**
+   - Boat bills **per second with no minimum per start**: the pricing page, the spike's usage readings, and the account counter (cost-model.md). Short-lived VMs (wakes, portal reads) cost what they run.
+   - **The plan's daily start limit binds before dollars do.** Plan for a second Boat seat ($20 more, 200 more starts a day) before about 60 users.
+7. **Alerting (recommended, not built; cost-model.md "Alerting"):** $0 on Sentry Developer, Better Stack free heartbeats and AWS Budgets. Alert on:
+   - box deletes failing more than 24 times;
+   - worker workflow failures, and outbox messages stuck or blocked;
+   - WhatsApp disconnects;
+   - box spend past 80% of the monthly budget, starts past 80% of the plan, and Boat `429`/`402`;
+   - `over_budget` stops, and boxes in `error`;
+   - backup age;
+   - portal reads ending `redaction_blocked` or `layout_changed`;
+   - disk and OOM.
 
 ## Consequences
 
 - A typical cold start stays at ~9 s. A reply soon after an idle stop is ~1.5–2 s, and a box kept warm in the family's active hours answers with no wake at all.
 - Night and rarely-used hours cost almost nothing; active hours cost the most. At 50 users box compute is ≈ $16.5–17.5 a month, inside the $20 plan (cost-model.md).
-- The 200 starts a day on the $20 plan does not cover 100 users at the modelled usage, whatever the window (cost-model.md). That needs a plan or seat decision, not a vendor change.
+- One $20 seat's 200 starts a day does not cover 100 users at the modelled usage, whatever the window (box wakes plus school-portal reads: 354–393 a day). It is tight at 50 (177–196). That needs a seat decision (a second seat brings the total to ≈ $92), not a vendor change.
 - A wake on a message that ends up needing no box (for example a link code from a known user) costs one start. The cheap filters keep this rare.
 - If memory snapshots become necessary, E2B (Apache-2.0, ~1 s) is the first candidate behind the same interface. It is one more provider package (ADR-0016 §8), at roughly 9× Boat's hourly price.
 
