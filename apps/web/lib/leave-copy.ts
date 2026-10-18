@@ -66,7 +66,9 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
     p.closes
       ? "Otie tells you in your chat."
       : p.canLeave === "hand_over"
-        ? `Otie tells you, ${p.coAdminName ?? "the new admin"} and the rest of the family in your own chats.`
+        ? p.others > 1
+          ? `Otie tells you, ${p.coAdminName ?? "the new admin"} and the rest of the family in your own chats.`
+          : `Otie tells you and ${p.coAdminName ?? "the new admin"} in your own chats.`
         : "Otie tells you, and the family's admin, in your own chats.",
   );
 

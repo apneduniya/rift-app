@@ -194,6 +194,16 @@ describe("the confirm screen says exactly what happens", () => {
     expect(s.points.at(-1)).toBe(
       "Otie tells you, Ravi and the rest of the family in your own chats.",
     );
+    expect(
+      leaveScreen({
+        ...base,
+        role: "admin",
+        canLeave: "hand_over",
+        others: 1,
+        coAdminMemberId: "m-co",
+        coAdminName: "Ravi",
+      }).points.at(-1),
+    ).toBe("Otie tells you and Ravi in your own chats.");
   });
 
   it("the admin with others and no co-admin can't leave yet", () => {
