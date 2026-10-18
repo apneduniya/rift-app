@@ -29,6 +29,9 @@ Base usage: 16 awake hours per user per month at 2 vCPU / 4 GB (Boat's smallest 
 
 ---
 
+
+**School portal reads (ADR-0025):** one Boat `small` VM per read at $0.018/h, about 2–3 minutes each, so about $0.001 per read. Assuming 60 families × 2 children × 1 read a day, that is about $4 a month. This assumes per-minute billing, which Boat's pricing page doesn't state; per-started-hour billing would make it about $65 a month. Confirm before launch.
+
 ## Target layout (later): self-hosted fleet on ECS
 
 The sections below price the full ADR-0012 / ADR-0016 §7 layout, for when load, uptime or data-region needs justify it.
