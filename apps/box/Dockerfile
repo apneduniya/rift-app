@@ -52,19 +52,25 @@ ARG CODEX_VERSION=0.162.1
 # over 10 pages in page ranges. Both run as separate programs (Debian packages, GPL builds: invoked,
 # never linked; ADR-0014 as built). libgomp1: whisper.cpp's OpenMP threads. /etc/codex/config.toml
 # turns Codex plugins off, so no app-server start syncs plugins from github.com (see bootstrap.sh).
+# sudo, procps: the per-member isolation helper (ADR-0016, deploy/isolation), installed below with
+# the same script as the Boat template. Run the container without `no-new-privileges`, or sudo
+# cannot start a member's CLI.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 \
+ && apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 sudo procps \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
  && npm cache clean --force \
  && mkdir -p /etc/codex \
  && printf '[features]\nplugins = false\nremote_plugin = false\n' > /etc/codex/config.toml \
  && useradd --create-home --uid 10001 --shell /usr/sbin/nologin rift \
- && mkdir -p /workspace && chown rift:rift /workspace && chmod 700 /workspace
+ && mkdir -p /workspace && chown rift:rift /workspace && chmod 711 /workspace
 COPY --from=build --chown=root:root /out /opt/rift/box
 COPY --from=whisper --chown=root:root /out /opt/whisper
+RUN bash /opt/rift/box/deploy/isolation/install.sh /workspace /usr/local/bin/claude \
+      /usr/local/bin/codex /usr/local/bin:/usr/bin:/bin rift
 USER rift
 ENV NODE_ENV=production \
+    BOX_ISOLATION=users \
     WHISPER_BIN=/opt/whisper/bin/whisper-cli \
     WHISPER_MODEL=/opt/whisper/ggml-small.bin \
     WHISPER_FALLBACK_MODEL=/opt/whisper/ggml-base.bin \
