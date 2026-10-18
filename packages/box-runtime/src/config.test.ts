@@ -59,7 +59,7 @@ describe("box configuration", () => {
       // Dynamic sizing by default: no fixed type, `large` never silently becomes `xlarge`.
       machineType: undefined,
       largeType: "large",
-      sizing: { min: "small", max: "large" },
+      sizing: { min: "small", max: "standard" },
       keys: { kmsKeyId: "alias/rift-boxes" },
     });
     expect(() => parseBoxConfig({ ...boat, BOAT_TEMPLATE: undefined })).toThrow(/BOAT_TEMPLATE/);

@@ -36,7 +36,8 @@ const Env = z.object({
   BOAT_TEMPLATE: z.string().min(1).optional(),
   /** Dynamic sizing caps (ADR-0016, 2026-10-18): the smallest and largest class a box gets. */
   BOX_MIN_CLASS: z.enum(BOX_CLASSES).default("small"),
-  BOX_MAX_CLASS: z.enum(BOX_CLASSES).default("large"),
+  // `standard` while Boat is on its trial (no `large` until 2026-10-24); raise to `large` after.
+  BOX_MAX_CLASS: z.enum(BOX_CLASSES).default("standard"),
   /**
    * Deprecated, for testing only: every Boat box at this one type, overriding dynamic sizing.
    * Unset (the default): the manager picks a class per start.

@@ -330,7 +330,7 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 - Nothing destroys a box automatically; `BoxManager.destroy` refuses a box with a plan sign-in unless forced (runbook only).
 - Boat's own auto-stop TTL (30 min) is a safety net, pushed back with `PATCH ttlSeconds` on every use, since HTTP traffic doesn't extend it.
 
-**Boat driver (verified against [openapi.yaml](https://boat.dev/openapi.yaml) and docs.boat.dev, 2026-10-17).** `POST /sandboxes` with `from: <template>`, `type`, `noEnv: true`, `monitoring: false`, `ttlSeconds`, and `Idempotency-Key: <box id>`. Then `GET /sandboxes/{id}` until `ready`/`idle`/`running`. The box token goes in via `PUT /files` to `/tmp` plus a root helper run through `POST /commands`; the command text holds no secret. `POST /host {port: 4900, localhost: true}` gives a token-gated HTTPS route. Also `/resume`, `/stop`, `PATCH`, and `DELETE` with `X-Ascii-Confirm-Delete`. 402, 429 and 503 map to "capacity". The template is a Boat named snapshot built by `apps/box/deploy/boat/bootstrap.sh`, not a Docker image. Uses REST directly instead of `@boatdev/sdk`: one less dependency, and every call is checked against the spec and tested with a fake.
+**Boat driver (verified against [openapi.yaml](https://boat.dev/openapi.yaml) and docs.boat.dev, 2026-10-17).** `POST /sandboxes` with `from: <template>`, `type`, `noEnv: true`, `monitoring: false`, `ttlSeconds`, and `Idempotency-Key: <box id>`. Then `GET /sandboxes/{id}` until `ready`/`idle`/`running`. The box token goes in via `PUT /files` to `/tmp` plus a root helper run through `POST /commands`; the command text holds no secret. `POST /host {port: 4900, localhost: true}` gives a token-gated HTTPS route. Every request to that route carries the route token as `Cookie: _port_auth=<token>`. This was fixed 2026-10-18: as `?_token=` Boat redirects, and `fetch` loses the cookie. The token is stored encrypted with the box secrets (`BoxAccess.headers`) and merged in by `boxHeaders()`. Also `/resume`, `/stop`, `PATCH`, and `DELETE` with `X-Ascii-Confirm-Delete`. 402, 429 and 503 map to "capacity". The template is a Boat named snapshot built by `apps/box/deploy/boat/bootstrap.sh`, not a Docker image. Uses REST directly instead of `@boatdev/sdk`: one less dependency, and every call is checked against the spec and tested with a fake.
 
 **Spike (2026-10-18, trial account, signed out, no model turns; details in the [runbook](../engineering/box-manager.md#spike-results-2026-10-18)):**
 - **Template.** `otie-box-v1` is a named snapshot of 2.14 GB, built by `bootstrap.sh` in under a minute. A box created from it was `ready` 4.3 s after the create call and answered `/health` through the route at 18.5 s, token install included (one sample).
@@ -389,7 +389,7 @@ The local provider ignores the class (a local box is a process).
 1. `large`: an explicit `needs: large`, or OOM kills at `standard` two runs in a row.
 2. `standard`: an explicit `needs: standard`; a long job (`work: long_job`); a voice note to transcribe (this start's or pending in the household); an OOM kill on the last run; last run's peak memory above 60% of `small` (about 2.4 GB); or 3+ signed-in members with more than one turn or routine in flight.
 3. `small` otherwise.
-4. Clamped to `BOX_MIN_CLASS` / `BOX_MAX_CLASS` (defaults `small` / `large`).
+4. Clamped to `BOX_MIN_CLASS` / `BOX_MAX_CLASS`. The defaults are `small` / `standard`, because Boat's trial has no `large` until 2026-10-24. Raise the cap to `large` after that.
 
 Thresholds are constants with their reasons in `sizing.ts`.
 
@@ -419,6 +419,11 @@ Thresholds are constants with their reasons in `sizing.ts`.
 - The size actually applied is read back from `Sandbox.type`.
 - Create, fork and resume each count as one start ($20 plan: 12/min, 60/h, 200/day, [limits](https://docs.boat.dev/limits.md)), so a resize costs two Boat calls and one start.
 - Memory is not restored on resume.
+- Measured in the spike (2026-10-18, [runbook](../engineering/box-manager.md#spike-results-2026-10-18)):
+  - Resume with `type` on a stopped box changes the size, both ways. On a running box it answers `409 sandbox_running_stop_first`.
+  - Resume with `ttlSeconds` resets the auto-stop deadline.
+  - Wake times: resume to `ready` took 2.0–7.4 s. The first `/health` through the route took a median of 9.0 s. The route answers 502 for about 5 s before the agent listens, and the health wait covers it.
+  - RAM: Boat's own services use 1.0–1.25 GB, the idle agent about 80 MB, and Whisper `small` peaks at 819 MB (a 60 s clip in about 10 s on 4 threads). A quiet `small` box therefore has about 2.7 GB free.
 - When standard capacity runs out, a box can land on an older fallback host at the same price, about 3× slower ([boat-dev.md](../research/boat-dev.md), [pricing](https://docs.boat.dev/pricing.md)). A larger class does not avoid this. `failFast` (503 `no_ready_machine` in about 1.5 s) is not used.
 
 **Records.** `app.boxes.size_class` (last start), `resized_at`, `usage_*`. Every start is also written to `app.box_starts` (driver, class, reason code, resize flag) and logged as a `box_start` JSON line, for cost reporting. No PII. Migrations 0055–0056.
@@ -431,7 +436,7 @@ Thresholds are constants with their reasons in `sizing.ts`.
 - The box sweep is unchanged except for the busy check.
 
 **Config.**
-- `BOX_MIN_CLASS`, `BOX_MAX_CLASS`.
+- `BOX_MIN_CLASS`, `BOX_MAX_CLASS` (default `small`, `standard`).
 - `BOAT_LARGE_TYPE` (`large` or `xlarge`).
 - `BOAT_MACHINE_TYPE` is **deprecated**. It is now an override for testing only, pinning every Boat box to one type, and it no longer has a default. Remove it after the Boat spike.
 

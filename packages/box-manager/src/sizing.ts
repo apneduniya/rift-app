@@ -22,9 +22,12 @@ export const CLASS_MEMORY_BYTES: Readonly<Record<BoxClass, number>> = {
 
 /**
  * Last run's peak memory above this share of `small` means the household's normal load does not
- * fit `small` comfortably: start it at `standard` next time. Whisper `small` alone peaks at
- * 0.8–1.0 GB (ADR-0014 as built) and the CLIs need headroom on top, so 60% of 4 GB (≈ 2.4 GB)
- * leaves room for one more turn or note before the kernel has to kill something.
+ * fit `small` comfortably: start it at `standard` next time. The peak is machine-wide, so it
+ * includes Boat's own services (1.0–1.25 GB measured on Boat, spike 2026-10-18) and the idle box
+ * agent (~80 MB): a quiet `small` box already sits near 1.3 GB, leaving ~2.7 GB. Whisper `small`
+ * peaks at 819 MB on Boat. 60% of 4 GB (≈ 2.4 GB) is that baseline plus one note or one modest
+ * CLI turn, with room for one more before the kernel has to kill something. CLI memory during a
+ * signed-in turn is not measured yet (signed-out CLIs: 38–157 MB); revisit when it is.
  */
 export const SMALL_PEAK_SHARE = 0.6;
 /** Runs in a row with an OOM kill at `standard` before a box starts `large`. */
