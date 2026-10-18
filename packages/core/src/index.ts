@@ -60,6 +60,21 @@ export {
 } from "./media.js";
 export { addDays, localDate, toLocalIso, toUtc } from "./time.js";
 export {
+  FAMILY_KINDS,
+  PROFILE_KINDS,
+  PROFILE_REPORT_MAX_ITEMS,
+  type ProfileDetails,
+  ProfileDetailsSchema,
+  type ProfileKind,
+  ProfileKindSchema,
+  profileDetailLine,
+  profileKey,
+  type ProfileReportItem,
+  ProfileReportItemSchema,
+  profileStatement,
+  sourceCountText,
+} from "./profile.js";
+export {
   agoText,
   freeParents,
   HANDOVER_ASK,
@@ -78,3 +93,30 @@ export {
   weekFlags,
   whenText,
 } from "./week.js";
+export {
+  childKeys,
+  childSlug,
+  dueText,
+  findFeedUrls,
+  type FeedUrl,
+  gmailSchoolQuery,
+  kindFromText,
+  mergeSchoolItems,
+  normaliseFeedUrl,
+  SCHOOL_FEEDS_PER_CHILD,
+  SCHOOL_KINDS,
+  SCHOOL_MAIL_RULES,
+  SCHOOL_NEXT,
+  SCHOOL_STALE_MS,
+  SCHOOL_STATUSES,
+  type SchoolEntry,
+  type SchoolKind,
+  schoolMailMatch,
+  type SchoolMailMatch,
+  type SchoolMerged,
+  schoolSections,
+  type SchoolSections,
+  type SchoolSourceKind,
+  type SchoolStatus,
+  senderDomain,
+} from "./school.js";

@@ -9,15 +9,21 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { connectLinkUrl, uuidv7, verifyPortalAction } from "@rift/core";
-import { type Database, schema, withUser } from "@rift/db";
+import { type KeyProvider } from "@rift/crypto";
+import { type Database, schema, schoolRefreshed, withSystem, withUser } from "@rift/db";
 import {
   answerFromPortal,
   approveByClick,
   CHAT_ONLY,
+  findSchoolMail,
+  SCHOOL_MAIL_TOOL,
+  PROFILE_REPORT,
   callTool,
   JOB_TOOLS,
   undoAction,
+  readProfileSources,
   refreshFamilyWeek,
+  refreshSchoolFeeds,
   type RunTool,
   runCovered,
   type ServiceJob,
@@ -50,6 +56,8 @@ export interface ToolhostOptions {
   portalActionKey?: string;
   /** The portal's base URL (PUBLIC_URL), for live page links such as /p/week. */
   portalUrl?: string;
+  /** Key for school calendar links (ADR-0024); absent = calendar links are off. */
+  schoolFeedKeys?: KeyProvider;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -217,13 +225,30 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     } catch {
       return void res.writeHead(401, { "www-authenticate": "Bearer" }).end();
     }
+    const done = (result: unknown) =>
+      void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
+    // School calendar links need the key, not the app connector (ADR-0024). Without a key
+    // nothing can be read; the family is still marked refreshed so it isn't claimed every sweep.
+    if (job.job === "school_refresh") {
+      const keys = opts.schoolFeedKeys;
+      if (!keys) {
+        await withSystem(opts.db, (tx) => schoolRefreshed(tx, job.householdId));
+        return done({ feeds: 0, failed: 0, changed: 0, off: true });
+      }
+      return done(await refreshSchoolFeeds(opts.db, keys, job.householdId, now()));
+    }
     const apps = opts.apps;
     if (!apps) return void res.writeHead(503).end();
-    const result =
+    if (job.job === "school_mail")
+      return done(await findSchoolMail(opts.db, apps, job.userId, job.turnId, now()));
+    done(
       job.job === "week_refresh"
         ? await refreshFamilyWeek(opts.db, apps, job.householdId, now(), runJob)
-        : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) };
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
+        : job.job === "profile_scan_read"
+          ? // The person's own accounts only (the token names them); null = nothing to read.
+            { digest: await readProfileSources(opts.db, apps, job.userId, job.scanId, now()) }
+          : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) },
+    );
   }
 
   function mcpServer(claims: TurnClaims): Server {
@@ -238,6 +263,12 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
         })),
     }));
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      // A tool that isn't offered to this turn can't be called by name either.
+      if (!offered(request.params.name, claims))
+        return {
+          content: [{ type: "text", text: `Unknown tool "${request.params.name}".` }],
+          isError: true,
+        };
       const ctx = await toolContext(claims);
       const result = await callTool(
         opts.tools,
@@ -290,6 +321,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
           ...(m.revisionOf ? { revisionOf: m.revisionOf } : {}),
         }));
         let approved: string[] | undefined;
+        // A profile scan reports to the person only (ADR-0023).
+        if (claims.run.kind === "profile_scan") approved = ["message.self"];
         if (claims.run.kind === "automation") {
           const [run] = await tx
             .select({ manifest: schema.routines.manifest })
@@ -320,6 +353,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       ...(opts.apps ? { apps: opts.apps } : {}),
       ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
       ...(opts.portalUrl ? { portalUrl: opts.portalUrl } : {}),
+      ...(opts.schoolFeedKeys ? { schoolFeedKeys: opts.schoolFeedKeys } : {}),
       ...connectLinkFor(claims),
     };
   }
@@ -327,7 +361,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
   /** Only for a person's own chat with Rift (never groups or routine runs). */
   function connectLinkFor(claims: TurnClaims): Pick<ToolContext, "connectLink"> {
     const links = opts.connectLinks;
-    if (!links || claims.scope.kind !== "private" || claims.run.kind === "automation") return {};
+    if (!links || claims.scope.kind !== "private" || claims.run.kind !== "interactive") return {};
     return {
       connectLink: (app, o) =>
         connectLinkUrl(
@@ -348,8 +382,16 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
 /** Only in a person's own chat with Rift: connecting apps and answering approval cards. */
 const PRIVATE_CHAT_ONLY: ReadonlySet<string> = new Set(["app_connect_link", "approval_answer"]);
 
-/** Routine runs report through routine_report; chats talk through send_to_user (§3.4). */
+/**
+ * Routine runs report through routine_report; chats talk through send_to_user (§3.4). A profile
+ * scan (ADR-0023) is offered its report and nothing else: no reads, no writes, no messages.
+ */
 function offered(name: string, claims: TurnClaims): boolean {
+  if (claims.run.kind === "profile_scan") return name === PROFILE_REPORT;
+  if (name === PROFILE_REPORT) return false;
+  // A school mail run (ADR-0024) sees one tool; nothing else ever sees it.
+  if (claims.run.kind === "school_mail" || name === SCHOOL_MAIL_TOOL)
+    return claims.run.kind === "school_mail" && name === SCHOOL_MAIL_TOOL;
   const automation = claims.run.kind === "automation";
   if (CHAT_ONLY.has(name)) return !automation;
   if (name === "routine_report") return automation;

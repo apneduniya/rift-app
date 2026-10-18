@@ -16,12 +16,19 @@ import { memoryForget, memorySearch, memoryWrite } from "./tools/memory.js";
 import { noteSave, noteSearch } from "./tools/notes.js";
 import { pageManage, pagePublish } from "./tools/pages.js";
 import { reactToMessage } from "./tools/react.js";
+import { profileReport } from "./tools/profile-report.js";
 import { routineReport } from "./tools/report.js";
 import { routineControl, routineList, routineUpsert } from "./tools/routines.js";
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
 import { sendToUser } from "./tools/send.js";
 import { familyWeekAskHandover, familyWeekSummary } from "./tools/week.js";
 import { PORTAL_NOTICE, schoolPortalRead, vaultLogins } from "./tools/vault.js";
+import {
+  schoolCalendarLink,
+  schoolFileItems,
+  schoolMailItems,
+  schoolSummary,
+} from "./tools/school.js";
 import { calendarSetEventColour } from "./week/colours.js";
 
 export {
@@ -37,6 +44,8 @@ export {
 export {
   actionHash,
   CHAT_ONLY,
+  SCHOOL_MAIL_TOOL,
+  PROFILE_REPORT,
   callTool,
   type Prepared,
   type RiftTool,
@@ -63,6 +72,33 @@ export {
   verifyServiceToken,
 } from "./service-token.js";
 export { refreshFamilyWeek, type RefreshResult, refreshWindow } from "./week/refresh.js";
+export {
+  refreshSchoolFeeds,
+  type SchoolRefreshResult,
+  schoolWindow,
+  toSchoolItem,
+} from "./school/refresh.js";
+export {
+  type FeedFetch,
+  fetchFeed,
+  type FetchFeedOptions,
+  isBlockedAddress,
+} from "./school/fetch.js";
+export { type IcsEvent, parseIcs } from "./school/ics.js";
+export {
+  findSchoolMail,
+  mailText,
+  SCHOOL_MAIL_PER_RUN,
+  type SchoolMail,
+  type SchoolMailBatch,
+} from "./school/mail.js";
+export {
+  readProfileSources,
+  SCAN_LIMITS,
+  type ScanDigest,
+  type ScanEvent,
+  type ScanMail,
+} from "./profile/read.js";
 export { type RunTool, type SyncOutcome, syncHandover } from "./week/handover-sync.js";
 export {
   calendarSetEventColour,
@@ -99,6 +135,7 @@ export const V1_TOOLS: readonly RiftTool[] = [
   routineList,
   routineControl,
   routineReport,
+  profileReport,
   pagePublish,
   pageManage,
   calendarEvents,
@@ -118,6 +155,10 @@ export const V1_TOOLS: readonly RiftTool[] = [
   familyWeekAskHandover,
   vaultLogins,
   schoolPortalRead,
+  schoolSummary,
+  schoolFileItems,
+  schoolCalendarLink,
+  schoolMailItems,
 ] as readonly RiftTool[];
 
 export const v1Tools = () => toolMap(V1_TOOLS);

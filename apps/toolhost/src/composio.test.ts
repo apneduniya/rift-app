@@ -53,10 +53,13 @@ beforeAll(async () => {
 describe("ComposioApps (ADR-0019)", () => {
   it("labels accounts by address, looked up once from the app's profile", async () => {
     const accounts = await apps.accounts(priya, ["gmail", "outlook"]);
+    // Our own row id comes along (profile sources are keyed on it), never Composio's.
+    const id = expect.stringMatching(/^[0-9a-f-]{36}$/);
     expect(accounts).toEqual([
-      { label: "old@example.com", provider: "google", toolkit: "gmail", sharing: "busy_free" },
-      { label: "new@example.com", provider: "google", toolkit: "gmail", sharing: "busy_free" },
+      { id, label: "old@example.com", provider: "google", toolkit: "gmail", sharing: "busy_free" },
+      { id, label: "new@example.com", provider: "google", toolkit: "gmail", sharing: "busy_free" },
       {
+        id,
         label: expect.stringMatching(/^Outlook account /),
         provider: "microsoft",
         toolkit: "outlook",

@@ -16,3 +16,5 @@ export * from "./boxes.js";
 export * from "./family.js";
 export * from "./live-pages.js";
 export * from "./vault.js";
+export * from "./school.js";
+export * from "./profile.js";

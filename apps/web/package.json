@@ -17,6 +17,7 @@
     "@rift/box-manager": "workspace:*",
     "@rift/box-runtime": "workspace:*",
     "@rift/core": "workspace:*",
+    "@rift/crypto": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/email": "workspace:*",
     "@rift/render": "workspace:*",

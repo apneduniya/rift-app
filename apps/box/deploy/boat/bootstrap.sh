@@ -45,6 +45,18 @@ sudo tar -xJf "$tmp/node.tar.xz" -C /opt/rift/node --strip-components=1
 rm -rf "$tmp"
 sudo /opt/rift/node/bin/npm install --global --prefix /opt/rift/cli \
   "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}"
+# Codex's system config layer (lowest precedence, read by every `codex` the agent starts, including
+# the sign-in and health app-servers that get no per-turn `-c` flags). Plugins off: otherwise every
+# app-server start clones OpenAI's curated plugin repository from github.com into CODEX_HOME/.tmp,
+# which the egress allowlist refuses (spike, 2026-10-18). `features.plugins` gates that startup sync
+# (codex-rs/core-plugins, rust-v0.162.1); the turns set the same keys again (options.ts).
+sudo mkdir -p /etc/codex
+sudo tee /etc/codex/config.toml >/dev/null <<'TOML'
+[features]
+plugins = false
+remote_plugin = false
+TOML
+sudo chmod 644 /etc/codex/config.toml
 
 # 2a. Voice notes: ffmpeg, pdftoppm, and whisper.cpp built for any x86-64 host with AVX2 (Boat may
 #     resume the template on another host, so no -march=native). Build tools are removed after.

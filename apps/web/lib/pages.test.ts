@@ -149,6 +149,10 @@ describe("automations", () => {
       "morning-brief",
       "family-week-ahead",
       "weekly-review",
+      "school-mail-calendar",
+      "bills-due",
+      "trip-page",
+      "homework-check",
     ]);
 
     expect(await addAutomation(db, maya, "family-week-ahead", NOW)).toBe(true);

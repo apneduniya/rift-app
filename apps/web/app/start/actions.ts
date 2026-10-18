@@ -24,6 +24,7 @@ import {
   whatsAppMessage,
 } from "@/lib/onboarding";
 import { sendPlanCode, type StartResult, startPlanSignIn } from "@/lib/plan";
+import { parseSwitches, saveProfile } from "@/lib/profile";
 import { currentStep, pathFor, type Step } from "@/lib/steps";
 
 /**
@@ -80,7 +81,19 @@ export async function finishAccounts(): Promise<void> {
   await next(userId);
 }
 
-export async function finishProfile(): Promise<void> {
+/**
+ * "Here is what I learned" (ADR-0023): Save what the person confirmed and the automations as
+ * switched, then move on. Skip moves on without saving; the scan keeps running and Home says
+ * when the profile is ready.
+ */
+export async function saveProfileStep(switches: unknown): Promise<void> {
+  const userId = await userAt("profile");
+  await saveProfile(db(), userId, parseSwitches(switches));
+  await finishSimpleStep(db(), userId, "profile");
+  await next(userId);
+}
+
+export async function skipProfile(): Promise<void> {
   const userId = await userAt("profile");
   await finishSimpleStep(db(), userId, "profile");
   await next(userId);

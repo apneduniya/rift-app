@@ -404,15 +404,50 @@
     {
       "idx": 57,
       "version": "7",
-      "when": 1792299171488,
-      "tag": "0057_vault",
+      "when": 1792297603870,
+      "tag": "0057_profile_scan",
       "breakpoints": true
     },
     {
       "idx": 58,
       "version": "7",
-      "when": 1792299174516,
-      "tag": "0058_vault_security",
+      "when": 1792297606640,
+      "tag": "0058_profile_scan_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1792300903568,
+      "tag": "0059_profile_source_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1792311249246,
+      "tag": "0060_school_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1792311257319,
+      "tag": "0061_school_page_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1792311708963,
+      "tag": "0062_vault",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1792311714905,
+      "tag": "0063_vault_security",
       "breakpoints": true
     }
   ]

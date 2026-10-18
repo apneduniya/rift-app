@@ -57,12 +57,25 @@ export interface OpenedTurn {
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
+  /** The MCP tools this turn may use (default: the v1 set). A profile scan has one. */
+  allowedTools?: readonly string[];
+  /**
+   * Run only on the person's own sign-in, never a plan a parent shares: their mail would
+   * otherwise land in someone else's CLI session (ADR-0023).
+   */
+  ownPlanOnly?: boolean;
   /**
    * What this turn needs from the box (dynamic sizing, ADR-0016 2026-10-18). Long jobs (a profile
    * scan, a school extraction) set `{ work: "long_job" }`, plus `needs: "standard"` or `"large"`
    * when they know they are heavy. Unset: chat, or `routine` for automation runs.
    */
   box?: BoxNeed;
+  /**
+   * A working folder of its own, relative to the workspace and under `members/`, for jobs that
+   * read untrusted content (a school mail run, ADR-0024): the file tools then reach nothing of the
+   * person's (inbox photos) or anyone else's. Unset: the person's or group's folder.
+   */
+  folder?: string;
 }
 
 /** The sizing hint for a turn: its own, else what kind of run it is. */
@@ -323,8 +336,13 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
     return { status: "error", errorCode: `box_${error.reason}`, toolCalls: [], timings: {} };
   }
   if (!target) return { status: "error", errorCode: "no_plan", toolCalls: [], timings: {} };
+  if (turn.ownPlanOnly && target.account !== userId) {
+    await c.boxes.release(target.endpoint).catch(() => undefined);
+    return { status: "error", errorCode: "not_own_plan", toolCalls: [], timings: {} };
+  }
   const folder =
-    turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId);
+    turn.folder ??
+    (turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId));
   const scope = sessionScope(turn.scopeKey, target.endpoint.boxId, target.account);
   const resumeId = turn.resumable
     ? await withUser(c.db, userId, async (tx) => {
@@ -346,7 +364,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       cwd: join(target.endpoint.workspaceRoot, folder),
       ...(resumeId ? { resumeId } : {}),
       mcp: { url: c.toolhostUrl, turnToken },
-      allowedTools: MCP_TOOLS,
+      allowedTools: [...(turn.allowedTools ?? MCP_TOOLS)],
       maxTurns: c.maxTurns,
       wallClockMs: c.wallClockMs,
       ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),

@@ -5,7 +5,7 @@ import { config, googleSignIn, microsoftSignIn } from "@/lib/config";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { emailSignIn } from "@/lib/email-signin";
-import { RETURN_PAGES, returnPage } from "@/lib/names";
+import { returnPage, returnPath } from "@/lib/names";
 import { getProgress, landingPath } from "@/lib/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
 import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
@@ -30,7 +30,7 @@ async function SignIn({
   const next = returnPage(params["next"]);
   const userId = await currentUserId();
   if (userId) {
-    if (next) redirect(RETURN_PAGES[next]);
+    if (next) redirect(returnPath(next));
     const progress = await getProgress(db(), userId);
     if (progress) redirect(landingPath(progress));
   }

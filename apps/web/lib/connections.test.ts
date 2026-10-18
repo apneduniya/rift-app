@@ -1,5 +1,14 @@
 import { uuidv7 } from "@rift/core";
-import { createDatabase, ensureMyHousehold, schema, weekItems, withUser } from "@rift/db";
+import {
+  createDatabase,
+  ensureMyHousehold,
+  profileCandidateViews,
+  queueProfileScan,
+  schema,
+  storeProfileItems,
+  weekItems,
+  withUser,
+} from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { connectableApp } from "./apps";
@@ -9,6 +18,7 @@ import {
   removeConnection,
   setConnectionSharing,
   settleNewConnection,
+  storedItemCount,
 } from "./connections";
 
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -43,6 +53,24 @@ const insert = (externalAccountId: string, toolkit: string, extra: Record<string
       ...extra,
     }),
   );
+
+/** A profile scan's child found in one mail, read under the connection's stand-in label. */
+const child = (key: string, name: string, accountId: string, sourceId: string) => ({
+  id: uuidv7(),
+  kind: "child" as const,
+  key,
+  details: { kind: "child", name },
+  sources: [
+    {
+      account: `Gmail account ${accountId.slice(-4)}`,
+      accountId,
+      type: "mail" as const,
+      id: sourceId,
+      at: null,
+      quote: null,
+    },
+  ],
+});
 
 beforeAll(async () => {
   priya = await seedUser(inject("adminUrl"), "Priya");
@@ -119,6 +147,64 @@ describe("Connections page data (ADR-0019 as built)", () => {
       ["priya@example.com", ["gmail", "googlecalendar"]],
       ["priya@work.example.org", ["microsoft_teams"]],
     ]);
+  });
+
+  it("deletes profile sources read before the address was known, and after a reconnect", async () => {
+    const maya = await seedUser(inject("adminUrl"), "Maya");
+    const connect = async (externalAccountId: string) => {
+      const id = uuidv7();
+      await withUser(db, maya, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id,
+          userId: maya,
+          provider: "composio",
+          providerAccountId: externalAccountId,
+          externalAccountId,
+          toolkit: "gmail",
+          scopes: [],
+        }),
+      );
+      return id;
+    };
+    const home = await connect("ca_maya_home");
+    const work = await connect("ca_maya_work");
+    // The scan read both before their addresses were known: sources carry the stand-in labels.
+    const scanId = await withUser(db, maya, (tx) =>
+      queueProfileScan(tx, { id: uuidv7(), userId: maya }),
+    );
+    await withUser(db, maya, (tx) =>
+      storeProfileItems(tx, {
+        userId: maya,
+        scanId,
+        items: [
+          child("child:aarav", "Aarav", home, "g-1"),
+          child("child:ethan", "Ethan", work, "g-2"),
+        ],
+      }),
+    );
+    // Later the Connections page learns the addresses; the work mail is then reconnected.
+    const { c } = fakeConnector({
+      ca_maya_home: "maya@example.com",
+      ca_maya_work: "maya@work.example.org",
+      ca_maya_work_2: "maya@work.example.org",
+    });
+    await listConnections(db, c, maya);
+    await connect("ca_maya_work_2");
+    await settleNewConnection(db, c, maya, "gmail", "ca_maya_work_2");
+
+    const kinds = async () =>
+      (await withUser(db, maya, (tx) => profileCandidateViews(tx, scanId))).map(
+        (v) => (v.details as { name: string }).name,
+      );
+    expect(await storedItemCount(db, maya, "maya@example.com")).toBe(1);
+    expect(await removeConnection(db, c, maya, "maya@example.com")).toEqual({
+      removed: 1,
+      failed: 0,
+    });
+    expect(await kinds()).toEqual(["Ethan"]);
+    expect(await storedItemCount(db, maya, "maya@work.example.org")).toBe(1);
+    await removeConnection(db, c, maya, "maya@work.example.org");
+    expect(await kinds()).toEqual([]);
   });
 
   it("clears Family Week items from a removed calendar at once, even if Teams stays", async () => {

@@ -2,7 +2,7 @@ import "server-only";
 import { clearSignupCookies, getPendingJoin, startSession } from "./dal";
 import { db } from "./db";
 import { acceptInvite } from "./family";
-import { RETURN_PAGES, type ReturnPage } from "./names";
+import { type ReturnPage, returnPath } from "./names";
 import { getProgress, landingPath, type SignInIdentity, signIn, startMyFamily } from "./onboarding";
 
 /**
@@ -33,7 +33,7 @@ export async function finishSignIn(
     await startMyFamily(db(), result.userId);
   }
   // A live page the person was opening (the link in their chat) comes first; it checks access.
-  if (next) return RETURN_PAGES[next];
+  if (next) return returnPath(next);
   const progress = await getProgress(db(), result.userId);
   return progress ? landingPath(progress) : "/";
 }

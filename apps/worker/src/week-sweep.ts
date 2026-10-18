@@ -20,7 +20,7 @@ let deps: WeekSweepDeps | undefined;
 export function configureWeekSweep(d: WeekSweepDeps): void {
   deps = d;
 }
-const need = (): WeekSweepDeps => {
+export const weekSweepDeps = (): WeekSweepDeps => {
   if (!deps) throw new Error("week sweep not configured");
   return deps;
 };
@@ -31,26 +31,30 @@ export const jobsUrlFrom = (mcpUrl: string): string => new URL("/jobs", mcpUrl).
 const BATCH = 5;
 
 /** Runs one job on the toolhost; throws on anything but 200 so the step can retry. */
-export async function runJob(job: ServiceJob, d: WeekSweepDeps = need()): Promise<unknown> {
+export async function runJob(
+  job: ServiceJob,
+  d: WeekSweepDeps = weekSweepDeps(),
+  timeoutMs = 120_000,
+): Promise<unknown> {
   const token = await signServiceToken(job, d.key);
   const r = await fetch(d.jobsUrl, {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!r.ok) throw new Error(`toolhost job ${job.job} failed: ${r.status}`);
   return r.json();
 }
 
 async function weekSweepImpl(_scheduledAt: Date): Promise<void> {
-  const { db } = need();
+  const { db } = weekSweepDeps();
   const families = await DBOS.runStep(() => withSystem(db, (tx) => dueWeekRefreshes(tx, BATCH)), {
     name: "dueWeekRefreshes",
   });
   const handovers = await DBOS.runStep(() => withSystem(db, (tx) => dueHandoverSyncs(tx, BATCH)), {
     name: "dueHandoverSyncs",
   });
-  const jobs: ServiceJob[] = [
+  const jobs: Array<Extract<ServiceJob, { job: "week_refresh" | "week_handover" }>> = [
     ...families.map((householdId) => ({ job: "week_refresh" as const, householdId })),
     ...handovers.map((handoverId) => ({ job: "week_handover" as const, handoverId })),
   ];
