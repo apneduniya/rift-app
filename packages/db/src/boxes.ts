@@ -18,19 +18,53 @@ export interface BoxRow {
   workspaceRoot: string | null;
   secretEnvelope: string;
   lastUsedAt: Date;
+  /** Dynamic sizing (ADR-0016, 2026-10-18): the class of the last start. */
+  sizeClass: BoxSizeClass | null;
+  resizedAt: Date | null;
+  /** The last run, from the box agent's metrics; null before the first reading. */
+  usage: BoxUsageRow | null;
 }
 
-const toRow = (r: Record<string, unknown>): BoxRow => ({
-  id: r["id"] as string,
-  householdId: r["household_id"] as string,
-  driver: r["driver"] as string,
-  externalId: (r["external_id"] as string | null) ?? null,
-  status: r["status"] as BoxStatus,
-  endpoint: (r["endpoint"] as string | null) ?? null,
-  workspaceRoot: (r["workspace_root"] as string | null) ?? null,
-  secretEnvelope: r["secret_envelope"] as string,
-  lastUsedAt: new Date(r["last_used_at"] as string | Date),
-});
+/** Provider-neutral size classes (the vendor's machine types never reach the database). */
+export type BoxSizeClass = "small" | "standard" | "large";
+
+export interface BoxUsageRow {
+  class: BoxSizeClass;
+  peakBytes: number;
+  oomKills: number;
+  oomStreak: number;
+  at: Date;
+}
+
+const date = (v: unknown): Date | null =>
+  v === null || v === undefined ? null : new Date(v as string | Date);
+
+const toRow = (r: Record<string, unknown>): BoxRow => {
+  const usageAt = date(r["usage_at"]);
+  return {
+    id: r["id"] as string,
+    householdId: r["household_id"] as string,
+    driver: r["driver"] as string,
+    externalId: (r["external_id"] as string | null) ?? null,
+    status: r["status"] as BoxStatus,
+    endpoint: (r["endpoint"] as string | null) ?? null,
+    workspaceRoot: (r["workspace_root"] as string | null) ?? null,
+    secretEnvelope: r["secret_envelope"] as string,
+    lastUsedAt: new Date(r["last_used_at"] as string | Date),
+    sizeClass: (r["size_class"] as BoxSizeClass | null) ?? null,
+    resizedAt: date(r["resized_at"]),
+    usage:
+      r["usage_class"] && usageAt
+        ? {
+            class: r["usage_class"] as BoxSizeClass,
+            peakBytes: Number(r["usage_peak_bytes"] ?? 0),
+            oomKills: Number(r["usage_oom_kills"] ?? 0),
+            oomStreak: Number(r["usage_oom_streak"] ?? 0),
+            at: usageAt,
+          }
+        : null,
+  };
+};
 
 /** The current user's household box; created with `id`/`secretEnvelope` if there is none. */
 export async function ensureMyBox(
@@ -104,4 +138,55 @@ export async function staleBoxes(tx: Tx, before: Date): Promise<BoxRow[]> {
 export async function boxSignedIn(tx: Tx, id: string): Promise<boolean> {
   const r = await tx.execute(sql`select app_private.box_signed_in(${id}) as signed_in`);
   return r.rows[0]?.["signed_in"] === true;
+}
+
+/** Records a start's size class on the box and in the start log (cost reporting). System path. */
+export async function recordBoxStart(
+  tx: Tx,
+  id: string,
+  start: { driver: string; class: BoxSizeClass; reason: string; resize: boolean },
+): Promise<void> {
+  await tx.execute(
+    sql`select app_private.box_record_start(${id}, ${start.driver}, ${start.class}, ${start.reason}, ${start.resize})`,
+  );
+}
+
+/** The last run's memory and OOM kills (from the box agent). System path. */
+export async function saveBoxUsage(tx: Tx, id: string, usage: BoxUsageRow): Promise<void> {
+  await tx.execute(
+    sql`select app_private.box_save_usage(${id}, ${usage.class}, ${Math.round(usage.peakBytes)}, ${usage.oomKills}, ${usage.oomStreak}, ${usage.at.toISOString()})`,
+  );
+}
+
+/** Claims the box's one resize per window across processes; true if this caller got it. */
+export async function claimBoxResize(tx: Tx, id: string, before: Date): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.box_claim_resize(${id}, ${before.toISOString()}) as claimed`,
+  );
+  return r.rows[0]?.["claimed"] === true;
+}
+
+export interface BoxSizingSignals {
+  signedInMembers: number;
+  activeTurns: number;
+  routinesDue: number;
+  pendingTranscriptions: number;
+}
+
+/** Counts of what the box's household has going on (sizing policy). System path. */
+export async function boxSizingSignals(
+  tx: Tx,
+  id: string,
+  horizon: Date,
+): Promise<BoxSizingSignals> {
+  const r = await tx.execute(
+    sql`select * from app_private.box_sizing_signals(${id}, ${horizon.toISOString()})`,
+  );
+  const row = r.rows[0] ?? {};
+  return {
+    signedInMembers: Number(row["signed_in_members"] ?? 0),
+    activeTurns: Number(row["active_turns"] ?? 0),
+    routinesDue: Number(row["routines_due"] ?? 0),
+    pendingTranscriptions: Number(row["pending_transcriptions"] ?? 0),
+  };
 }

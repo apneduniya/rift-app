@@ -1,5 +1,15 @@
 import { sql } from "drizzle-orm";
-import { index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  integer,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { app, id, timestamps } from "./common.js";
 import { households } from "./identity.js";
 
@@ -34,6 +44,20 @@ export const boxes = app
       workspaceRoot: text("workspace_root"),
       secretEnvelope: text("secret_envelope").notNull(),
       lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
+      /**
+       * Dynamic sizing (ADR-0016, 2026-10-18): the provider-neutral size class of the last start
+       * (`small`, `standard`, `large`); null before the first start that chose one.
+       */
+      sizeClass: text("size_class"),
+      /** The last stop-to-resize; at most one per box per 10 minutes. */
+      resizedAt: timestamp("resized_at", { withTimezone: true }),
+      /** The last run, from the box agent's `/metrics`: class, peak memory, OOM kills. No PII. */
+      usageClass: text("usage_class"),
+      usagePeakBytes: bigint("usage_peak_bytes", { mode: "number" }),
+      usageOomKills: integer("usage_oom_kills"),
+      /** Runs in a row at `standard` or above with an OOM kill. */
+      usageOomStreak: integer("usage_oom_streak").notNull().default(0),
+      usageAt: timestamp("usage_at", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [
@@ -41,6 +65,35 @@ export const boxes = app
         .on(t.householdId)
         .where(sql`${t.status} <> 'destroyed'`),
       index("boxes_status_last_used_idx").on(t.status, t.lastUsedAt),
+      check("boxes_size_class", sql`${t.sizeClass} in ('small', 'standard', 'large')`),
+      check("boxes_usage_class", sql`${t.usageClass} in ('small', 'standard', 'large')`),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * Every box start with the size class chosen and why (dynamic sizing), for cost reporting:
+ * driver, class, a reason code and whether it was a resize. No PII, no content. System-only like
+ * `boxes`: RLS forced, no policies, no grants; written only by `box_record_start`.
+ */
+export const boxStarts = app
+  .table(
+    "box_starts",
+    {
+      id: id(),
+      boxId: uuid("box_id")
+        .notNull()
+        .references(() => boxes.id, { onDelete: "cascade" }),
+      driver: text("driver").notNull(),
+      sizeClass: text("size_class").notNull(),
+      reason: text("reason").notNull(),
+      resize: boolean("resize").notNull().default(false),
+      startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      index("box_starts_box_time_idx").on(t.boxId, t.startedAt),
+      index("box_starts_time_idx").on(t.startedAt),
+      check("box_starts_size_class", sql`${t.sizeClass} in ('small', 'standard', 'large')`),
     ],
   )
   .enableRLS();
