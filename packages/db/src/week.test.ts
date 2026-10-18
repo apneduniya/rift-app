@@ -24,6 +24,7 @@ import {
   weekColoursDue,
   type WeekEventInput,
   weekItems,
+  weekMemberReachable,
   weekRefreshed,
   weekSources,
 } from "./week.js";
@@ -681,6 +682,46 @@ describe("Family Week (ADR-0022)", () => {
       ensureMyHousehold(tx),
     );
     expect(outsider).toBeTruthy();
+  });
+
+  it("counts the link message as having messaged Otie, but nothing Otie wrote itself", async () => {
+    const f = await family();
+    const reachable = () => withUser(db, f.maya, (tx) => weekMemberReachable(tx, f.arjunMember));
+    // Arjun's chat, opened when he linked (gw_open_chat), with no stored message.
+    const conv = await chat(f.arjun);
+    const [c] = await query<{ number: string }>(
+      "select external_chat_id as number from app.conversations where id = $1",
+      [conv],
+    );
+    const number = c?.number ?? "";
+    // Only what Otie wrote: an outbound message and the "[connected: …]" note (no sender number).
+    await seed(adminUrl, [
+      [
+        "insert into app.messages (id, conversation_id, direction, channel_message_id, text, sent_at) values ($1, $2, 'outbound', $3, 'hi', now())",
+        [uuidv7(), conv, `out-${uuidv7()}`],
+      ],
+      [
+        "insert into app.messages (id, conversation_id, direction, channel_message_id, sender_user_id, text, sent_at) values ($1, $2, 'inbound', $3, $4, '[connected: Gmail]', now())",
+        [uuidv7(), conv, `rift:connected:${uuidv7()}`, f.arjun],
+      ],
+    ]);
+    expect(await reachable()).toBe(false);
+    // Another person's verified number in his chat is not his.
+    await seed(adminUrl, [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), f.maya, number],
+      ],
+    ]);
+    expect(await reachable()).toBe(false);
+    // His own link message verified his number: he messaged Otie first.
+    await seed(adminUrl, [
+      [
+        "update app.channel_identities set user_id = $1 where channel = 'whatsapp' and external_id = $2",
+        [f.arjun, number],
+      ],
+    ]);
+    expect(await reachable()).toBe(true);
   });
 
   it("marks events Otie added, with their source and owner", async () => {
