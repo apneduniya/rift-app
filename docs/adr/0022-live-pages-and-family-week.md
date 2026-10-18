@@ -42,10 +42,10 @@ Option A.
    - Signed in: `/p/week` is always the viewer's own family's week. One family per person (ADR-0021), so a forwarded link can't show anyone else's.
    - Someone in no family sees "This page is private to its family."
    - Every read runs `app_private.week_items`, which checks the caller's membership. It returns only items on the calendars of people still in that family. It shows a title or place only while the account's current `sharing` is `family_items`, or to the account's own owner (like Google or Outlook, 2026-10-18); anything else comes back as `busy`. Each item says whether it is `shared` with the family. It shows an account's address only to its owner.
-3. **Data model** (migrations 0046–0047; 0050–0052 as built 2026-10-18). All tables are system-only: RLS forced, no policies, no grants.
+3. **Data model** (migrations 0046–0047; 0050–0052 and 0062–0063 as built 2026-10-18). All tables are system-only: RLS forced, no policies, no grants.
    - `live_pages (household_id, kind)`: `revision` (bumped on every visible change), `refreshed_at`, `refresh_requested_at`, `refresh_claimed_at`. `kind` is `week` for now; the School and Trip pages add kinds.
-   - `week_sources`: one row per member account, with `last_ok_at` and `last_error_at`. A source whose last read failed is stale, and its items are the last snapshot.
-   - `week_items`: a normalised event with `starts_at`, `ends_at`, `all_day`, and its source (user, toolkit, account label, event id).
+   - `week_sources`: one row per member account, with the connection it is read from (`connected_account_id`), `last_ok_at` and `last_error_at`. A source whose last read failed is stale, and its items are the last snapshot.
+   - `week_items`: a normalised event with `starts_at`, `ends_at`, `all_day`, and its source (user, toolkit, account label, the connection read (`connected_account_id`), event id).
      - **Owner:** `owner_member_id`, null meaning the account owner. Also `previous_owner_member_id` and `owner_changed_at`, which drive "was Maya's" for 24 hours.
      - **Otie's mark:** `otie_source` ("Maya's voice note").
      - **Timing:** `first_seen_at`, `changed_at` (title, place, time, owner, or removal), `seen_at` (per-item freshness) and `removed_at`.
@@ -102,6 +102,11 @@ Adarsh's decisions of 2026-10-18, built in migrations 0050–0052. **Needs revie
 - **Busy/free for the owner.** Titles are stored for every account; `week_items` shows them to everyone only while the account is shared as family items, and always to its owner. `shared` on each item gates handovers; `week_open_handover` and `week_handover_sync_info` show a title only while shared.
 - **Owner colours on the calendars.** Items with an explicit owner (a handover, the page, Otie's "for") on an account shared as family items get the owner's colour on their event, once per owner or colour change, during the family's refresh and after it is recorded (at most 10 per refresh, as the calendar's owner through `callTool`). Google: `color_id` nearest to the member colour in the calendar's own palette (`GOOGLECALENDAR_COLORS_GET`), `send_updates: none`. Outlook: a category "Otie · <first name>" (created with a preset mapped by name, since Graph publishes no RGB values; recoloured if the member changes colour) replacing only Otie's categories on the event. Never for events with guests: skipped and noted (`calendar_colour_note = has_guests`). A failed write is noted too and not retried until the owner or colour changes. `calendar_set_event_colour` is a job-only tool (`JOB_TOOLS`), never offered to the model; `calendar.write_own`. Events implicitly owned (on their own person's calendar) are left as they are.
 - **Removing an account** clears its Family Week items, sources and marks as soon as its calendar connection is gone (even if another app on the address couldn't be removed yet), and bumps the page.
+- **Keyed on the connection** (migrations 0062–0063, as for the profile scan in ADR-0023 §9). A calendar connected before its address was known is read under a stand-in label ("Google Calendar account 1a2b"), and the address fills in later. Matching on the label left those items behind when the account was removed. Now:
+  - `week_sources` and `week_items` record the connection they were read from (`connected_account_id`, set null if the connection goes some other way). The refresh passes it to `week_store_account`, which accepts only the caller's own connection for that app.
+  - A read under a new label for the same connection first relabels what it stored: items, the source, Otie's marks, suppressions and the event an open handover covers removing. So the page never shows the same event twice, and owners and handovers carry over.
+  - Removal (`week_forget_account`, before the connection rows go) and the confirm screen's count (`week_account_item_count`) match the removed connections' ids. Rows without one (before 0062) match by address. Otie's marks and suppressions go under every label those rows had.
+  - A reconnect moves the rows from the connections it retires to the new one (`week_repoint_connection`).
 
 ## As built: the School page (feat/school-page, 2026-10-18)
 
@@ -114,8 +119,9 @@ The second live page reuses this engine; its sources and their security are [ADR
 ## Validation
 
 Tests that must keep passing:
-- `packages/db/src/week.test.ts`: cross-family denial, busy/free redaction and switching (owner sees own titles), stale sources, owners only through handovers, give and take, the approval binding, idempotent re-asks, titles of asks only while shared, owner colours due, the handover round trip, suppression after a move, Otie marks, the strip and refresh claims.
+- `packages/db/src/week.test.ts`: a calendar read under a stand-in label, relabelled when the address arrives (one copy, Otie's mark and owner kept), another person's connection refused, and deletion by connection id; cross-family denial, busy/free redaction and switching (owner sees own titles), stale sources, owners only through handovers, give and take, the approval binding, idempotent re-asks, titles of asks only while shared, owner colours due, the handover round trip, suppression after a move, Otie marks, the strip and refresh claims.
 - `packages/tools/src/week.test.ts`: the refresh with fake apps, the summary, card → yes → answer → calendar move with the covered removal (no second card, recorded once, not reusable for this or another event) → refresh still shows one item "was Maya's"; a handover from the page; "I'll take it" → the owner's "Give it" → the move with no second card (recorded once against the owner's answer, not reusable, not by anyone else), with guests by then (a card), and a parent handing over an event on someone else's calendar (that owner's card); owner colours (Google, Outlook, guests skipped); the colour mapping.
+- `apps/web/lib/connections.test.ts`: removing an account deletes Family Week items read under a stand-in label before the address was known, and after a reconnect.
 - `packages/policy/src/decide.covered.test.ts`, `packages/tools/src/week-policy.test.ts` (cards and policy table).
 - The gateway's handover answers (give and take; a "Give it"/short yes for an event on the owner's own calendar records their approval, for one on someone else's it doesn't), the toolhost's `/jobs` refusing turn tokens and `/portal` `week_handover`, the portal's page data, and `apps/web/e2e/week.spec.ts` (needs `TOOLHOST_URL` and `PORTAL_ACTION_KEY` for the handover step).
 
@@ -125,4 +131,4 @@ Revisit if Composio cost per family exceeds the ADR-0019 budget, or if families 
 
 - [updates-and-pages research](../research/updates-and-pages.md) §3.9–3.12
 - Founder frontend README, "Living pages" and "Access"
-- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`, `0050`–`0052`; `packages/db/src/week.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
+- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`, `0050`–`0052`, `0062_week_source_connection.sql`, `0063_week_source_connection_security.sql`; `packages/db/src/week.ts`, `packages/db/src/account-data.ts`; `apps/web/lib/connections.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
