@@ -1,0 +1,23 @@
+{
+  "name": "@rift/school-sim",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fake MIMS sign-in and SLS for local development and tests of the browser runner. Never deployed.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "tsx src/main.ts"
+  },
+  "devDependencies": {
+    "@rift/config": "workspace:*",
+    "tsx": "^4.23.15"
+  }
+}

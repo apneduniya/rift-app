@@ -75,6 +75,22 @@ export function SchoolBoard({ view }: { view: SchoolView }) {
         </Notice>
       )}
 
+      {view.portals
+        .filter((x) => x.needsCheck)
+        .map((x) => (
+          <Notice key={x.label} className="mt-5">
+            {x.label} needs a login check before Otie can read it again.{" "}
+            {x.checkId ? (
+              <Link href={`/vault/check/${x.checkId}`} className="font-medium underline">
+                Do it now
+              </Link>
+            ) : (
+              "The parent who saved the login has a link in their chat."
+            )}{" "}
+            This page shows the last read{x.lastRead ? ` (${x.lastRead})` : ""}.
+          </Notice>
+        ))}
+
       {view.empty ? (
         <Notice tone="info" className="mt-6">
           Nothing here yet. Otie fills this page from the school calendar links you add in Family

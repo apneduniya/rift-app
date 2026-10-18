@@ -62,6 +62,20 @@ add_env BOX_LOCAL_PORTS 4910-4999
 add_env BOX_SECRET_DEV_KEY "$(openssl rand -hex 32)"
 # School calendar links (ADR-0024) are sealed at rest; the portal and the toolhost share the key.
 add_env SCHOOL_FEED_DEV_KEY "$(openssl rand -hex 32)"
+# Family Vault and agent browser (ADR-0025): the vault service on :4650 with a local key; the
+# browser runner as one local process per read (BROWSER_MODE=local), against the fake MIMS and SLS
+# (apps/school-sim, fake phone at http://127.0.0.1:4821/phone). Never real portals locally.
+add_env VAULT_DEV_KEY "$(openssl rand -hex 32)"
+add_env VAULT_FORM_KEY "$(openssl rand -hex 32)"
+add_env VAULT_TASK_KEY "$(openssl rand -hex 32)"
+add_env VAULT_URL http://127.0.0.1:4650
+add_env VAULT_PUBLIC_URL http://127.0.0.1:4650
+add_env BROWSER_MODE local
+add_env BROWSER_LOCAL_ROOT "$PWD/.box-dev/browser"
+add_env BROWSER_RUNNER_ENTRY "$PWD/apps/browser/dist/main.js"
+add_env BROWSER_DEV_ORIGINS "'{\"https://vle.learning.moe.edu.sg\":\"http://127.0.0.1:4820\",\"https://idp.mims.moe.gov.sg\":\"http://127.0.0.1:4821\"}'"
+pw_cache="$HOME/Library/Caches/ms-playwright"; [ -d "$pw_cache" ] || pw_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"
+add_env PLAYWRIGHT_BROWSERS_PATH "$pw_cache"
 # Voice notes (ADR-0014): the whisper.cpp model from scripts/dev/whisper.sh, when it's there.
 whisper_dir="${XDG_CACHE_HOME:-$HOME/.cache}/otie/whisper"
 [ -f "$whisper_dir/ggml-small.bin" ] && add_env WHISPER_MODEL "$whisper_dir/ggml-small.bin"
@@ -87,6 +101,8 @@ if [ "${WA_DRIVER:-sim}" = sim ]; then
   start wa-sim WA_SIM_PORT=4800 pnpm --filter @rift/wa-sim start
 fi
 start toolhost PORT=4700 node apps/toolhost/dist/main.js
+start vault    PORT=4650 node apps/vault/dist/main.js
+start school-sim pnpm --filter @rift/school-sim dev
 start box      BOX_ACCOUNTS=single PORT=4900 node apps/box/dist/main.js
 start worker   node apps/worker/dist/main.js
 sleep 3
@@ -104,3 +120,4 @@ else
   echo "Gateway log: .dev/logs/gateway.log"
 fi
 echo "Sign up as someone new: http://localhost:3000/start"
+echo "School portal reads use the fake MIMS (aarav_k@students.example.edu.sg / Fake-Sim-Pass-1); fake phone: http://127.0.0.1:4821/phone"

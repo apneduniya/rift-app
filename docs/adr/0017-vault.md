@@ -6,6 +6,9 @@
 - **Notion record:** Vault brief (Notion, Oct 2026); reverses the "password-manager vaults off" item of RIFT-4 for logins and personal details; to be logged
 - **Related:** ADR-0007 (encryption), ADR-0010 (approvals), ADR-0015 (signed links), ADR-0016 (boxes), ADR-0018 (agent browser)
 
+
+> **As built (2026-10-18):** the MVP slice (children's school logins, vault service, pasted-secret scrubbing, Pause all, activity log) is recorded in [ADR-0025](0025-vault-and-school-portal-browser.md).
+
 ## Context
 
 The Vault brief (Shaurya, Oct 2026) sets one rule: **"Rift can use a secret. Rift cannot read a secret."** A secret is a password, card number, authenticator code or ID number. It never goes in the chat, never to the AI model (in phase 1 the user's own Claude or ChatGPT plan, so this also keeps secrets away from those companies), and the user sees every item and every use, and can remove an item or pause the vault.

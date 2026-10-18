@@ -23,6 +23,7 @@
     "@rift/core": "workspace:*",
     "@rift/crypto": "workspace:*",
     "@rift/db": "workspace:*",
+    "@rift/vault": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",

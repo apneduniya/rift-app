@@ -32,5 +32,7 @@ export const config = {
     "/connections/:path*",
     "/automations",
     "/settings/:path*",
+    "/vault",
+    "/vault/:path+",
   ],
 };

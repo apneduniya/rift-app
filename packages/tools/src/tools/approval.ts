@@ -12,10 +12,10 @@ import { ownDescriptor } from "./common.js";
 export const approvalAnswer = riftTool({
   name: "approval_answer",
   description:
-    "After you sent an approval card (a tool returned needs_approval) and the user replied: pass the approval_id and their answer. On yes it does the action once; a 👍 or 'ok' is not a yes.",
+    "After you sent an approval card (a tool returned needs_approval) and the user replied: pass the approval_id and their answer. On yes it does the action once; 'always' (only when the card offered it) also allows the same thing on that site from now on; a 👍 or 'ok' is not a yes.",
   input: z.strictObject({
     approval_id: z.uuid(),
-    answer: z.enum(["yes", "no"]),
+    answer: z.enum(["yes", "always", "no"]),
   }),
   policy: ownDescriptor("message.self"),
   run: (ctx: ToolContext, args) => answerApproval(ctx, args.approval_id, args.answer),

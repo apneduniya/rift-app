@@ -1,0 +1,122 @@
+# ADR-0025: Build the Vault for children's school logins and read school portals in a throwaway browser VM per task
+
+- **Status:** Proposed (built 2026-10-18 on `feat/vault-browser`). **Not to be used with real school accounts until the legal check of the portals' terms is done** (see §Legal check)
+- **Date:** 2026-10-18
+- **Deciders:** Adarsh (design); Shaurya (product scope)
+- **Notion record:** Otie MVP scope (16 Oct), Part 7 (school portals, MIMS first) and Flow E1 (login check); to be logged
+- **Related:** ADR-0017 (Vault), ADR-0018 (agent browser), ADR-0010 (action policy), ADR-0016 (box provider interface), ADR-0024 (School page), ADR-0021 (family roles)
+
+## Context
+
+The Otie MVP needs a child's school portal work (SLS through a MIMS login: assignments due, late and done, tests and grades) on the School page (ADR-0024), which calendar links and school mail don't cover. That needs (a) somewhere to keep the child's login and (b) a browser to use it. ADR-0017 set the rule "Otie can use a secret, never read it"; ADR-0018 (accepted 2026-10-17) put the browser in its own per-task VM. This ADR records how both were built for the MVP and what is still open.
+
+Constraints:
+
+- Credentials never enter model context, logs, screenshots or tool results (AGENTS.md hard rule).
+- Anything that uses a saved login goes through the action policy (ADR-0010).
+- The whole stack should cost about $60–70 a month for 50–100 users (Adarsh, 2026-10-18).
+- Nothing may be tested against live MIMS or SLS before a legal check of their terms.
+
+## Decision drivers
+
+1. The AI never sees, receives or can ask for a password or code.
+2. A hostile portal page can't take a saved login, or anything else, out of the browser VM.
+3. A parent stays in charge: approval before first use, "Always for this site", Pause all, removal and an activity log.
+4. Cost per read small enough for the budget.
+5. No vendor lock-in: browser VMs go through the same provider interface as household boxes.
+
+## Options considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| A. Browser in the household box | No extra VM | The box's CLIs can read process memory and files; open-web egress breaks the box's allowlist (ADR-0018 §1) |
+| B. Hosted browser service (Browserbase, etc.) | No VM to run | A third party sees the child's login and every page; extra vendor and cost |
+| **C. Own runner in a throwaway VM through the box provider interface** | Secret never shares a VM with a model; no third party; same substrate as boxes; destroyed after each task | A few seconds to start a VM per read; we write and maintain the reader |
+
+## Decision
+
+Option C, built as follows.
+
+### 1. The Vault (data and services)
+
+- **Tables** (migrations 0069 `vault` and 0070 `vault_security`; numbers will change when merged after other branches): `vault_items` (a login per family member, bound to one exact https origin, a masked username hint, `use_by` = both parents or only the parent who added it, `may_do` = `read`, "needs a login check" state, last use and last read), `vault_households` (Pause all), `vault_activity` (codes only, never values), `vault_form_uses` (single-use form nonces), `browser_tasks`, `vault_checks` (Flow E1) and `school_portal_items` (the last portal read per child). All are system-only (RLS forced, no policies, no grants). Callers use `app_private` functions only. Only parents (admin, co-admin) reach them; children get `vault: not_allowed`.
+  - When people leave (ADR-0021): a child's logins go with the child. A login only the leaving parent could use ("only me") is deleted, because nobody could ever use it again. Logins for both parents stay with the family. The leaving parent's open checks end.
+  - A closed family (`household_open`) gets no reads: a request is refused (`vault: closed`), queued reads are failed and never claimed, and fills are refused.
+  - A read nobody starts within 15 minutes ends as `not_started`, so the next request starts a new one.
+- **Vault service** (`apps/vault`): the only process with the vault key (KMS key `VAULT_KMS_KEY_ID` in staging and production; a local key in development). It has two plaintext paths, plus one for codes:
+  - `POST /logins`: the add-login form posts here **directly from the browser**, so the portal never receives the password. It needs a form token (10 minutes, single use) that the portal signs for the signed-in parent. The service encrypts `{username, password}` bound to `{household_id, item_id}` and stores it through `vault_store_item` as that parent.
+  - `POST /fill`: the browser runner presents a task token the worker signed for one task. The service returns that login only while the task is live, only for the login's own origin, and never while the Vault is paused. Each fill is a use in the activity log.
+  - `POST /checks/code` and `POST /check-code`: see Flow E1 below.
+- **Portal** (`apps/web`): the `/vault` page (each person's logins, who may use them, read only, needs a login check, change password, remove, Pause all, activity), `/vault/add` (choose the person and portal, then a form that posts to the vault service; `VAULT_PUBLIC_URL` is in the CSP's `form-action`) and `/vault/check/:id`. `/start/school` now works: Add opens the same form and comes back to the step.
+- **Pasted secrets** (gateway): typed messages, edits and voice-note transcripts are checked with `@rift/vault`'s detectors (password, code or OTP with context, card numbers by Luhn, NRIC/FIN by checksum, known API key prefixes; postal, PIN, promo and course codes are left alone) **before** they are stored. A match is replaced by `[hidden: …]`. In someone's own chat Otie answers with the `/vault/add` link and starts no turn. In a group the match is removed silently. A bare password with no "password:" before it can't be detected reliably; the reply and the prompt say logins go in the Vault only.
+
+### 2. What the model sees and does
+
+- Both tools are offered only where a browser worker runs (the toolhost's `BROWSER_MODE` is not `off`, the same switch as the worker). Otherwise `school_portal_read` says it can't read portals yet, before any card is shown or any read is queued.
+- `vault_logins`: names only (whose login, platform, label, whether it needs a login check), plus the add link.
+- `school_portal_read {child, platform: "mims"}`: code finds the saved login. The policy decides `vault.use` (outward, untrusted output, no unattended modes): **ask first per login and origin**. The card offers **"Always for this site"**. A code-checked "always" creates a 90-day `site` grant for exactly that login (`account` = the vault item id) and origin. A tainted turn asks again even with a grant. The tool queues a read and returns the items (as `untrusted_portal_content` with a notice), "needs a login check", or "reading, Otie will message".
+- `school_summary` and the School page merge the last portal read at read time (`source kind: portal`). They don't write it into `school_items`.
+
+### 3. The browser VM and runner
+
+- **One VM per read**, created by the worker through a **second `BoxProvider` instance** (`BROWSER_MODE`: `local` = one runner process per read in development; `boat` = a Boat sandbox from the browser template `BROWSER_BOAT_TEMPLATE`, at the smallest size, with Boat's auto-stop at 20 minutes as a backstop). The worker **destroys** the VM after the read. This is the one automatic `destroy` caller; for household boxes, destroy stays a person's action. VMs left by a lost lease are swept (`browser_tasks_lost`).
+- **The runner** (`apps/browser`, Playwright + headless Chromium) has a fixed HTTP API: start a task, get its status, cancel. No route accepts a script, a selector or a URL. The reader for each platform is code (`mims_sls`). The model never drives the browser.
+- **Secrets**: the runner fetches the login from the vault service for its own task and types it into the page. It registers the login and any code with a redactor. Every status that leaves the VM goes through the redactor. If the output contains a secret (typed, URL-encoded, JSON-escaped or base64), the read fails with `redaction_blocked` and nothing is returned. If the page shows the password anywhere, the read is treated as hostile and stops the same way. No screenshots, HTML or page text leave the VM, only items validated by a strict schema (short plain titles, enums, ISO dates). The worker validates them again.
+- **Origins**: every request outside the platform's allowlist is aborted, for pages and subresources alike (MIMS: `vle.learning.moe.edu.sg`, `idp.mims.moe.gov.sg`, `mims.moe.gov.sg`). Service workers and downloads are off.
+- **Reaching the vault service from a VM**: in production the Boat VM reaches `VAULT_URL` over the internet. `/fill` and `/check-code` are public routes, but each one needs a task token (20 minutes, one task, one origin), and the database re-checks the task on every call. Put them behind the same Cloudflare route as the portal, rate-limited, and serve only those two paths there (`/logins` and `/checks/code` are posted from parents' browsers).
+- **The browser template** must set `NODE_ENV=production` so the runner refuses `originMap`.
+- **Development only**: `BROWSER_DEV_ORIGINS` maps the real origins to the fake portal. Both the worker and the runner refuse it in production.
+
+### 4. Flow E1: login check
+
+When the portal asks for Singpass or a one-time code, the runner reports `waiting_check`. The worker opens a check and messages **the parent who saved the login** (or, if they left, the parent who asked) in their own chat, with `/vault/check/:id`. The School page shows "needs a login check" and keeps the last read.
+
+- **Singpass**: the parent approves in the Singpass app. The page moves on by itself and the read continues.
+- If the parent who saved the login has never messaged Otie, Otie can't message them first (ADR-0002), so the check goes to the parent who asked.
+- **Code**: the parent types it on the check page. That form posts **straight to the vault service** with a check token the portal signed. The portal signs it only after the database confirms the check is that parent's and still waiting. The service holds the code **in memory only**, for at most 5 minutes, and hands it once to that task's runner.
+- If nobody does the check within 10 minutes, the read ends as `needs_check`: the last data stays, flagged, and the asker gets a message.
+- CAPTCHA isn't handed off. The read fails and says so.
+
+### 5. Cost per read
+
+Boat `small` (2 vCPU, 4 GB) is $0.018 an hour, or $0.0003 a minute (docs.boat.dev/machines.md, read 2026-10-18). A read is about 2–3 minutes including boot, so about **$0.001 per read**. A read that waits the full 10 minutes for a check costs about $0.004. At 100 users, say 60 families × 2 children × 1 read a day, that is about 3,600 reads a month, roughly **$4 a month**.
+
+**Open:** Boat's pricing page states no billing increment or minimum. If it bills per started hour, the same volume costs about $65 a month, which is the whole budget. Then we batch reads (one VM per family per sweep) or move to a per-second provider. This must be confirmed before launch.
+
+### 6. Legal check (before any real account)
+
+MIMS, SLS and Singpass have their own terms of use. Automated access with a child's credentials, and Singpass for Parents Gateway, may be restricted. **Nothing here has been run against the live sites.** The reader's selectors are written against our fake portal (`apps/school-sim`) and will need the live spike. Before any real account is used, a legal review of each portal's terms must clear it and be logged in the Decisions Log. Parents Gateway has no reader until then.
+
+### We will not
+
+- put a password, code, or username in model context, tool input or output, logs, the database in clear, or a screenshot;
+- let a model choose URLs, selectors or scripts for the browser;
+- submit, change or sign anything on a portal (read only; `browser.submit` is not used);
+- run a browser in the household box.
+
+## Consequences
+
+- Positive: a child's portal work reaches the School page and chat without the AI ever seeing the login, and a hostile page can at most fail its own read. Parents approve once per site, can pause everything, and see every use.
+- Negative / accepted risks: we write and maintain a reader for each portal, and it breaks when the portal's markup changes (`layout_changed`). A cold VM adds seconds to each read. Pasted-password detection misses bare passwords with no context.
+- Follow-ups:
+  - legal check of the portal terms (Shaurya)
+  - confirm Boat's billing increment (Adarsh)
+  - build the browser Boat template: a systemd unit for the runner on the agent port, Chromium and its dependencies, and the token install helper (Adarsh)
+  - live spike against MIMS with a consenting test family once cleared
+  - "verify by one sign-in after save" (ADR-0017 scope) is not built yet
+  - the production web image must get `VAULT_PUBLIC_URL` at build time, because Next.js writes headers, and so the CSP `form-action`, at build. There is no web Dockerfile yet; whoever adds one must pass it as a build argument (Adarsh)
+
+## Validation
+
+- Tests:
+  - the vault service scans every app column for a canary password
+  - the runner drives real Chromium against the fake MIMS/SLS: sign-in, Singpass approval on the fake phone, a typed code, a wrong password, a check timeout, a page that echoes the password, and a third-party script that must be blocked
+  - the worker's VM lifecycle and E1 messages run against a scripted provider
+  - the policy and the "always" grant are covered in the tools tests
+  - the gateway scrubs pastes before they are stored
+- Revisit if reads are slow (VM boot over 30 s), if the per-read cost is not per-minute, or if the legal check rules out credential-based access (then: parent-driven sign-in only, or drop portals).
+
+## References
+
+- docs.boat.dev/machines.md (sizes and hourly prices, read 2026-10-18)
+- ADR-0017, ADR-0018; `packages/vault/src/platforms.ts` (origins and what each platform covers)
