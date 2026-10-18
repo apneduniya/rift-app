@@ -536,7 +536,10 @@ async function finishTurn(
       // The agent finished, someone is waiting, and nothing reached them: every reply tool was
       // refused or failed, or none was called. Never silence: a fixed line goes out instead.
       const noReply =
-        outcome.status === "success" && turn.awaitsReply && !(await turnReplied(tx, turn))
+        outcome.status === "success" &&
+        turn.awaitsReply &&
+        (await turnStillAsked(tx, turn)) &&
+        !(await turnReplied(tx, turn))
           ? noReplyReason(outcome)
           : null;
       const status = noReply
@@ -639,6 +642,21 @@ function noReplyReason(outcome: BoxTurnOutcome): NoReply {
   const replyCalls = outcome.toolCalls.filter((t) => REPLY_TOOLS.has(t)).length;
   const replyErrors = (outcome.failedTools ?? []).filter((t) => REPLY_TOOLS.has(t)).length;
   return { reason: replyCalls > 0 ? "reply_failed" : "no_reply_tool", replyCalls, replyErrors };
+}
+
+/**
+ * Whether any message the turn answers is still there: one the person deleted for everyone while
+ * the turn ran needs no answer, so a turn that rightly said nothing gets no fallback (live run 2:
+ * "Sorry, I couldn't finish that" under a message deleted right after sending).
+ */
+async function turnStillAsked(tx: Tx, turn: OpenedTurn): Promise<boolean> {
+  const m = schema.messages;
+  const r = await tx.execute(sql`
+    select exists (
+      select 1 from ${m}
+      where ${m.turnId} = ${turn.turnId} and ${m.direction} = 'inbound' and ${m.deletedAt} is null
+    ) as asked`);
+  return r.rows[0]?.["asked"] === true;
 }
 
 /**
