@@ -17,16 +17,18 @@
     "@rift/core": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/email": "workspace:*",
+    "@rift/render": "workspace:*",
+    "@rift/templates": "workspace:*",
     "@rift/tools": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "zod": "^4.6.6",
-    "@rift/templates": "workspace:*",
-    "@rift/render": "workspace:*"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@rift/config": "workspace:*",
     "@rift/crypto": "workspace:*",
     "@testcontainers/postgresql": "^12.2.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
     "tsx": "^4.23.15"
   }
 }
