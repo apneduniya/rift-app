@@ -30,6 +30,10 @@ export {
 } from "./protocol.js";
 export { SecretLeak, SecretRedactor } from "./redact.js";
 export {
+  type CheckClaims,
+  CHECK_TOKEN_TTL_SECONDS,
+  signCheckToken,
+  verifyCheckToken,
   type FormClaims,
   FormClaimsSchema,
   FORM_TOKEN_TTL_SECONDS,

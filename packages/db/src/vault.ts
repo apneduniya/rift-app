@@ -145,6 +145,8 @@ export interface VaultCheckRow {
   createdAt: Date;
   expiresAt: Date;
   doneAt: Date | null;
+  /** The browser task waiting on it (the vault service relays a typed code to that task only). */
+  taskId: string;
 }
 
 /** Current user: a login check they must do (/vault/check/:id), or null. */
@@ -164,6 +166,7 @@ export async function vaultCheckView(tx: Tx, checkId: string): Promise<VaultChec
     createdAt: new Date(x["created_at"] as string),
     expiresAt: new Date(x["expires_at"] as string),
     doneAt: date(x["done_at"]),
+    taskId: x["task_id"] as string,
   };
 }
 

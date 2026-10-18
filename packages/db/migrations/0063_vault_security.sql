@@ -228,7 +228,7 @@ CREATE FUNCTION app_private.vault_activity_mine(p_limit integer)
 CREATE FUNCTION app_private.vault_check_view(p_check uuid)
   RETURNS TABLE (id uuid, kind text, state text, origin text, label text, platform text,
                  member_name text, task_state text, created_at timestamptz,
-                 expires_at timestamptz, done_at timestamptz)
+                 expires_at timestamptz, done_at timestamptz, task_id uuid)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
   AS $$
   #variable_conflict use_column
@@ -238,7 +238,7 @@ CREATE FUNCTION app_private.vault_check_view(p_check uuid)
              CASE WHEN c.state = 'waiting' AND c.expires_at <= now() THEN 'expired'
                   ELSE c.state END,
              i.origin, i.label, i.platform, app_private.vault_member_name(i.member_id), t.state,
-             c.created_at, c.expires_at, c.done_at
+             c.created_at, c.expires_at, c.done_at, c.task_id
       FROM app.vault_checks c
       JOIN app.vault_items i ON i.id = c.item_id
       JOIN app.browser_tasks t ON t.id = c.task_id

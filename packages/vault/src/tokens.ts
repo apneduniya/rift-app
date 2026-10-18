@@ -9,14 +9,19 @@ import { z } from "zod";
  * - a **task token**, minted by the worker for one browser task and handed to the browser runner,
  *   which presents it to fetch exactly that login for exactly that origin. The runner can't mint
  *   one; the vault service re-checks the task in the database on every fill.
- * Different audiences and keys, so neither can stand in for the other.
+ * - a **check token**, minted by the portal for the parent on a login-check page (Flow E1) and
+ *   posted with a typed one-time code straight to the vault service, which hands the code to that
+ *   task's runner once. Same key as the form token, its own audience.
+ * Different audiences and keys, so none can stand in for another.
  */
 const ISSUER_PORTAL = "rift-web";
 const ISSUER_WORKER = "rift-worker";
 const AUD_FORM = "rift-vault-form";
 const AUD_TASK = "rift-vault-fill";
+const AUD_CHECK = "rift-vault-check";
 export const FORM_TOKEN_TTL_SECONDS = 600;
 export const TASK_TOKEN_TTL_SECONDS = 20 * 60;
+export const CHECK_TOKEN_TTL_SECONDS = 10 * 60;
 
 /** Where the vault service may send the browser back to after a save. */
 export const RETURN_PATHS = ["/vault", "/start/school"] as const;
@@ -45,6 +50,14 @@ export const TaskClaimsSchema = z.strictObject({
   origin: z.string().min(1),
 });
 export type TaskClaims = z.infer<typeof TaskClaimsSchema>;
+
+export const CheckClaimsSchema = z.strictObject({
+  userId: uuid,
+  checkId: uuid,
+  /** The task waiting on the check; the code goes to this task's runner only. */
+  taskId: uuid,
+});
+export type CheckClaims = z.infer<typeof CheckClaimsSchema>;
 
 function keyBytes(key: string): Uint8Array {
   if (key.length < 32) throw new RangeError("vault token key must be at least 32 characters");
@@ -124,6 +137,29 @@ export async function verifyTaskToken(
   now = Date.now(),
 ): Promise<TaskClaims> {
   return TaskClaimsSchema.parse(await verify(token, key, ISSUER_WORKER, AUD_TASK, now));
+}
+
+export async function signCheckToken(
+  claims: CheckClaims,
+  key: string,
+  now = Date.now(),
+): Promise<string> {
+  return sign(
+    CheckClaimsSchema.parse(claims),
+    key,
+    ISSUER_PORTAL,
+    AUD_CHECK,
+    CHECK_TOKEN_TTL_SECONDS,
+    now,
+  );
+}
+
+export async function verifyCheckToken(
+  token: string,
+  key: string,
+  now = Date.now(),
+): Promise<CheckClaims> {
+  return CheckClaimsSchema.parse(await verify(token, key, ISSUER_PORTAL, AUD_CHECK, now));
 }
 
 /** A masked username for the Vault page ("aa•••"); never more than two characters of it. */

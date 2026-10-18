@@ -3,6 +3,7 @@ import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
 import {
   type Database,
   VaultError,
+  vaultCheckView,
   vaultFill,
   vaultStoreItem,
   withSystem,
@@ -12,6 +13,7 @@ import {
   type FormClaims,
   PLATFORMS,
   usernameHint,
+  verifyCheckToken,
   verifyFormToken,
   verifyTaskToken,
 } from "@rift/vault";
@@ -30,6 +32,11 @@ import { z } from "zod";
  * - `POST /fill`: the browser runner, with the task token the worker signed for one task, gets
  *   that task's login, for exactly the login's origin, while the task is live and the family's
  *   Vault is not paused (`vault_fill`). Every fill is a "use" in the activity log.
+ * - Login checks (Flow E1) that need a typed one-time code: the check page posts the code here
+ *   (`POST /checks/code`, with a check token the portal signed after the database confirmed the
+ *   check is that parent's and still waiting), and the task's runner collects it once
+ *   (`POST /check-code`, task token). The code is held in this process's memory only, for at
+ *   most {@link CODE_TTL_MS}, and never written anywhere.
  *
  * Nothing here logs a request body, a username or a password; errors are short codes.
  */
@@ -47,6 +54,16 @@ export interface VaultServiceOptions {
 }
 
 const MAX_BODY = 8 * 1024;
+/** How long a typed check code waits for its runner. */
+export const CODE_TTL_MS = 5 * 60_000;
+
+const CodeFormSchema = z.object({
+  token: z.string().min(1).max(4096),
+  code: z
+    .string()
+    .transform((c) => c.replace(/\s+/g, ""))
+    .pipe(z.string().regex(/^[0-9A-Za-z]{4,10}$/)),
+});
 
 export const context = (householdId: string, itemId: string) => ({
   table: "vault_items",
@@ -100,6 +117,12 @@ export function createVaultService(opts: VaultServiceOptions): Server {
   const portal = new URL(opts.portalUrl);
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((l: string) => process.stdout.write(`${l}\n`));
+
+  /** Typed check codes by task id, in memory only. */
+  const codes = new Map<string, { code: string; until: number }>();
+  const sweepCodes = () => {
+    for (const [k, v] of codes) if (v.until <= now()) codes.delete(k);
+  };
 
   const back = (claims: Pick<FormClaims, "returnTo"> | null, query: Record<string, string>) => {
     const url = new URL(claims?.returnTo ?? "/vault", portal);
@@ -195,12 +218,66 @@ export function createVaultService(opts: VaultServiceOptions): Server {
     send(res, 200, { username: u, password: p });
   }
 
+  async function checkCode(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const origin = req.headers.origin;
+    if (origin !== undefined && origin !== portal.origin) throw new HttpError(403, "origin");
+    const type = req.headers["content-type"] ?? "";
+    if (!type.startsWith("application/x-www-form-urlencoded")) throw new HttpError(415, "type");
+    const raw = Object.fromEntries(new URLSearchParams(await body(req)));
+    let claims;
+    try {
+      claims = await verifyCheckToken(String(raw["token"] ?? ""), opts.formKey, now());
+    } catch {
+      return redirect(res, new URL("/vault", portal).toString());
+    }
+    const page = new URL(`/vault/check/${claims.checkId}`, portal);
+    const form = CodeFormSchema.safeParse(raw);
+    if (!form.success) {
+      page.searchParams.set("error", "code");
+      return redirect(res, page.toString());
+    }
+    // The database decides whether this parent still owes this check.
+    const check = await withUser(opts.db, claims.userId, (tx) =>
+      vaultCheckView(tx, claims.checkId),
+    ).catch(() => null);
+    if (!check || check.state !== "waiting" || check.taskId !== claims.taskId) {
+      page.searchParams.set("error", "over");
+      return redirect(res, page.toString());
+    }
+    sweepCodes();
+    codes.set(claims.taskId, { code: form.data.code, until: now() + CODE_TTL_MS });
+    log(JSON.stringify({ event: "vault_check_code" }));
+    page.searchParams.set("sent", "1");
+    return redirect(res, page.toString());
+  }
+
+  async function collectCode(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const auth = req.headers.authorization ?? "";
+    let claims;
+    try {
+      claims = await verifyTaskToken(
+        auth.startsWith("Bearer ") ? auth.slice(7) : "",
+        opts.taskKey,
+        now(),
+      );
+    } catch {
+      throw new HttpError(401, "token");
+    }
+    sweepCodes();
+    const found = codes.get(claims.taskId);
+    if (!found) return send(res, 200, { code: null });
+    codes.delete(claims.taskId);
+    send(res, 200, { code: found.code });
+  }
+
   return createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://vault").pathname;
     const run = async () => {
       if (req.method === "GET" && path === "/health") return send(res, 200, { ok: true });
       if (req.method === "POST" && path === "/logins") return saveLogin(req, res);
       if (req.method === "POST" && path === "/fill") return fill(req, res);
+      if (req.method === "POST" && path === "/checks/code") return checkCode(req, res);
+      if (req.method === "POST" && path === "/check-code") return collectCode(req, res);
       throw new HttpError(404, "not_found");
     };
     run().catch((error: unknown) => {

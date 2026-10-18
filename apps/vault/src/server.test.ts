@@ -5,6 +5,7 @@ import {
   claimBrowserTasks,
   createDatabase,
   ensureMyHousehold,
+  openBrowserCheck,
   vaultItemsMine,
   vaultRequestRead,
   vaultSetPaused,
@@ -12,7 +13,7 @@ import {
   withUser,
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
-import { type FormClaims, signFormToken, signTaskToken } from "@rift/vault";
+import { type FormClaims, signCheckToken, signFormToken, signTaskToken } from "@rift/vault";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createVaultService } from "./server.js";
@@ -197,5 +198,70 @@ describe("vault service (ADR-0017)", () => {
     await withUser(db, f.maya, (tx) => vaultSetPaused(tx, true));
     expect(await fill(taskToken)).toEqual({ status: 403, body: { refusal: "paused" } });
     expect(lines.join("\n")).not.toContain(CANARY);
+  });
+
+  it("relays a typed check code to that task's runner once, never storing it", async () => {
+    const f = await family();
+    const claims = claimsFor(f);
+    await post(await signFormToken(claims, FORM_KEY), { username: "aarav_k", password: CANARY });
+    const taskId = await withUser(db, f.maya, (tx) =>
+      vaultRequestRead(tx, claims.itemId, uuidv7()),
+    );
+    await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    const checkId = uuidv7();
+    await withSystem(db, (tx) =>
+      openBrowserCheck(tx, {
+        taskId,
+        checkId,
+        kind: "code",
+        ttlSeconds: 600,
+        message: { outboxId: uuidv7(), payload: { text: "check" } },
+      }),
+    );
+    const taskToken = await signTaskToken(
+      { taskId, itemId: claims.itemId, origin: MIMS },
+      TASK_KEY,
+    );
+    const collect = async (token = taskToken) => {
+      const r = await fetch(`${base}/check-code`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      return { status: r.status, body: (await r.json()) as { code?: string | null } };
+    };
+    const send = (token: string, code: string) =>
+      fetch(`${base}/checks/code`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded", origin: PORTAL },
+        body: new URLSearchParams({ token, code }).toString(),
+      });
+    expect(await collect()).toEqual({ status: 200, body: { code: null } });
+
+    // Another parent's token (or another task) gets nothing through.
+    const stranger = await seedUser(adminUrl, "Stranger");
+    const wrong = await send(
+      await signCheckToken({ userId: stranger, checkId, taskId }, FORM_KEY),
+      "731904",
+    );
+    expect(wrong.headers.get("location")).toBe(`${PORTAL}/vault/check/${checkId}?error=over`);
+    expect(
+      (
+        await send(await signCheckToken({ userId: f.maya, checkId, taskId }, FORM_KEY), "x")
+      ).headers.get("location"),
+    ).toContain("error=code");
+
+    const ok = await send(
+      await signCheckToken({ userId: f.maya, checkId, taskId }, FORM_KEY),
+      "731 904",
+    );
+    expect(ok.headers.get("location")).toBe(`${PORTAL}/vault/check/${checkId}?sent=1`);
+    expect(
+      await collect(await signTaskToken({ taskId, itemId: claims.itemId, origin: MIMS }, FORM_KEY)),
+    ).toMatchObject({ status: 401 });
+    expect(await collect()).toEqual({ status: 200, body: { code: "731904" } });
+    expect(await collect()).toEqual({ status: 200, body: { code: null } });
+    expect(await scanDatabase("731904")).toEqual([]);
+    expect(lines.join("\n")).not.toContain("731904");
   });
 });

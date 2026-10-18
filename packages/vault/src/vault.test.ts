@@ -5,9 +5,11 @@ import { PortalItemSchema } from "./protocol.js";
 import { SecretLeak, SecretRedactor } from "./redact.js";
 import {
   type FormClaims,
+  signCheckToken,
   signFormToken,
   signTaskToken,
   usernameHint,
+  verifyCheckToken,
   verifyFormToken,
   verifyTaskToken,
 } from "./tokens.js";
@@ -40,6 +42,9 @@ describe("pasted secrets (ADR-0017)", () => {
     "order 4242 4242 4242 4241",
     "S1234567A is not a valid NRIC",
     "What's the password policy at school?",
+    "Class 4B is in room 201",
+    "PE on 12 Nov, bring the kit",
+    "The Zoom passcode is in the email",
   ])("leaves %j alone", (text) => {
     expect(detectSecrets(text)).toEqual({ hits: [], redacted: text });
   });
@@ -100,6 +105,21 @@ describe("tokens", () => {
     await expect(verifyFormToken(task, KEY, now)).rejects.toThrow();
     await expect(verifyTaskToken(t, KEY, now)).rejects.toThrow();
     expect(await verifyTaskToken(task, KEY, now)).toMatchObject({ taskId: id(6) });
+  });
+
+  it("keeps check tokens apart from form tokens", async () => {
+    const now = Date.now();
+    const check = await signCheckToken({ userId: id(1), checkId: id(7), taskId: id(6) }, KEY, now);
+    expect(await verifyCheckToken(check, KEY, now)).toEqual({
+      userId: id(1),
+      checkId: id(7),
+      taskId: id(6),
+    });
+    await expect(verifyFormToken(check, KEY, now)).rejects.toThrow();
+    await expect(
+      verifyCheckToken(await signFormToken(claims, KEY, now), KEY, now),
+    ).rejects.toThrow();
+    await expect(verifyCheckToken(check, KEY, now + 11 * 60_000)).rejects.toThrow();
   });
 
   it("refuses a return path outside the fixed set", async () => {
