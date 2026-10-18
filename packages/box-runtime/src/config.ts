@@ -33,7 +33,7 @@ const Env = z.object({
   BOAT_API_KEY: z.string().min(1).optional(),
   BOAT_API_BASE: z.string().url().optional(),
   BOAT_TEMPLATE: z.string().min(1).optional(),
-  BOAT_MACHINE_TYPE: z.enum(["small", "default", "large", "xlarge"]).default("small"),
+  BOAT_MACHINE_TYPE: z.enum(["small", "default", "large", "xlarge"]).default("default"),
   BOAT_ORG: z.string().min(1).optional(),
   BOX_SECRET_KMS_KEY_ID: z.string().min(1).optional(),
   BOX_SECRET_DEV_KEY: z

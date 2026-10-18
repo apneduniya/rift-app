@@ -27,7 +27,7 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOX_SECRET_KMS_KEY_ID` | boat (required in production) | KMS key for box secret envelopes (`@rift/crypto`) |
 | `BOAT_API_KEY` | boat | Boat service API key (`boat_…`). Give it the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host |
 | `BOAT_TEMPLATE` | boat | Named snapshot of the box template, e.g. `rift-box-v1` |
-| `BOAT_MACHINE_TYPE` | boat | `small` (default), `default`, `large`, `xlarge` |
+| `BOAT_MACHINE_TYPE` | boat | `default` (the default: 4 vCPU, 8 GB, decided 2026-10-17), `small`, `large`, `xlarge` |
 | `BOAT_ORG`, `BOAT_API_BASE` | boat | Optional: bill to an organization; API base (default `https://boat.dev/api/v1`) |
 
 Voice notes (ADR-0014 as built), read by the box agent:

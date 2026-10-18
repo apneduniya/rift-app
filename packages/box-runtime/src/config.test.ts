@@ -56,7 +56,7 @@ describe("box configuration", () => {
     expect(() => parseBoxConfig({ ...boat, BOX_SECRET_DEV_KEY: DEV_KEY })).toThrow(/KMS/);
     expect(parseBoxConfig({ ...boat, BOX_SECRET_KMS_KEY_ID: "alias/rift-boxes" })).toMatchObject({
       mode: "boat",
-      machineType: "small",
+      machineType: "default",
       keys: { kmsKeyId: "alias/rift-boxes" },
     });
     expect(() => parseBoxConfig({ ...boat, BOAT_TEMPLATE: undefined })).toThrow(/BOAT_TEMPLATE/);
