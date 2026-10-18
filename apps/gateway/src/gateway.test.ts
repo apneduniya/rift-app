@@ -28,6 +28,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { Gateway, LINK_REPLIES, RecentSenders, replyFirstGate } from "./gateway.js";
 import { GatewayStats } from "./health.js";
 import { DailySendCap } from "./send-cap.js";
+import { BoxWaker } from "./wake.js";
 
 const KEY = "test-only-code-hash-key-0123456789ab";
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -899,5 +900,39 @@ describe("Family Week handovers (ADR-0022)", () => {
         }),
       },
     ]);
+  });
+});
+
+describe("wake on the first message (ADR-0016 §8)", () => {
+  it("starts the box before storing or enqueuing, and never waits for it", async () => {
+    const order: string[] = [];
+    const woken: Array<{ from: string; need: unknown }> = [];
+    const waking = new Gateway({
+      db,
+      adapter: new FakeAdapter(replyFirstGate(db, recentSenders)),
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://rift.example.com/start", supportEmail: "help@rift.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async () => void order.push("enqueue"),
+      waker: new BoxWaker({
+        debounceMs: 0,
+        // A cold start that never finishes: the inbound path must not wait for it.
+        wake: (target, need) => {
+          order.push("wake");
+          woken.push({ from: target.from, need });
+          return new Promise(() => undefined);
+        },
+      }),
+      presence: { setTimer: () => 0, clearTimer: () => undefined },
+    });
+    await waking.onInbound(event(PRIYA, "w1", "what's on tomorrow?"));
+    expect(order).toEqual(["wake", "enqueue"]);
+    expect(woken).toEqual([{ from: PRIYA, need: { work: "chat" } }]);
+    // A shortcut answered with a fixed reply never wakes a box.
+    await waking.onInbound(event(PRIYA, "w2", "page"));
+    expect(woken).toHaveLength(1);
+    await waking.stop();
   });
 });

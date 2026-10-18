@@ -2,6 +2,8 @@ import { uuidv7 } from "@rift/core";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import {
+  boxActivity,
+  boxFleetUsage,
   boxForTurn,
   boxSignedIn,
   boxSizingSignals,
@@ -10,6 +12,7 @@ import {
   getBox,
   idleBoxes,
   recordBoxStart,
+  recordBoxStop,
   saveBox,
   saveBoxUsage,
   staleBoxes,
@@ -290,6 +293,79 @@ describe("household boxes (ADR-0016 §1a)", () => {
     expect(await pgErrorOf(withUser(db, mum, (tx) => tx.select().from(boxStarts)))).toMatch(
       /permission denied/,
     );
+  });
+
+  it("counts a household's turns by local hour for the warm window", async () => {
+    const dad = await seedUser(adminUrl, "Dad");
+    const teen = await seedUser(adminUrl, "Teen");
+    await household(dad, teen);
+    const box = await ensure(dad);
+    const conv = uuidv7();
+    const turnAt = (at: string): [string, unknown[]] => [
+      "insert into app.turns (id, user_id, conversation_id, status, created_at) values (uuidv7(), $1, $2, 'completed', $3)",
+      [teen, conv, at],
+    ];
+    await seed(adminUrl, [
+      ["update app.users set time_zone = 'Asia/Kolkata' where id = $1", [dad]],
+      [
+        "insert into app.conversations (id, channel, external_chat_id, user_id) values ($1, 'whatsapp', $2, $3)",
+        [conv, `chat-${conv}`, teen],
+      ],
+      turnAt("2026-10-16T13:45:00Z"), // 19:15 in India
+      turnAt("2026-10-17T13:50:00Z"),
+      turnAt("2026-10-17T14:20:00Z"), // 19:50
+      turnAt("2026-10-18T02:00:00Z"), // 07:30
+      turnAt("2026-09-01T02:00:00Z"), // before the lookback
+      [
+        "insert into app.turns (id, user_id, conversation_id, status) values (uuidv7(), $1, $2, 'running')",
+        [teen, conv],
+      ],
+    ]);
+    const a = await withSystem(db, (tx) =>
+      boxActivity(tx, box.id, new Date("2026-10-01T00:00:00Z"), new Date(Date.now() - 20 * 60_000)),
+    );
+    expect(a?.timeZone).toBe("Asia/Kolkata");
+    expect(a?.turnsByHour).toHaveLength(24);
+    expect(a?.turnsByHour[19]).toBe(3);
+    expect(a?.turnsByHour.reduce((s, n) => s + n, 0)).toBe(5);
+    expect(a?.recentTurns).toBe(1);
+  });
+
+  it("meters awake hours per class and closes runs on stop, one row per racing start", async () => {
+    const owner = await seedUser(adminUrl, "Meter");
+    await household(owner);
+    const box = await ensure(owner);
+    const since = new Date("2001-03-01T00:00:00Z");
+    const usage = () =>
+      withSystem(db, (tx) =>
+        boxFleetUsage(tx, since, new Date(Date.now() - 86_400_000), 30 * 60_000),
+      );
+    const before = await usage();
+    const run = (start: string, stop: string | null, cls: string): [string, unknown[]] => [
+      "insert into app.box_starts (id, box_id, driver, size_class, reason, started_at, stopped_at) values (uuidv7(), $1, 'boat', $2, 'chat', $3, $4)",
+      [box.id, cls, start, stop],
+    ];
+    await seed(adminUrl, [
+      run("2001-03-02T10:00:00Z", "2001-03-02T10:30:00Z", "small"), // 0.5 h
+      run("2001-03-02T11:00:00Z", null, "standard"), // left open, not the latest: 0.5 h at most
+      run("2001-03-02T12:00:00Z", "2001-03-02T12:15:00Z", "small"), // 0.25 h
+    ]);
+    const after = await usage();
+    expect(after.hoursByClass.small - before.hoursByClass.small).toBeCloseTo(0.75, 2);
+    expect(after.hoursByClass.standard - before.hoursByClass.standard).toBeCloseTo(0.5, 2);
+
+    const start = { driver: "boat", class: "small" as const, reason: "chat", resize: false };
+    await withSystem(db, (tx) => recordBoxStart(tx, box.id, start));
+    // The gateway's wake and the worker's turn both resumed it: still one run.
+    await withSystem(db, (tx) => recordBoxStart(tx, box.id, start));
+    await withSystem(db, (tx) => recordBoxStop(tx, box.id));
+    await withSystem(db, (tx) => recordBoxStart(tx, box.id, start));
+    const rows = await seedQuery(
+      "select stopped_at is not null as stopped from app.box_starts where box_id = $1 and started_at > now() - interval '1 hour' order by started_at",
+      [box.id],
+    );
+    expect(rows).toEqual([{ stopped: true }, { stopped: false }]);
+    expect((await usage()).starts).toBeGreaterThanOrEqual(before.starts + 2);
   });
 
   it("is not readable or writable by the app role directly", async () => {

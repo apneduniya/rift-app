@@ -151,6 +151,66 @@ export async function recordBoxStart(
   );
 }
 
+/** Closes the box's open run in the start log (adaptive warm window). System path. */
+export async function recordBoxStop(tx: Tx, id: string): Promise<void> {
+  await tx.execute(sql`select app_private.box_record_stop(${id})`);
+}
+
+export interface BoxActivityRow {
+  timeZone: string;
+  /** 24 counts, by local hour of day. */
+  turnsByHour: number[];
+  recentTurns: number;
+}
+
+/** The household's turns by local hour since `since`, and since `recentSince`. System path. */
+export async function boxActivity(
+  tx: Tx,
+  id: string,
+  since: Date,
+  recentSince: Date,
+): Promise<BoxActivityRow | null> {
+  const r = await tx.execute(
+    sql`select * from app_private.box_activity(${id}, ${since.toISOString()}, ${recentSince.toISOString()})`,
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    timeZone: row["time_zone"] as string,
+    turnsByHour: ((row["turns_by_hour"] as unknown[] | null) ?? []).map(Number),
+    recentTurns: Number(row["recent_turns"] ?? 0),
+  };
+}
+
+export interface BoxFleetUsageRow {
+  hoursByClass: Record<BoxSizeClass, number>;
+  starts: number;
+}
+
+/**
+ * Fleet-wide awake hours by class since `since` (open runs not still running count at most
+ * `maxOpenMs`) and starts since `startsSince`. System path.
+ */
+export async function boxFleetUsage(
+  tx: Tx,
+  since: Date,
+  startsSince: Date,
+  maxOpenMs: number,
+): Promise<BoxFleetUsageRow> {
+  const r = await tx.execute(
+    sql`select * from app_private.box_fleet_usage(${since.toISOString()}, ${startsSince.toISOString()}, make_interval(secs => ${maxOpenMs / 1000}))`,
+  );
+  const row = r.rows[0] ?? {};
+  return {
+    hoursByClass: {
+      small: Number(row["small_hours"] ?? 0),
+      standard: Number(row["standard_hours"] ?? 0),
+      large: Number(row["large_hours"] ?? 0),
+    },
+    starts: Number(row["starts"] ?? 0),
+  };
+}
+
 /** The last run's memory and OOM kills (from the box agent). System path. */
 export async function saveBoxUsage(tx: Tx, id: string, usage: BoxUsageRow): Promise<void> {
   await tx.execute(

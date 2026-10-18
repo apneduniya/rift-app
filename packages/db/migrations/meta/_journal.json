@@ -421,6 +421,20 @@
       "when": 1792300903568,
       "tag": "0059_profile_source_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1792313764190,
+      "tag": "0060_box_warm_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1792313766153,
+      "tag": "0061_box_warm_window_security",
+      "breakpoints": true
     }
   ]
 }

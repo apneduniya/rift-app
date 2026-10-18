@@ -1,5 +1,6 @@
 import type { BoxEndpoint } from "./endpoint.js";
 import type { BoxClass, BoxNeed, BoxUsage, SizingReason, SizingSignals } from "./sizing.js";
+import type { HouseholdActivity } from "./warm.js";
 
 /** Where boxes are recorded (Postgres in the services; memory in tests). */
 export type BoxRecordStatus = "new" | "running" | "stopped" | "error" | "destroyed";
@@ -63,6 +64,23 @@ export interface BoxStore {
    * only if the last resize was before `before`.
    */
   claimResize(id: string, before: Date): Promise<boolean>;
+  /** Closes the box's open run in the start log (the stop time, for awake-hour metering). */
+  recordStop(id: string): Promise<void>;
+  /**
+   * The household's turns since `since` by local hour, and those since `recentSince`, for the
+   * warm window. Null when the box has no household (counts only, no content).
+   */
+  activity(id: string, since: Date, recentSince: Date): Promise<HouseholdActivity | null>;
+  /**
+   * Fleet-wide awake hours by class since `since` (runs left open by a crash or the substrate's
+   * own stop count at most `maxOpenMs`), and starts since `startsSince`.
+   */
+  fleetUsage(since: Date, startsSince: Date, maxOpenMs: number): Promise<FleetUsage>;
+}
+
+export interface FleetUsage {
+  hoursByClass: Readonly<Partial<Record<BoxClass, number>>>;
+  starts: number;
 }
 
 /** One box start, for cost reporting: no PII, no content. */

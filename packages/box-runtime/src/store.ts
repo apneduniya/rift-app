@@ -5,11 +5,15 @@ import type {
   BoxStartRecord,
   BoxStore,
   BoxUsage,
+  FleetUsage,
+  HouseholdActivity,
   SizingSignals,
 } from "@rift/box-manager";
 import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
 import {
   type BoxRow,
+  boxActivity,
+  boxFleetUsage,
   boxForTurn,
   boxSignedIn,
   boxSizingSignals,
@@ -19,6 +23,7 @@ import {
   getBox,
   idleBoxes,
   recordBoxStart,
+  recordBoxStop,
   saveBox,
   saveBoxUsage,
   staleBoxes,
@@ -125,6 +130,18 @@ export class DbBoxStore implements BoxStore {
 
   async claimResize(id: string, before: Date): Promise<boolean> {
     return withSystem(this.db, (tx) => claimBoxResize(tx, id, before));
+  }
+
+  async recordStop(id: string): Promise<void> {
+    await withSystem(this.db, (tx) => recordBoxStop(tx, id));
+  }
+
+  async activity(id: string, since: Date, recentSince: Date): Promise<HouseholdActivity | null> {
+    return withSystem(this.db, (tx) => boxActivity(tx, id, since, recentSince));
+  }
+
+  async fleetUsage(since: Date, startsSince: Date, maxOpenMs: number): Promise<FleetUsage> {
+    return withSystem(this.db, (tx) => boxFleetUsage(tx, since, startsSince, maxOpenMs));
   }
 
   private seal(id: string, secrets: BoxSecrets): Promise<string> {

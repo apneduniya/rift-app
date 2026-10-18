@@ -135,12 +135,16 @@ export {
 } from "./week.js";
 export { waAuthClear, waAuthDelete, waAuthGet, waAuthSet } from "./wa-auth.js";
 export {
+  type BoxActivityRow,
+  type BoxFleetUsageRow,
   type BoxPatch,
   type BoxRow,
   type BoxSizeClass,
   type BoxSizingSignals,
   type BoxStatus,
   type BoxUsageRow,
+  boxActivity,
+  boxFleetUsage,
   boxForTurn,
   boxSignedIn,
   boxSizingSignals,
@@ -149,6 +153,7 @@ export {
   getBox,
   idleBoxes,
   recordBoxStart,
+  recordBoxStop,
   saveBox,
   saveBoxUsage,
   staleBoxes,

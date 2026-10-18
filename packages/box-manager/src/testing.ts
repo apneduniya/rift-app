@@ -1,13 +1,22 @@
 import type {
   BoxAccess,
   BoxHandle,
+  BoxPricing,
   BoxProvider,
   BoxSpec,
   BoxStarted,
   BoxState,
 } from "./provider.js";
 import type { BoxClass, BoxUsage, SizingSignals } from "./sizing.js";
-import type { BoxRecord, BoxRecordPatch, BoxSecrets, BoxStartRecord, BoxStore } from "./store.js";
+import type {
+  BoxRecord,
+  BoxRecordPatch,
+  BoxSecrets,
+  BoxStartRecord,
+  BoxStore,
+  FleetUsage,
+} from "./store.js";
+import type { HouseholdActivity } from "./warm.js";
 
 /**
  * Test doubles: an in-memory provider whose boxes are whatever URLs the test maps them to, and an
@@ -25,6 +34,8 @@ export class FakeBoxProvider implements BoxProvider {
   resizable = false;
   /** Make every start keep this size whatever `spec.size` asks (e.g. a refused shrink). */
   keepSize: BoxClass | undefined;
+  /** Prices and start limit, for the warm window's fleet rules (unset: free, no limit). */
+  pricing: BoxPricing | undefined;
   private next = 1;
 
   constructor(private readonly urlFor: (boxId: string) => string = (id) => `http://box-${id}`) {}
@@ -92,6 +103,12 @@ export class MemoryBoxStore implements BoxStore {
   };
   /** The clock `claimResize` stamps with. */
   now: () => Date = () => new Date();
+  /** What `activity` reports per box (tests set it); unset boxes have none. */
+  readonly activityFor = new Map<string, HouseholdActivity>();
+  /** What `fleetUsage` reports (tests set it). */
+  fleet: FleetUsage = { hoursByClass: {}, starts: 0 };
+  /** Boxes whose open run `recordStop` closed, in order. */
+  readonly stops: string[] = [];
   private next = 1;
 
   household(id: string, ...members: string[]): void {
@@ -175,6 +192,16 @@ export class MemoryBoxStore implements BoxStore {
     if (!box || (box.resizedAt && box.resizedAt >= before)) return false;
     this.boxes.set(id, { ...box, resizedAt: this.now() });
     return true;
+  }
+
+  async recordStop(id: string): Promise<void> {
+    this.stops.push(id);
+  }
+  async activity(id: string, _since: Date, _recentSince: Date) {
+    return this.activityFor.get(id) ?? null;
+  }
+  async fleetUsage(_since: Date, _startsSince: Date, _maxOpenMs: number): Promise<FleetUsage> {
+    return this.fleet;
   }
 
   private homeOf(userId: string): string {

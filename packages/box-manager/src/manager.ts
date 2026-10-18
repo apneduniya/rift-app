@@ -10,6 +10,7 @@ import {
   BoxUnavailable,
 } from "./provider.js";
 import {
+  BOX_CLASSES,
   type BoxClass,
   type BoxNeed,
   chooseBoxClass,
@@ -22,9 +23,30 @@ import {
   type SizingLimits,
 } from "./sizing.js";
 import type { Boxes, BoxRecord, BoxStartRecord, BoxStore, SweepResult, TurnBox } from "./store.js";
+import {
+  type FleetState,
+  type HouseholdActivity,
+  monthProgress,
+  shortestWindow,
+  type WarmDecision,
+  type WarmPolicy,
+  warmWindow,
+} from "./warm.js";
 
-/** Stop a box this long after its last use (ADR-0016 §4: 10-minute warm window). */
+/**
+ * Stop a box this long after its last use when no adaptive warm policy is set (ADR-0016 §4: the
+ * original fixed 10-minute window). The services pass `warm` instead (warm.ts).
+ */
 export const IDLE_STOP_MS = 10 * 60_000;
+/** The longest gap between health polls while a box comes up. */
+export const HEALTH_POLL_MAX_MS = 500;
+/** How long a household's activity counts stay cached in this process. */
+export const ACTIVITY_CACHE_MS = 5 * 60_000;
+/**
+ * A run the start log left open (a crash, or the substrate's own auto-stop) counts at most this
+ * long toward the cost cap: Boat's safety auto-stop is 30 minutes after the last use.
+ */
+export const MAX_OPEN_RUN_MS = 30 * 60_000;
 /**
  * Wake a stopped, signed-in box after this long, before the substrate drops a stopped disk (Boat
  * keeps a stopped sandbox's disk 14 days: https://docs.boat.dev/pricing.md).
@@ -54,7 +76,8 @@ export type BoxSizeEvent =
       want: BoxClass;
       why: "busy" | "rate_limited" | "no_metrics";
     }
-  | { event: "box_stop_skipped"; boxId: string; driver: string; why: "busy" };
+  | { event: "box_stop_skipped"; boxId: string; driver: string; why: "busy" }
+  | ({ event: "box_stop"; boxId: string; driver: string; idleMs: number } & WarmDecision);
 
 export interface BoxManagerOptions {
   provider: BoxProvider;
@@ -75,6 +98,10 @@ export interface BoxManagerOptions {
   metrics?: (endpoint: BoxEndpoint) => Promise<BoxMetrics | null>;
   /** Sizing events (default: one JSON line on stdout). */
   log?: (event: BoxSizeEvent) => void;
+  /** Adaptive warm window (warm.ts). Unset: every box stops `idleMs` after its last use. */
+  warm?: WarmPolicy | undefined;
+  /** The fleet's monthly box budget in USD, for the warm window's cost cap. Unset: no cap. */
+  monthlyBudgetUsd?: number | undefined;
 }
 
 /**
@@ -96,6 +123,10 @@ export class BoxManager implements Boxes {
   private readonly resizeMs: number;
   private readonly metrics: (endpoint: BoxEndpoint) => Promise<BoxMetrics | null>;
   private readonly log: (event: BoxSizeEvent) => void;
+  private readonly activityCache = new Map<
+    string,
+    { at: number; activity: HouseholdActivity | null }
+  >();
 
   constructor(private readonly opts: BoxManagerOptions) {
     this.idleMs = opts.idleMs ?? IDLE_STOP_MS;
@@ -138,12 +169,25 @@ export class BoxManager implements Boxes {
     if (endpoint.boxId) await this.opts.store.touch(endpoint.boxId);
   }
 
-  /** Idle stop, and a wake for signed-in boxes stopped so long the substrate might drop them. */
+  /**
+   * Idle stop once each box's warm window has passed, and a wake for signed-in boxes stopped so
+   * long the substrate might drop them.
+   */
   async sweep(): Promise<SweepResult> {
     const result: SweepResult = { stopped: 0, woken: 0, failed: 0 };
     const now = this.now().getTime();
-    for (const box of await this.opts.store.idle(new Date(now - this.idleMs))) {
+    const warm = this.opts.warm;
+    const candidates = await this.opts.store.idle(
+      new Date(now - (warm ? shortestWindow(warm) : this.idleMs)),
+    );
+    const fleet = warm && candidates.length > 0 ? await this.fleet() : null;
+    for (const box of candidates) {
       if (box.driver !== this.opts.provider.driver || !box.externalId) continue;
+      const idleMs = now - box.lastUsedAt.getTime();
+      const window: WarmDecision = warm
+        ? warmWindow(new Date(now), await this.activity(box.id, warm), fleet, warm)
+        : { ms: this.idleMs, reason: "quiet" };
+      if (idleMs < window.ms) continue;
       const h = handle(box, box.externalId);
       // Keep the run's memory before the stop (a resume starts the counters over), and leave a
       // box alone while something runs in it: a long turn touches the box only when it ends.
@@ -155,13 +199,14 @@ export class BoxManager implements Boxes {
       }
       try {
         await this.opts.provider.stop(h);
-        await this.opts.store.save(box.id, { status: "stopped" });
+        await this.stopped(box.id);
         result.stopped++;
+        this.log({ event: "box_stop", boxId: box.id, driver: box.driver, idleMs, ...window });
       } catch {
         // Already down (e.g. the substrate's own auto-stop)? Record it, so the stale wake sees it.
         const state = await this.opts.provider.status(h).catch(() => null);
         if (state === "stopped" || state === "missing") {
-          await this.opts.store.save(box.id, { status: "stopped" });
+          await this.stopped(box.id);
           result.stopped++;
         } else result.failed++;
       }
@@ -234,7 +279,12 @@ export class BoxManager implements Boxes {
         const state = resize ? "stopped" : await provider.status(h);
         if (state === "stopped") {
           const decision = await this.decide(record, need);
-          const started = await provider.start(h, { ...spec, size: decision.class });
+          // Ask for a size only when it changes: a plain resume need not wait for the stop to
+          // finish, and one that lands while the box is still stopping can take back the same
+          // machine (Boat: "A resume during `stopping` takes back the same machine, with no
+          // restore", https://docs.boat.dev/snapshots/stop.md).
+          const size = record.size === decision.class ? undefined : decision.class;
+          const started = await provider.start(h, { ...spec, size });
           await this.started(record, decision, started, resize);
         } else if (state === "starting") {
           // Another process is waking it at the class it chose (and records it): wait for it.
@@ -341,8 +391,49 @@ export class BoxManager implements Boxes {
     if (!(await store.claimResize(record.id, since))) return skip("rate_limited");
     await this.keepUsage(record, m);
     await provider.stop(handle(record, record.externalId));
-    await store.save(record.id, { status: "stopped" });
+    await this.stopped(record.id);
     return true;
+  }
+
+  private async stopped(boxId: string): Promise<void> {
+    await this.opts.store.save(boxId, { status: "stopped" });
+    // Best effort: a run left open counts at most MAX_OPEN_RUN_MS toward the cost cap.
+    await this.opts.store.recordStop(boxId).catch(() => undefined);
+  }
+
+  /** The household's turn history for its warm window, cached for a few minutes. */
+  private async activity(boxId: string, p: WarmPolicy): Promise<HouseholdActivity | null> {
+    const now = this.now().getTime();
+    const hit = this.activityCache.get(boxId);
+    // Never older than the burst window, or a conversation that just started would be missed.
+    if (hit && now - hit.at < Math.min(ACTIVITY_CACHE_MS, p.burstMs / 4)) return hit.activity;
+    const activity = await this.opts.store
+      .activity(boxId, new Date(now - p.lookbackDays * 86_400_000), new Date(now - p.burstMs))
+      .catch(() => null);
+    this.activityCache.set(boxId, { at: now, activity });
+    return activity;
+  }
+
+  /** This month's box spend against the budget, and starts in the last day (once per sweep). */
+  private async fleet(): Promise<FleetState | null> {
+    const pricing = this.opts.provider.pricing;
+    if (!pricing) return null;
+    const now = this.now();
+    const month = monthProgress(now);
+    const usage = await this.opts.store
+      .fleetUsage(month.start, new Date(now.getTime() - 86_400_000), MAX_OPEN_RUN_MS)
+      .catch(() => null);
+    if (!usage) return null;
+    let spentUsd = 0;
+    for (const cls of BOX_CLASSES)
+      spentUsd += (usage.hoursByClass[cls] ?? 0) * (pricing.hourlyUsd[cls] ?? 0);
+    return {
+      spentUsd,
+      budgetUsd: this.opts.monthlyBudgetUsd ?? null,
+      monthElapsed: month.elapsed,
+      startsLastDay: usage.starts,
+      startsPerDay: pricing.startsPerDay ?? null,
+    };
   }
 
   /** Reads the box agent's metrics and keeps them as the run's usage; null if unreadable. */
@@ -371,15 +462,20 @@ export class BoxManager implements Boxes {
     endpoint: BoxEndpoint,
   ): Promise<BoxEndpoint> {
     await this.opts.store.touch(boxId);
-    // Best effort: a failed extension only means the provider's own safety stop comes sooner.
+    // Best effort and not awaited: a failed extension only means the provider's own safety stop
+    // comes sooner, and waiting for it cost every turn a round trip (Boat PATCH 0.6–1.4 s from
+    // Singapore, measured 2026-10-18).
     if (externalId && this.opts.provider.keepAlive)
-      await this.opts.provider.keepAlive({ boxId, externalId }).catch(() => undefined);
+      void this.opts.provider.keepAlive({ boxId, externalId }).catch(() => undefined);
     return endpoint;
   }
 
   private async waitHealthy(endpoint: BoxEndpoint): Promise<boolean> {
     const deadline = this.now().getTime() + this.coldStartMs;
-    for (let wait = 250; ; wait = Math.min(wait * 2, 2_000)) {
+    // Short, flat polls: the agent comes up a few seconds after the machine is ready, and a 2 s
+    // back-off used to add up to that much to every cold start. Health goes through the box's
+    // route, not the provider's API, so it does not count against API rate limits.
+    for (let wait = 250; ; wait = Math.min(wait * 2, HEALTH_POLL_MAX_MS)) {
       if (await this.healthy(endpoint)) return true;
       if (this.now().getTime() + wait > deadline) return false;
       await this.sleep(wait);

@@ -42,9 +42,22 @@ export interface BoxAccess {
   headers?: Readonly<Record<string, string>> | undefined;
 }
 
+/**
+ * What the substrate charges and allows, for the fleet's cost cap and start limit (adaptive warm
+ * window). The vendor's own figures live in its provider package, never in the manager.
+ */
+export interface BoxPricing {
+  /** USD per running hour by class. A class without a price counts as free. */
+  hourlyUsd: Readonly<Partial<Record<BoxClass, number>>>;
+  /** Starts (create, resume) the account may make per 24 hours; undefined: no known limit. */
+  startsPerDay?: number | undefined;
+}
+
 export interface BoxProvider {
   /** Stored with the box, e.g. `local` or `boat`. */
   readonly driver: string;
+  /** Prices and start limit; absent for substrates that cost nothing (local processes). */
+  readonly pricing?: BoxPricing | undefined;
   /**
    * True when `start` can bring a stopped box back at a different `spec.size` (Boat: resume with
    * a new type). Without it the manager never stops a running box to resize it.
