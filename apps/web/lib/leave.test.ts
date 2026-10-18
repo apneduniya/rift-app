@@ -163,7 +163,7 @@ describe("the confirm screen says exactly what happens", () => {
       itemsIOwn: 0,
     });
     expect(s.points).toContain(
-      "Your AI plan stops being shared. 2 people without a plan of their own will need to connect one.",
+      "Your AI plan stops being shared. 2 people without a plan of their own will need to connect one; Otie tells them.",
     );
   });
 

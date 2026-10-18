@@ -54,6 +54,9 @@ CREATE FUNCTION app_private.end_household_membership(p_member uuid, p_by uuid, p
   DECLARE
     v_m app.household_members%ROWTYPE;
     v_box uuid;
+    v_family text;
+    v_name text;
+    v_relying uuid;
   BEGIN
     IF p_how NOT IN ('left', 'removed', 'closed') THEN
       RAISE EXCEPTION 'end_household_membership: bad reason';
@@ -69,6 +72,31 @@ CREATE FUNCTION app_private.end_household_membership(p_member uuid, p_by uuid, p
     UPDATE app.week_items SET previous_owner_member_id = NULL
     WHERE household_id = v_m.household_id AND previous_owner_member_id = v_m.id;
     IF v_m.user_id IS NOT NULL THEN
+      -- Members who relied on their shared plan (an account, no connected plan of their own, no
+      -- other parent's plan shared) are told in their own chat; not whoever did this, who saw it
+      -- on the confirm screen.
+      IF EXISTS (SELECT 1 FROM app.ai_plans p
+                 WHERE p.owner_user_id = v_m.user_id AND p.shared_with_household
+                   AND p.household_id = v_m.household_id AND p.status = 'connected')
+         AND NOT EXISTS (SELECT 1 FROM app.ai_plans p
+                         WHERE p.household_id = v_m.household_id AND p.shared_with_household
+                           AND p.status = 'connected' AND p.owner_user_id <> v_m.user_id) THEN
+        SELECT coalesce(nullif(btrim(h.name), ''), 'your family') INTO v_family
+        FROM app.households h WHERE h.id = v_m.household_id;
+        v_name := app_private.member_name(v_m.id);
+        FOR v_relying IN
+          SELECT m.user_id FROM app.household_members m
+          WHERE m.household_id = v_m.household_id AND m.id <> v_m.id AND m.user_id IS NOT NULL
+            AND m.user_id IS DISTINCT FROM p_by
+            AND NOT EXISTS (SELECT 1 FROM app.ai_plans p
+                            WHERE p.owner_user_id = m.user_id AND p.status = 'connected')
+        LOOP
+          PERFORM app_private.family_tell(v_relying,
+            'family-plan-unshared:' || v_m.id::text || ':' || v_relying::text,
+            v_name || ' is no longer in ' || v_family || ', so their AI plan isn''t shared with '
+            || 'you any more. Connect a plan of your own in Otie''s settings to keep using Otie.');
+        END LOOP;
+      END IF;
       UPDATE app.ai_plans
       SET shared_with_household = false, household_id = NULL,
           status = CASE WHEN status IN ('connected', 'connecting')

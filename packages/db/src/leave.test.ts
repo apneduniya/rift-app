@@ -229,11 +229,29 @@ describe("leaving a family (ADR-0021 as built)", () => {
       sharesPlan: true,
       relying: 2, // Maya and Aarav have no plan of their own
     });
+    // Someone relying on it who never messaged Otie has no chat, so nothing is queued for them.
+    const nadia = await seedUser(adminUrl, "Nadia");
+    await join(f.household, nadia, "child");
     expect((await withUser(db, f.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
     expect(await withUser(db, f.aarav, (tx) => boxForTurn(tx, "claude"))).toBeNull();
     expect(
       await q("select shared_with_household from app.ai_plans where owner_user_id = $1", [f.ravi]),
     ).toEqual([{ shared_with_household: false }]);
+    expect((await messages(f.aarav)).map((m) => m.payload.text)).toEqual([
+      expect.stringMatching(/^Ravi is no longer in your family, so their AI plan isn't shared/),
+    ]);
+    expect((await messages(f.maya)).map((m) => m.idempotency_key.split(":")[0]).toSorted()).toEqual(
+      ["family-left", "family-plan-unshared"],
+    );
+    expect(await messages(nadia)).toEqual([]);
+  });
+
+  it("nobody is told about the plan when another parent's plan is still shared", async () => {
+    const f = await family();
+    await plan(f.ravi, f.household, true);
+    await plan(f.maya, f.household, true);
+    expect((await withUser(db, f.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
+    expect(await messages(f.aarav)).toEqual([]);
   });
 
   it("the admin hands the admin role to the co-admin in the same step, or can't leave", async () => {
@@ -361,7 +379,10 @@ describe("removing a member (same path)", () => {
     expect((await messages(f.ravi)).map((m) => m.payload.text)).toEqual([
       expect.stringMatching(/^Maya removed you from your family on Otie\./),
     ]);
-    expect(await messages(f.maya)).toEqual([]); // she did it herself
+    expect(await messages(f.maya)).toEqual([]); // she did it herself, and saw it on screen
+    expect((await messages(f.aarav)).map((m) => m.payload.text)).toEqual([
+      expect.stringMatching(/^Ravi is no longer in your family, so their AI plan isn't shared/),
+    ]);
   });
 
   it("the co-admin removing a child tells the admin; nobody removes the admin or themself", async () => {

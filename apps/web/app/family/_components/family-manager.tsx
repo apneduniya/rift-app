@@ -239,7 +239,7 @@ export function FamilyManager({
 /** What removing someone does, said before it happens (the same path as leaving, ADR-0021). */
 function removeQuestion(m: ManagerMember): string {
   if (m.role === "child_profile") return `Remove ${m.name}'s profile from the family?`;
-  return `Remove ${m.name} from the family? Their calendars leave the family's week, an AI plan they share stops being shared, and they're signed out. Otie tells them in their chat.`;
+  return `Remove ${m.name} from the family? Their calendars leave the family's week, an AI plan they share stops being shared, and they're signed out. Otie tells them, and anyone who relied on their plan, in their chats.`;
 }
 
 function inviteForm(role: "co_admin" | "child", m?: ManagerMember): FormData {
