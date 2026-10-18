@@ -325,19 +325,21 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 **Lifecycle.**
 - Sign-in (`/onboarding/ai`, `/reconnect`) creates the household box on demand and starts it.
-- A turn starts a stopped box (cold start: local ≈ 0.15–0.5 s measured; Boat "a few seconds", unmeasured) inside the dispatched step, so a lost box is still never called twice.
+- A turn starts a stopped box (cold start: local ≈ 0.15–0.5 s measured; Boat 7–14 s from resume to the agent answering through the route, median 9 s, measured 2026-10-18) inside the dispatched step, so a lost box is still never called twice.
 - The worker's `box-sweep` (every minute) stops boxes unused for 10 minutes (`IDLE_STOP_MS`) and wakes signed-in boxes stopped for 12 days (at most 2 per sweep, to keep Boat's start budget for turns), because Boat deletes a stopped sandbox's disk after 14 days ([pricing](https://docs.boat.dev/pricing.md); this replaces the "≈ 30 days" in the research).
 - Nothing destroys a box automatically; `BoxManager.destroy` refuses a box with a plan sign-in unless forced (runbook only).
 - Boat's own auto-stop TTL (30 min) is a safety net, pushed back with `PATCH ttlSeconds` on every use, since HTTP traffic doesn't extend it.
 
 **Boat driver (verified against [openapi.yaml](https://boat.dev/openapi.yaml) and docs.boat.dev, 2026-10-17).** `POST /sandboxes` with `from: <template>`, `type`, `noEnv: true`, `monitoring: false`, `ttlSeconds`, and `Idempotency-Key: <box id>`. Then `GET /sandboxes/{id}` until `ready`/`idle`/`running`. The box token goes in via `PUT /files` to `/tmp` plus a root helper run through `POST /commands`; the command text holds no secret. `POST /host {port: 4900, localhost: true}` gives a token-gated HTTPS route. Also `/resume`, `/stop`, `PATCH`, and `DELETE` with `X-Ascii-Confirm-Delete`. 402, 429 and 503 map to "capacity". The template is a Boat named snapshot built by `apps/box/deploy/boat/bootstrap.sh`, not a Docker image. Uses REST directly instead of `@boatdev/sdk`: one less dependency, and every call is checked against the spec and tested with a fake.
 
-**Unverified, isolated in the Boat driver (spike):**
-- whether Boat's route proxy forwards `Authorization` (the agent also accepts `X-Rift-Box-Token`);
-- how long the proxy keeps a streamed `/turn` open;
-- whether the `rift` user can traverse `/home/user`;
-- the exact egress host list;
-- real wake times.
+**Spike (2026-10-18, trial account, signed out, no model turns; details in the [runbook](../engineering/box-manager.md#spike-results-2026-10-18)):**
+- **Template.** `otie-box-v1` is a named snapshot of 2.14 GB, built by `bootstrap.sh` in under a minute. A box created from it was `ready` 4.3 s after the create call and answered `/health` through the route at 18.5 s, token install included (one sample).
+- **Route auth.** The route forwards `Authorization` and `X-Rift-Box-Token` unchanged. Boat accepts its own route token only as `Cookie: _port_auth=<token>`. A `?_token=` URL answers `302` plus `Set-Cookie`, which `fetch` turns into a `403`, so the driver's query-parameter route secret does not work yet (fix pending in the provider and manager).
+- **Streams.** A streamed response stayed open through the route for 600 s with a line every 15 s, and for silent gaps of 200, 330 and 900 s.
+- **`rift` and `/home/user`.** `rift` can traverse `/home/user` only with `o+x`. Boat restores `/home/user` as `0750` on a deploy from the template, so the agent's unit now sets it before every start.
+- **Wake.** Resume to `ready` took 2.0–7.4 s; resume to the first `/health` 200 through the route took 7.0–13.8 s (5 samples, median 9.0 s).
+- **Size on resume.** `POST /resume {"type": …}` changes the size of a stopped box; on a running box it answers `409 sandbox_running_stop_first`.
+- **Egress.** The firewall rules come back on every boot. Signed out, only `api.anthropic.com` (Claude Code) and `github.com` (Codex at start, refused) were contacted. Sign-in and turn hosts are still unverified.
 
 **Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled). Members are separated by sign-in folders and, for Claude, per-turn file-tool deny rules (see the Codex gap above). Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
 - Per-member Unix users would need the agent to switch users (root or a sudo rule per CLI binary).
@@ -361,7 +363,12 @@ The gateway is now a box client too: it starts the household box to hand over an
 
 ### Box size (decided 2026-10-17)
 
-Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, about $0.036 an hour, nothing while stopped. Boat has no GPUs. The peak load is the CLIs during a turn plus Whisper `small` (0.8–1.0 GB peak measured on an M2, ADR-0014 as built); `small` (4 GB) is too tight for that. The browser is **not** in this box; it runs in its own per-task VM (ADR-0018, accepted 2026-10-17). The CLI and Chromium RAM figures still have to be measured in the Boat spike.
+Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, about $0.036 an hour, nothing while stopped. Boat has no GPUs. The peak load is the CLIs during a turn plus Whisper `small` (0.8–1.0 GB peak measured on an M2, ADR-0014 as built); `small` (4 GB) is too tight for that. The browser is **not** in this box; it runs in its own per-task VM (ADR-0018, accepted 2026-10-17). Measured on Boat `default` (2026-10-18):
+- Boat's own services use 1.0–1.25 GB, leaving about 6.7 GB available.
+- Box agent idle: 72–82 MB.
+- Signed-out CLI processes: `claude auth status` peak 157 MB; `codex app-server` idle about 137 MB.
+- Whisper `small`: a 60 s note in 7–11 s, peak 819 MB.
+- The CLIs during a real turn are still unmeasured (that needs a sign-in).
 
 ## Consequences
 
