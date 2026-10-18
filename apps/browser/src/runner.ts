@@ -128,6 +128,13 @@ export async function runRead(
     });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
+    // Press Enter and wait for the next page: the URL changes on success and on an error alike
+    // (the page is never read mid-navigation).
+    const submit = async (field: ReturnType<Page["locator"]>) => {
+      const before = page.url();
+      await field.press("Enter");
+      await page.waitForURL((u) => u.toString() !== before, { waitUntil: "load" });
+    };
     const ensureAllowed = () => {
       const o = originOf(page.url());
       if (!o || !allowed.has(o)) throw new ReadError("blocked_origin");
@@ -153,15 +160,28 @@ export async function runRead(
     await user.fill(login.username);
     await pass.fill(login.password);
     login.password = "";
-    await Promise.all([page.waitForLoadState("load"), pass.press("Enter")]);
-    await page.waitForLoadState("load");
+    await submit(pass);
     ensureAllowed();
     if ((await page.locator(".login-error, [role=alert]").count()) > 0)
       throw new ReadError("login_failed");
 
     // 3. A login check: the parent does it on their phone (Flow E1); the page moves on by itself.
     const until = Date.now() + task.checkTimeoutMs;
-    for (let kind = await checkOn(page); kind; kind = await checkOn(page)) {
+    // A check page may reload itself (Singpass polls): a look that races a navigation is retried.
+    const lookOnce = async () => {
+      for (let i = 0; ; i++) {
+        try {
+          await page.waitForLoadState("load");
+          return await checkOn(page);
+        } catch (error) {
+          if (i >= 10 || error instanceof ReadError) throw error;
+          await sleep(200);
+        }
+      }
+    };
+    // "No check" only when seen twice, apart: between two reloads the page is briefly empty.
+    const look = async () => (await lookOnce()) ?? (await sleep(500), await lookOnce());
+    for (let kind = await look(); kind; kind = await look()) {
       if (kind === "captcha") throw new ReadError("captcha");
       emit({ taskId: task.taskId, state: "waiting_check", check: { kind } });
       log(JSON.stringify({ event: "browser_check", kind }));
@@ -173,8 +193,7 @@ export async function runRead(
           redactor.add(code);
           const input = page.locator('input[autocomplete="one-time-code"], input[name="otp"]');
           await input.first().fill(code);
-          await Promise.all([page.waitForLoadState("load"), input.first().press("Enter")]);
-          await page.waitForLoadState("load");
+          await submit(input.first());
           if ((await page.locator(".login-error, [role=alert]").count()) > 0)
             log(JSON.stringify({ event: "browser_check_code_wrong" }));
           continue;
@@ -185,8 +204,13 @@ export async function runRead(
     }
     emit({ taskId: task.taskId, state: "running" });
 
-    // 4. Back on SLS: read the work list.
+    // 4. Back on SLS: signed in. A sign-in check after saving stops here and reads nothing.
     await page.waitForURL((u) => u.origin === originOf(home), { timeout: 20_000 });
+    ensureAllowed();
+    if (task.verifyOnly) {
+      log(JSON.stringify({ event: "browser_signed_in" }));
+      return emit({ taskId: task.taskId, state: "done", items: [] });
+    }
     if (!new URL(page.url()).pathname.startsWith("/assignments"))
       await page.goto(new URL("/assignments", home).toString());
     ensureAllowed();
@@ -229,7 +253,14 @@ export async function runRead(
           : signal.aborted
             ? "cancelled"
             : "error";
-    log(JSON.stringify({ event: "browser_failed", error: code }));
+    // The error's class only (never its message: it can quote page text or a URL).
+    log(
+      JSON.stringify({
+        event: "browser_failed",
+        error: code,
+        ...(code === "error" && error instanceof Error ? { kind: error.name } : {}),
+      }),
+    );
     return emit({ taskId: task.taskId, state: "failed", error: code });
   } finally {
     redactor.clear();

@@ -31,6 +31,7 @@ import {
   vaultSetUseBy,
   vaultStateMine,
   vaultStoreItem,
+  vaultVerifyItem,
 } from "./vault.js";
 
 const adminUrl = inject("adminUrl");
@@ -542,7 +543,116 @@ describe("Vault when people leave, and closed families (ADR-0021, ADR-0025)", ()
       id: checkId,
       state: "waiting",
     });
-    expect(await withUser(db, f.ravi, (tx) => vaultCheckView(tx, checkId))).toBeNull();
+    // The saver sees it too, on their Vault page and the check page (ADR-0025).
+    expect(await withUser(db, f.ravi, (tx) => vaultCheckView(tx, checkId))).toMatchObject({
+      id: checkId,
+    });
+    const [mine] = await withUser(db, f.ravi, (tx) => vaultItemsMine(tx));
+    expect(mine).toMatchObject({ id: login.id, needsCheck: true, openCheckId: checkId });
+    // Aarav (a child) never does.
+    expect(await withUser(db, f.aaravUser, (tx) => vaultCheckView(tx, checkId))).toBeNull();
+  });
+
+  it("signs in once after saving: a verify read, shown on the Vault page", async () => {
+    const f = await family();
+    const login = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, login));
+    const taskId = await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()));
+    expect(taskId).not.toBeNull();
+    // Only one read of a login at a time.
+    expect(await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()))).toBeNull();
+    let [row] = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
+    expect(row?.verifyState).toBe("checking");
+    const claimed = await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    expect(claimed.find((c) => c.taskId === taskId)?.purpose).toBe("verify");
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: taskId ?? "",
+        state: "failed",
+        result: "login_failed",
+        items: [],
+        message: null,
+      }),
+    );
+    [row] = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
+    expect(row?.verifyState).toBe("login_failed");
+    // A sign-in check that works reads nothing: the last snapshot and its time stay.
+    const read = await withUser(db, f.maya, (tx) => vaultRequestRead(tx, login.id, uuidv7()));
+    await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    const portalItem = {
+      kind: "assignment" as const,
+      title: "Science worksheet",
+      subject: null,
+      dueAt: null,
+      status: "due" as const,
+      grade: null,
+      sourceLabel: "SLS",
+      externalId: "a-1",
+    };
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: read,
+        state: "done",
+        result: "ok",
+        items: [portalItem],
+        message: null,
+      }),
+    );
+    const [{ lastReadOkAt } = { lastReadOkAt: null }] = await withUser(db, f.maya, (tx) =>
+      vaultItemsMine(tx),
+    );
+    const again = await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()));
+    await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: again ?? "",
+        state: "done",
+        result: "ok",
+        items: [],
+        message: null,
+      }),
+    );
+    [row] = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
+    expect(row).toMatchObject({ verifyState: "ok", lastReadOkAt });
+    expect(await withUser(db, f.maya, (tx) => schoolPortalItemsFor(tx, f.aarav))).toEqual([
+      expect.objectContaining({ title: "Science worksheet" }),
+    ]);
+    // Paused: no check.
+    await withUser(db, f.maya, (tx) => vaultSetPaused(tx, true));
+    expect(await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()))).toBeNull();
+  });
+
+  it("keeps the activity log when a login goes with its child profile (an audit record)", async () => {
+    const f = await family();
+    const login = item(f, { memberId: f.mira, label: "MIMS" });
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, login));
+    const { taskId } = await startTask(f, login.id);
+    await withSystem(db, (tx) => vaultFill(tx, { taskId, itemId: login.id, origin: MIMS }));
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, { taskId, state: "done", result: "ok", items: [], message: null }),
+    );
+    expect((await withUser(db, f.maya, (tx) => removeHouseholdMember(tx, f.mira))).ok).toBe(true);
+    const log = await withUser(db, f.maya, (tx) => vaultActivityMine(tx));
+    expect(log.map((a) => [a.action, a.result, a.itemLabel])).toEqual([
+      ["removed", "ok", "MIMS"],
+      ["used", "ok", "MIMS"],
+      ["added", "ok", "MIMS"],
+    ]);
+    // The removal has no actor, and Mira's name is gone with her profile.
+    expect(log[0]).toMatchObject({ actorIsMe: false, actorName: null, memberName: null });
+    // "Remove" logs once, not twice.
+    const other = item(f, {
+      platform: "other",
+      origin: "https://portal.school.example",
+      label: "Portal",
+    });
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, other));
+    await withUser(db, f.maya, (tx) => vaultRemoveItem(tx, other.id));
+    const after = await withUser(db, f.maya, (tx) => vaultActivityMine(tx));
+    expect(after.filter((a) => a.itemLabel === "Portal").map((a) => a.action)).toEqual([
+      "removed",
+      "added",
+    ]);
   });
 
   it("a closed family's reads are refused and never started", async () => {

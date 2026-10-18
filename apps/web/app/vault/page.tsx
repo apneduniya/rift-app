@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { formatWhen } from "@/lib/when";
-import { activityText, loadVault, vaultEnabled } from "@/lib/vault";
+import { activityText, loadVault, vaultEnabled, verifyText } from "@/lib/vault";
 import { userTimeZone } from "@/lib/activity";
 import { AppNav } from "../_components/app-nav";
 import {
@@ -135,6 +135,17 @@ async function Vault({ searchParams }: { searchParams: PageProps<"/vault">["sear
                               .filter(Boolean)
                               .join(" · ")}
                           </p>
+                          {(() => {
+                            const v = verifyText(l.verifyState);
+                            return v ? (
+                              <p
+                                className={`text-[14px] ${v.tone === "warn" ? "text-warn" : v.tone === "ok" ? "text-ok" : "text-muted"}`}
+                                data-testid="verify-state"
+                              >
+                                {v.text}
+                              </p>
+                            ) : null;
+                          })()}
                           <p className="text-[14px] text-muted">
                             {l.lastReadOkAt
                               ? `Last read ${formatWhen(l.lastReadOkAt, timeZone)}`

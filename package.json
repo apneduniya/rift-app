@@ -20,7 +20,8 @@
     "dev:up": "scripts/dev/up.sh",
     "dev:down": "scripts/dev/down.sh",
     "dev:tunnel": "scripts/dev/tunnel.sh",
-    "check:licences": "node scripts/check-licences.mjs"
+    "check:licences": "node scripts/check-licences.mjs",
+    "e2e:vault": "scripts/e2e/vault.sh"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

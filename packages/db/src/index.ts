@@ -212,6 +212,8 @@ export {
   browserCheckPassed,
   browserTaskBoxGone,
   browserTaskView,
+  browserVmStarted,
+  browserVmStopped,
   claimBrowserTasks,
   type ClaimedBrowserTask,
   finishBrowserTask,
@@ -247,6 +249,7 @@ export {
   vaultStateMine,
   vaultStoreItem,
   type VaultUseBy,
+  vaultVerifyItem,
 } from "./vault.js";
 export {
   candidateEvidence,

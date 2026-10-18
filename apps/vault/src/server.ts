@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { uuidv7 } from "@rift/core";
 import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
 import {
   type Database,
@@ -6,6 +7,7 @@ import {
   vaultCheckView,
   vaultFill,
   vaultStoreItem,
+  vaultVerifyItem,
   withSystem,
   withUser,
 } from "@rift/db";
@@ -177,6 +179,12 @@ export function createVaultService(opts: VaultServiceOptions): Server {
         }),
       );
       log(JSON.stringify({ event: "vault_login_saved", outcome, platform: claims.platform }));
+      // Sign in once to check it (ADR-0017 scope), where Otie has a reader for the portal. A
+      // failure here never undoes the save: the Vault page just shows no check.
+      if (envelope && platform.reader)
+        await withUser(opts.db, claims.userId, (tx) =>
+          vaultVerifyItem(tx, claims.itemId, uuidv7()),
+        ).catch(() => log(JSON.stringify({ event: "vault_verify_not_queued" })));
       return redirect(res, back(claims, { saved: claims.itemId }));
     } catch (error) {
       if (error instanceof VaultError) return redirect(res, back(claims, { error: error.reason }));

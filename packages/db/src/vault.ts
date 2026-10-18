@@ -57,6 +57,12 @@ export interface VaultItemRow {
   lastUsedAt: Date | null;
   lastReadOkAt: Date | null;
   createdAt: Date;
+  /**
+   * The last sign-in check after saving: `checking`, `ok`, `needs_check`, or why it failed
+   * (`login_failed`, `not_started`, …). Null when none ran.
+   */
+  verifyState: string | null;
+  verifiedAt: Date | null;
 }
 
 /** Current user (a parent): the logins they may see. */
@@ -80,7 +86,24 @@ export async function vaultItemsMine(tx: Tx): Promise<VaultItemRow[]> {
     lastUsedAt: date(x["last_used_at"]),
     lastReadOkAt: date(x["last_read_ok_at"]),
     createdAt: new Date(x["created_at"] as string),
+    verifyState: str(x["verify_state"]),
+    verifiedAt: date(x["verified_at"]),
   }));
+}
+
+/**
+ * Vault service, as the parent who just saved a login: one read to check it signs in (ADR-0025).
+ * Null when skipped (paused, closed, no secret, or a read already under way).
+ */
+export async function vaultVerifyItem(
+  tx: Tx,
+  itemId: string,
+  taskId: string,
+): Promise<string | null> {
+  const r = await vault(
+    tx.execute(sql`select app_private.vault_verify_item(${itemId}, ${taskId}) as id`),
+  );
+  return str(rows(r)[0]?.["id"]);
 }
 
 /** Current user (a parent): whether the family's Vault is paused. */
@@ -359,6 +382,8 @@ export interface ClaimedBrowserTask {
   memberId: string;
   memberName: string;
   requestedBy: string;
+  /** `read`, or `verify`: the sign-in check right after a parent saved the login. */
+  purpose: "read" | "verify";
 }
 
 /** Worker (system): claim queued tasks with a lease. */
@@ -380,6 +405,7 @@ export async function claimBrowserTasks(
     memberId: x["member_id"] as string,
     memberName: x["member_name"] as string,
     requestedBy: x["requested_by"] as string,
+    purpose: x["purpose"] === "verify" ? "verify" : "read",
   }));
 }
 
@@ -511,4 +537,21 @@ export async function schoolPortalEntries(
       stale: needsCheck,
     })),
   };
+}
+
+/** Worker (system): a browser VM started for a family's reads (counted in `box_fleet_usage`). */
+export async function browserVmStarted(
+  tx: Tx,
+  householdId: string,
+  reads: number,
+): Promise<string> {
+  const r = await tx.execute(
+    sql`select app_private.browser_vm_started(${householdId}, ${reads}) as id`,
+  );
+  return rows(r)[0]?.["id"] as string;
+}
+
+/** Worker (system): that VM is destroyed. */
+export async function browserVmStopped(tx: Tx, id: string): Promise<void> {
+  await tx.execute(sql`select app_private.browser_vm_stopped(${id})`);
 }

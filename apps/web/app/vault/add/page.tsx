@@ -173,8 +173,9 @@ async function AddLogin({
         {form.replacing ? "Change" : "Add"} {who} {form.platform.name} login
       </Title>
       <Lead>
-        Saved for {new URL(form.origin).hostname} only, encrypted. Otie uses it to read, never to
-        submit or change anything, and asks you before the first use.
+        Saved for {new URL(form.origin).hostname} only, encrypted. Otie signs in once now to check
+        it works. After that it uses it only to read, never to submit or change anything, and asks
+        you before it reads.
       </Lead>
       {/* Posts to the vault service, not to this portal: the password never reaches Otie's app. */}
       <form

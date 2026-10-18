@@ -22,6 +22,8 @@ export const StartTaskSchema = z.strictObject({
   vaultUrl: z.string().url(),
   /** Presented to the vault service to fetch exactly this login (never logged). */
   taskToken: z.string().min(1),
+  /** The sign-in check after saving: sign in (and any login check), then stop; read nothing. */
+  verifyOnly: z.boolean().optional(),
   /** How long to wait for the parent to finish a login check. */
   checkTimeoutMs: z
     .number()

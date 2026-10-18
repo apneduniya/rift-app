@@ -39,7 +39,7 @@ Option C, built as follows.
 
 ### 1. The Vault (data and services)
 
-- **Tables** (migrations 0069 `vault` and 0070 `vault_security`; numbers will change when merged after other branches): `vault_items` (a login per family member, bound to one exact https origin, a masked username hint, `use_by` = both parents or only the parent who added it, `may_do` = `read`, "needs a login check" state, last use and last read), `vault_households` (Pause all), `vault_activity` (codes only, never values), `vault_form_uses` (single-use form nonces), `browser_tasks`, `vault_checks` (Flow E1) and `school_portal_items` (the last portal read per child). All are system-only (RLS forced, no policies, no grants). Callers use `app_private` functions only. Only parents (admin, co-admin) reach them; children get `vault: not_allowed`.
+- **Tables** (migrations 0069 `vault`, 0070 `vault_security`, 0077 `vault_verify` and 0078 `vault_verify_security`; numbers will change when merged after other branches): `vault_items` (a login per family member, bound to one exact https origin, a masked username hint, `use_by` = both parents or only the parent who added it, `may_do` = `read`, "needs a login check" state, last use and last read), `vault_households` (Pause all), `vault_activity` (codes only, never values), `vault_form_uses` (single-use form nonces), `browser_tasks`, `vault_checks` (Flow E1) and `school_portal_items` (the last portal read per child). All are system-only (RLS forced, no policies, no grants). Callers use `app_private` functions only. Only parents (admin, co-admin) reach them; children get `vault: not_allowed`.
   - When people leave (ADR-0021): a child's logins go with the child. A login only the leaving parent could use ("only me") is deleted, because nobody could ever use it again. Logins for both parents stay with the family. The leaving parent's open checks end.
   - A closed family (`household_open`) gets no reads: a request is refused (`vault: closed`), queued reads are failed and never claimed, and fills are refused.
   - A read nobody starts within 15 minutes ends as `not_started`, so the next request starts a new one.
@@ -60,7 +60,7 @@ Option C, built as follows.
 
 ### 3. The browser VM and runner
 
-- **One VM per read**, created by the worker through a **second `BoxProvider` instance** (`BROWSER_MODE`: `local` = one runner process per read in development; `boat` = a Boat sandbox from the browser template `BROWSER_BOAT_TEMPLATE`, at the smallest size, with Boat's auto-stop at 20 minutes as a backstop). The worker **destroys** the VM after the read. For household boxes, the only automatic `destroy` is a closed family's box (ADR-0021 as built 2026-10-18); otherwise it stays a person's action. VMs left by a lost lease are swept (`browser_tasks_lost`), and so are VMs whose task row was deleted mid-read (a login, child profile or family going): a trigger keeps the VM reference in `browser_vm_leftovers`, which the same sweep destroys after 2 minutes (migration `0072_close_destroys_box_security.sql`).
+- **One VM per family batch** (as built 2026-10-18): the worker claims a family's queued reads together (up to 5) and runs them one after another in one VM, because Boat's daily start limit counts starts, not reads. Each read still has its own task token, browser and redactor. Each VM start is recorded in `browser_vm_starts`, and `box_fleet_usage` counts those starts with household box starts against the daily start limit, and their run time as `small` compute against the monthly cost cap (ADR-0016 §8, `docs/engineering/cost-model.md`). The VM is created by the worker through a **second `BoxProvider` instance** (`BROWSER_MODE`: `local` = one runner process per read in development; `boat` = a Boat sandbox from the browser template `BROWSER_BOAT_TEMPLATE`, at the smallest size, with Boat's auto-stop at 20 minutes as a backstop). The worker **destroys** the VM after the read. For household boxes, the only automatic `destroy` is a closed family's box (ADR-0021 as built 2026-10-18); otherwise it stays a person's action. VMs left by a lost lease are swept (`browser_tasks_lost`), and so are VMs whose task row was deleted mid-read (a login, child profile or family going): a trigger keeps the VM reference in `browser_vm_leftovers`, which the same sweep destroys after 2 minutes (migration `0072_close_destroys_box_security.sql`).
 - **The runner** (`apps/browser`, Playwright + headless Chromium) has a fixed HTTP API: start a task, get its status, cancel. No route accepts a script, a selector or a URL. The reader for each platform is code (`mims_sls`). The model never drives the browser.
 - **Secrets**: the runner fetches the login from the vault service for its own task and types it into the page. It registers the login and any code with a redactor. Every status that leaves the VM goes through the redactor. If the output contains a secret (typed, URL-encoded, JSON-escaped or base64), the read fails with `redaction_blocked` and nothing is returned. If the page shows the password anywhere, the read is treated as hostile and stops the same way. No screenshots, HTML or page text leave the VM, only items validated by a strict schema (short plain titles, enums, ISO dates). The worker validates them again.
 - **Origins**: every request outside the platform's allowlist is aborted, for pages and subresources alike (MIMS: `vle.learning.moe.edu.sg`, `idp.mims.moe.gov.sg`, `mims.moe.gov.sg`). Service workers and downloads are off.
@@ -73,7 +73,7 @@ Option C, built as follows.
 When the portal asks for Singpass or a one-time code, the runner reports `waiting_check`. The worker opens a check and messages **the parent who saved the login** (or, if they left, the parent who asked) in their own chat, with `/vault/check/:id`. The School page shows "needs a login check" and keeps the last read.
 
 - **Singpass**: the parent approves in the Singpass app. The page moves on by itself and the read continues.
-- If the parent who saved the login has never messaged Otie, Otie can't message them first (ADR-0002), so the check goes to the parent who asked.
+- If the parent who saved the login has never messaged Otie, Otie can't message them first (ADR-0002), so the check goes to the parent who asked (confirmed by Adarsh, 2026-10-18). The saver still sees the pending check on their `/vault` page and can do it from there.
 - **Code**: the parent types it on the check page. That form posts **straight to the vault service** with a check token the portal signed. The portal signs it only after the database confirms the check is that parent's and still waiting. The service holds the code **in memory only**, for at most 5 minutes, and hands it once to that task's runner.
 - If nobody does the check within 10 minutes, the read ends as `needs_check`: the last data stays, flagged, and the asker gets a message.
 - CAPTCHA isn't handed off. The read fails and says so.
@@ -98,17 +98,37 @@ MIMS, SLS and Singpass have their own terms of use. Automated access with a chil
 ## Consequences
 
 - Positive: a child's portal work reaches the School page and chat without the AI ever seeing the login, and a hostile page can at most fail its own read. Parents approve once per site, can pause everything, and see every use.
-- Negative / accepted risks: we write and maintain a reader for each portal, and it breaks when the portal's markup changes (`layout_changed`). A cold VM adds seconds to each read. Pasted-password detection misses bare passwords with no context.
+- Negative / accepted risks:
+  - One VM runs up to five reads of the same family in a row, so the blast radius of a hostile page is now that family's batch, not one read. It is never another family's. Each read gets a fresh browser, task token and redactor. we write and maintain a reader for each portal, and it breaks when the portal's markup changes (`layout_changed`). A cold VM adds seconds to each read. Pasted-password detection misses bare passwords with no context.
 - Follow-ups:
   - legal check of the portal terms (Shaurya)
   - confirm Boat's billing increment (Adarsh)
   - build the browser Boat template: a systemd unit for the runner on the agent port, Chromium and its dependencies, and the token install helper (Adarsh)
   - live spike against MIMS with a consenting test family once cleared
-  - "verify by one sign-in after save" (ADR-0017 scope) is not built yet
   - the production web image must get `VAULT_PUBLIC_URL` at build time, because Next.js writes headers, and so the CSP `form-action`, at build. There is no web Dockerfile yet; whoever adds one must pass it as a build argument (Adarsh)
+
+### 7. Sign in once after saving (as built 2026-10-18)
+
+After a parent saves a login for a portal Otie can read, the vault service queues one `verify` task (`vault_verify_item`) as that parent, unless the Vault is paused, the family is closed, or a read of that login is already under way. **It only signs in.** The runner (`verifyOnly`) stops once the portal has accepted the login, after any Flow E1 check, and returns no items. The worker stores none, and `browser_task_finish` leaves the last portal read and its time alone. Because nothing is read, it isn't a `vault.use` read, so it has no card: saving the login on the portal is the parent's own act. It isn't a tool call either: no model is involved and no untrusted content reaches one, so `runTool` (which taints the turn) has nothing to do. Every real read, including the first one after saving, goes through the policy and `runTool`. `/vault` shows the result ("Signs in", "The password didn't sign in", "Couldn't check it just now"), and the saver gets a message.
+
+### 8. Audit record
+
+The activity log (`vault_activity`) has no foreign key to the login or its reads, so it outlives them. A login deleted any way other than Remove gets a "removed" entry with no actor: its child profile was removed, or the parent who alone could use it left. The member reference is dropped when the member is gone. Only codes and pseudonymous ids are kept, never a secret.
 
 ## Validation
 
+- `pnpm e2e:vault` (`scripts/e2e/vault.sh`) runs the whole chain: its own Postgres container, the vault service, the toolhost, the real worker with local browser runners, the fake portal, the WhatsApp simulator, the gateway, and a production build of the portal. It covers:
+  - saving a login through the CSP-protected form (a build without the vault origin in `form-action` fails it; checked 2026-10-18)
+  - the sign-in check after saving
+  - a Singpass check approved on the fake phone
+  - a typed SMS code
+  - a model read over MCP, through the policy and `runTool`, approved on the Approvals page
+  - a password pasted into chat
+  - a model read under a site grant, which runs at once and taints its turn
+  - no saved password in any service's log
+  - afterwards, every app column is scanned for each password and code
+
+  It is not part of `pnpm check`. The e2e found a real race: while a Singpass page reloads itself, the runner could briefly see no check marker, decide the check was over, and fail. "No check" must now be seen twice, half a second apart, and a submitted form waits for its next page.
 - Tests:
   - the vault service scans every app column for a canary password
   - the runner drives real Chromium against the fake MIMS/SLS: sign-in, Singpass approval on the fake phone, a typed code, a wrong password, a check timeout, a page that echoes the password, and a third-party script that must be blocked

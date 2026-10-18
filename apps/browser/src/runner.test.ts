@@ -121,6 +121,12 @@ describe("browser runner, mims_sls reader (fake portal)", () => {
     expect(JSON.stringify(result)).not.toContain(AARAV.username);
   });
 
+  it("a sign-in check after saving signs in and reads nothing", async () => {
+    const { result } = await read(task({ verifyOnly: true }));
+    expect(result).toEqual({ taskId: expect.any(String), state: "done", items: [] });
+    expect(fills).toEqual([SLS]);
+  });
+
   it("stops on a wrong password and when the vault refuses", async () => {
     login = { username: AARAV.username, password: "wrong-one" };
     expect((await read(task())).result).toMatchObject({ state: "failed", error: "login_failed" });
@@ -232,6 +238,20 @@ describe("runner HTTP API", () => {
         ).json()) as TaskStatus;
       }
       expect(status.state).toBe("done");
+      // A family's next read runs in the same VM once the last one has ended.
+      const next = task();
+      expect(
+        (await fetch(`${base}/tasks`, { method: "POST", headers, body: JSON.stringify(next) }))
+          .status,
+      ).toBe(202);
+      for (let i = 0; i < 100 && status.taskId !== next.taskId; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        status = (await (
+          await fetch(`${base}/tasks/${next.taskId}`, { headers })
+        ).json()) as TaskStatus;
+        if (status.state === "running") status = { ...status, taskId: "" };
+      }
+      expect(status).toMatchObject({ taskId: next.taskId, state: "done" });
     } finally {
       server.close();
     }
