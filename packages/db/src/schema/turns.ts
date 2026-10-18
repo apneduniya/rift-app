@@ -32,6 +32,12 @@ export const turns = app
       provider: text("provider"),
       /** Outcome for the run log: error code, numbers of tool calls; never content. */
       outcome: jsonb("outcome"),
+      /**
+       * Set by the toolhost before a tool with untrusted output (mail, calendar, Teams, Family
+       * Week, School, a school portal) runs: every later call in the turn is tainted (ADR-0010 §4,
+       * sticky taint). Never cleared.
+       */
+      taintedAt: timestamp("tainted_at", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [

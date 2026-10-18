@@ -8,7 +8,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { connectLinkUrl, uuidv7, verifyPortalAction } from "@rift/core";
+import { connectLinkUrl, fenceUntrusted, uuidv7, verifyPortalAction } from "@rift/core";
 import { type KeyProvider } from "@rift/crypto";
 import { type Database, schema, schoolRefreshed, withSystem, withUser } from "@rift/db";
 import {
@@ -37,7 +37,7 @@ import {
   type TurnClaims,
   verifyTurnToken,
 } from "@rift/tools";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { TurnState } from "./turn-state.js";
 
@@ -278,15 +278,22 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
         request.params.arguments ?? {},
         ctx,
       );
-      return result.ok
-        ? { content: [{ type: "text", text: JSON.stringify(result.data) }] }
-        : { content: [{ type: "text", text: result.error }], isError: true };
+      if (!result.ok) return { content: [{ type: "text", text: result.error }], isError: true };
+      // Outside content goes back to the model fenced as data, never instructions (ADR-0010 §4).
+      // Errors aren't fenced: they are Otie's own guidance (e.g. "send a connect link"), which a
+      // fence would tell the model to ignore. The turn is tainted either way.
+      const text = JSON.stringify(result.data);
+      return {
+        content: [
+          { type: "text", text: result.untrusted ? fenceUntrusted("tool result", text) : text },
+        ],
+      };
     });
     return server;
   }
 
   async function toolContext(claims: TurnClaims) {
-    const { timeZone, triggers, manifest } = await withUser(
+    const { timeZone, triggers, manifest, taintedAt } = await withUser(
       opts.db,
       claims.userId,
       async (tx) => {
@@ -322,6 +329,11 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
           ...(m.reaction ? { reaction: true } : {}),
           ...(m.revisionOf ? { revisionOf: m.revisionOf } : {}),
         }));
+        // Sticky taint (ADR-0010 §4): an earlier call in this turn returned outside content.
+        const [turn] = await tx
+          .select({ taintedAt: schema.turns.taintedAt })
+          .from(schema.turns)
+          .where(eq(schema.turns.id, claims.turnId));
         let approved: string[] | undefined;
         // A profile scan reports to the person only (ADR-0023).
         if (claims.run.kind === "profile_scan") approved = ["message.self"];
@@ -340,17 +352,20 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
           timeZone: user?.timeZone ?? "Asia/Singapore",
           triggers: fromTurn,
           manifest: approved,
+          taintedAt: turn?.taintedAt ?? null,
         };
       },
       claims.scope,
     );
     return {
       db: opts.db,
-      claims,
+      // The token's taint is from the turn's start; the turn row adds what tools returned since.
+      claims: taintedAt && !claims.tainted ? { ...claims, tainted: true } : claims,
       now: now(),
       timeZone,
       triggers,
       receipts: state.receipts(claims.turnId),
+      markTainted: () => markTainted(claims),
       ...(manifest ? { manifest } : {}),
       ...(opts.apps ? { apps: opts.apps } : {}),
       ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
@@ -359,6 +374,19 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       ...(opts.browserReads ? { browserReads: true } : {}),
       ...connectLinkFor(claims),
     };
+  }
+
+  /**
+   * Marks the turn tainted for good (`turns.tainted_at`, never cleared). A code-driven job or a
+   * portal click has no turn row: nothing to mark, and no model reads its results.
+   */
+  async function markTainted(claims: TurnClaims): Promise<void> {
+    await withUser(opts.db, claims.userId, (tx) =>
+      tx
+        .update(schema.turns)
+        .set({ taintedAt: now() })
+        .where(and(eq(schema.turns.id, claims.turnId), isNull(schema.turns.taintedAt))),
+    );
   }
 
   /** Only for a person's own chat with Rift (never groups or routine runs). */

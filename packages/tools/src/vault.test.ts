@@ -363,7 +363,10 @@ describe("school_portal_read through the toolhost", () => {
   });
 
   it("school_summary shows the last portal read, marked as needing a login check", async () => {
-    const [task] = await withSystem(db, (tx) => claimBrowserTasks(tx, 5, 120));
+    // Only this file's login: other test files queue reads on the same database.
+    const task = (await withSystem(db, (tx) => claimBrowserTasks(tx, 50, 120))).find(
+      (t) => t.itemId === itemId,
+    );
     expect(task).toBeDefined();
     await withSystem(db, (tx) =>
       finishBrowserTask(tx, {
@@ -395,7 +398,9 @@ describe("school_portal_read through the toolhost", () => {
     });
     // A later read stops at a login check nobody did: the last data stays, flagged.
     await callTool(tools, "school_portal_read", { child: "Aarav", platform: "mims" }, ctx());
-    const [next] = await withSystem(db, (tx) => claimBrowserTasks(tx, 5, 120));
+    const next = (await withSystem(db, (tx) => claimBrowserTasks(tx, 50, 120))).find(
+      (t) => t.itemId === itemId,
+    );
     await withSystem(db, (tx) =>
       openBrowserCheck(tx, {
         taskId: next?.taskId ?? "",

@@ -12,7 +12,14 @@ import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { describeAction, evidenceOf } from "./actions.js";
 import { fail, ok, type ToolContext, type ToolResult, type TriggerMessage } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
-import { callTool, descriptorFor, prepareCall, type RiftTool } from "./registry.js";
+import {
+  callTool,
+  descriptorFor,
+  keepUntrusted,
+  prepareCall,
+  type RiftTool,
+  runTool,
+} from "./registry.js";
 import { insertSiteGrant } from "./standing-grants.js";
 
 /**
@@ -409,7 +416,7 @@ export async function executeApproval(
 
   let result: ToolResult;
   try {
-    result = await tool.run({ ...ctx, approvalId }, prepared.args);
+    result = await runTool(tool, { ...ctx, approvalId }, prepared.args);
   } catch {
     result = fail("The app didn't respond. Nothing more will be tried automatically.");
   }
@@ -420,7 +427,7 @@ export async function executeApproval(
       .where(eq(schema.actionExecutions.id, executionId));
     await finishApproval(tx, approvalId, result.ok);
   });
-  return result.ok ? ok({ approved: true, done: result.data }) : result;
+  return result.ok ? keepUntrusted(result, ok({ approved: true, done: result.data })) : result;
 }
 
 function scopeAccount<P>(
@@ -658,7 +665,7 @@ export async function runCovered(
   if (claimed.length === 0) return fail("This was already done. Don't do it again.");
   let result: ToolResult;
   try {
-    result = await tool.run(ctx, prepared.args);
+    result = await runTool(tool, ctx, prepared.args);
   } catch {
     result = fail("The app didn't respond. Nothing more will be tried automatically.");
   }
@@ -668,7 +675,9 @@ export async function runCovered(
       .set({ status: result.ok ? "succeeded" : "failed", evidence: evidenceOf(result) })
       .where(eq(schema.actionExecutions.id, executionId)),
   );
-  return result.ok ? ok({ covered_by: cover.approvalId, done: result.data }) : result;
+  return result.ok
+    ? keepUntrusted(result, ok({ covered_by: cover.approvalId, done: result.data }))
+    : result;
 }
 
 /** The action reaches other people (recipients in its scope); unreadable scope counts as yes. */
