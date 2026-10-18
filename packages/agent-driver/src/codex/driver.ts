@@ -237,29 +237,53 @@ export class CodexDriver implements AgentDriver {
       client.request("turn/interrupt", { threadId, turnId: codexTurnId }).catch(() => undefined);
     };
 
+    let learnedTurn: (id: string) => void = () => undefined;
     const learnTurnId = (id: string | undefined): void => {
       if (!id || codexTurnId) return;
       codexTurnId = id;
       // A cancel that arrived before Codex told us its turn id is sent now.
       if (stopRequested) sendInterrupt();
+      learnedTurn(id);
     };
 
     client.onServerRequest((method, params) =>
       handleCodexServerRequest(method, params, this.options.onPermission ?? denyAll),
     );
-    client.onNotification((method, params) => {
-      const decoded = decodeCodexNotification(method, params);
-      learnTurnId(decoded.codexTurnId);
-      if (decoded.authFailed) authFailed = true;
-      for (const event of decoded.events) channel.emit(event);
-      if (!decoded.result) return;
-      if (decoded.codexTurnId && codexTurnId && decoded.codexTurnId !== codexTurnId) return;
+    const finishTurn = (
+      result: NonNullable<ReturnType<typeof decodeCodexNotification>["result"]>,
+    ) => {
       this.guard.recordSuccess();
       if (authFailed) finishAuthRequired();
       else {
-        channel.finishWithResult(decoded.result);
+        channel.finishWithResult(result);
         resolveEnded();
       }
+    };
+    // A `turn/completed` that came before we knew our turn's id, by its id.
+    const early = new Map<
+      string,
+      NonNullable<ReturnType<typeof decodeCodexNotification>["result"]>
+    >();
+    learnedTurn = (id) => {
+      const result = early.get(id);
+      if (result && !channel.finished) finishTurn(result);
+    };
+    client.onNotification((method, params) => {
+      const decoded = decodeCodexNotification(method, params);
+      // Only `turn/started` (and the `turn/start` reply) say which turn is ours. Other
+      // notifications carry a turn id too, and after `thread/resume` Codex sends the previous
+      // turn's token usage (`thread/tokenUsage/updated`, Codex 0.162.1, live run 2): learning
+      // from it made the driver ignore its own turn's completion until the wall clock ran out.
+      if (method === "turn/started") learnTurnId(decoded.codexTurnId);
+      if (decoded.authFailed) authFailed = true;
+      for (const event of decoded.events) channel.emit(event);
+      if (!decoded.result) return;
+      if (decoded.codexTurnId && !codexTurnId) {
+        early.set(decoded.codexTurnId, decoded.result);
+        return;
+      }
+      if (decoded.codexTurnId && codexTurnId && decoded.codexTurnId !== codexTurnId) return;
+      finishTurn(decoded.result);
     });
 
     const onExit = (exit: RpcExit): void => {
