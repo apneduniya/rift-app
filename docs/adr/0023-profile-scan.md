@@ -1,6 +1,6 @@
 # ADR-0023: Build the sign-up profile from the person's own mail and calendars, on their own AI plan, as private candidates they confirm
 
-- **Status:** Proposed (built on feat/profile-scan, 2026-10-18; needs review by Harshith: data model, security boundary, untrusted content)
+- **Status:** Accepted (Adarsh, 2026-10-18). Implements the locked scope's "Here is what I learned" step (Flow A step 5, Part 6)
 - **Date:** 2026-10-18
 - **Deciders:** Harshith (data model, security); product calls are the founders' (Otie MVP scope, locked 2026-10-16)
 - **Notion record:** to be logged (profile scan; the three default automations; helper has no role)
