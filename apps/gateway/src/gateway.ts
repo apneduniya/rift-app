@@ -292,7 +292,17 @@ export class Gateway {
           ).then(() => undefined)
         : Promise.resolve();
     if (!event.addressedToRift || !recorded.userId) return unplan();
-    if (!plain) return this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
+    if (!plain) {
+      // A reaction from someone still setting up starts no turn either (in a group: unless they
+      // have a plan of their own), and gets no reply. Answered, so no other turn takes it in.
+      if (await this.setupBlocks(event, recorded.userId)) {
+        await withSystem(db, (tx) =>
+          setMessageMedia(tx, { messageId: recorded.messageId, media: [], answered: true }),
+        );
+        return;
+      }
+      return this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
+    }
     if (scrub.hidden) {
       if (event.groupId) return unplan(); // scrubbed; never answered in a group
       // Answered here instead of a turn: the rest of the message waits for them to resend it.
@@ -346,11 +356,7 @@ export class Gateway {
     }
     // In a group, someone still setting up who has no plan of their own gets the same short
     // setup line, quoted, instead of a model turn on another parent's shared plan (live run 2).
-    if (
-      event.groupId &&
-      (await this.opts.isSettingUp?.(recorded.userId)) &&
-      !(await this.opts.hasOwnPlan?.(recorded.userId))
-    ) {
+    if (event.groupId && (await this.setupBlocks(event, recorded.userId))) {
       // Answered here: no other member's turn in the group picks it up later.
       await withSystem(db, (tx) =>
         setMessageMedia(tx, {
@@ -846,6 +852,15 @@ export class Gateway {
       await this.reply(to, { text: `Okay, I've left ${name}.` }, `${event.messageId}:group-no`);
     }
     return true;
+  }
+
+  /**
+   * Someone still setting up gets no model turn: in their own chat at all, in a group unless
+   * they have a connected plan of their own (not only one a parent shares).
+   */
+  private async setupBlocks(event: InboundEvent, userId: string): Promise<boolean> {
+    if (!(await this.opts.isSettingUp?.(userId))) return false;
+    return !event.groupId || !(await this.opts.hasOwnPlan?.(userId));
   }
 
   /**

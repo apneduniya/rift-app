@@ -111,7 +111,7 @@ async function Settings({ searchParams }: PageProps<"/settings">) {
                       <span className="block text-[14px] leading-snug text-muted">
                         {signedOut
                           ? "Sign in again so Otie can use it."
-                          : `Your own ${pr.product} plan, as well as the one you have.`}
+                          : `Connect your own ${pr.product} plan. It stays yours until you share it.`}
                       </span>
                     </h3>
                   </div>

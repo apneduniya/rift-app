@@ -56,6 +56,16 @@ interface WireLimits {
   status?: string;
 }
 
+/**
+ * One turn can report several windows (Claude: one per event). Once any says the plan is at its
+ * limit, it stays limited for the turn, until the latest reset; null only if none did.
+ */
+export function mergeLimit(sofar: string | null | undefined, next: string | null): string | null {
+  if (!next) return sofar ?? null;
+  if (!sofar) return next;
+  return next > sofar ? next : sofar;
+}
+
 /** If no reset time is known, a limited plan is tried again after this long. */
 const LIMIT_RETRY_MS = 60 * 60_000;
 
@@ -150,7 +160,7 @@ function apply(
       e.subtype === "success" ? "success" : e.subtype === "interrupted" ? "interrupted" : "error";
     delete outcome.errorCode;
   } else if (e.type === "rate_limits" && e.limits) {
-    outcome.limitedUntil = limitedUntilOf(e.limits);
+    outcome.limitedUntil = mergeLimit(outcome.limitedUntil, limitedUntilOf(e.limits));
   } else if (e.type === "error") {
     outcome.timings.totalMs = elapsedMs;
     outcome.status = "error";

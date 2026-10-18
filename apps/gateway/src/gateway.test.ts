@@ -491,6 +491,16 @@ describe("groups (ADR-0002 §7)", () => {
         .where(eq(schema.messages.channelMessageId, "lims-d1")),
     );
     expect(d1?.addressed).toBe(false);
+    // A reaction of his to Otie's message: no turn and no reply either.
+    const sent = adapter.sent.length;
+    await groups.onInbound({
+      ...event(DANIEL, "lims-d1r", ""),
+      groupId: "g-lims",
+      replyToMessageId: "out-1",
+      reaction: { emoji: "👍" },
+    });
+    expect(enqueued).toHaveLength(before);
+    expect(adapter.sent).toHaveLength(sent);
     await groups.onInbound({ ...event(PRIYA, "lims-p1", "@Otie what's on?"), groupId: "g-lims" });
     expect(enqueued.at(-1)?.[1]).toBe(priya);
     // A member with a plan of his own still gets turns; so does Daniel once he has finished.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limitedUntilOf } from "./box-client.js";
+import { limitedUntilOf, mergeLimit } from "./box-client.js";
 
 describe("plan usage limits from the box's rate_limits events (ADR-0005)", () => {
   const now = Date.UTC(2026, 9, 18, 12);
@@ -38,5 +38,18 @@ describe("plan usage limits from the box's rate_limits events (ADR-0005)", () =>
     );
     expect(limitedUntilOf({ status: "allowed", primary: { usedPercent: 80 } }, now)).toBeNull();
     expect(limitedUntilOf({ status: "allowed_warning" }, now)).toBeNull();
+  });
+
+  it("keeps a limit seen earlier in the turn: a later usable window doesn't clear it", () => {
+    const limited = limitedUntilOf(
+      { status: "rejected", primary: { usedPercent: 100, resetsAt: at(2) } },
+      now,
+    );
+    const weekly = limitedUntilOf({ status: "allowed", secondary: { usedPercent: 30 } }, now);
+    expect(mergeLimit(mergeLimit(undefined, limited), weekly)).toBe(limited);
+    expect(mergeLimit(mergeLimit(undefined, weekly), limited)).toBe(limited);
+    const later = new Date(at(5) * 1000).toISOString();
+    expect(mergeLimit(limited, later)).toBe(later);
+    expect(mergeLimit(undefined, null)).toBeNull();
   });
 });

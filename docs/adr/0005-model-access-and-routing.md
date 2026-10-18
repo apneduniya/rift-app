@@ -40,7 +40,7 @@ Direction from the tech lead (2026-10-11). Items marked **TBD** wait for Adarsh'
        2. a plan not at its usage limit;
        3. the preferred plan;
        4. the plan connected first.
-     - **How a plan is marked limited.** The worker reads the box's `rate_limits` events: Claude `status: "rejected"`, or a Codex window at 100%. It stores the reset time on the person's own plan (`ai_plans.limited_until`; an hour if no reset is known) and clears it when the CLI reports the plan usable. A shared plan is never marked from someone else's turn.
+     - **How a plan is marked limited.** The worker reads the box's `rate_limits` events: Claude `status: "rejected"`, or a Codex window at 100%. It stores the reset time on the person's own plan (`ai_plans.limited_until`; an hour if no reset is known) and clears it when the CLI reports the plan usable. One turn can report several windows: once any window says the plan is limited, the plan stays limited until the latest reset. A shared plan is never marked from someone else's turn.
      - **The fallback applies from the next turn.** The turn that hit the limit or the sign-out is not re-run, because its tools may already have acted. It gets its usual note (the reconnect link, or "something went wrong").
      - The reconnect page offers the signed-out plan even when the other one is still connected.
      - **Not mapped yet.** Codex's `usageLimitExceeded` turn error itself is not mapped in the box image; detection relies on the rate-limit update Codex sends.

@@ -91,7 +91,7 @@ When the portal asks for Singpass or a one-time code, the runner reports `waitin
   - then the School page link.
   - **Title handling:** each title is cut to one line of at most 80 characters, with links replaced by `[link]`.
   - **What counts as new:** the worker reads the last snapshot's item ids and the asker's time zone first (`browser_task_known`, system only, migration 0085).
-  - **Fencing:** the outbox payload carries `untrusted: "school portal"`. `gw_finish_outbox` stores that on the sent message (`messages.untrusted_source`, migration 0084). Later turns therefore treat the message like a forward: it taints the history, so a clean turn sees only the person's own words. A tainted turn sees the message fenced as `<untrusted source="school portal">`, and a quote of it is untrusted.
+  - **Fencing:** the outbox payload carries `untrusted: "school portal"`. `gw_finish_outbox` stores that on the sent message (`messages.untrusted_source`, migration 0084). Later turns therefore treat the message like a forward: it taints the history, so a clean turn sees only the person's own words. A tainted turn sees the message fenced as `<untrusted source="school portal">`, and a quote of it is untrusted. The gateway's "last thing Otie said" check (for the one-tap answers to invite-renewal and handover asks) ignores it.
   - **Check-link wording:** the tool's "needs a login check" answer now says "Otie has sent you the link in this chat" when the check went to the asker (`browser_task_view.check_to_me`). Before, it said "the parent who saved the login has a link" even to that parent.
 
 

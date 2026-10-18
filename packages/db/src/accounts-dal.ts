@@ -73,11 +73,14 @@ export async function isSettingUp(db: Database, userId: string): Promise<boolean
   return u?.status === "onboarding";
 }
 
-/** The text of the last message Otie sent in this user's private chat (null if none). */
+/**
+ * The text of the last message Otie sent in this user's private chat (null if none, or if it was
+ * built from outside content, like a portal read's summary: its words are the portal's).
+ */
 export async function lastPrivateOutbound(db: Database, userId: string): Promise<string | null> {
   const rows = await withUser(db, userId, (tx) =>
     tx
-      .select({ text: messages.text })
+      .select({ text: messages.text, untrusted: messages.untrustedSource })
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .where(
@@ -90,5 +93,6 @@ export async function lastPrivateOutbound(db: Database, userId: string): Promise
       .orderBy(desc(messages.sentAt))
       .limit(1),
   );
-  return rows[0]?.text ?? null;
+  const last = rows[0];
+  return last && !last.untrusted ? last.text : null;
 }

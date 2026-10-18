@@ -1,6 +1,7 @@
 import { uuidv7 } from "@rift/core";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { lastPrivateOutbound } from "./accounts-dal.js";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
 import {
@@ -112,6 +113,29 @@ describe("gateway entry points (ADR-0002)", () => {
       out.filter((m) => m.direction === "outbound").map((m) => [m.text, m.untrustedSource]),
     );
     expect(marks).toMatchObject({ first: null, second: "school portal" });
+  });
+
+  it("never hands a portal summary on as 'the last thing Otie said'", async () => {
+    const mira = await seedUser(adminUrl, "Mira");
+    const MIRA = "+99911110031";
+    await seed(adminUrl, [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), mira, MIRA],
+      ],
+    ]);
+    const rec = await withSystem(db, (tx) => recordInbound(tx, inbound(MIRA, "mira-1")));
+    const out = (text: string, at: string, untrusted: string | null) =>
+      seed(adminUrl, [
+        [
+          "insert into app.messages (id, conversation_id, direction, channel_message_id, text, untrusted_source, sent_at) values ($1, $2, 'outbound', $3, $4, $5, $6)",
+          [uuidv7(), rec?.conversationId, `out-${uuidv7()}`, text, untrusted, at],
+        ],
+      ]);
+    await out("Arjun tried an invite that expired.", "2026-10-18T10:00:00Z", null);
+    expect(await lastPrivateOutbound(db, mira)).toBe("Arjun tried an invite that expired.");
+    await out("Read Mira's MIMS: 1 due.", "2026-10-18T10:05:00Z", "school portal");
+    expect(await lastPrivateOutbound(db, mira)).toBeNull();
   });
 
   it("enqueues a reply only once per idempotency key", async () => {
