@@ -5,6 +5,7 @@ import { uuidv7 } from "@rift/core";
 import {
   boxFleetUsage,
   claimBrowserTasks,
+  finishBrowserTask,
   createDatabase,
   ensureMyHousehold,
   recordInbound,
@@ -22,7 +23,12 @@ import { seed, seedUser } from "@rift/db/testing";
 import { type TaskStatus, verifyTaskToken } from "@rift/vault";
 import { like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { type BrowserTaskDeps, runBrowserBatch, runBrowserTask } from "./browser-tasks.js";
+import {
+  batchesOf,
+  type BrowserTaskDeps,
+  runBrowserBatch,
+  runBrowserTask,
+} from "./browser-tasks.js";
 
 /**
  * The worker's side of a browser read (ADR-0025) with a fake provider whose "VM" is a scripted
@@ -315,5 +321,45 @@ describe("browser tasks in the worker", () => {
     const after = await withSystem(db, (tx) => boxFleetUsage(tx, day, day, 3_600_000));
     expect(after.starts).toBe(before.starts + 1);
     expect(after.hoursByClass.small).toBeGreaterThan(before.hoursByClass.small);
+  });
+
+  it("never puts two portal origins (or two families) in one VM", async () => {
+    const [login] = await withUser(db, maya, (tx) => vaultItemsMine(tx));
+    const household = await withUser(db, maya, (tx) => ensureMyHousehold(tx));
+    const portal = uuidv7();
+    await withUser(db, maya, (tx) =>
+      vaultStoreItem(tx, {
+        id: portal,
+        nonce: uuidv7(),
+        householdId: household,
+        memberId: aarav,
+        platform: "other",
+        origin: "https://portal.school.example",
+        label: "Portal",
+        usernameHint: null,
+        envelope: ENVELOPE,
+        useBy: "parents",
+      }),
+    );
+    for (const id of [login?.id ?? "", portal])
+      await withUser(db, maya, (tx) => vaultRequestRead(tx, id, uuidv7()));
+    // One batch asked for: only one origin's reads come back.
+    const first = await withSystem(db, (tx) => claimBrowserTasks(tx, 1, 120));
+    expect(new Set(first.map((t) => t.origin)).size).toBe(1);
+    const second = await withSystem(db, (tx) => claimBrowserTasks(tx, 1, 120));
+    expect(second.map((t) => t.origin)).not.toContain(first[0]?.origin);
+    expect(batchesOf([...first, ...second])).toHaveLength(2);
+    const other = { ...(first[0] as (typeof first)[number]), householdId: uuidv7() };
+    expect(batchesOf([...first, other])).toHaveLength(2);
+    for (const t of [...first, ...second])
+      await withSystem(db, (tx) =>
+        finishBrowserTask(tx, {
+          taskId: t.taskId,
+          state: "failed",
+          result: "test",
+          items: [],
+          message: null,
+        }),
+      );
   });
 });

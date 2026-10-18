@@ -152,8 +152,8 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
 }
 
 /**
- * Runs a family's claimed reads in one browser VM, one after another (ADR-0025): one VM start
- * for all of them, which is what Boat's daily start limit counts. Each read has its own task
+ * Runs one family's claimed reads of one portal origin in one browser VM, one after another
+ * (ADR-0025): one VM start for all of them, which is what Boat's daily start limit counts. Each read has its own task
  * token, browser and redactor in the runner. Never throws; always destroys the VM it made, and
  * records its start and stop for the fleet's start limit and cost cap.
  */
@@ -331,6 +331,19 @@ export async function runBrowserBatch(
 }
 
 /**
+ * One VM per family and portal origin (ADR-0025): a hostile page can only ever reach reads of its
+ * own site, and never another family's.
+ */
+export function batchesOf(tasks: readonly ClaimedBrowserTask[]): ClaimedBrowserTask[][] {
+  const batches = new Map<string, ClaimedBrowserTask[]>();
+  for (const task of tasks) {
+    const key = `${task.householdId} ${task.origin}`;
+    batches.set(key, [...(batches.get(key) ?? []), task]);
+  }
+  return [...batches.values()];
+}
+
+/**
  * The worker's browser loop: claims the queued reads of up to `concurrency` families at a time
  * and runs each family's reads detached in one VM, and destroys VMs left by tasks that ended or
  * lost their lease (a worker restart).
@@ -346,10 +359,7 @@ export function startBrowserTasks(
     const free = limit - running.size;
     if (free > 0) {
       const claimed = await withSystem(d.db, (tx) => claimBrowserTasks(tx, free, LEASE_SECONDS));
-      const families = new Map<string, ClaimedBrowserTask[]>();
-      for (const task of claimed)
-        families.set(task.householdId, [...(families.get(task.householdId) ?? []), task]);
-      for (const batch of families.values()) {
+      for (const batch of batchesOf(claimed)) {
         const p = runBrowserBatch(d, batch).finally(() => running.delete(p));
         running.add(p);
       }
