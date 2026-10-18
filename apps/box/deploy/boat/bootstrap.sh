@@ -4,7 +4,8 @@
 # docs/engineering/box-manager.md), then save the sandbox as a named snapshot (the template):
 #   POST /named-snapshots {"sandboxId": "<sandbox id>", "name": "otie-box-v<N>"}
 # What it sets up:
-# - a `rift` system user without sudo: the box agent and the CLIs run as it, never as `user`;
+# - a `rift` system user: the box agent runs as it, never as `user`. Its only sudo right is the
+#   isolation helper (deploy/isolation): each member's CLI runs as that member's own Unix user;
 # - pinned Node, Claude Code and Codex under /opt/rift (Boat's preinstalled CLIs are not used);
 # - /home/user/workspace (Boat snapshots keep /home/user), owned by rift, 0700. A box deployed
 #   from the template gets /home/user back as 0750 (spike, 2026-10-18), so the agent's unit makes
@@ -30,7 +31,7 @@ WORKSPACE=/home/user/workspace
 
 [ -f "$BUNDLE" ] || { echo "missing $BUNDLE (pnpm --filter @rift/box deploy …, see runbook)" >&2; exit 1; }
 
-# 1. The unprivileged account. No sudo, no login shell.
+# 1. The unprivileged account. No password, no login shell; its one sudo rule comes in step 4a.
 id rift >/dev/null 2>&1 || sudo useradd --system --create-home --home-dir /var/lib/rift \
   --shell /usr/sbin/nologin rift
 
@@ -63,7 +64,7 @@ sudo chmod 644 /etc/codex/config.toml
 build_only=""
 for p in build-essential cmake git; do dpkg -s "$p" >/dev/null 2>&1 || build_only="$build_only $p"; done
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 build-essential cmake git
+sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libgomp1 jq build-essential cmake git
 tmp=$(mktemp -d)
 git clone --depth 1 --branch "$WHISPER_CPP_VERSION" https://github.com/ggml-org/whisper.cpp "$tmp/whisper"
 cmake -S "$tmp/whisper" -B "$tmp/whisper/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
@@ -87,11 +88,17 @@ sudo rm -rf /opt/rift/box && sudo mkdir -p /opt/rift/box
 sudo tar -xzf "$BUNDLE" -C /opt/rift/box
 sudo chown -R root:root /opt/rift
 
-# 4. The workspace: members' sign-ins and folders. /home/user must be traversable by rift.
+# 4. The workspace: members' sign-ins and folders. /home/user must be traversable by rift and by
+#    the members' users; the workspace and its top folders are 0711 (traverse, never list).
 sudo chmod o+x /home/user
 sudo mkdir -p "$WORKSPACE"
 sudo chown rift:rift "$WORKSPACE"
-sudo chmod 700 "$WORKSPACE"
+sudo chmod 711 "$WORKSPACE"
+
+# 4a. Separate system users per member (ADR-0026): the root helper rift-userctl, its config and
+#     the one sudoers rule that lets rift call it. Each member's CLI runs as their own user.
+sudo bash /opt/rift/box/deploy/isolation/install.sh "$WORKSPACE" /opt/rift/cli/bin/claude \
+  /opt/rift/cli/bin/codex /opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin rift
 
 # 5. Token installer: moves the box secret the provider wrote to /tmp into the agent's env file.
 sudo tee /opt/rift/bin/rift-install-token >/dev/null <<'SH'
@@ -118,14 +125,17 @@ for host in api.anthropic.com claude.ai console.anthropic.com platform.claude.co
 done
 sudo tee /opt/rift/bin/rift-firewall >/dev/null <<'SH'
 #!/usr/bin/env bash
-# Default-deny egress for the rift user: loopback, DNS, and HTTPS to the allowlisted hosts only.
+# Default-deny egress for the rift user and every member's user (uids 70000-79999, from
+# rift-userctl): loopback, DNS, and HTTPS to the allowlisted hosts only.
 # Never touches `user` (Boat's agent and tunnel run as it).
 set -euo pipefail
 uid=$(id -u rift)
 for t in iptables ip6tables; do
   $t -N RIFT_EGRESS 2>/dev/null || $t -F RIFT_EGRESS
-  $t -C OUTPUT -m owner --uid-owner "$uid" -j RIFT_EGRESS 2>/dev/null \
-    || $t -I OUTPUT 1 -m owner --uid-owner "$uid" -j RIFT_EGRESS
+  for owner in "$uid" 70000-79999; do
+    $t -C OUTPUT -m owner --uid-owner "$owner" -j RIFT_EGRESS 2>/dev/null \
+      || $t -I OUTPUT 1 -m owner --uid-owner "$owner" -j RIFT_EGRESS
+  done
   $t -A RIFT_EGRESS -o lo -j ACCEPT
   $t -A RIFT_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   $t -A RIFT_EGRESS -p udp --dport 53 -j ACCEPT
@@ -184,6 +194,7 @@ User=rift
 Group=rift
 EnvironmentFile=/etc/rift/box.env
 Environment=WORKSPACE_ROOT=${WORKSPACE} PORT=4900 BOX_AGENT_HOST=127.0.0.1 NODE_ENV=production
+Environment=BOX_ISOLATION=users
 Environment=HOME=/var/lib/rift PATH=/opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin
 Environment=WHISPER_BIN=/opt/rift/whisper/bin/whisper-cli WHISPER_MODEL=/opt/rift/whisper/ggml-small.bin WHISPER_FALLBACK_MODEL=/opt/rift/whisper/ggml-base.bin
 # As root ("+"): Boat restores /home/user as 0750 on a deploy from the template, which locks
@@ -192,9 +203,14 @@ ExecStartPre=+/usr/bin/chmod o+x /home/user
 ExecStart=/opt/rift/node/bin/node /opt/rift/box/dist/main.js
 Restart=always
 RestartSec=2
-NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=${WORKSPACE}
+# Separate users per member (ADR-0026): the agent reaches the root helper through sudo, so this
+# unit cannot set NoNewPrivileges (the CLIs get it from setpriv instead), and /etc stays writable
+# for useradd (ProtectSystem=true: /usr and /boot read-only). Root in this unit's tree keeps only
+# what the helper needs: no CAP_NET_ADMIN (the firewall), no CAP_SYS_ADMIN (mounts), no modules.
+ProtectSystem=true
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_KILL CAP_AUDIT_WRITE
+# Each member's processes see only their own /proc entries (hidepid).
+ProtectProc=invisible
 StateDirectory=rift
 PrivateTmp=yes
 
