@@ -1,3 +1,4 @@
+import type { SchoolEntry } from "@rift/core";
 import { sql } from "drizzle-orm";
 import type { Tx } from "./dal.js";
 
@@ -476,4 +477,38 @@ export async function lostBrowserTasks(
 /** Worker (system): the task's browser VM is destroyed. */
 export async function browserTaskBoxGone(tx: Tx, taskId: string): Promise<void> {
   await tx.execute(sql`select app_private.browser_task_box_gone(${taskId})`);
+}
+
+/**
+ * A child's portal reads as School page entries (ADR-0025): merged at read time with calendar,
+ * mail and chat items, never written into `school_items`. Items from a login that needs a login
+ * check are the last good read, so they are marked stale. Parents, and the child for their own.
+ */
+export async function schoolPortalEntries(
+  tx: Tx,
+  childMemberId: string,
+): Promise<{ entries: SchoolEntry[]; portals: SchoolPortalState[] }> {
+  const portals = await schoolPortalState(tx, childMemberId);
+  const items = await schoolPortalItemsFor(tx, childMemberId);
+  const needsCheck = portals.some((p) => p.needsCheck);
+  return {
+    portals,
+    entries: items.map((i) => ({
+      id: i.id,
+      childMemberId,
+      kind: i.kind,
+      title: i.title,
+      subject: i.subject,
+      dueAt: i.dueAt,
+      allDay: false,
+      status: i.status,
+      grade: i.grade,
+      signIn: null,
+      sourceKind: "portal",
+      sourceLabel: i.sourceLabel,
+      sourceLink: null,
+      seenAt: i.seenAt,
+      stale: needsCheck,
+    })),
+  };
 }

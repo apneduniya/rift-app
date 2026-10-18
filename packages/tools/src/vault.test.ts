@@ -1,6 +1,9 @@
 import { uuidv7 } from "@rift/core";
 import {
+  claimBrowserTasks,
   createDatabase,
+  finishBrowserTask,
+  openBrowserCheck,
   ensureMyHousehold,
   recordInbound,
   schema,
@@ -349,5 +352,58 @@ describe("school_portal_read through the toolhost", () => {
       },
     });
     expect(JSON.stringify(logins)).not.toContain("aa•••");
+  });
+
+  it("school_summary shows the last portal read, marked as needing a login check", async () => {
+    const [task] = await withSystem(db, (tx) => claimBrowserTasks(tx, 5, 120));
+    expect(task).toBeDefined();
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: task?.taskId ?? "",
+        state: "done",
+        result: "ok",
+        items: [
+          {
+            kind: "assignment",
+            title: "Science worksheet: Magnets",
+            subject: "Science",
+            dueAt: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+            status: "due",
+            grade: null,
+            sourceLabel: "SLS",
+            externalId: "a-101",
+          },
+        ],
+        message: null,
+      }),
+    );
+    const fresh = await callTool(tools, "school_summary", { child: "Aarav" }, ctx());
+    expect(fresh).toMatchObject({
+      ok: true,
+      data: {
+        portals: [{ label: "MIMS", needs_login_check: false }],
+        due_this_week: [expect.objectContaining({ title: "Science worksheet: Magnets" })],
+      },
+    });
+    // A later read stops at a login check nobody did: the last data stays, flagged.
+    await callTool(tools, "school_portal_read", { child: "Aarav", platform: "mims" }, ctx());
+    const [next] = await withSystem(db, (tx) => claimBrowserTasks(tx, 5, 120));
+    await withSystem(db, (tx) =>
+      openBrowserCheck(tx, {
+        taskId: next?.taskId ?? "",
+        checkId: uuidv7(),
+        kind: "singpass",
+        ttlSeconds: 60,
+        message: { outboxId: uuidv7(), payload: { text: "check" } },
+      }),
+    );
+    const flagged = await callTool(tools, "school_summary", { child: "Aarav" }, ctx());
+    expect(flagged).toMatchObject({
+      ok: true,
+      data: {
+        portals: [{ label: "MIMS", needs_login_check: true }],
+        due_this_week: [expect.objectContaining({ title: "Science worksheet: Magnets" })],
+      },
+    });
   });
 });

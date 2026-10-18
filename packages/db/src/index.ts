@@ -196,6 +196,7 @@ export {
   openBrowserCheck,
   type PortalReadItem,
   type RenderedMessage,
+  schoolPortalEntries,
   type SchoolPortalItem,
   schoolPortalItemsFor,
   type SchoolPortalState,
