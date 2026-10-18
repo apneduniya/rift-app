@@ -39,16 +39,20 @@ Option C, built as follows.
 
 ### 1. The Vault (data and services)
 
-- **Tables** (migrations 0068 `vault` and 0069 `vault_security`; numbers will change when merged after other branches): `vault_items` (a login per family member, bound to one exact https origin, a masked username hint, `use_by` = both parents or only the parent who added it, `may_do` = `read`, "needs a login check" state, last use and last read), `vault_households` (Pause all), `vault_activity` (codes only, never values), `vault_form_uses` (single-use form nonces), `browser_tasks`, `vault_checks` (Flow E1) and `school_portal_items` (the last portal read per child). All are system-only (RLS forced, no policies, no grants). Callers use `app_private` functions only. Only parents (admin, co-admin) reach them; children get `vault: not_allowed`.
+- **Tables** (migrations 0069 `vault` and 0070 `vault_security`; numbers will change when merged after other branches): `vault_items` (a login per family member, bound to one exact https origin, a masked username hint, `use_by` = both parents or only the parent who added it, `may_do` = `read`, "needs a login check" state, last use and last read), `vault_households` (Pause all), `vault_activity` (codes only, never values), `vault_form_uses` (single-use form nonces), `browser_tasks`, `vault_checks` (Flow E1) and `school_portal_items` (the last portal read per child). All are system-only (RLS forced, no policies, no grants). Callers use `app_private` functions only. Only parents (admin, co-admin) reach them; children get `vault: not_allowed`.
+  - When people leave (ADR-0021): a child's logins go with the child. A login only the leaving parent could use ("only me") is deleted, because nobody could ever use it again. Logins for both parents stay with the family. The leaving parent's open checks end.
+  - A closed family (`household_open`) gets no reads: a request is refused (`vault: closed`), queued reads are failed and never claimed, and fills are refused.
+  - A read nobody starts within 15 minutes ends as `not_started`, so the next request starts a new one.
 - **Vault service** (`apps/vault`): the only process with the vault key (KMS key `VAULT_KMS_KEY_ID` in staging and production; a local key in development). It has two plaintext paths, plus one for codes:
   - `POST /logins`: the add-login form posts here **directly from the browser**, so the portal never receives the password. It needs a form token (10 minutes, single use) that the portal signs for the signed-in parent. The service encrypts `{username, password}` bound to `{household_id, item_id}` and stores it through `vault_store_item` as that parent.
   - `POST /fill`: the browser runner presents a task token the worker signed for one task. The service returns that login only while the task is live, only for the login's own origin, and never while the Vault is paused. Each fill is a use in the activity log.
   - `POST /checks/code` and `POST /check-code`: see Flow E1 below.
 - **Portal** (`apps/web`): the `/vault` page (each person's logins, who may use them, read only, needs a login check, change password, remove, Pause all, activity), `/vault/add` (choose the person and portal, then a form that posts to the vault service; `VAULT_PUBLIC_URL` is in the CSP's `form-action`) and `/vault/check/:id`. `/start/school` now works: Add opens the same form and comes back to the step.
-- **Pasted secrets** (gateway): typed messages, edits and voice-note transcripts are checked with `@rift/vault`'s detectors (password, code or OTP with context, card numbers by Luhn, NRIC/FIN by checksum, known API key prefixes) **before** they are stored. A match is replaced by `[hidden: …]`. In someone's own chat Otie answers with the `/vault/add` link and starts no turn. In a group the match is removed silently. A bare password with no "password:" before it can't be detected reliably; the reply and the prompt say logins go in the Vault only.
+- **Pasted secrets** (gateway): typed messages, edits and voice-note transcripts are checked with `@rift/vault`'s detectors (password, code or OTP with context, card numbers by Luhn, NRIC/FIN by checksum, known API key prefixes; postal, PIN, promo and course codes are left alone) **before** they are stored. A match is replaced by `[hidden: …]`. In someone's own chat Otie answers with the `/vault/add` link and starts no turn. In a group the match is removed silently. A bare password with no "password:" before it can't be detected reliably; the reply and the prompt say logins go in the Vault only.
 
 ### 2. What the model sees and does
 
+- Both tools are offered only where a browser worker runs (the toolhost's `BROWSER_MODE` is not `off`, the same switch as the worker). Otherwise `school_portal_read` says it can't read portals yet, before any card is shown or any read is queued.
 - `vault_logins`: names only (whose login, platform, label, whether it needs a login check), plus the add link.
 - `school_portal_read {child, platform: "mims"}`: code finds the saved login. The policy decides `vault.use` (outward, untrusted output, no unattended modes): **ask first per login and origin**. The card offers **"Always for this site"**. A code-checked "always" creates a 90-day `site` grant for exactly that login (`account` = the vault item id) and origin. A tainted turn asks again even with a grant. The tool queues a read and returns the items (as `untrusted_portal_content` with a notice), "needs a login check", or "reading, Otie will message".
 - `school_summary` and the School page merge the last portal read at read time (`source kind: portal`). They don't write it into `school_items`.
@@ -59,6 +63,8 @@ Option C, built as follows.
 - **The runner** (`apps/browser`, Playwright + headless Chromium) has a fixed HTTP API: start a task, get its status, cancel. No route accepts a script, a selector or a URL. The reader for each platform is code (`mims_sls`). The model never drives the browser.
 - **Secrets**: the runner fetches the login from the vault service for its own task and types it into the page. It registers the login and any code with a redactor. Every status that leaves the VM goes through the redactor. If the output contains a secret (typed, URL-encoded, JSON-escaped or base64), the read fails with `redaction_blocked` and nothing is returned. If the page shows the password anywhere, the read is treated as hostile and stops the same way. No screenshots, HTML or page text leave the VM, only items validated by a strict schema (short plain titles, enums, ISO dates). The worker validates them again.
 - **Origins**: every request outside the platform's allowlist is aborted, for pages and subresources alike (MIMS: `vle.learning.moe.edu.sg`, `idp.mims.moe.gov.sg`, `mims.moe.gov.sg`). Service workers and downloads are off.
+- **Reaching the vault service from a VM**: in production the Boat VM reaches `VAULT_URL` over the internet. `/fill` and `/check-code` are public routes, but each one needs a task token (20 minutes, one task, one origin), and the database re-checks the task on every call. Put them behind the same Cloudflare route as the portal, rate-limited, and serve only those two paths there (`/logins` and `/checks/code` are posted from parents' browsers).
+- **The browser template** must set `NODE_ENV=production` so the runner refuses `originMap`.
 - **Development only**: `BROWSER_DEV_ORIGINS` maps the real origins to the fake portal. Both the worker and the runner refuse it in production.
 
 ### 4. Flow E1: login check
@@ -66,6 +72,7 @@ Option C, built as follows.
 When the portal asks for Singpass or a one-time code, the runner reports `waiting_check`. The worker opens a check and messages **the parent who saved the login** (or, if they left, the parent who asked) in their own chat, with `/vault/check/:id`. The School page shows "needs a login check" and keeps the last read.
 
 - **Singpass**: the parent approves in the Singpass app. The page moves on by itself and the read continues.
+- If the parent who saved the login has never messaged Otie, Otie can't message them first (ADR-0002), so the check goes to the parent who asked.
 - **Code**: the parent types it on the check page. That form posts **straight to the vault service** with a check token the portal signed. The portal signs it only after the database confirms the check is that parent's and still waiting. The service holds the code **in memory only**, for at most 5 minutes, and hands it once to that task's runner.
 - If nobody does the check within 10 minutes, the read ends as `needs_check`: the last data stays, flagged, and the asker gets a message.
 - CAPTCHA isn't handed off. The read fails and says so.
@@ -97,6 +104,7 @@ MIMS, SLS and Singpass have their own terms of use. Automated access with a chil
   - build the browser Boat template: a systemd unit for the runner on the agent port, Chromium and its dependencies, and the token install helper (Adarsh)
   - live spike against MIMS with a consenting test family once cleared
   - "verify by one sign-in after save" (ADR-0017 scope) is not built yet
+  - the production web image must get `VAULT_PUBLIC_URL` at build time, because Next.js writes headers, and so the CSP `form-action`, at build. There is no web Dockerfile yet; whoever adds one must pass it as a build argument (Adarsh)
 
 ## Validation
 
