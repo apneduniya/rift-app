@@ -2,6 +2,7 @@ import {
   type BoxAccess,
   type BoxClass,
   type BoxHandle,
+  type BoxPricing,
   type BoxProvider,
   type BoxSpec,
   type BoxStarted,
@@ -51,6 +52,18 @@ export interface BoatBoxProviderOptions extends BoatApiOptions {
   /** Boat snapshots only /home/user (and system changes), so the workspace lives there. */
   workspaceRoot?: string;
   readyTimeoutMs?: number;
+  /**
+   * How often to read the sandbox's state while it comes up (`BOAT_POLL_MS`, default 500). Boat
+   * answered `429 IP_RATE_LIMIT_EXCEEDED` once at about 2 requests a second (spike 2026-10-18), so
+   * stay at or above 500.
+   */
+  pollMs?: number;
+  /**
+   * Starts the account may make per 24 hours (`BOAT_STARTS_PER_DAY`): 200 on the $20 plan, 840 on
+   * the $100 plan (https://docs.boat.dev/limits.md, read 2026-10-18). For the warm window's start
+   * pressure rule.
+   */
+  startsPerDay?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -69,6 +82,18 @@ export const CLASS_TYPES: Readonly<Record<BoxClass, MachineType>> = {
   small: "small",
   standard: "default",
   large: "large",
+};
+/** Boat's price per running hour by type (https://docs.boat.dev/pricing.md, read 2026-10-18). */
+export const TYPE_HOURLY_USD: Readonly<Record<MachineType, number>> = {
+  small: 0.018,
+  default: 0.036,
+  large: 0.072,
+  xlarge: 0.2,
+};
+const CLASS_HOURLY_USD: Readonly<Record<BoxClass, number>> = {
+  small: TYPE_HOURLY_USD[CLASS_TYPES.small],
+  standard: TYPE_HOURLY_USD[CLASS_TYPES.standard],
+  large: TYPE_HOURLY_USD[CLASS_TYPES.large],
 };
 const TYPE_CLASSES: Readonly<Record<MachineType, BoxClass>> = {
   small: "small",
@@ -91,6 +116,8 @@ export class BoatBoxProvider implements BoxProvider {
   readonly driver = "boat";
   /** Boat resizes on resume: stop, then resume with a new `type`. */
   readonly resizable = true;
+  /** Boat's prices per running hour and the plan's start limit, for the fleet's cost cap. */
+  readonly pricing: BoxPricing;
   private readonly api: BoatApi;
   private readonly ttl: number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -100,6 +127,13 @@ export class BoatBoxProvider implements BoxProvider {
     this.api = new BoatApi(opts);
     this.ttl = opts.safetyTtlSeconds ?? 30 * 60;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.pricing = {
+      hourlyUsd: {
+        ...CLASS_HOURLY_USD,
+        ...(opts.largeType === "xlarge" ? { large: TYPE_HOURLY_USD.xlarge } : {}),
+      },
+      startsPerDay: opts.startsPerDay ?? 200,
+    };
   }
 
   async create(spec: BoxSpec): Promise<{ externalId: string } & BoxStarted> {
@@ -149,8 +183,13 @@ export class BoatBoxProvider implements BoxProvider {
       if (type && code && TYPE_REFUSED.includes(code))
         // Refused for the type alone, nothing changed: resume at the size it already has.
         await this.guard(() => this.api.resume(box.externalId, this.ttl), [409]);
-      // Any other 409: already running or resuming (another process woke it).
+      // Any other 409: already running or resuming (another process woke it), or still stopping
+      // in a way Boat would not take back: then wait for the stop to finish and resume once.
       else if (!(error instanceof BoatApiError && error.status === 409)) throw unavailable(error);
+      else if (await this.stillStopping(box.externalId)) {
+        await this.waitArchived(box.externalId);
+        await this.guard(() => this.api.resume(box.externalId, this.ttl, type), [409]);
+      }
     }
     return sizeOf(await this.waitUp(box.externalId));
   }
@@ -216,6 +255,11 @@ export class BoatBoxProvider implements BoxProvider {
     return size === "large" ? (this.opts.largeType ?? "large") : CLASS_TYPES[size];
   }
 
+  private async stillStopping(id: string): Promise<boolean> {
+    const sandbox = await this.guard(() => this.api.get(id));
+    return Boolean(sandbox && STOPPED.includes(sandbox.state));
+  }
+
   private async waitArchived(id: string): Promise<void> {
     const deadline = Date.now() + (this.opts.readyTimeoutMs ?? 180_000);
     for (;;) {
@@ -237,7 +281,7 @@ export class BoatBoxProvider implements BoxProvider {
         throw new BoxUnavailable("error", `the Boat sandbox is ${sandbox.state}`);
       if (Date.now() > deadline)
         throw new BoxUnavailable("unhealthy", "the Boat sandbox did not become ready");
-      await this.sleep(1_000);
+      await this.sleep(Math.max(this.opts.pollMs ?? 500, 250));
     }
   }
 

@@ -8,6 +8,7 @@ import type { BoxRecord } from "./store.js";
 import type { SizingLimits } from "./sizing.js";
 import { SharedBoxes } from "./shared.js";
 import { FakeBoxProvider, MemoryBoxStore } from "./testing.js";
+import { DEFAULT_WARM_POLICY, type HouseholdActivity, type WarmPolicy } from "./warm.js";
 
 const GB = 1024 ** 3;
 function metricsOf(
@@ -26,11 +27,14 @@ function setup(
     healthy?: () => Promise<boolean>;
     fallback?: boolean;
     limits?: SizingLimits;
+    warm?: WarmPolicy;
+    monthlyBudgetUsd?: number;
+    clock?: number;
   } = {},
 ) {
   const provider = new FakeBoxProvider();
   const store = new MemoryBoxStore();
-  let clock = Date.now();
+  let clock = over.clock ?? Date.now();
   let token = 0;
   const events: BoxSizeEvent[] = [];
   /** What the box agent's /metrics answers; null: unreachable. */
@@ -46,6 +50,8 @@ function setup(
     metrics: async () => metrics,
     log: (e) => events.push(e),
     ...(over.limits ? { limits: over.limits } : {}),
+    ...(over.warm ? { warm: over.warm } : {}),
+    ...(over.monthlyBudgetUsd ? { monthlyBudgetUsd: over.monthlyBudgetUsd } : {}),
     ...(over.fallback
       ? { fallback: { boxId: null, url: "http://shared", token: "t", workspaceRoot: "/ws" } }
       : {}),
@@ -379,6 +385,104 @@ describe("BoxManager dynamic sizing (ADR-0016, 2026-10-18)", () => {
     expect(parseMetrics(metricsOf())).toEqual(metricsOf());
     expect(parseMetrics({ memory: {}, busy: {} })).toBeNull();
     expect(parseMetrics("nope")).toBeNull();
+  });
+});
+
+/** A family that uses Otie at 08:00 and 19:00 Singapore time. */
+function eveningFamily(): HouseholdActivity {
+  const turnsByHour = Array.from({ length: 24 }, () => 0);
+  turnsByHour[19] = 6;
+  turnsByHour[8] = 6;
+  return { timeZone: "Asia/Singapore", turnsByHour, recentTurns: 0 };
+}
+
+/** A running box of that family, with the adaptive warm window on, at `clock`. */
+async function warmBox(clock: number, over: { monthlyBudgetUsd?: number } = {}) {
+  const t = setup({ warm: DEFAULT_WARM_POLICY, clock, ...over });
+  t.store.household("home-a", "asha");
+  t.store.plan("asha", "claude");
+  await t.manager.forSignIn("asha");
+  const box = [...t.store.boxes.values()][0]!;
+  t.store.activityFor.set(box.id, eveningFamily());
+  const idleFor = (ms: number) => (box.lastUsedAt = new Date(clock - ms));
+  return { ...t, box, idleFor, status: () => t.store.boxes.get(box.id)?.status };
+}
+
+describe("BoxManager adaptive warm window", () => {
+  const MIN = 60_000;
+  /** 19:30 in Singapore on 2026-10-18. */
+  const evening = Date.UTC(2026, 9, 18, 11, 30);
+  /** 13:30 in Singapore. */
+  const afternoon = Date.UTC(2026, 9, 18, 5, 30);
+
+  it("keeps a box awake longer in the hours the family uses it", async () => {
+    const { manager, idleFor, status, store, box, events } = await warmBox(evening);
+    idleFor(5 * MIN);
+    expect((await manager.sweep()).stopped).toBe(0);
+    idleFor(DEFAULT_WARM_POLICY.activeMs + MIN);
+    expect((await manager.sweep()).stopped).toBe(1);
+    expect(status()).toBe("stopped");
+    // The run is closed in the start log, for metering awake hours.
+    expect(store.stops).toEqual([box.id]);
+    expect(events.find((e) => e.event === "box_stop")).toMatchObject({ reason: "active_hours" });
+  });
+
+  it("stops sooner in an hour the family rarely uses", async () => {
+    const { manager, idleFor, status, events } = await warmBox(afternoon);
+    idleFor(DEFAULT_WARM_POLICY.quietMs + MIN);
+    expect((await manager.sweep()).stopped).toBe(1);
+    expect(status()).toBe("stopped");
+    expect(events.find((e) => e.event === "box_stop")).toMatchObject({ reason: "quiet" });
+  });
+
+  it("over the fleet's monthly budget, stops every box after the night window", async () => {
+    const t = await warmBox(evening, { monthlyBudgetUsd: 20 });
+    t.provider.pricing = { hourlyUsd: { small: 0.018, standard: 0.036 }, startsPerDay: 200 };
+    t.store.fleet = { hoursByClass: { small: 1000, standard: 100 }, starts: 10 }; // $21.60
+    t.idleFor(DEFAULT_WARM_POLICY.nightMs + 1_000);
+    expect((await t.manager.sweep()).stopped).toBe(1);
+    expect(t.events.find((e) => e.event === "box_stop")).toMatchObject({ reason: "over_budget" });
+  });
+
+  it("without a warm policy keeps the fixed 10-minute window", async () => {
+    const t = setup({ clock: evening });
+    t.store.household("home-a", "asha");
+    t.store.plan("asha", "claude");
+    await t.manager.forSignIn("asha");
+    const box = [...t.store.boxes.values()][0]!;
+    box.lastUsedAt = new Date(evening - 9 * MIN);
+    expect((await t.manager.sweep()).stopped).toBe(0);
+    box.lastUsedAt = new Date(evening - 11 * MIN);
+    expect((await t.manager.sweep()).stopped).toBe(1);
+  });
+
+  it("re-reads the household after a new turn, so a conversation in a quiet hour keeps its box", async () => {
+    const { manager, store, box, advance, status } = await warmBox(afternoon);
+    let t = afternoon;
+    box.lastUsedAt = new Date(t - 1.5 * MIN);
+    expect((await manager.sweep()).stopped).toBe(0); // quiet window (2 min) not over; read cached
+    t += 10_000;
+    advance(10_000);
+    box.lastUsedAt = new Date(t); // a second message: a conversation is going on
+    store.activityFor.set(box.id, { ...eveningFamily(), recentTurns: 2 });
+    t += 3 * MIN;
+    advance(3 * MIN);
+    expect((await manager.sweep()).stopped).toBe(0);
+    expect(status()).toBe("running");
+  });
+
+  it("asks the provider for a size only when the class changes", async () => {
+    const { manager, provider, store, idleFor } = await warmBox(evening);
+    idleFor(30 * MIN);
+    await manager.sweep();
+    await manager.forTurn("asha", "claude");
+    // Same class as the last start (small): a plain resume, which may take back a stopping box.
+    expect(provider.sizes().at(-1)).toBeUndefined();
+    expect(store.starts.at(-1)?.class).toBe("small");
+    idleFor(30 * MIN);
+    await manager.sweep();
+    await manager.forTurn("asha", "claude", { work: "transcription" });
+    expect(provider.sizes().at(-1)).toBe("standard");
   });
 });
 

@@ -1,0 +1,1 @@
+ALTER TABLE "app"."box_starts" ADD COLUMN "stopped_at" timestamp with time zone;

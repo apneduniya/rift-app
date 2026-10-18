@@ -1,7 +1,15 @@
 import { type ChannelAdapter, OutboundPacer } from "@rift/channels";
 import type { Boxes } from "@rift/box-manager";
 import { boxesFromEnv } from "@rift/box-runtime";
-import { createDatabase, hasConnectedPlan, isSettingUp, planProvider } from "@rift/db";
+import {
+  createDatabase,
+  hasConnectedPlan,
+  isSettingUp,
+  planProvider,
+  resolveIdentity,
+  withSystem,
+} from "@rift/db";
+import { BoxWaker } from "./wake.js";
 import { dbosTurnEnqueuer } from "./enqueue.js";
 import { Gateway, type GatewayMedia, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
@@ -54,10 +62,22 @@ const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"));
 // Attachments go to the household box the person's turns run in (ADR-0014 as built), so the
 // gateway resolves and starts boxes like the worker does (same BOX_MODE and box secret key).
 let media: GatewayMedia | undefined;
+let waker: BoxWaker | undefined;
 try {
   const boxes: Boxes = boxesFromEnv(db, process.env);
   const devProvider = process.env["WORKER_DEV_PROVIDER"];
   const fallback = devProvider === "claude" || devProvider === "codex" ? devProvider : null;
+  // Wake on the first message (ADR-0016 §8). BOX_WAKE_ON_MESSAGE=0 turns it off.
+  if (process.env["BOX_WAKE_ON_MESSAGE"] !== "0")
+    waker = new BoxWaker({
+      wake: async ({ channel, from }, need) => {
+        const userId = await withSystem(db, (tx) => resolveIdentity(tx, channel, from));
+        if (!userId || (await isSettingUp(db, userId))) return;
+        const provider = (await planProvider(db, userId)) ?? fallback;
+        if (provider) await boxes.forTurn(userId, provider, need);
+      },
+      log,
+    });
   media = {
     box: async (userId, need) => {
       const provider = (await planProvider(db, userId)) ?? fallback;
@@ -97,6 +117,7 @@ const gateway = new Gateway({
   log,
   stats,
   ...(media ? { media } : {}),
+  ...(waker ? { waker } : {}),
 });
 await gateway.start();
 const health = await startHealthServer({

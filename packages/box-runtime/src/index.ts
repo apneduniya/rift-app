@@ -8,7 +8,7 @@ import { type BoxConfig, type KeyConfig, parseBoxConfig } from "./config.js";
 import { DbBoxStore } from "./store.js";
 
 export { browserProviderFromEnv } from "./browser.js";
-export { type BoxConfig, BoxConfigError, parseBoxConfig } from "./config.js";
+export { type BoxConfig, BoxConfigError, parseBoxConfig, type WarmConfig } from "./config.js";
 export { DbBoxStore } from "./store.js";
 
 /** The box provider a config names. Adding a substrate (Fly.io, own fleet) is one more case. */
@@ -28,6 +28,8 @@ export function providerFor(config: Exclude<BoxConfig, { mode: "shared" }>): Box
         machineType: config.machineType,
         largeType: config.largeType,
         org: config.org,
+        startsPerDay: config.startsPerDay,
+        pollMs: config.pollMs,
       });
   }
 }
@@ -49,6 +51,8 @@ export function boxesFromEnv(
     provider: providerFor(config),
     store: new DbBoxStore(db, keyProviderFor(config.keys)),
     limits: config.sizing,
+    warm: config.warm.policy,
+    monthlyBudgetUsd: config.warm.monthlyBudgetUsd,
     ...(config.mode === "local" && config.fallback
       ? { fallback: { ...config.fallback, boxId: null } }
       : {}),

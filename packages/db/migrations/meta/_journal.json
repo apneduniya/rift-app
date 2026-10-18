@@ -512,6 +512,20 @@
       "when": 1792314916450,
       "tag": "0072_close_destroys_box_security",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1792315173240,
+      "tag": "0073_box_warm_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1792315174077,
+      "tag": "0074_box_warm_window_security",
+      "breakpoints": true
     }
   ]
 }

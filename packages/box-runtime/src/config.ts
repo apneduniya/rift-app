@@ -1,5 +1,11 @@
 import { isAbsolute } from "node:path";
-import { BOX_CLASSES, classRank, type SizingLimits } from "@rift/box-manager";
+import {
+  BOX_CLASSES,
+  classRank,
+  DEFAULT_WARM_POLICY,
+  type SizingLimits,
+  type WarmPolicy,
+} from "@rift/box-manager";
 import { z } from "zod";
 
 /**
@@ -19,6 +25,17 @@ const Ports = z
     const [from, to] = s.split("-").map(Number) as [number, number];
     return { from, to };
   });
+
+/** Whole minutes, at most 25: under Boat's 30-minute safety auto-stop. */
+const minutes = z.coerce.number().min(0).max(25);
+const Hours = z
+  .string()
+  .regex(/^\d{1,2}-\d{1,2}$/)
+  .transform((s) => {
+    const [from, to] = s.split("-").map(Number) as [number, number];
+    return { from, to };
+  })
+  .refine((h) => h.from < 24 && h.to < 24, "hours are 0–23");
 
 const Env = z.object({
   BOX_MODE: Mode.optional(),
@@ -46,6 +63,27 @@ const Env = z.object({
   /** What the `large` class runs on; `xlarge` must be allowed explicitly ($100 Boat plan). */
   BOAT_LARGE_TYPE: z.enum(["large", "xlarge"]).default("large"),
   BOAT_ORG: z.string().min(1).optional(),
+  /** Starts per 24 h on the Boat plan: 200 on $20, 840 on $100 (docs.boat.dev/limits.md). */
+  BOAT_STARTS_PER_DAY: z.coerce.number().int().positive().default(200),
+  /** How often to read a Boat sandbox's state while it comes up (≥ 250; 429s seen near 2/s). */
+  BOAT_POLL_MS: z.coerce.number().int().min(250).max(5_000).default(500),
+  /**
+   * Adaptive warm window (ADR-0016 §8, 2026-10-18), in minutes: in the household's active hours
+   * or a conversation, in its other daytime hours, and at night. Defaults: cost-model.md.
+   */
+  BOX_WARM_ACTIVE_MIN: minutes.default(DEFAULT_WARM_POLICY.activeMs / 60_000),
+  BOX_WARM_QUIET_MIN: minutes.default(DEFAULT_WARM_POLICY.quietMs / 60_000),
+  BOX_WARM_NIGHT_MIN: minutes.default(DEFAULT_WARM_POLICY.nightMs / 60_000),
+  /** Night in the household's local time, `from-to` hours, e.g. `22-7`. */
+  BOX_WARM_NIGHT_HOURS: Hours.default({
+    from: DEFAULT_WARM_POLICY.nightFrom,
+    to: DEFAULT_WARM_POLICY.nightTo,
+  }),
+  /**
+   * The fleet's monthly box budget in USD (cost cap). Default 20: the Boat $20 plan, which comes
+   * back in full as sandbox time, so spend under it costs nothing extra. `0` turns the cap off.
+   */
+  BOX_MONTHLY_BUDGET_USD: z.coerce.number().min(0).default(20),
   BOX_SECRET_KMS_KEY_ID: z.string().min(1).optional(),
   BOX_SECRET_DEV_KEY: z
     .string()
@@ -69,6 +107,7 @@ export type BoxConfig =
       fallback: SharedEndpointConfig | null;
       keys: KeyConfig;
       sizing: SizingLimits;
+      warm: WarmConfig;
     }
   | {
       mode: "boat";
@@ -81,7 +120,16 @@ export type BoxConfig =
       org: string | undefined;
       keys: KeyConfig;
       sizing: SizingLimits;
+      warm: WarmConfig;
+      startsPerDay: number;
+      pollMs: number;
     };
+
+/** The adaptive warm window and the fleet's monthly budget (undefined: no cap). */
+export interface WarmConfig {
+  policy: WarmPolicy;
+  monthlyBudgetUsd: number | undefined;
+}
 
 export type KeyConfig = { kmsKeyId: string } | { devKey: string };
 
@@ -108,6 +156,17 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
       : null;
 
   const sizing: SizingLimits = { min: env.BOX_MIN_CLASS, max: env.BOX_MAX_CLASS };
+  const warm: WarmConfig = {
+    policy: {
+      ...DEFAULT_WARM_POLICY,
+      activeMs: env.BOX_WARM_ACTIVE_MIN * 60_000,
+      quietMs: env.BOX_WARM_QUIET_MIN * 60_000,
+      nightMs: env.BOX_WARM_NIGHT_MIN * 60_000,
+      nightFrom: env.BOX_WARM_NIGHT_HOURS.from,
+      nightTo: env.BOX_WARM_NIGHT_HOURS.to,
+    },
+    monthlyBudgetUsd: env.BOX_MONTHLY_BUDGET_USD > 0 ? env.BOX_MONTHLY_BUDGET_USD : undefined,
+  };
   if (classRank(sizing.min) > classRank(sizing.max))
     throw new BoxConfigError("BOX_MIN_CLASS is larger than BOX_MAX_CLASS");
   if (production && mode !== "boat")
@@ -140,6 +199,7 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
       fallback: env.BOX_DEV_FALLBACK === "1" ? shared : null,
       keys: keys(),
       sizing,
+      warm,
     };
   }
   if (!env.BOAT_API_KEY || !env.BOAT_TEMPLATE)
@@ -154,5 +214,8 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
     org: env.BOAT_ORG,
     keys: keys(),
     sizing,
+    warm,
+    startsPerDay: env.BOAT_STARTS_PER_DAY,
+    pollMs: env.BOAT_POLL_MS,
   };
 }
