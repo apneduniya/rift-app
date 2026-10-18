@@ -103,6 +103,14 @@ Adarsh's decisions of 2026-10-18, built in migrations 0050–0052. **Needs revie
 - **Owner colours on the calendars.** Items with an explicit owner (a handover, the page, Otie's "for") on an account shared as family items get the owner's colour on their event, once per owner or colour change, during the family's refresh and after it is recorded (at most 10 per refresh, as the calendar's owner through `callTool`). Google: `color_id` nearest to the member colour in the calendar's own palette (`GOOGLECALENDAR_COLORS_GET`), `send_updates: none`. Outlook: a category "Otie · <first name>" (created with a preset mapped by name, since Graph publishes no RGB values; recoloured if the member changes colour) replacing only Otie's categories on the event. Never for events with guests: skipped and noted (`calendar_colour_note = has_guests`). A failed write is noted too and not retried until the owner or colour changes. `calendar_set_event_colour` is a job-only tool (`JOB_TOOLS`), never offered to the model; `calendar.write_own`. Events implicitly owned (on their own person's calendar) are left as they are.
 - **Removing an account** clears its Family Week items, sources and marks as soon as its calendar connection is gone (even if another app on the address couldn't be removed yet), and bumps the page.
 
+## As built: the School page (feat/school-page, 2026-10-18)
+
+The second live page reuses this engine; its sources and their security are [ADR-0023](0023-school-page-sources.md).
+
+- `live_pages` kind `school`: one refresh state and revision per family (every child's sources are read together). The worker's `school-sweep` claims families due (asked for, or daily, not every 15 minutes: school data changes slowly) and runs the toolhost job `school_refresh`.
+- `/p/school/:child` (a first-name slug, or the member id when two children share it) gets the same treatment as `/p/week`: the proxy matches exactly that segment, `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`, a title that names no one, and after sign-in `?next=school-<key>` (a slug or a member id only, never a URL).
+- Access differs from Family Week: not the whole family, but parents for every child and a child only for themself (`school_children`, `school_items`).
+
 ## Validation
 
 Tests that must keep passing:
