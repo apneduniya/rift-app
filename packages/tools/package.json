@@ -18,15 +18,16 @@
     "@rift/core": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/policy": "workspace:*",
+    "@rift/templates": "workspace:*",
     "drizzle-orm": "^0.45.4",
+    "ical.js": "^2.2.1",
     "jose": "^6.2.12",
-    "zod": "^4.6.6",
-    "@rift/templates": "workspace:*"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@rift/config": "workspace:*",
     "@testcontainers/postgresql": "^12.2.0",
-    "pg": "^8.23.1",
-    "@types/pg": "^8.23.1"
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1"
   }
 }
