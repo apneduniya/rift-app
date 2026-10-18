@@ -228,17 +228,45 @@ const google = () =>
   });
 
 describe("tools that echo outside text (ADR-0010 as built, fix/session-taint)", () => {
-  it("a calendar add still runs without asking (own calendar), and taints the turn", async () => {
+  it("a calendar add runs without asking and doesn't taint: it echoes only the model's own words", async () => {
     const t = turn(false, google());
     const added = await t.call("calendar_add_event", {
       title: "Dentist",
       start: "2026-10-20T15:00",
     });
-    expect(added).toMatchObject({ ok: true, untrusted: true, data: { added: true } });
-    expect(t.tainted()).toBe(true);
+    expect(added).toMatchObject({ ok: true, data: { added: true } });
+    expect(added.untrusted).toBeUndefined();
+    expect(t.tainted()).toBe(false);
+    // The site grant still covers the portal read in this turn.
     expect(await t.call("school_portal_read", PORTAL)).toMatchObject({
-      data: { needs_approval: true },
+      data: { state: "reading" },
     });
+  });
+
+  it("a failed lookup taints only when its error carries outside text", async () => {
+    // Our own message ("several accounts, pass account"): not tainted.
+    const several = turn();
+    const r = await several.call("calendar_move_event", {
+      event_id: "evt-1",
+      start: "2026-10-20T17:00",
+    });
+    expect(r).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("several calendar accounts"),
+    });
+    expect(several.tainted()).toBe(false);
+    // Ours too: no login saved for that child.
+    const noLogin = turn();
+    expect(
+      await noLogin.call("school_portal_read", { child: "Mira", platform: "mims" }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("No MIMS login is saved") });
+    expect(noLogin.tainted()).toBe(false);
+    // The provider's error text: tainted.
+    const provider = turn(false, fakeApps(GOOGLE));
+    expect(
+      await provider.call("calendar_move_event", { event_id: "nope", start: "2026-10-20T17:00" }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("Couldn't find that event") });
+    expect(provider.tainted()).toBe(true);
   });
 
   it("a calendar move taints the turn: its result echoes the event it looked up", async () => {

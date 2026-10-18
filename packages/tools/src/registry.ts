@@ -18,7 +18,21 @@ import { loadStandingGrants, useStandingGrant } from "./standing-grants.js";
 export { actionHash } from "./policy-context.js";
 
 /** What `prepare` hands to the policy, the approval card and `run`. */
-export type Prepared<P> = { ok: true; args: P } | { ok: false; error: string };
+export type Prepared<P> =
+  | { ok: true; args: P }
+  | {
+      ok: false;
+      error: string;
+      /**
+       * The error carries outside text (a provider's error, a title, a name). For a tool with
+       * untrusted output it taints the turn. `false` only for messages our code wrote in full;
+       * left out, it counts as outside text (ADR-0010 as built).
+       */
+      outside?: boolean;
+    };
+
+/** A failure our code wrote in full, with nothing from outside in it: it doesn't taint. */
+export const ownError = (error: string) => ({ ok: false as const, error, outside: false });
 
 /** A Rift tool: schema, policy descriptor (ADR-0010 §0) and implementation. */
 export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
@@ -171,8 +185,10 @@ export async function prepareCall(
   if (!tool.prepare) return { ok: true, args: parsed.data };
   const prepared = await tool.prepare(ctx, parsed.data);
   // A tool with untrusted output may look things up in `prepare` (a Teams chat's members, an
-  // event's title and guests); a failure there goes back to the model, so it taints the turn.
-  if (!prepared.ok && tool.policy.untrustedOutput) await ctx.markTainted?.();
+  // event's title and guests). A failure goes back to the model, so it taints the turn unless
+  // the tool says the message is entirely its own (`outside: false`).
+  if (!prepared.ok && prepared.outside !== false && tool.policy.untrustedOutput)
+    await ctx.markTainted?.();
   return prepared;
 }
 

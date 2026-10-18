@@ -2,7 +2,7 @@ import { noteOtieEvent, withUser } from "@rift/db";
 import { z } from "zod";
 import type { Prepared } from "../../registry.js";
 import { fail, ok, type ToolContext } from "../../context.js";
-import { riftTool } from "../../registry.js";
+import { ownError, riftTool } from "../../registry.js";
 import { formatLocal, toLocalIso, toUtc } from "../../time.js";
 import { isGroupTurn, PRIVATE_ONLY } from "../common.js";
 import { graphInstant, type GraphTime } from "./calendar.js";
@@ -150,11 +150,9 @@ export const calendarAddEvent = riftTool({
     "Add an event to the user's calendar. Without invite it goes only on their calendar; with invite, guests get an invitation (the user approves first).",
   input: AddInput,
   prepare: prepareAdd,
-  policy: echoesOutside(ownWrite<AddArgs>("calendar.write_own")),
-  stricter: {
-    when: withGuests,
-    policy: echoesOutside(outward<AddArgs>("calendar.invite", guestScope)),
-  },
+  // Not marked as echoing outside text: its result is the model's own arguments and an id.
+  policy: ownWrite<AddArgs>("calendar.write_own"),
+  stricter: { when: withGuests, policy: outward<AddArgs>("calendar.invite", guestScope) },
   card: (a) =>
     `📅 Add “${a.title}” on ${describeTime(a)} to ${a.account}'s calendar and invite ${a.others.join(", ")}?`,
   record: {
@@ -263,11 +261,11 @@ export async function findEvent(
   ctx: ToolContext,
   args: { event_id: string; account?: string | undefined },
 ): Promise<Prepared<Found>> {
-  if (isGroupTurn(ctx)) return { ok: false, error: PRIVATE_ONLY };
+  if (isGroupTurn(ctx)) return ownError(PRIVATE_ONLY);
   const acct = await writeAccount(ctx, CALENDAR_TOOLKITS, "calendar", args.account);
   if (!acct.ok) return acct;
   const apps = ctx.apps;
-  if (!apps) return { ok: false, error: "Calendar isn't connected." };
+  if (!apps) return ownError("Calendar isn't connected.");
   const me = acct.account.label.toLowerCase();
   const outlook = acct.account.toolkit === "outlook";
   const r = await apps.execute(
@@ -278,7 +276,8 @@ export async function findEvent(
       : { calendar_id: "primary", event_id: args.event_id },
     acct.account.label,
   );
-  if (!r.ok) return { ok: false, error: `Couldn't find that event: ${r.error}` };
+  // The provider's error text: outside.
+  if (!r.ok) return { ok: false, error: `Couldn't find that event: ${r.error}`, outside: true };
   const e = dataOf(r.data);
   const people = Array.isArray(e["attendees"]) ? (e["attendees"] as Record<string, unknown>[]) : [];
   const others = addresses(
@@ -335,7 +334,7 @@ export const calendarMoveEvent = riftTool({
     const s = safeUtc(args.start, ctx.timeZone);
     const length = was && wasEnd ? wasEnd.getTime() - was.getTime() : 3_600_000;
     const e = args.end ? safeUtc(args.end, ctx.timeZone) : s && new Date(s.getTime() + length);
-    if (!s || !e || e <= s) return { ok: false, error: "The end must be after the start." };
+    if (!s || !e || e <= s) return ownError("The end must be after the start.");
     return {
       ok: true,
       args: {

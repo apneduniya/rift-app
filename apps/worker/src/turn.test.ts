@@ -679,6 +679,47 @@ describe("attachments (ADR-0014 as built)", () => {
   });
 });
 
+/** A person of their own (own sessions and chat), who talks to Otie and gets replies. */
+async function newPerson(phone: string) {
+  const id = await seedUser(inject("adminUrl"), "Lena");
+  await seed(inject("adminUrl"), [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), id, phone],
+    ],
+  ]);
+  let conversationId = "";
+  const say = async (msgId: string, text: string, forwarded = false) => {
+    const rec = await withSystem(db, (tx) =>
+      recordInbound(tx, {
+        channel: "whatsapp",
+        shard: 0,
+        sender: phone,
+        channelMessageId: msgId,
+        text,
+        media: [],
+        forwarded,
+        addressedToRift: true,
+        sentAt: new Date(),
+      }),
+    );
+    conversationId = rec?.conversationId ?? "";
+    await (await DBOS.startWorkflow(conversationTurn)(conversationId, id)).getResult();
+    const req = received.at(-1) ?? {};
+    const claims = await verifyTurnToken((req["mcp"] as { turnToken: string }).turnToken, KEY);
+    return { req, tainted: claims.tainted, resumeId: req["resumeId"] ?? null };
+  };
+  /** Otie's reply as the outbox records it once sent. */
+  const reply = (text: string) =>
+    seed(inject("adminUrl"), [
+      [
+        "insert into app.messages (id, conversation_id, channel_message_id, direction, text, sent_at) values ($1, $2, $3, 'outbound', $4, now())",
+        [uuidv7(), conversationId, `out-${uuidv7()}`, text],
+      ],
+    ]);
+  return { id, say, reply };
+}
+
 describe("session taint (ADR-0010 as built, fix/session-taint)", () => {
   it("resumes a clean session, carries a tainted one's taint, and rotates it after the idle gap", () => {
     const now = new Date("2026-10-18T10:00:00Z");
@@ -784,13 +825,46 @@ describe("session taint (ADR-0010 as built, fix/session-taint)", () => {
     expect(sessions.filter((x) => x.retiredAt !== null)).toHaveLength(1);
     expect((await live())[0]?.taintedAt).toBeNull();
 
-    // And the clean session resumes clean.
+    // And the clean session resumes clean. While the tainted turn is still in the recent
+    // conversation, the prompt keeps replaying only the person's own words.
     const fourth = await say("st4", "great");
     expect(fourth.resumeId).toBe("sess-1");
     expect(fourth.tainted).toBe(false);
-    expect(String(fourth.req["prompt"])).not.toContain(ROTATED_NOTE);
-    // A normal prompt has the whole recent conversation, Otie included.
-    expect(String(fourth.req["prompt"])).toContain("consent form");
+    expect(String(fourth.req["prompt"])).toContain(ROTATED_NOTE);
+    expect(String(fourth.req["prompt"])).not.toContain("consent form");
+  });
+
+  it("a session started fresh on another box or sign-in replays only own words after taint", async () => {
+    const person = await newPerson("+99944440078");
+    const first = await person.say("fb1", "Fwd: the camp list", true);
+    expect(first.tainted).toBe(true);
+    await person.reply("The camp list says: bring a torch");
+    // Another box or sign-in: no session for the new key (here, the old one is gone).
+    await seed(inject("adminUrl"), [
+      ["update app.cli_sessions set retired_at = now() where user_id = $1", [person.id]],
+    ]);
+    const fresh = await person.say("fb2", "what do we pack?");
+    expect(fresh.resumeId).toBeNull();
+    expect(fresh.tainted).toBe(false);
+    const prompt = String(fresh.req["prompt"]);
+    expect(prompt).toContain(ROTATED_NOTE);
+    expect(prompt).not.toContain("the camp list");
+    expect(prompt).not.toContain("bring a torch");
+  });
+
+  it("a fresh session keeps the full history when none of it is tainted", async () => {
+    const person = await newPerson("+99944440079");
+    await person.say("fc1", "we have swim on Friday");
+    await person.reply("Noted: swim on Friday");
+    await seed(inject("adminUrl"), [
+      ["update app.cli_sessions set retired_at = now() where user_id = $1", [person.id]],
+    ]);
+    const fresh = await person.say("fc2", "and Saturday?");
+    expect(fresh.resumeId).toBeNull();
+    expect(fresh.tainted).toBe(false);
+    const prompt = String(fresh.req["prompt"]);
+    expect(prompt).not.toContain(ROTATED_NOTE);
+    expect(prompt).toContain("Noted: swim on Friday");
   });
 
   it("a tool that read outside content mid-turn taints the session too", async () => {

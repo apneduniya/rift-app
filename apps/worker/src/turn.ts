@@ -3,7 +3,7 @@ import { DBOS } from "@dbos-inc/dbos-sdk";
 import { connectLinkUrl, uuidv7 } from "@rift/core";
 import { type Database, schema, type Scope, withUser } from "@rift/db";
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { type BoxNeed, type Boxes, BoxUnavailable } from "@rift/box-manager";
 import { type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
@@ -74,6 +74,8 @@ export function cfg(): WorkerConfig {
 
 const MCP_TOOLS = V1_TOOLS.map((t) => `mcp__rift__${t.name}`);
 const BATCH = 20;
+/** The longest a turn runs (the box agent's limit, ADR-0026). */
+const TURN_MAX_MS = 15 * 60_000;
 const HISTORY = 12;
 
 export interface OpenedTurn {
@@ -97,6 +99,11 @@ export interface OpenedTurn {
    * taint): only the person's own typed messages as history, nothing Otie or anyone else wrote.
    */
   rotatedPrompt?: string;
+  /**
+   * The recent conversation in the prompt includes a tainted turn or outside words (a forward,
+   * a file, someone else in a group). A clean turn then replays only the person's own words.
+   */
+  historyTainted?: boolean;
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
@@ -242,6 +249,30 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       )
       .orderBy(desc(m.sentAt))
       .limit(HISTORY);
+    // Does the history replay outside content? Outside words in it, or a tainted turn (from its
+    // start or a tool, `turns.tainted_at`) that ran while it was written. A turn runs at most 15
+    // minutes, so a turn started that long before the oldest message may have replied inside it.
+    const oldest = history.at(-1)?.sentAt;
+    const outsideWords = history.some(
+      (x) =>
+        x.forwarded ||
+        (x.direction === "inbound" && x.senderUserId !== userId) ||
+        mediaOf(x.media, x.sentAt).media?.some((a) => a.state === "saved" && a.kind !== "audio"),
+    );
+    const taintedTurns = oldest
+      ? await tx
+          .select({ id: schema.turns.id })
+          .from(schema.turns)
+          .where(
+            and(
+              eq(schema.turns.conversationId, conversationId),
+              isNotNull(schema.turns.taintedAt),
+              gte(schema.turns.createdAt, new Date(oldest.getTime() - TURN_MAX_MS)),
+            ),
+          )
+          .limit(1)
+      : [];
+    const historyTainted = outsideWords || taintedTurns.length > 0;
     const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId));
     const facts = conv.groupId
       ? []
@@ -330,7 +361,6 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
         x.senderUserId === userId &&
         !x.forwarded &&
         !x.reaction &&
-        !x.deletedAt &&
         !mediaOf(x.media, x.sentAt).media?.some((a) => a.kind !== "audio"),
     );
     const rotatedPrompt = buildPrompt({
@@ -358,6 +388,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       resumable: true,
       prompt,
       rotatedPrompt,
+      historyTainted,
       tainted,
       ...(images.length > 0 ? { images } : {}),
     };
@@ -429,6 +460,18 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
   const resumeId = session.resumeId;
   // A resumed tainted session still holds outside content: the whole turn is tainted.
   const tainted = turn.tainted || session.tainted;
+  // A clean turn must not get outside content back through the replayed history: after a
+  // rotation, or in a fresh or clean session (another box or sign-in) whose history has some,
+  // it gets only the person's own words. A tainted turn keeps the full history.
+  const ownWordsOnly = session.rotate || (!tainted && turn.historyTainted === true);
+  // Recorded on the turn too, so later turns see it in their history check.
+  if (tainted)
+    await withUser(c.db, userId, (tx) =>
+      tx
+        .update(schema.turns)
+        .set({ taintedAt: sql`coalesce(${schema.turns.taintedAt}, now())` })
+        .where(eq(schema.turns.id, turn.turnId)),
+    );
   const turnToken = await signTurnToken(
     {
       userId,
@@ -445,7 +488,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       provider: turn.provider,
       account: target.account,
       turnId: turn.turnId,
-      prompt: session.rotate ? (turn.rotatedPrompt ?? turn.prompt) : turn.prompt,
+      prompt: ownWordsOnly ? (turn.rotatedPrompt ?? turn.prompt) : turn.prompt,
       mode: "queue",
       cwd: join(target.endpoint.workspaceRoot, folder),
       ...(resumeId ? { resumeId } : {}),

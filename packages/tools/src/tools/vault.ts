@@ -11,7 +11,7 @@ import {
 import type { PolicyDescriptor } from "@rift/policy";
 import { z } from "zod";
 import { fail, ok, type ToolContext, type ToolResult } from "../context.js";
-import { riftTool } from "../registry.js";
+import { ownError, riftTool } from "../registry.js";
 import { isGroupTurn, ownDescriptor, PRIVATE_ONLY } from "./common.js";
 
 /**
@@ -111,30 +111,28 @@ export const schoolPortalRead = riftTool({
     platform: z.enum(READABLE),
   }),
   async prepare(ctx, args) {
-    if (isGroupTurn(ctx)) return { ok: false, error: PRIVATE_ONLY };
+    // Every failure here is a message of ours: none of them taints the turn.
+    if (isGroupTurn(ctx)) return ownError(PRIVATE_ONLY);
     // No browser worker here: say so now, rather than queue a read nobody starts.
     if (!ctx.browserReads)
-      return {
-        ok: false,
-        error:
-          "Otie can't read school portals yet. Say so briefly; the School page still shows school calendars, mail and photos they send.",
-      };
+      return ownError(
+        "Otie can't read school portals yet. Say so briefly; the School page still shows school calendars, mail and photos they send.",
+      );
     let targets;
     try {
       targets = await withUser(ctx.db, ctx.claims.userId, (tx) =>
         vaultReadTarget(tx, args.child, args.platform),
       );
     } catch (error) {
-      if (error instanceof VaultError) return { ok: false, error: NOT_PARENT };
+      if (error instanceof VaultError) return ownError(NOT_PARENT);
       throw error;
     }
     const target = targets.find((t) => t.hasSecret);
     if (!target) {
       const link = vaultLink(ctx, "/vault/add");
-      return {
-        ok: false,
-        error: `No ${PLATFORM_WORDS[args.platform].name} login is saved for ${args.child}. Never ask for the password in chat: ${link ? `send this link so a parent adds it in the Vault: ${link}` : "a parent adds it on the Vault page"}.`,
-      };
+      return ownError(
+        `No ${PLATFORM_WORDS[args.platform].name} login is saved for ${args.child}. Never ask for the password in chat: ${link ? `send this link so a parent adds it in the Vault: ${link}` : "a parent adds it on the Vault page"}.`,
+      );
     }
     return {
       ok: true,
