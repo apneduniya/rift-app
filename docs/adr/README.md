@@ -26,6 +26,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0020](0020-gpl-libsignal-runtime-dependency.md) | Accept GPL-3.0 libsignal as an unmodified, server-only runtime dependency of the WhatsApp gateway; CI licence check | Accepted 2026-10-12 | — |
 | [0021](0021-family-roles-and-invites.md) | Family roles on household members (admin, co-admin, child, child profile); single-use invite tokens redeemed in the database | Proposed (built 2026-10-17) | to be logged |
 | [0022](0022-live-pages-and-family-week.md) | Live pages from a stored page model at fixed, signed-in URLs; Family Week first (refresh in the toolhost, handovers through the policy) | Proposed (built 2026-10-18) | to be logged |
+| [0023](0023-profile-scan.md) | Build the sign-up profile from the person's own mail and calendars, on their own AI plan (one box turn whose only tool is `profile_report`), as private candidates they confirm | Proposed (built 2026-10-18) | to be logged |
 
 ## How the ADRs fit together
 
