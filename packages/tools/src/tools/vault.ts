@@ -44,6 +44,7 @@ function refusal(error: unknown): ToolResult {
         "The family Vault is paused, so Otie can't use any saved login. A parent can resume it on the Vault page.",
       );
     if (error.reason === "no_secret") return fail("That login has no password saved.");
+    if (error.reason === "closed") return fail("This family is closed on Otie.");
   }
   throw error;
 }
@@ -111,6 +112,13 @@ export const schoolPortalRead = riftTool({
   }),
   async prepare(ctx, args) {
     if (isGroupTurn(ctx)) return { ok: false, error: PRIVATE_ONLY };
+    // No browser worker here: say so now, rather than queue a read nobody starts.
+    if (!ctx.browserReads)
+      return {
+        ok: false,
+        error:
+          "Otie can't read school portals yet. Say so briefly; the School page still shows school calendars, mail and photos they send.",
+      };
     let targets;
     try {
       targets = await withUser(ctx.db, ctx.claims.userId, (tx) =>

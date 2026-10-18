@@ -85,6 +85,8 @@ export interface ToolContext {
    * portal). A tool may bind a follow-up the card named to it (a handover's calendar move).
    */
   approvalId?: string;
+  /** School portal reads run here (a browser worker is configured, ADR-0025). Unset: off. */
+  browserReads?: boolean;
   /** How long `school_portal_read` waits for a quick read before answering (default 20 s). */
   browserWaitMs?: number;
 }

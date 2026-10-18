@@ -111,6 +111,7 @@ function ctx(
     tools,
     portalUrl: "http://portal.test",
     browserWaitMs: 0,
+    browserReads: true,
   };
 }
 
@@ -299,6 +300,13 @@ describe("school_portal_read through the toolhost", () => {
       ctx(said("always")),
     );
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining('no "always" option') });
+  });
+
+  it("offers no read where no browser worker runs (no card, no queued task)", async () => {
+    const off = { ...ctx(), browserReads: false };
+    expect(
+      await callTool(tools, "school_portal_read", { child: "Aarav", platform: "mims" }, off),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("can't read school portals yet") });
   });
 
   it("says no login is saved (with the Vault link, never asking for a password), and refuses while paused", async () => {
