@@ -372,7 +372,7 @@ Household boxes use Boat's **`default`** machine: 4 vCPU, 8 GB RAM, 50 GB disk, 
 
 ### Dynamic box sizing (Adarsh, 2026-10-18)
 
-- **Status:** Proposed (built on `feat/box-sizing`). Supersedes the fixed `default` size above.
+- **Status:** Accepted (Adarsh, 2026-10-18; built on `feat/box-sizing`). Supersedes the fixed `default` size above. The idle sweep now skips boxes with a turn, voice note or sign-in in flight, which avoids stopping a long turn midway.
 - **Decision:** a box's size is chosen **each time it starts**, from what it is about to do, not fixed. Most households only chat, so most boxes run `small`; voice notes and long jobs get `standard`; `large` only for explicit heavy jobs or a box that keeps running out of memory.
 
 **Size classes (provider-neutral).** `small | standard | large` in `@rift/box-manager` (`sizing.ts`). The manager, the services and the database never name a vendor's machine types (§6a vendor isolation). Each provider maps a class to its own sizes and must give at least the class's memory (4, 8, 16 GB), so usage figures compare across providers.
