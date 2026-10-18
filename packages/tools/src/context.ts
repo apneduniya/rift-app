@@ -77,6 +77,8 @@ export interface ToolContext {
    * portal). A tool may bind a follow-up the card named to it (a handover's calendar move).
    */
   approvalId?: string;
+  /** How long `school_portal_read` waits for a quick read before answering (default 20 s). */
+  browserWaitMs?: number;
 }
 
 /** Tool results are written for the model: what happened, or what failed and what to try. */

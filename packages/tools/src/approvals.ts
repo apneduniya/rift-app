@@ -5,6 +5,7 @@ import {
   coveredByApproval,
   decide,
   type Grant,
+  type GrantKind,
   type PolicyDescriptor,
 } from "@rift/policy";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
@@ -12,6 +13,7 @@ import { describeAction, evidenceOf } from "./actions.js";
 import { fail, ok, type ToolContext, type ToolResult, type TriggerMessage } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
 import { callTool, descriptorFor, prepareCall, type RiftTool } from "./registry.js";
+import { insertSiteGrant } from "./standing-grants.js";
 
 /**
  * Approval cards (ADR-0010 §4 "consent is decided by code"). An action the policy says needs the
@@ -59,6 +61,21 @@ interface CardRequest {
   /** The model's validated input, prepared again when the user answers. */
   input: unknown;
   card: string;
+  /** Standing grants the card offers (only `site` so far: "Always for this site"). */
+  offer?: readonly GrantKind[];
+}
+
+/** An "always" answer: only for a card that offered a standing grant. */
+const ALWAYS = new Set(["3", "always", "yes always", "always ok", "always for this site"]);
+
+export function isExplicitAlways(text: string): boolean {
+  return ALWAYS.has(
+    text
+      .toLowerCase()
+      .replace(/[.!,]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
 }
 
 interface Preview {
@@ -67,6 +84,8 @@ interface Preview {
   conversationId: string;
   /** The turn that made the card had untrusted content (cards from before 2026-10-18: unknown). */
   tainted?: boolean;
+  /** Standing grants the card offered ("Always for this site"). */
+  offer?: GrantKind[];
 }
 
 const conversationOf = (conversationId: string) =>
@@ -96,7 +115,7 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
     if (open) {
       // Rift has said something since: show the same card again, so a yes is about it.
       if (!(await cardIsLatest(tx, conversationId, open.id, turnId)))
-        await queueCard(tx, ctx, `approval:${open.id}:${turnId}`, req.card);
+        await queueCard(tx, ctx, `approval:${open.id}:${turnId}`, req.card, req.offer);
       return open.id;
     }
     const created = uuidv7();
@@ -105,6 +124,7 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
       input: req.input,
       conversationId,
       tainted: ctx.claims.tainted,
+      ...(req.offer?.length ? { offer: [...req.offer] } : {}),
     };
     await tx.insert(schema.approvalRequests).values({
       id: created,
@@ -113,10 +133,11 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
       tool: req.tool,
       actionHash: req.hash,
       preview,
+      offer: [...(req.offer ?? [])],
       turnId,
       expiresAt: new Date(ctx.now.getTime() + APPROVAL_TTL_MS),
     });
-    await queueCard(tx, ctx, `approval:${created}`, req.card);
+    await queueCard(tx, ctx, `approval:${created}`, req.card, req.offer);
     return created;
   });
   return ok({
@@ -127,7 +148,15 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
   });
 }
 
-async function queueCard(tx: Tx, ctx: ToolContext, key: string, card: string): Promise<void> {
+async function queueCard(
+  tx: Tx,
+  ctx: ToolContext,
+  key: string,
+  card: string,
+  offer: readonly GrantKind[] = [],
+): Promise<void> {
+  // "Always" keeps choices 1 and 2 meaning what they mean on every other card.
+  const always = offer.includes("site");
   await tx
     .insert(schema.outboxMessages)
     .values({
@@ -136,10 +165,13 @@ async function queueCard(tx: Tx, ctx: ToolContext, key: string, card: string): P
       conversationId: ctx.claims.conversationId,
       idempotencyKey: key,
       payload: {
-        text: `${card}\n\nShall I go ahead? Reply *yes* or *no*.`,
+        text: always
+          ? `${card}\n\nShall I go ahead? Reply *yes*, *no*, or *always* to allow this for this site from now on.`
+          : `${card}\n\nShall I go ahead? Reply *yes* or *no*.`,
         choices: [
           { id: "1", label: "Yes" },
           { id: "2", label: "No" },
+          ...(always ? [{ id: "3", label: "Always for this site" }] : []),
         ],
       },
     })
@@ -235,7 +267,7 @@ const SETTLED: Record<string, string> = {
 export async function answerApproval(
   ctx: ToolContext,
   approvalId: string,
-  answer: "yes" | "no",
+  answer: "yes" | "always" | "no",
 ): Promise<ToolResult> {
   const { userId, conversationId, turnId } = ctx.claims;
   if (ctx.claims.scope.kind !== "private" || ctx.claims.run.kind !== "interactive")
@@ -258,7 +290,12 @@ export async function answerApproval(
     return ok({ cancelled: true, tell_user: "Say briefly that you won't do it." });
   }
 
-  if (!said.some((t) => isExplicitYes(t.text)))
+  const offersSite = (preview.offer ?? []).includes("site");
+  if (answer === "always" && !offersSite)
+    return fail('This card has no "always" option. Ask them to reply "yes" or "no".');
+  if (answer === "always" && !said.some((t) => isExplicitAlways(t.text)))
+    return fail('That isn\'t a clear "always". Ask them to reply "always", "yes" or "no".');
+  if (answer === "yes" && !said.some((t) => isExplicitYes(t.text)))
     return fail(
       'That isn\'t a clear yes. Ask them to reply "yes" to go ahead (a 👍 or "ok" doesn\'t count for this).',
     );
@@ -281,14 +318,14 @@ export async function answerApproval(
     return fail("The card was only just shown again. Wait for their reply in a new message.");
   if (!latest) {
     await withUser(ctx.db, userId, (tx) =>
-      queueCard(tx, ctx, `approval:${approvalId}:${turnId}`, preview.card),
+      queueCard(tx, ctx, `approval:${approvalId}:${turnId}`, preview.card, preview.offer),
     );
     return fail(
       "You've said other things since the card, so their reply may be about something else. The card was sent to them again: don't add anything, wait for their answer to it.",
     );
   }
 
-  return executeApproval(ctx, card, "chat");
+  return executeApproval(ctx, card, "chat", answer === "always" ? { standing: "site" } : {});
 }
 
 /**
@@ -301,6 +338,8 @@ export async function executeApproval(
   ctx: ToolContext,
   card: Row,
   via: "chat" | "portal",
+  /** The user answered "always": also create the standing grant the card offered. */
+  opts: { standing?: "site" } = {},
 ): Promise<ToolResult> {
   const { userId } = ctx.claims;
   const approvalId = card.id;
@@ -354,6 +393,16 @@ export async function executeApproval(
       // Approved actions reach other people (guests are told, mail is sent): no undo.
       summary,
     });
+    if (opts.standing === "site") {
+      const created = await insertSiteGrant(tx, {
+        userId,
+        descriptor,
+        args: prepared.args,
+        approvalId,
+        now: ctx.now,
+      });
+      if (!created) throw new Error("approval: the action has no site to grant");
+    }
     return true;
   });
   if (!started) return fail("This card was answered already. Don't do it again.");

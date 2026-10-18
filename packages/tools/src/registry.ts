@@ -3,6 +3,7 @@ import {
   decide,
   defineTool,
   effectRank,
+  type GrantKind,
   type PolicyDescriptor,
   reachesOthers,
   type ToolDefinition,
@@ -12,6 +13,7 @@ import { recordAuto } from "./actions.js";
 import { requestApproval } from "./approvals.js";
 import { fail, type ToolContext, type ToolResult } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
+import { loadStandingGrants, useStandingGrant } from "./standing-grants.js";
 
 export { actionHash } from "./policy-context.js";
 
@@ -54,6 +56,11 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
    * every WhatsApp recipient has messaged Otie first (ADR-0002).
    */
   facts?(args: P): Pick<DecisionContext, "recipientsHaveMessagedRift">;
+  /**
+   * Standing grant kinds this tool honours and offers on its card (e.g. `site` for "Always for
+   * this site", ADR-0017). Only these are loaded from `app.grants`; tools without it see none.
+   */
+  standingGrants?: readonly GrantKind[];
   run(ctx: ToolContext, args: P): Promise<ToolResult>;
 }
 
@@ -146,8 +153,10 @@ export async function callTool(
   const args = prepared.args;
   const descriptor = descriptorFor(tool, args);
   const hash = actionHash(name, args);
+  const standing = tool.standingGrants ?? [];
+  const grants = await loadStandingGrants(ctx, descriptor.capability, standing);
   const decision = decide(descriptor, args, {
-    ...decisionContext(ctx, hash),
+    ...decisionContext(ctx, hash, grants),
     ...tool.facts?.(args),
   });
   if (decision.outcome === "deny")
@@ -161,6 +170,7 @@ export async function callTool(
       hash,
       input: rawArgs,
       card: tool.card(args),
+      offer: decision.offer.filter((k) => standing.includes(k)),
     });
   if (decision.outcome === "ask" || decision.outcome === "draft") {
     return fail(
@@ -168,6 +178,8 @@ export async function callTool(
     );
   }
   const result = await tool.run(ctx, args);
+  const grant = decision.grantId ? grants.find((g) => g.id === decision.grantId) : undefined;
+  if (result.ok && grant) await useStandingGrant(ctx, grant.id).catch(() => undefined);
   if (result.ok && tool.record && opts.record !== false) {
     // The action already happened: a failed record must not turn it into an error the model
     // would retry (a second event). Home then just doesn't list it.
