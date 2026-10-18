@@ -37,9 +37,9 @@ export interface SimulatorAdapterOptions {
   canMessage: (target: SendTarget) => Promise<SendDecision>;
   pacer: OutboundPacer;
   onConnectionState?: (state: SimulatorConnectionState) => void;
-  /** Group created / members added / removed / left, for chats Rift is in. */
+  /** Group created / members added / removed / left, for chats Otie is in. */
   onMembership?: (event: SimMembershipEvent) => void;
-  /** Delivery and read receipts for Rift's own messages. */
+  /** Delivery and read receipts for Otie's own messages. */
   onReceipt?: (receipt: { messageId: string; by: string; status: SimDeliveryStatus }) => void;
   /** Let `markRead` send blue ticks for inbound messages. Off by default, like the Baileys adapter. */
   sendReadReceipts?: boolean;
@@ -93,7 +93,7 @@ export class SimulatorAdapter implements ChannelAdapter {
     this.opened.promise.catch(() => undefined);
   }
 
-  /** Rift's account once logged in. */
+  /** Otie's account once logged in. */
   get account(): SimPersonRef | undefined {
     return this.self;
   }
@@ -175,7 +175,7 @@ export class SimulatorAdapter implements ChannelAdapter {
     return Buffer.from(reply.dataBase64, "base64");
   }
 
-  /** Rift is never shown online unless this is called (ban-hygiene parity). */
+  /** Otie is never shown online unless this is called (ban-hygiene parity). */
   setPresence(state: "available" | "unavailable"): void {
     this.fire({ type: "presence", state });
   }
@@ -189,7 +189,7 @@ export class SimulatorAdapter implements ChannelAdapter {
     this.fire({ type: "typing", chatId, state });
   }
 
-  /** Blue ticks, only with `sendReadReceipts`, in a chat Rift has had a message from. */
+  /** Blue ticks, only with `sendReadReceipts`, in a chat Otie has had a message from. */
   async markRead(target: SendTarget, messageIds: string[]): Promise<void> {
     const chatId = this.chats.get(target.groupId ?? target.to);
     if (!this.opts.sendReadReceipts || !chatId || messageIds.length === 0) return;

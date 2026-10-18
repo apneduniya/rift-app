@@ -1,21 +1,21 @@
 # @rift/wa-sim — WhatsApp simulator (dev only)
 
-A fake WhatsApp for building and testing Rift locally, with no phones, SIMs or ban risk. It has a WhatsApp Web-like UI where you play the people, and a `/bot` WebSocket where a bot logs in as the Rift account. It is never deployed.
+A fake WhatsApp for building and testing Otie locally, with no phones, SIMs or ban risk. It has a WhatsApp Web-like UI where you play the people, and a `/bot` WebSocket where a bot logs in as the Otie account. It is never deployed.
 
 **What it covers:** everything above the Baileys socket. That means the `ChannelAdapter` contract, inbound normalisation, the reply-first gate, pacing, idempotency, numbered choices, group addressing, mentions, quotes, forwards and media. **What it doesn't cover:** Baileys itself, pairing, LIDs, encryption and real-network behaviour. Those checks stay on real phones, in [`packages/channels/LIVE-TEST.md`](../../packages/channels/LIVE-TEST.md).
 
-Everyone in the simulator is fictional and uses the unassigned country code **+999**; the server refuses any other number. Rift is `+99900000000` by default.
+Everyone in the simulator is fictional and uses the unassigned country code **+999**; the server refuses any other number. Otie is `+99900000000` by default.
 
 ## Run
 
 ```bash
 pnpm install
 pnpm --filter @rift/wa-sim dev            # terminal 1: server + UI with hot reload → http://localhost:4800
-pnpm --filter @rift/channels sim-bot      # terminal 2: the demo bot logs in as Rift
+pnpm --filter @rift/channels sim-bot      # terminal 2: the demo bot logs in as Otie
 ```
 
-- Open <http://localhost:4800>. You start as Priya. The first run seeds Priya, Arjun, Ravi (driver) and Rift, plus a **Family** group with Priya, Arjun and Rift.
-- Try it: open the **Rift** chat (💬 → Rift), send `menu`, then reply `1 3`. You should get "Saved: Ava swim Fri 4pm; Bin day Thu." `probe` shows that the reply-first gate blocks Rift from messaging Ravi, who has never written to it. In Family, plain messages get no reply, while `@Rift menu` (type `@` to autocomplete) does.
+- Open <http://localhost:4800>. You start as Priya. The first run seeds Priya, Arjun, Ravi (driver) and Otie, plus a **Family** group with Priya, Arjun and Otie.
+- Try it: open the **Otie** chat (💬 → Otie), send `menu`, then reply `1 3`. You should get "Saved: Ava swim Fri 4pm; Bin day Thu." `probe` shows that the reply-first gate blocks Otie from messaging Ravi, who has never written to it. In Family, plain messages get no reply, while `@Otie menu` (type `@` to autocomplete) does.
 - `pnpm --filter @rift/wa-sim start` builds the UI and serves it without hot reload.
 - `pnpm --filter @rift/wa-sim dev --reset` wipes the state and re-seeds it. State is kept in `apps/wa-sim/.data/`, which is gitignored: `state.json` plus uploaded media.
 
@@ -33,19 +33,19 @@ pnpm --filter @rift/channels sim-bot      # terminal 2: the demo bot logs in as 
 - The **Acting as** menu (top left) switches who you are in this tab.
 - Each tab remembers its own person, so you can open another tab and be Arjun while the first tab stays Priya. You can also go to 👥 People → **New tab**, or use `http://localhost:4800/?as=Arjun`.
 - In 👥 People you can add or rename people. New people get the next free `+9991000000N` number.
-- Ticks work as in WhatsApp. One tick (✓) means sent. Two ticks (✓✓) mean delivered, which happens once a tab is acting as that person, or once the bot is connected for Rift. Blue ticks mean read, which happens once that person opens the chat. The demo bot doesn't send read receipts; ban hygiene keeps them off by default.
+- Ticks work as in WhatsApp. One tick (✓) means sent. Two ticks (✓✓) mean delivered, which happens once a tab is acting as that person, or once the bot is connected for Otie. Blue ticks mean read, which happens once that person opens the chat. The demo bot doesn't send read receipts; ban hygiene keeps them off by default.
 - `?as=<name>` with a name nobody has yet creates that person (the portal's dev sign-up opens the simulator this way). wa.me-style links prefill a chat, which helps when testing the reverse OTP in ADR-0015: `http://localhost:4800/?as=Priya&phone=99900000000&text=Hi%20Rift!%20My%20code%20is%20ABCD-EFGH`.
 
 ## What the UI does
 
-It has a chat list with unread counts, last messages and search, plus new chats and new groups (Rift is optional). Group info lets you see members, admins and who added whom, add or remove members (admins only), rename the group and leave it. In a chat:
+It has a chat list with unread counts, last messages and search, plus new chats and new groups (Otie is optional). Group info lets you see members, admins and who added whom, add or remove members (admins only), rename the group and leave it. In a chat:
 
 - **Reply:** hover a message and click ↩, double-click it, or swipe right on touch screens.
 - **Messages:** forward ↪, edit your own text ✎ (shown as "Edited"), delete for everyone 🗑, and use @mention autocomplete in groups.
 - **Reactions:** hover a message and click ☺ (or right-click / long-press it) for 👍 ❤️ 😂 😮 😢 🙏. One reaction per person, shown under the bubble; pick the same one again, or tap the pill, to remove yours.
 - **Media and emoji:** attach images or documents 📎, record a voice note 🎤 with the browser's MediaRecorder, and pick emoji.
-- **Status:** typing indicators, and online or last-seen presence. Rift is shown online only if the bot sets its presence.
-- **Rules:** group changes appear as WhatsApp-style system messages. A message Rift sends to someone who never wrote first gets a red **reply-first violation** marker.
+- **Status:** typing indicators, and online or last-seen presence. Otie is shown online only if the bot sets its presence.
+- **Rules:** group changes appear as WhatsApp-style system messages. A message Otie sends to someone who never wrote first gets a red **reply-first violation** marker.
 - **Layout:** narrow screens show one pane at a time.
 
 ## How a bot connects

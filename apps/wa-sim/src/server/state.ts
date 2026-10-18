@@ -19,7 +19,7 @@ export type StateEvent =
       type: "membership";
       chat: Chat;
       system: SystemInfo;
-      /** Members before the change, to tell whether Rift was there. */
+      /** Members before the change, to tell whether Otie was there. */
       before: string[];
     }
   | { type: "presence"; personId: string; presence: Presence }
@@ -34,6 +34,8 @@ export class SimError extends Error {
 }
 
 const COLORS = ["#d97706", "#2563eb", "#059669", "#db2777", "#7c3aed", "#0891b2", "#65a30d"];
+/** The bot persona's name in the simulator (Otie, formerly Rift). */
+export const BOT_NAME = "Otie";
 const FAKE_PHONE = /^\+999\d{6,12}$/;
 
 const hex = (n: number) => randomBytes(n).toString("hex");
@@ -70,9 +72,11 @@ export class SimState {
     const rift = data.people.find((p) => p.isRift);
     if (rift) {
       rift.phone = riftPhone;
+      // Saved before the rebrand: the bot is Otie now (mentions resolve by name).
+      if (rift.name === "Rift") rift.name = BOT_NAME;
       this.riftId = rift.id;
     } else {
-      this.riftId = this.createPerson("Rift", { phone: riftPhone, isRift: true }).id;
+      this.riftId = this.createPerson(BOT_NAME, { phone: riftPhone, isRift: true }).id;
     }
   }
 
@@ -406,7 +410,7 @@ export class SimState {
     const n = Math.max(0, (this.connected.get(personId) ?? 0) + delta);
     this.connected.set(personId, n);
     if (delta === 1 && n === 1) this.bumpStatus(personId, "delivered", () => true);
-    // Rift's "online" is only what the bot sets (ban hygiene); people are online while connected.
+    // Otie's "online" is only what the bot sets (ban hygiene); people are online while connected.
     if (personId !== this.riftId) this.setPresence(personId, n > 0);
     else if (n === 0) this.setPresence(personId, false);
   }

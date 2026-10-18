@@ -16,7 +16,7 @@ export interface DemoBotChannel {
 
 export interface DemoBotOptions {
   shard: number;
-  /** An identity that has never written to Rift; `probe` must be blocked from messaging it. */
+  /** An identity that has never written to Otie; `probe` must be blocked from messaging it. */
   probeTo: string;
   log?: (line: string) => void;
 }
@@ -30,7 +30,7 @@ export const DEMO_MENU: readonly Choice[] = [
 const mask = (id: string) => (id.length > 4 ? `…${id.slice(-4)}` : id);
 
 export class DemoBot {
-  /** Identities (people or groups) that have written to Rift; the harness's reply-first ledger. */
+  /** Identities (people or groups) that have written to Otie; the harness's reply-first ledger. */
   private readonly messagedUs = new Set<string>();
   private readonly pendingMenu = new Set<string>();
   private readonly log: (line: string) => void;
@@ -60,7 +60,7 @@ export class DemoBot {
         `reply=${ev.replyToMessageId ? "yes" : "no"} text=${JSON.stringify(ev.text.slice(0, 80))}`,
     );
     if (ev.groupId && !ev.addressedToRift) {
-      this.log("  (group message not addressed to Rift: no reply)");
+      this.log("  (group message not addressed to Otie: no reply)");
       return;
     }
     const reply = async (text: string, choices?: readonly Choice[]) => {
@@ -116,7 +116,7 @@ export class DemoBot {
       return "PROBLEM: a message to a stranger was allowed.";
     } catch (error) {
       return error instanceof ReplyFirstViolation
-        ? "Reply-first works: messaging someone who never wrote to Rift was blocked."
+        ? "Reply-first works: messaging someone who never wrote to Otie was blocked."
         : `Unexpected error: ${String(error)}`;
     }
   }

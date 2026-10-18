@@ -9,7 +9,7 @@ let sim: SimServer;
 let adapter: SimulatorAdapter;
 let priya: JsonClient;
 const lines: string[] = [];
-/** Rift messages already returned; later frames for them are status updates. */
+/** Otie messages already returned; later frames for them are status updates. */
 const seen = new Set<string>();
 
 beforeEach(async () => {
@@ -34,7 +34,7 @@ afterEach(async () => {
   lines.length = 0;
 });
 
-/** Next new message from Rift that Priya's tab sees. */
+/** Next new message from Otie that Priya's tab sees. */
 async function fromRift(chatId: string): Promise<Message> {
   type MessageEvent = Extract<UiEvent, { type: "message" }>;
   const f = await priya.next(
@@ -72,13 +72,13 @@ describe("fake person ↔ demo bot over the simulator", () => {
     expect(toRavi).toEqual([]);
   });
 
-  it("in a group, replies only when Rift is mentioned", async () => {
+  it("in a group, replies only when Otie is mentioned", async () => {
     const family = sim.state.listChats().find((c) => c.name === "Family")!;
     say(priya, { type: "send", chatId: family.id, text: "menu" });
-    say(priya, { type: "send", chatId: family.id, text: "@Rift menu" });
+    say(priya, { type: "send", chatId: family.id, text: "@Otie menu" });
     const reply = await fromRift(family.id);
     expect(reply.text).toContain("Keep which?");
-    expect(lines.some((l) => l.includes("not addressed to Rift"))).toBe(true);
+    expect(lines.some((l) => l.includes("not addressed to Otie"))).toBe(true);
   });
 
   it("downloads media and acknowledges the size", async () => {
