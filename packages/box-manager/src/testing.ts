@@ -53,8 +53,11 @@ export class FakeBoxProvider implements BoxProvider {
     if (this.failStop) throw new Error("conflict");
     this.state.set(box.externalId, "stopped");
   }
+  /** Make `destroy` throw this (e.g. the substrate's API failing). */
+  failDestroy: Error | undefined;
   async destroy(box: BoxHandle): Promise<void> {
     this.calls.push({ op: "destroy", boxId: box.boxId });
+    if (this.failDestroy) throw this.failDestroy;
     this.state.delete(box.externalId);
   }
   async status(box: BoxHandle): Promise<BoxState> {
@@ -119,6 +122,7 @@ export class MemoryBoxStore implements BoxStore {
       size: null,
       usage: null,
       resizedAt: null,
+      destroyRequestedAt: null,
     };
     this.boxes.set(box.id, box);
     return box;
@@ -137,7 +141,10 @@ export class MemoryBoxStore implements BoxStore {
   }
   async save(id: string, patch: BoxRecordPatch): Promise<void> {
     const box = this.boxes.get(id);
-    if (box) this.boxes.set(id, { ...box, ...patch });
+    // Like the database: a destroyed box, or one being destroyed, is never brought back.
+    if (!box || box.status === "destroyed") return;
+    if (box.destroyRequestedAt && patch.status !== "stopped") return;
+    this.boxes.set(id, { ...box, ...patch });
   }
   async touch(id: string): Promise<void> {
     const box = this.boxes.get(id);
@@ -196,6 +203,32 @@ export class MemoryBoxStore implements BoxStore {
     return [...this.boxes.values()].filter(
       (b) => b.status === "running" && (this.removals.get(b.id)?.length ?? 0) > 0,
     );
+  }
+
+  /** Closing a family: queue its box for deletion (what `end_household_membership` does). */
+  closeFamilyOf(boxId: string): void {
+    const box = this.boxes.get(boxId);
+    if (box) this.boxes.set(boxId, { ...box, destroyRequestedAt: new Date() });
+  }
+  /** Per box: failed attempts and the last error code; and boxes the retry backoff holds back. */
+  readonly destroyFailures = new Map<string, { attempts: number; error: string }>();
+  readonly destroyBackoff = new Set<string>();
+  async toDestroy(): Promise<BoxRecord[]> {
+    return [...this.boxes.values()].filter(
+      (b) => b.destroyRequestedAt && b.status !== "destroyed" && !this.destroyBackoff.has(b.id),
+    );
+  }
+  async destroyed(id: string): Promise<void> {
+    const box = this.boxes.get(id);
+    if (!box || box.status === "destroyed") return;
+    this.boxes.set(id, { ...box, status: "destroyed", endpoint: null, workspaceRoot: null });
+    this.removals.delete(id);
+  }
+  async destroyFailed(id: string, error: string): Promise<number> {
+    const attempts = (this.destroyFailures.get(id)?.attempts ?? 0) + 1;
+    this.destroyFailures.set(id, { attempts, error });
+    this.destroyBackoff.add(id);
+    return attempts;
   }
 
   private homeOf(userId: string): string {

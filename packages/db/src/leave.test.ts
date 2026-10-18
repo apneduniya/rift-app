@@ -5,9 +5,14 @@ import { afterAll, describe, expect, inject, it } from "vitest";
 import {
   boxAccountRemovalsDue,
   boxAccountRemoved,
+  boxDestroyed,
+  boxDestroyFailed,
+  boxesToDestroy,
   boxesWithRemovals,
   boxForTurn,
   ensureMyBox,
+  getBox,
+  saveBox,
   staleBoxes,
 } from "./boxes.js";
 import { createDatabase } from "./client.js";
@@ -653,5 +658,74 @@ describe("leaving pauses the family daily summary", () => {
       true,
     );
     expect(await routineStatus(f.ravi)).toEqual({ status: "paused", next_run_at: null });
+  });
+});
+
+const due = async (id: string) =>
+  (await withSystem(db, (tx) => boxesToDestroy(tx, 1000))).some((b) => b.id === id);
+
+describe("closing deletes the family's box (ADR-0021 as built)", () => {
+  it("queues it in the close, retries with backoff, then clears the row, closes removals, audits", async () => {
+    const priya = await person("Priya");
+    await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    await plan(priya, null, false);
+    const b = await box(priya);
+    await withSystem(db, (tx) =>
+      saveBox(tx, b.id, {
+        status: "running",
+        externalId: "sbx-1",
+        endpoint: "https://box.example.com",
+        workspaceRoot: "/w",
+      }),
+    );
+    expect(await due(b.id)).toBe(false);
+
+    expect((await withUser(db, priya, (tx) => leaveMyFamily(tx, null))).outcome).toBe("closed");
+    expect(await due(b.id)).toBe(true);
+    // Being destroyed: only a stop may be recorded; nothing revives it.
+    await withSystem(db, (tx) => saveBox(tx, b.id, { status: "stopped" }));
+    await withSystem(db, (tx) => saveBox(tx, b.id, { status: "running", endpoint: "https://x" }));
+    expect(await withSystem(db, (tx) => getBox(tx, b.id))).toMatchObject({
+      status: "stopped",
+      endpoint: "https://box.example.com",
+    });
+
+    expect(await withSystem(db, (tx) => boxDestroyFailed(tx, b.id, "BoatApiError:503"))).toBe(1);
+    expect(await due(b.id)).toBe(false); // backoff: a minute after the first failure
+    expect(
+      await q("select destroy_attempts, destroy_error from app.boxes where id = $1", [b.id]),
+    ).toEqual([{ destroy_attempts: 1, destroy_error: "BoatApiError:503" }]);
+    await q(
+      "update app.boxes set destroy_last_attempt_at = now() - interval '2 minutes' where id = $1",
+      [b.id],
+    );
+    expect(await due(b.id)).toBe(true);
+
+    await withSystem(db, (tx) => boxDestroyed(tx, b.id));
+    expect(await withSystem(db, (tx) => getBox(tx, b.id))).toMatchObject({
+      status: "destroyed",
+      endpoint: null,
+      workspaceRoot: null,
+    });
+    expect(await due(b.id)).toBe(false);
+    expect(
+      await q("select 1 from app.box_account_removals where box_id = $1 and done_at is null", [
+        b.id,
+      ]),
+    ).toEqual([]);
+    expect(
+      await q<{ data: Record<string, unknown> }>(
+        "select data from app.audit_events where type = 'box.destroyed' and data->>'box' = $1",
+        [b.id],
+      ),
+    ).toEqual([{ data: expect.objectContaining({ reason: "family_closed", attempts: 2 }) }]);
+    await withSystem(db, (tx) => saveBox(tx, b.id, { status: "running" }));
+    expect((await withSystem(db, (tx) => getBox(tx, b.id)))?.status).toBe("destroyed");
+  });
+
+  it("leaving or removal never queues the box", async () => {
+    const f = await family();
+    expect((await withUser(db, f.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
+    expect(await due(f.boxId)).toBe(false);
   });
 });

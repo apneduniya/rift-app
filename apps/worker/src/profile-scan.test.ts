@@ -365,7 +365,7 @@ describe("profile scan workflow (ADR-0023)", () => {
           boxId: null,
         }),
         release: async () => undefined,
-        sweep: async () => ({ stopped: 0, woken: 0, failed: 0 }),
+        sweep: async () => ({ stopped: 0, woken: 0, failed: 0, destroyed: 0 }),
         removeSignIns: async () => 0,
       },
       devProvider: "claude",

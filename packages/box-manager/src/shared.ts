@@ -19,7 +19,7 @@ export class SharedBoxes implements Boxes {
   async release(): Promise<void> {}
 
   async sweep(): Promise<SweepResult> {
-    return { stopped: 0, woken: 0, failed: 0 };
+    return { stopped: 0, woken: 0, failed: 0, destroyed: 0 };
   }
 
   /** One sign-in (the developer's own) for everyone: nothing to remove. */
