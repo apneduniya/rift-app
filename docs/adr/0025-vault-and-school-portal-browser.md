@@ -57,6 +57,14 @@ Option C, built as follows.
 - `school_portal_read {child, platform: "mims"}`: code finds the saved login. The policy decides `vault.use` (outward, untrusted output, no unattended modes): **ask first per login and origin**. The card offers **"Always for this site"**. A code-checked "always" creates a 90-day `site` grant for exactly that login (`account` = the vault item id) and origin. A tainted turn asks again even with a grant.
   - **Known gap (closed 2026-10-18 by fix/turn-taint, ADR-0010 "taint is sticky for the turn").** A turn was tainted only by what it started with (a forward, a group, a file). A mail, calendar, Teams, Family Week or School read earlier in the same turn didn't count, so the "Always for this site" grant still applied after it. Now any tool with untrusted output, including this read, marks the turn (`turns.tainted_at`) before it runs. The grant doesn't apply for the rest of the turn, and the portal items reach the model fenced as untrusted. The tool queues a read and returns the items (as `untrusted_portal_content` with a notice), "needs a login check", or "reading, Otie will message".
 - `school_summary` and the School page merge the last portal read at read time (`source kind: portal`). They don't write it into `school_items`.
+- **School questions answer from the page first** (fix/run2-findings, live run 2 scenario 3). In run 2, "How is Mira doing at school?" first got "the School page is empty, add a login" when a login was already saved. On the rerun, Otie only raised the SLS card.
+  - `school_summary` now also returns `sources`: the calendar links (host, last read), counts of items from school mail and from chat, and each portal with `login_saved`, `last_read` and a code-decided `read`. For parents, `read` is one of:
+    - `offer`: a saved login with no good read, or one older than the page's 24-hour window;
+    - `not_needed`;
+    - `needs_login_check`;
+    - `unavailable`: no browser worker.
+  - Its empty-page text never suggests adding a login when one is saved.
+  - The prompt and the tool descriptions say to answer from `school_summary` first. Offer a portal read only when `read` is `offer`, and call `school_portal_read` when the parent says yes or asks for one. Send `add_link` only for a login that isn't saved.
 
 ### 3. The browser VM and runner
 

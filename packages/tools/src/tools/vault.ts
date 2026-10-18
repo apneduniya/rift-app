@@ -52,7 +52,7 @@ function refusal(error: unknown): ToolResult {
 export const vaultLogins = riftTool({
   name: "vault_logins",
   description:
-    "List the school portal logins saved in the family Vault (whose, which platform, whether a portal is waiting for a login check). Names only: never ask for or accept a password in chat; send add_link so a parent adds it on the Vault page.",
+    "List the school portal logins saved in the family Vault (whose, which platform, whether a portal is waiting for a login check). Names only: never ask for or accept a password in chat. Only for a login that isn't listed, send add_link so a parent adds it on the Vault page.",
   input: z.strictObject({}),
   policy: ownDescriptor("memory.read"),
   async run(ctx) {
@@ -105,7 +105,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const schoolPortalRead = riftTool({
   name: "school_portal_read",
   description:
-    "Read a child's school portal with the login a parent saved in the family Vault (platform mims: MIMS → SLS assignments due, late and done, tests and grades). Read only. Use it when the School page needs what school mail and calendar links miss. If a login check is needed, Otie messages the parent who saved the login.",
+    "Read a child's school portal with the login a parent saved in the family Vault (platform mims: MIMS → SLS assignments due, late and done, tests and grades). Read only. Not the first step for 'how is she doing?' or 'any homework?': answer from school_summary first. Call this when they ask for a portal read, or say yes to one you offered because school_summary showed that portal with read \"offer\". Otie messages a summary of what it read when it's done.",
   input: z.strictObject({
     child: z.string().min(1).max(60).describe("The child's name, as in the family"),
     platform: z.enum(READABLE),

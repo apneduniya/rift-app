@@ -434,6 +434,18 @@ describe("school_portal_read through the toolhost", () => {
   });
 
   it("school_summary shows the last portal read, marked as needing a login check", async () => {
+    // Before any read: the login is saved, the page has nothing, and code says offer a read.
+    // Never a hint to add a login that exists (live run 2, scenario 3).
+    const before = await callTool(tools, "school_summary", { child: "Aarav" }, ctx());
+    expect(before).toMatchObject({
+      ok: true,
+      data: {
+        sources: { calendar_links: [], school_mail_items: 0, chat_items: 0 },
+        portals: [{ label: "MIMS", login_saved: true, last_read: null, read: "offer" }],
+        empty: expect.stringContaining("The portal login is saved."),
+      },
+    });
+    expect(JSON.stringify(before)).not.toMatch(/vault\/add|add a login|add it/i);
     // Only this file's login: other test files queue reads on the same database.
     const task = (await withSystem(db, (tx) => claimBrowserTasks(tx, 50, 120))).find(
       (t) => t.itemId === itemId,
@@ -463,9 +475,19 @@ describe("school_portal_read through the toolhost", () => {
     expect(fresh).toMatchObject({
       ok: true,
       data: {
-        portals: [{ label: "MIMS", needs_login_check: false }],
+        portals: [{ label: "MIMS", needs_login_check: false, read: "not_needed" }],
         due_this_week: [expect.objectContaining({ title: "Science worksheet: Magnets" })],
       },
+    });
+    expect(fresh).not.toMatchObject({ data: { empty: expect.anything() } });
+    // A day and more later the read is old: offer one again. No browser worker: never offer.
+    const later = { ...ctx(), now: new Date(Date.now() + 2 * 86_400_000) };
+    expect(await callTool(tools, "school_summary", { child: "Aarav" }, later)).toMatchObject({
+      data: { portals: [{ read: "offer" }] },
+    });
+    const noWorker = { ...ctx(), browserReads: false };
+    expect(await callTool(tools, "school_summary", { child: "Aarav" }, noWorker)).toMatchObject({
+      data: { portals: [{ read: "unavailable" }] },
     });
     // A later read stops at a login check nobody did: the last data stays, flagged.
     await callTool(tools, "school_portal_read", { child: "Aarav", platform: "mims" }, ctx());
@@ -485,7 +507,7 @@ describe("school_portal_read through the toolhost", () => {
     expect(flagged).toMatchObject({
       ok: true,
       data: {
-        portals: [{ label: "MIMS", needs_login_check: true }],
+        portals: [{ label: "MIMS", needs_login_check: true, read: "needs_login_check" }],
         due_this_week: [expect.objectContaining({ title: "Science worksheet: Magnets" })],
       },
     });

@@ -120,10 +120,25 @@ const out = (i: SchoolMerged, timeZone: string, now: Date) => ({
   ...(i.stale ? { not_updated: true } : {}),
 });
 
+/**
+ * Whether to offer a fresh portal read (live run 2, scenario 3): only with a saved login whose
+ * last good read is missing or older than the page's refresh window, and a browser worker to run
+ * it. Otherwise the model answers from what the page has.
+ */
+function portalRead(
+  p: { needsCheck: boolean; lastReadOkAt: Date | null },
+  ctx: ToolContext,
+): "offer" | "not_needed" | "needs_login_check" | "unavailable" {
+  if (!ctx.browserReads) return "unavailable";
+  if (p.needsCheck) return "needs_login_check";
+  const fresh = p.lastReadOkAt && ctx.now.getTime() - p.lastReadOkAt.getTime() <= SCHOOL_STALE_MS;
+  return fresh ? "not_needed" : "offer";
+}
+
 export const schoolSummary = riftTool({
   name: "school_summary",
   description:
-    "A child's School page: due this week, late work, tests, forms to sign, grades and school announcements, each with its source, plus the page link. Use for 'How is Aarav doing?', 'what's due tomorrow?', tests, forms. A child gets only their own page. Answer briefly and include the link.",
+    "A child's School page: due this week, late work, tests, forms to sign, grades and school announcements, each with its source; where the page gets them (calendar links, school mail, portal logins and their last read); and the page link. Call it first for 'How is Aarav doing?', 'any homework?', 'what's due tomorrow?', tests, forms, and answer from it: say what it knows. A portal with read \"offer\" has a saved login and old or no data: offer a fresh read. Never tell them to add a login listed here. A child gets only their own page. Answer briefly and include the link.",
   input: z.strictObject({ child: childArg.optional() }),
   policy: untrusted("apps.read"),
   async run(ctx, args) {
@@ -159,19 +174,32 @@ export const schoolSummary = riftTool({
         updated: agoText(state.refreshedAt, ctx.now),
         ...(stale ? { refreshing: true } : {}),
         ...(failing.length > 0 ? { not_updated: failing.map((f) => `${f.host} calendar`) } : {}),
+        sources: {
+          calendar_links: feeds.map((f) => ({
+            from: f.host,
+            last_read: f.lastOkAt ? agoText(f.lastOkAt, ctx.now) : null,
+          })),
+          school_mail_items: rows.filter((r) => r.sourceKind === "mail").length,
+          chat_items: rows.filter((r) => r.sourceKind === "chat").length,
+        },
         ...(portal.portals.length > 0
           ? {
               portals: portal.portals.map((p) => ({
                 label: p.label,
+                login_saved: true,
                 needs_login_check: p.needsCheck,
                 last_read: p.lastReadOkAt ? agoText(p.lastReadOkAt, ctx.now) : null,
+                // Code decides when a read is worth offering; only parents can ask for one.
+                ...(child.me ? {} : { read: portalRead(p, ctx) }),
               })),
             }
           : {}),
         ...(rows.length === 0 && portal.entries.length === 0
           ? {
               empty:
-                "Nothing on this page yet. Otie fills it from school calendar links, school emails in a parent's connected Gmail or Outlook, and photos or PDFs sent in chat.",
+                portal.portals.length > 0
+                  ? "Nothing filed on this page yet from calendar links, school mail or chat, and no portal read has items yet. The portal login is saved."
+                  : "Nothing on this page yet. Otie fills it from school calendar links, school emails in a parent's connected Gmail or Outlook, and photos or PDFs sent in chat.",
             }
           : {}),
         due_this_week: list(s.dueThisWeek),
