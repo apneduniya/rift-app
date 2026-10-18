@@ -13,7 +13,10 @@ import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
 import {
   boxAccountRemovalsDue,
   boxAccountRemoved,
+  boxesToDestroy,
   boxesWithRemovals,
+  boxDestroyed,
+  boxDestroyFailed,
   type BoxRow,
   boxActivity,
   boxFleetUsage,
@@ -160,6 +163,19 @@ export class DbBoxStore implements BoxStore {
     return Promise.all(rows.map((r) => this.open(r)));
   }
 
+  async toDestroy(): Promise<BoxRecord[]> {
+    const rows = await withSystem(this.db, (tx) => boxesToDestroy(tx, 10));
+    return Promise.all(rows.map((r) => this.open(r)));
+  }
+
+  async destroyed(id: string): Promise<void> {
+    await withSystem(this.db, (tx) => boxDestroyed(tx, id));
+  }
+
+  async destroyFailed(id: string, error: string): Promise<number> {
+    return withSystem(this.db, (tx) => boxDestroyFailed(tx, id, error));
+  }
+
   private seal(id: string, secrets: BoxSecrets): Promise<string> {
     return encrypt(this.keys, JSON.stringify(secrets), { table: "boxes", id });
   }
@@ -177,6 +193,7 @@ export class DbBoxStore implements BoxStore {
       lastUsedAt: row.lastUsedAt,
       size: row.sizeClass,
       resizedAt: row.resizedAt,
+      destroyRequestedAt: row.destroyRequestedAt,
       usage: row.usage
         ? {
             class: row.usage.class,

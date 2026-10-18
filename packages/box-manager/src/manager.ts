@@ -77,7 +77,16 @@ export type BoxSizeEvent =
       why: "busy" | "rate_limited" | "no_metrics";
     }
   | { event: "box_stop_skipped"; boxId: string; driver: string; why: "busy" }
-  | ({ event: "box_stop"; boxId: string; driver: string; idleMs: number } & WarmDecision);
+  | ({ event: "box_stop"; boxId: string; driver: string; idleMs: number } & WarmDecision)
+  | {
+      event: "box_destroy_skipped";
+      boxId: string;
+      driver: string;
+      why: "busy" | "no_metrics" | "waking";
+    }
+  | { event: "box_destroyed"; boxId: string; driver: string }
+  /** The provider's delete failed; retried after a backoff (operators: `boxes.destroy_error`). */
+  | { event: "box_destroy_failed"; boxId: string; driver: string; attempts: number; error: string };
 
 export interface BoxManagerOptions {
   provider: BoxProvider;
@@ -108,8 +117,8 @@ export interface BoxManagerOptions {
 
 /**
  * The box manager (ADR-0016 §1, §4): one box per household, created when a member first signs in,
- * started on demand when a turn arrives, stopped after `idleMs` without use, never destroyed on
- * its own. Each start picks a size class (dynamic sizing, ADR-0016 2026-10-18). Provider-neutral:
+ * started on demand when a turn arrives, stopped after `idleMs` without use, and deleted through
+ * the provider only when its family closes (ADR-0021 as built), never otherwise on its own. Each start picks a size class (dynamic sizing, ADR-0016 2026-10-18). Provider-neutral:
  * everything substrate-specific is behind `BoxProvider`.
  */
 export class BoxManager implements Boxes {
@@ -193,13 +202,15 @@ export class BoxManager implements Boxes {
    * them.
    */
   async sweep(): Promise<SweepResult> {
-    const result: SweepResult = { stopped: 0, woken: 0, failed: 0 };
+    const result: SweepResult = { stopped: 0, woken: 0, failed: 0, destroyed: 0 };
     const now = this.now().getTime();
     for (const box of await this.opts.store.withRemovals()) {
       if (box.driver !== this.opts.provider.driver || !box.endpoint || !box.workspaceRoot) continue;
       const e = endpointOf(box, box.endpoint, box.workspaceRoot, box.secrets);
       if (await this.healthy(e)) await this.flushRemovals(box.id, e);
     }
+    // After the removals: a running box of a closed family loses the closer's sign-in first.
+    await this.destroyClosed(result);
     const warm = this.opts.warm;
     const candidates = await this.opts.store.idle(
       new Date(now - (warm ? shortestWindow(warm) : this.idleMs)),
@@ -250,6 +261,53 @@ export class BoxManager implements Boxes {
   }
 
   /**
+   * Boxes of closed families (ADR-0021 as built): deleted through the provider, never woken for
+   * it. A running box waits while anything runs in it, or while its agent can't say (the idle
+   * stop takes it down, and the next sweep deletes it). A failure is recorded with a short code
+   * and logged; the store retries it after a backoff.
+   */
+  private async destroyClosed(result: SweepResult): Promise<void> {
+    const { provider, store } = this.opts;
+    for (const box of await store.toDestroy()) {
+      if (box.driver !== provider.driver) continue;
+      const skip = (why: "busy" | "no_metrics" | "waking") =>
+        this.log({ event: "box_destroy_skipped", boxId: box.id, driver: box.driver, why });
+      if (this.inFlight.has(box.id)) {
+        skip("waking");
+        continue;
+      }
+      if (box.status === "running") {
+        const m = await this.observe(box);
+        if (!m) {
+          skip("no_metrics");
+          continue;
+        }
+        if (boxBusy(m)) {
+          skip("busy");
+          continue;
+        }
+      }
+      try {
+        if (box.externalId) await provider.destroy(handle(box, box.externalId));
+        await store.destroyed(box.id);
+        this.log({ event: "box_destroyed", boxId: box.id, driver: box.driver });
+        result.destroyed++;
+      } catch (error) {
+        const code = errorCode(error);
+        const attempts = await store.destroyFailed(box.id, code).catch(() => 0);
+        this.log({
+          event: "box_destroy_failed",
+          boxId: box.id,
+          driver: box.driver,
+          attempts,
+          error: code,
+        });
+        result.failed++;
+      }
+    }
+  }
+
+  /**
    * Deletes a box and its workspace. Only for a person following the runbook: refused while a
    * household member has a plan sign-in in it, unless `force`.
    */
@@ -281,6 +339,7 @@ export class BoxManager implements Boxes {
     let resize = false;
 
     try {
+      if (record.destroyRequestedAt || record.status === "destroyed") throw closed();
       // Warm path: recorded as running and the agent answers.
       if (record.status === "running" && record.endpoint && record.workspaceRoot) {
         const warm = endpointOf(record, record.endpoint, record.workspaceRoot, record.secrets);
@@ -291,6 +350,10 @@ export class BoxManager implements Boxes {
         }
       }
 
+      // Before any create or start: a caller holding this record from before the family closed
+      // must never bring the box back.
+      const fresh = await store.get(record.id);
+      if (!fresh || fresh.status === "destroyed" || fresh.destroyRequestedAt) throw closed();
       let externalId = record.externalId;
       if (!externalId) {
         const decision = await this.decide(record, need);
@@ -525,6 +588,11 @@ export class BoxManager implements Boxes {
   }
 }
 
+/** A closed family's box: being deleted, never started again. */
+function closed(): BoxUnavailable {
+  return new BoxUnavailable("closed", "the family closed; its box is being deleted");
+}
+
 function handle(record: BoxRecord, externalId: string): BoxHandle {
   return { boxId: record.id, externalId };
 }
@@ -555,4 +623,16 @@ function sameMap(
   y: Readonly<Record<string, string>> | undefined,
 ): boolean {
   return JSON.stringify(x ?? {}) === JSON.stringify(y ?? {});
+}
+
+/** A provider error as a short code (name and HTTP status): never a message that may carry a URL. */
+function errorCode(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown";
+  const parts = [error.name];
+  if (error instanceof BoxUnavailable) parts.push(error.reason);
+  const status = [error, error.cause]
+    .map((e) => (e as { status?: unknown } | undefined)?.status)
+    .find((x) => typeof x === "number");
+  if (status !== undefined) parts.push(String(status));
+  return parts.join(":");
 }

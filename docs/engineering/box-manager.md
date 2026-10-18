@@ -71,9 +71,11 @@ Existing boxes keep their old image. To move a household to a new template, run 
 
 - **Look up a box:** `select id, household_id, driver, external_id, status, endpoint, last_used_at from app.boxes where household_id = …` (as the migration role; the app role has no access). Never select `secret_envelope` into logs or tickets.
 - **Stop a box now:** set `last_used_at` to more than 25 minutes ago (the longest window). The next `box-sweep` (every minute) stops it. Stopping keeps everyone's sign-ins.
+- **A closed family's box** (ADR-0021 as built) is deleted by the sweep without waking it; a running one waits until its agent reports nothing running. Find stuck ones: `select id, driver, status, destroy_requested_at, destroy_attempts, destroy_last_attempt_at, destroy_error from app.boxes where destroy_requested_at is not null and status <> 'destroyed'`. Each failure also logs a `box_destroy_failed` JSON line (attempts, error code). Retries back off to once an hour and never stop; to retry now, set `destroy_last_attempt_at` to null. Done shows as `status = 'destroyed'` and an audit event `box.destroyed`.
 - **Delete a box:** only on account deletion or on a support request. Use `BoxManager.destroy(boxId)`. It refuses while any member has a plan sign-in, unless forced. Deleting signs everyone in that household out and removes their CLI history; Rift's own data stays in Postgres.
 - **Local boxes:** `scripts/dev/down.sh` stops them. To start over, `rm -rf .box-dev/boxes` and delete the `app.boxes` rows.
 - **Cold start:** a turn for a stopped box waits for the start, up to 90 s. Measured locally: 0.15–0.5 s. On Boat, a full resume took 7–13 s to the first `/health` 200 through the route, median 9.4 s (one outlier at 25 s). A box still stopping is taken back in 1.3–1.8 s ([wake latency](#wake-latency-2026-10-18-fast-wake)).
+- **Stopped too long:** Boat deletes a stopped sandbox's disk after 14 days. The sweep wakes signed-in boxes after 12 days, at most 2 per sweep. Each wake counts as a Boat start (12/min, 60/h, 200/day on the $20 plan).
 
 ## Warm window and wake on the first message (ADR-0027)
 
@@ -103,8 +105,7 @@ Existing boxes keep their old image. To move a household to a new template, run 
   ```
   Run it as the migration role. `box_fleet_usage` counts a run left open by a crash as at most 30 minutes.
 - **Two starts, one run:** when the gateway's wake and the worker's turn both resume a box, the second start within a minute adds no row to `box_starts`.
-- **Works with separate users per member (ADR-0026).** Wake and the warm window only start and stop the machine. Who runs a turn inside the box is unchanged. The sweep removes pending sign-ins of people who left first, then applies the windows.
-- **Stopped too long:** Boat deletes a stopped sandbox's disk after 14 days. The sweep wakes signed-in boxes after 12 days, at most 2 per sweep. Each wake counts as a Boat start (12/min, 60/h, 200/day on the $20 plan).
+- **Works with separate users per member (ADR-0026).** Wake and the warm window only start and stop the machine. Who runs a turn inside the box is unchanged. The sweep first removes pending sign-ins of people who left and deletes closed families' boxes, then applies the windows.
 
 ## Box sizes (ADR-0016 dynamic sizing, 2026-10-18)
 

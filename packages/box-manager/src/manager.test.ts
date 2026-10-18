@@ -4,6 +4,7 @@ import { BoxManager, type BoxSizeEvent } from "./manager.js";
 import type { BoxMetrics } from "./metrics.js";
 import { parseMetrics } from "./metrics.js";
 import { BoxUnavailable } from "./provider.js";
+import type { BoxRecord } from "./store.js";
 import type { SizingLimits } from "./sizing.js";
 import { SharedBoxes } from "./shared.js";
 import { FakeBoxProvider, MemoryBoxStore } from "./testing.js";
@@ -108,7 +109,7 @@ describe("BoxManager (ADR-0016 §1a, §4)", () => {
     advance(11 * 60_000);
     // Last used 11 minutes ago: past the idle window, nowhere near stale.
     for (const b of store.boxes.values()) b.lastUsedAt = new Date(Date.now() - 60_000);
-    expect(await manager.sweep()).toEqual({ stopped: 1, woken: 0, failed: 0 });
+    expect(await manager.sweep()).toEqual({ stopped: 1, woken: 0, failed: 0, destroyed: 0 });
     expect([...store.boxes.values()][0]?.status).toBe("stopped");
 
     const turn = await manager.forTurn("asha", "claude");
@@ -351,7 +352,7 @@ describe("BoxManager dynamic sizing (ADR-0016, 2026-10-18)", () => {
     const { provider, store, manager, events, idle, setMetrics, boxId } = await running();
     setMetrics(metricsOf({ turns: 1 }));
     idle();
-    expect(await manager.sweep()).toEqual({ stopped: 0, woken: 0, failed: 0 });
+    expect(await manager.sweep()).toEqual({ stopped: 0, woken: 0, failed: 0, destroyed: 0 });
     expect(provider.ops()).toEqual(["create"]);
     expect(store.boxes.get(boxId)?.status).toBe("running");
     expect(events.at(-1)).toMatchObject({ event: "box_stop_skipped", why: "busy" });
@@ -555,7 +556,7 @@ describe("removing sign-ins of people who left a family (ADR-0021 as built)", ()
 
     agentUp = true;
     for (const b of store.boxes.values()) b.lastUsedAt = new Date(Date.now() - 60 * 60_000);
-    expect(await manager.sweep()).toEqual({ stopped: 1, woken: 0, failed: 0 });
+    expect(await manager.sweep()).toEqual({ stopped: 1, woken: 0, failed: 0, destroyed: 0 });
     expect(calls.map((c) => c.account)).toEqual(["ravi", "ravi"]);
     expect(await store.removalsDue(id)).toEqual([]);
     expect(store.removalResults.map((r) => r.ok)).toEqual([false, true]);
@@ -589,5 +590,108 @@ describe("boxRemoveAccount", () => {
       throw new Error("ECONNREFUSED");
     }) as typeof fetch;
     expect(await boxRemoveAccount(endpoint, "u1", 1_000, down)).toBe(false);
+  });
+});
+
+const boxOf = (store: MemoryBoxStore) => [...store.boxes.values()][0];
+
+describe("a closed family's box (ADR-0021 as built)", () => {
+  it("deletes a stopped box through the provider without starting it", async () => {
+    const { provider, store, manager, events } = setup();
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    const id = boxOf(store)?.id ?? "";
+    await manager.sweep(); // not idle yet: nothing happens
+    await store.save(id, { status: "stopped" });
+    provider.state.set(boxOf(store)?.externalId ?? "", "stopped");
+    store.closeFamilyOf(id);
+
+    expect(await manager.sweep()).toMatchObject({ destroyed: 1, woken: 0, failed: 0 });
+    expect(provider.ops()).toEqual(["create", "destroy"]);
+    expect(boxOf(store)).toMatchObject({
+      status: "destroyed",
+      endpoint: null,
+      workspaceRoot: null,
+    });
+    expect(events).toContainEqual({ event: "box_destroyed", boxId: id, driver: "fake" });
+    expect(await manager.sweep()).toMatchObject({ destroyed: 0 }); // once
+  });
+
+  it("waits while a turn runs in a running box, or while its agent can't say", async () => {
+    const { provider, store, manager, events, setMetrics } = setup();
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    const id = boxOf(store)?.id ?? "";
+    store.closeFamilyOf(id);
+
+    setMetrics(metricsOf({ turns: 1 }));
+    expect(await manager.sweep()).toMatchObject({ destroyed: 0 });
+    setMetrics(null);
+    expect(await manager.sweep()).toMatchObject({ destroyed: 0 });
+    expect(provider.ops()).toEqual(["create"]);
+    expect(
+      events.filter((e) => e.event === "box_destroy_skipped").map((e) => "why" in e && e.why),
+    ).toEqual(["busy", "no_metrics"]);
+
+    setMetrics(metricsOf());
+    expect(await manager.sweep()).toMatchObject({ destroyed: 1 });
+    expect(provider.ops()).toEqual(["create", "destroy"]);
+  });
+
+  it("records and logs a failed delete with a short code, and retries it after the backoff", async () => {
+    const { provider, store, manager, events, setMetrics } = setup();
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    const id = boxOf(store)?.id ?? "";
+    setMetrics(metricsOf());
+    store.closeFamilyOf(id);
+    // As the Boat provider throws it: BoxUnavailable around the API error (whose message may hold
+    // a URL, never stored or logged).
+    const api = Object.assign(new Error("https://api.example.com/sandboxes/x?_token=secret"), {
+      name: "BoatApiError",
+      status: 503,
+    });
+    provider.failDestroy = new BoxUnavailable("capacity", api.message, { cause: api });
+
+    expect(await manager.sweep()).toMatchObject({ destroyed: 0, failed: 1 });
+    expect(store.destroyFailures.get(id)).toEqual({
+      attempts: 1,
+      error: "BoxUnavailable:capacity:503",
+    });
+    expect(events).toContainEqual({
+      event: "box_destroy_failed",
+      boxId: id,
+      driver: "fake",
+      attempts: 1,
+      error: "BoxUnavailable:capacity:503",
+    });
+    expect(JSON.stringify(events)).not.toContain("secret");
+    // Held back by the backoff, so the next sweep doesn't call the provider again.
+    await manager.sweep();
+    expect(provider.ops().filter((o) => o === "destroy")).toHaveLength(1);
+
+    provider.failDestroy = undefined;
+    store.destroyBackoff.clear();
+    expect(await manager.sweep()).toMatchObject({ destroyed: 1 });
+    expect(boxOf(store)?.status).toBe("destroyed");
+  });
+
+  it("never brings the box back, even for a caller that held it from before the close", async () => {
+    const { provider, store, manager } = setup();
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    store.plan("asha", "claude");
+    const id = boxOf(store)?.id ?? "";
+    await store.save(id, { status: "stopped" });
+    provider.state.set(boxOf(store)?.externalId ?? "", "stopped");
+    store.closeFamilyOf(id);
+
+    await expect(manager.forTurn("asha", "claude")).rejects.toMatchObject({ reason: "closed" });
+    // A record read before the close: refused before any start, and the row can't be revived.
+    const held = { ...(boxOf(store) as BoxRecord), destroyRequestedAt: null };
+    await expect(manager["ready"](held)).rejects.toMatchObject({ reason: "closed" });
+    await store.save(id, { status: "running" });
+    expect(boxOf(store)?.status).toBe("stopped");
+    expect(provider.ops()).toEqual(["create"]);
   });
 });

@@ -311,7 +311,7 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 | Package | What |
 |---|---|
-| `@rift/box-manager` | Provider-neutral. The `BoxProvider` interface (`create`, `start`, `stop`, `destroy`, `status`, `endpoint`, optional `keepAlive`), the `BoxManager` (one box per household, start on demand, idle stop, wake before disk expiry, never destroys on its own), `SharedBoxes`, and test doubles. No vendor types |
+| `@rift/box-manager` | Provider-neutral. The `BoxProvider` interface (`create`, `start`, `stop`, `destroy`, `status`, `endpoint`, optional `keepAlive`), the `BoxManager` (one box per household, start on demand, idle stop, wake before disk expiry; destroys only the box of a closed family, ADR-0021 as built 2026-10-18, never otherwise on its own), `SharedBoxes`, and test doubles. No vendor types |
 | `@rift/box-provider-local` | Development: one box agent process per household box on this machine |
 | `@rift/box-provider-boat` | Vendor code: Boat's REST API v1 |
 | `@rift/box-runtime` | Picks the provider from `BOX_MODE` (`shared`, `local`, `boat`), stores boxes in Postgres with envelope-encrypted secrets. Another substrate (Fly.io, §7) is one more provider package and one more case here |

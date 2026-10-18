@@ -85,6 +85,10 @@ describe("LocalBoxProvider", { timeout: 20_000 }, () => {
     expect(await provider.status(h)).toBe("running");
     await info(h.boxId, h.externalId, spec.agentToken);
     expect((await provider.endpoint(h)).url).toBe(before.url);
+    await provider.stop(h);
+    // A closed family's box is deleted while stopped, never started for it; twice is harmless.
+    await provider.destroy(h);
+    expect(await provider.status(h)).toBe("missing");
     await provider.destroy(h);
     expect(await provider.status(h)).toBe("missing");
   });

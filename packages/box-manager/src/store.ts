@@ -28,6 +28,8 @@ export interface BoxRecord {
   usage: BoxUsage | null;
   /** The last stop-to-resize, for the rate limit. */
   resizedAt: Date | null;
+  /** Its family closed: waiting to be deleted through the provider (never started again). */
+  destroyRequestedAt: Date | null;
 }
 
 export type BoxRecordPatch = Partial<
@@ -73,6 +75,12 @@ export interface BoxStore {
   accountRemoved(id: string, account: string, ok: boolean): Promise<void>;
   /** Running boxes with sign-ins waiting to be removed. */
   withRemovals(): Promise<BoxRecord[]>;
+  /** Boxes of closed families waiting to be deleted, past their retry backoff. */
+  toDestroy(): Promise<BoxRecord[]>;
+  /** The provider deleted it: mark it destroyed, clear its endpoint, audit. */
+  destroyed(id: string): Promise<void>;
+  /** The provider's delete failed (`error`: a short code). Returns attempts so far. */
+  destroyFailed(id: string, error: string): Promise<number>;
   /** Closes the box's open run in the start log (the stop time, for awake-hour metering). */
   recordStop(id: string): Promise<void>;
   /**
@@ -111,6 +119,8 @@ export interface SweepResult {
   stopped: number;
   woken: number;
   failed: number;
+  /** Boxes of closed families deleted through the provider. */
+  destroyed: number;
 }
 
 /** What the portal and the worker use; the box manager and the shared dev box implement it. */
@@ -126,7 +136,7 @@ export interface Boxes {
   release(endpoint: BoxEndpoint): Promise<void>;
   /**
    * Stop idle boxes; wake signed-in boxes before the substrate drops a stopped disk; remove the
-   * sign-ins of people who left a family from running boxes.
+   * sign-ins of people who left a family from running boxes; delete the boxes of closed families.
    */
   sweep(): Promise<SweepResult>;
   /**

@@ -58,6 +58,15 @@ export const boxes = app
       /** Runs in a row at `standard` or above with an OOM kill. */
       usageOomStreak: integer("usage_oom_streak").notNull().default(0),
       usageAt: timestamp("usage_at", { withTimezone: true }),
+      /**
+       * Its family closed (ADR-0021 as built): the box manager deletes it through the provider,
+       * retried with backoff, then marks the row `destroyed`. Attempts and the last error (a code,
+       * never a URL) stay here for operators.
+       */
+      destroyRequestedAt: timestamp("destroy_requested_at", { withTimezone: true }),
+      destroyAttempts: integer("destroy_attempts").notNull().default(0),
+      destroyLastAttemptAt: timestamp("destroy_last_attempt_at", { withTimezone: true }),
+      destroyError: text("destroy_error"),
       ...timestamps,
     },
     (t) => [
@@ -65,6 +74,9 @@ export const boxes = app
         .on(t.householdId)
         .where(sql`${t.status} <> 'destroyed'`),
       index("boxes_status_last_used_idx").on(t.status, t.lastUsedAt),
+      index("boxes_destroy_due_idx")
+        .on(t.destroyRequestedAt)
+        .where(sql`${t.destroyRequestedAt} is not null and ${t.status} <> 'destroyed'`),
       check("boxes_size_class", sql`${t.sizeClass} in ('small', 'standard', 'large')`),
       check("boxes_usage_class", sql`${t.usageClass} in ('small', 'standard', 'large')`),
     ],
