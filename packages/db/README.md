@@ -41,3 +41,5 @@ New tables need RLS policies in the schema, a `FORCE ROW LEVEL SECURITY` line an
 ## Tests
 
 `pnpm --filter @rift/db test` starts Postgres 18 + pgvector with Testcontainers (Docker required), migrates as superuser and runs every test as `rift_app`.
+
+The test files run in parallel against that one database. A sweep claim (`dueWeekRefreshes`, `dueSchoolRefreshes`, `dueHandoverSyncs`) takes every family that is due, including other files' families, and `SKIP LOCKED` skips rows another file's claim has locked. So tests call these claims only through `claimRolledBack` (`src/test/fixtures.ts`). It runs them under one advisory lock and always rolls back, and its limit should sit well above the number of families the suite creates.

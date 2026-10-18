@@ -24,7 +24,7 @@ import {
   schoolState,
   storeSchoolFeed,
 } from "./school.js";
-import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+import { claimRolledBack, pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -273,9 +273,12 @@ describe("refreshes", () => {
   it("claims families that asked, once, and clears the request when done", async () => {
     const f = await family();
     await withUser(db, f.aaravUser, requestSchoolRefresh);
-    const due = await withSystem(db, (tx) => dueSchoolRefreshes(tx, 1000));
+    const [due, again] = await claimRolledBack(db, async (tx) => [
+      await dueSchoolRefreshes(tx, 1000),
+      await dueSchoolRefreshes(tx, 1000),
+    ]);
     expect(due).toContain(f.household);
-    expect(await withSystem(db, (tx) => dueSchoolRefreshes(tx, 1000))).not.toContain(f.household);
+    expect(again).not.toContain(f.household);
     await withSystem(db, (tx) => schoolRefreshed(tx, f.household));
     const state = await withUser(db, f.maya, schoolState);
     expect(state.refreshedAt).not.toBeNull();

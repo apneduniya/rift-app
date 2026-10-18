@@ -24,7 +24,7 @@ import {
   removeHouseholdMember,
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
-import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+import { claimRolledBack, pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 import { dueSchoolRefreshes } from "./school.js";
 import { browserTaskBoxGone, lostBrowserTasks } from "./vault.js";
 import {
@@ -521,23 +521,8 @@ describe("box sign-in removals (system)", () => {
   });
 });
 
-/** Runs a claiming sweep and rolls it back, so other test files' families stay unclaimed. */
-class Peeked extends Error {
-  constructor(readonly value: unknown) {
-    super("peeked");
-  }
-}
-async function peek<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-  try {
-    await withSystem(db, async (tx) => {
-      throw new Peeked(await fn(tx));
-    });
-  } catch (e) {
-    if (e instanceof Peeked) return e.value as T;
-    throw e;
-  }
-  throw new Error("peek: no result");
-}
+/** A claiming sweep, rolled back and serialised with other test files' claims. */
+const peek = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => claimRolledBack(db, fn);
 
 const summaryRoutine = (userId: string): [string, unknown[]] => [
   "insert into app.routines (id, user_id, template_slug, template_version, name, time_zone, manifest, status, next_run_at) values ($1, $2, 'daily-summary', 1, 'Daily summary', 'Asia/Kolkata', '{}', 'active', now() + interval '1 hour')",

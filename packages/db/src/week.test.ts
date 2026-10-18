@@ -6,7 +6,7 @@ import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
 import { FamilyError } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
-import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+import { claimRolledBack, pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 import {
   answerWeekHandover,
   askWeekHandover,
@@ -363,7 +363,7 @@ describe("Family Week (ADR-0022)", () => {
     // It moves from Maya's calendar to Aarav's: queued for the toolhost. The asker's approval
     // can't cover Maya's calendar, but her own yes ("Give it") does: recorded as her approval
     // answered in chat, with the event as it was at her answer (Adarsh, 2026-10-18).
-    expect(await withSystem(db, (tx) => dueHandoverSyncs(tx, 10))).toContain(handoverId);
+    expect(await claimRolledBack(db, (tx) => dueHandoverSyncs(tx, 1000))).toContain(handoverId);
     await withSystem(db, (tx) => beginHandoverSync(tx, handoverId));
     const info = await withSystem(db, (tx) => handoverSyncInfo(tx, handoverId));
     expect(info).toMatchObject({
@@ -525,9 +525,12 @@ describe("Family Week (ADR-0022)", () => {
     });
 
     // The calendar move: due once, then the item follows the new event.
-    const due = await withSystem(db, (tx) => dueHandoverSyncs(tx, 10));
+    const [due, again] = await claimRolledBack(db, async (tx) => [
+      await dueHandoverSyncs(tx, 1000),
+      await dueHandoverSyncs(tx, 1000),
+    ]);
     expect(due).toContain(handoverId);
-    expect(await withSystem(db, (tx) => dueHandoverSyncs(tx, 10))).not.toContain(handoverId);
+    expect(again).not.toContain(handoverId);
     expect(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId))).toBe(true);
     expect(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId))).toBe(false);
     const info = await withSystem(db, (tx) => handoverSyncInfo(tx, handoverId));
@@ -699,9 +702,12 @@ describe("Family Week (ADR-0022)", () => {
     expect(previous).not.toBeNull();
 
     await withUser(db, f.maya, (tx) => requestWeekRefresh(tx));
-    const due = await withSystem(db, (tx) => dueWeekRefreshes(tx, 100));
+    const [due, again] = await claimRolledBack(db, async (tx) => [
+      await dueWeekRefreshes(tx, 1000),
+      await dueWeekRefreshes(tx, 1000),
+    ]);
     expect(due).toContain(f.household);
-    expect(await withSystem(db, (tx) => dueWeekRefreshes(tx, 100))).not.toContain(f.household);
+    expect(again).not.toContain(f.household);
     await withSystem(db, (tx) => weekRefreshed(tx, f.household));
     const [page] = await query(
       "select refreshed_at is not null as done, refresh_requested_at from app.live_pages where household_id = $1",
