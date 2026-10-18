@@ -1,6 +1,6 @@
 # ADR-0021: Model a family as roles on household members, with single-use invite tokens redeemed in the database
 
-- **Status:** Proposed (built on feat/otie-foundation, 2026-10-17; needs review by Harshith: data model and security boundary)
+- **Status:** Accepted (Adarsh, 2026-10-18). Records the founder's locked scope (16 Oct) and Adarsh's decisions on roles, invites and plan sharing (ADR-0005)
 - **Date:** 2026-10-17
 - **Deciders:** Harshith (data model, security); product calls are the founders' (Otie MVP scope, locked 2026-10-16)
 - **Notion record:** to be logged (roles, invites, child profiles; the provider-terms risk of a child using a parent's plan, ADR-0005)
