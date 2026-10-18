@@ -99,7 +99,7 @@ Plain chat starts `small`. A voice note or a long job starts `standard`. A run w
 
 ## Spike checklist (Boat, needs the account)
 
-Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026-10-18). Done: 2, 3, 4 (with a test stream), 6 (resume only), 8, 10 (with a test stream). Partly done: 1 (template only; the manager can't reach a Boat box yet, see driver bug 1), 7 (signed out only), 9 (1-minute note only, no turn running at the same time). Open: 5, 11, the 10-minute note, and the Singapore ↔ EU round trip.
+Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026-10-18). Done: 1 and 3 (through the box manager since `otie-box-v2`, e2e below), 2, 4 (with a test stream), 6 (resume only), 8, 10 (with a test stream). Partly done: 7 (signed out only), 9 (1-minute and 20-second notes only, no turn running at the same time), 12 (see the item). Open: 5, 11, the 10-minute note, and the Singapore ↔ EU round trip.
 
 1. Bootstrap a template and create a box through the manager.
 2. Confirm the `rift` user can reach `/home/user/workspace`.
@@ -213,7 +213,7 @@ The sequence, each start's class and reason from `app.box_starts`:
 - `destroy(…, { force: true })` deleted the sandbox in 0.4 s. A list across all states then showed no sandboxes.
 - Cost: build 257 s of `default` ($0.0026), e2e box 34 billable seconds ($0.0003). About $0.003 in all.
 
-**CLI caches in the box:** nothing beyond the inboxes is deleted by Otie. With plugins off, Codex keeps no plugin checkout. Claude Code removes its own session transcripts after `cleanupPeriodDays` (default 30 days). Codex's `sessions/` and its SQLite state and log files in each `CODEX_HOME` are not swept. They hold what a resumed turn needs, so they stay until there is a measured reason to bound them.
+**CLI caches in the box:** nothing beyond the inboxes is deleted by Otie. With plugins off, Codex keeps no plugin checkout. Claude Code has its own `cleanupPeriodDays` setting for old session transcripts; it was not checked on 2.1.296. Codex's `sessions/` in each `CODEX_HOME` holds what a resumed turn needs, so it stays. Codex's SQLite state and log files there are not swept either, until there is a measured reason to bound them.
 
 **Driver bugs (fixed on `feat/box-sizing`, 2026-10-18)**
 1. **Route token.** `BoatBoxProvider.endpoint()` put `_token` in `BoxAccess.query`, and `boxUrl()` added it to every request. Boat answered with a redirect, and `fetch` ended at `403`, so no Boat box was reachable. Fixed: the route token now goes as a header, `Cookie: _port_auth=<token>`. `BoxAccess.headers` is stored encrypted with the box secrets and merged in by `boxHeaders()`. Boxes saved with the old `query` are migrated on their next start.

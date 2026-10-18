@@ -334,7 +334,7 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 **Spike (2026-10-18, trial account, signed out, no model turns; details in the [runbook](../engineering/box-manager.md#spike-results-2026-10-18)):**
 - **Template.** `otie-box-v1` is a named snapshot of 2.14 GB, built by `bootstrap.sh` in under a minute. A box created from it was `ready` 4.3 s after the create call and answered `/health` through the route at 18.5 s, token install included (one sample).
-- **Route auth.** The route forwards `Authorization` and `X-Rift-Box-Token` unchanged. Boat accepts its own route token only as `Cookie: _port_auth=<token>`. A `?_token=` URL answers `302` plus `Set-Cookie`, which `fetch` turns into a `403`, so the driver's query-parameter route secret does not work yet (fix pending in the provider and manager).
+- **Route auth.** The route forwards `Authorization` and `X-Rift-Box-Token` unchanged. Boat accepts its own route token only as `Cookie: _port_auth=<token>`. A `?_token=` URL answers `302` plus `Set-Cookie`, which `fetch` turns into a `403`, so the driver's first query-parameter route secret did not work. Fixed in `b7a0e5e` (the token goes as the cookie) and verified through the box manager on 2026-10-18.
 - **Streams.** A streamed response stayed open through the route for 600 s with a line every 15 s, and for silent gaps of 200, 330 and 900 s.
 - **`rift` and `/home/user`.** `rift` can traverse `/home/user` only with `o+x`. Boat restores `/home/user` as `0750` on a deploy from the template, so the agent's unit now sets it before every start.
 - **Wake.** Resume to `ready` took 2.0–7.4 s; resume to the first `/health` 200 through the route took 7.0–13.8 s (5 samples, median 9.0 s).
