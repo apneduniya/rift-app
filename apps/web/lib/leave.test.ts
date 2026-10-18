@@ -181,6 +181,9 @@ describe("the confirm screen says exactly what happens", () => {
       newAdmin: "m-co",
     });
     expect(s.points[0]).toBe("Ravi becomes the admin of The Chauhans.");
+    expect(s.points.at(-1)).toBe(
+      "Otie tells you, Ravi and the rest of the family in your own chats.",
+    );
   });
 
   it("the admin with others and no co-admin can't leave yet", () => {

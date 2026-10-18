@@ -61,7 +61,9 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
   points.push(
     p.closes
       ? "Otie tells you in your chat."
-      : "Otie tells you, and the family's admin, in your own chats.",
+      : p.canLeave === "hand_over"
+        ? `Otie tells you, ${p.coAdminName ?? "the new admin"} and the rest of the family in your own chats.`
+        : "Otie tells you, and the family's admin, in your own chats.",
   );
 
   return {

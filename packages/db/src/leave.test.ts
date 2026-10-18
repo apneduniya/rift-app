@@ -308,6 +308,9 @@ describe("leaving a family (ADR-0021 as built)", () => {
     expect((await messages(f.ravi)).map((m) => m.payload.text)).toEqual([
       "Maya left your family on Otie and made you its admin. You can invite a co-admin on Family and access.",
     ]);
+    expect((await messages(f.aarav)).map((m) => m.payload.text)).toEqual([
+      "Maya left your family on Otie. Ravi is its admin now.",
+    ]);
     expect(
       await q(
         "select type from app.audit_events where user_id = $1 and type = 'family.admin_handed_over'",
