@@ -265,6 +265,9 @@ describe("leaving a family (ADR-0021 as built)", () => {
         [uuidv7(), f.household, f.ravi],
       ],
     ]);
+    expect(await withUser(db, f.ravi, (tx) => leaveFamilyPreview(tx))).toMatchObject({
+      mySchoolItems: 1,
+    });
     expect((await withUser(db, f.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
     expect(
       await q("select source_kind from app.school_items where household_id = $1", [f.household]),

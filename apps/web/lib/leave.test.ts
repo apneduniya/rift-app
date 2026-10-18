@@ -135,6 +135,7 @@ const base: LeavePreview = {
   relying: 0,
   myCalendarItems: 3,
   itemsIOwn: 1,
+  mySchoolItems: 0,
 };
 
 describe("the confirm screen says exactly what happens", () => {
@@ -152,6 +153,15 @@ describe("the confirm screen says exactly what happens", () => {
       "You're signed out. Next time you sign in, you start a family of your own.",
       "Otie tells you, and the family's admin, in your own chats.",
     ]);
+  });
+
+  it("a parent whose email fed the School page", () => {
+    expect(leaveScreen({ ...base, role: "co_admin", mySchoolItems: 2 }).points).toContain(
+      "2 school items from your email leave the School page.",
+    );
+    expect(leaveScreen({ ...base, role: "co_admin", mySchoolItems: 1 }).points).toContain(
+      "1 school item from your email leaves the School page.",
+    );
   });
 
   it("a parent sharing their plan says who loses it", () => {

@@ -239,3 +239,67 @@ REVOKE ALL ON FUNCTION
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app_private.removal_plan_effects() TO rift_app;
 --> statement-breakpoint
+
+-- 3. The leave confirm screen counts the school items that leave with you (read from your
+--    mailbox), and counts who relies on your plan with the shared rule. A new column: dropped
+--    and created again, with its grant.
+DROP FUNCTION app_private.leave_family_preview();
+--> statement-breakpoint
+CREATE FUNCTION app_private.leave_family_preview()
+  RETURNS TABLE (role app.member_role, family_name text, can_leave text, closes boolean,
+                 others integer, child_profiles integer, co_admin_member_id uuid,
+                 co_admin_name text, shares_plan boolean, relying integer,
+                 my_calendar_items integer, items_i_own integer,
+                 my_school_items integer)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  DECLARE
+    v_me app.household_members%ROWTYPE;
+    v_others integer;
+    v_co uuid;
+    v_shares boolean;
+  BEGIN
+    SELECT * INTO v_me FROM app.household_members m
+    WHERE m.user_id = app_private.current_user_id();
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+    SELECT count(*) INTO v_others FROM app.household_members m
+    WHERE m.household_id = v_me.household_id AND m.id <> v_me.id AND m.user_id IS NOT NULL;
+    SELECT m.id INTO v_co FROM app.household_members m
+    WHERE m.household_id = v_me.household_id AND m.role = 'co_admin' AND m.id <> v_me.id;
+    v_shares := EXISTS (SELECT 1 FROM app.ai_plans p
+                        WHERE p.owner_user_id = v_me.user_id AND p.shared_with_household
+                          AND p.household_id = v_me.household_id AND p.status = 'connected');
+    RETURN QUERY SELECT
+      v_me.role,
+      (SELECT h.name FROM app.households h WHERE h.id = v_me.household_id),
+      CASE WHEN v_me.role <> 'admin' OR v_others = 0 THEN 'yes'
+           WHEN v_co IS NOT NULL THEN 'hand_over'
+           ELSE 'remove_members_first' END,
+      v_me.role = 'admin' AND v_others = 0,
+      v_others,
+      (SELECT count(*)::integer FROM app.household_members m
+       WHERE m.household_id = v_me.household_id AND m.role = 'child_profile'),
+      v_co,
+      CASE WHEN v_co IS NOT NULL THEN app_private.member_name(v_co) END,
+      v_shares,
+      (SELECT count(*)::integer FROM app_private.plan_relying_users(v_me.id)),
+      (SELECT count(*)::integer FROM app.week_items i
+       WHERE i.household_id = v_me.household_id AND i.source_user_id = v_me.user_id
+         AND i.removed_at IS NULL),
+      (SELECT count(*)::integer FROM app.week_items i
+       WHERE i.household_id = v_me.household_id AND i.owner_member_id = v_me.id
+         AND i.source_user_id <> v_me.user_id AND i.removed_at IS NULL),
+      -- School items read from their mailbox (what end_household_membership deletes, shown).
+      (SELECT count(*)::integer FROM app.school_items s
+       WHERE s.household_id = v_me.household_id AND s.source_user_id = v_me.user_id
+         AND s.source_kind = 'mail' AND s.removed_at IS NULL);
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.leave_family_preview() FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app_private.leave_family_preview() TO rift_app;
+--> statement-breakpoint

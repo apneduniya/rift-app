@@ -290,6 +290,8 @@ export interface LeavePreview {
   myCalendarItems: number;
   /** Items on other members' calendars given to them (they go back to that calendar's owner). */
   itemsIOwn: number;
+  /** School items read from their mailbox (they leave the School page). */
+  mySchoolItems: number;
 }
 
 /** Current user: what leaving would do, for the confirm screen. Null when in no family. */
@@ -310,5 +312,6 @@ export async function leaveFamilyPreview(tx: Tx): Promise<LeavePreview | null> {
     relying: Number(row["relying"] ?? 0),
     myCalendarItems: Number(row["my_calendar_items"] ?? 0),
     itemsIOwn: Number(row["items_i_own"] ?? 0),
+    mySchoolItems: Number(row["my_school_items"] ?? 0),
   };
 }

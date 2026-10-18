@@ -44,6 +44,10 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
       ? `Your accounts and connections stay yours. ${plural(p.myCalendarItems, "item", "items")} from your calendars leave the family's week.`
       : "Your accounts and connections stay yours. Nothing of yours shows on the family's week any more.",
   );
+  if (p.mySchoolItems > 0)
+    points.push(
+      `${plural(p.mySchoolItems, "school item", "school items")} from your email leave${p.mySchoolItems === 1 ? "s" : ""} the School page.`,
+    );
   if (p.itemsIOwn > 0)
     points.push(
       `${plural(p.itemsIOwn, "item", "items")} you look after on other people's calendars go back to them.`,
