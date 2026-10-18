@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # The family Vault and school-portal reads end to end (ADR-0025), isolated from the dev stack:
 #   its own Postgres container on 127.0.0.1:55440 (never the shared dev database), the vault
-#   service (:4652), the fake MIMS/SLS (school-sim, :4822/:4823), the real worker with local
+#   service (:4652), the fake MIMS/SLS (school-sim, :4822/:4823), the toolhost (:4797, where the
+#   model's `school_portal_read` runs through the policy and `runTool`), the real worker with local
 #   browser runners (Chromium), and the portal as a production build (`next build` + `next start`
 #   on :3100, so the production CSP applies). Then Playwright posts /vault/add and
 #   /vault/check/:id in a real browser: save → sign-in check → Singpass on the fake phone → a
-#   typed SMS code. Everything is torn down at the end, pass or fail.
+#   typed SMS code → a model read asked over MCP, approved on the Approvals page. Everything is
+#   torn down at the end, pass or fail.
 #
 #   pnpm e2e:vault            # build, run, clean up
 #   KEEP=1 pnpm e2e:vault     # leave everything running afterwards (stop with: scripts/e2e/vault.sh down)
@@ -21,6 +23,7 @@ WEB_PORT=3100
 VAULT_PORT=4652
 VLE_PORT=4822
 IDP_PORT=4823
+TOOLHOST_PORT=4797
 
 down() {
   for f in "$E2E"/*.pid; do
@@ -36,7 +39,7 @@ down() {
     pid=$(sed -E 's/.*"pid":([0-9]+).*/\1/' "$f")
     [ -n "$pid" ] && { kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true; }
   done
-  for port in $WEB_PORT $VAULT_PORT $VLE_PORT $IDP_PORT; do
+  for port in $WEB_PORT $VAULT_PORT $VLE_PORT $IDP_PORT $TOOLHOST_PORT; do
     for pid in $(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null); do kill "$pid" 2>/dev/null || true; done
   done
   docker rm -f "$PG_NAME" >/dev/null 2>&1 || true
@@ -56,6 +59,8 @@ export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$pw_cache}
 VAULT_FORM_KEY=$(hex 32)
 VAULT_TASK_KEY=$(hex 32)
 CODE_HASH_KEY=$(hex 32)
+TURN_TOKEN_KEY=$(hex 32)
+PORTAL_ACTION_KEY=$(hex 32)
 PUBLIC_URL=http://localhost:$WEB_PORT
 VAULT_PUBLIC_URL=http://127.0.0.1:$VAULT_PORT
 DEV_ORIGINS="{\"https://vle.learning.moe.edu.sg\":\"http://127.0.0.1:$VLE_PORT\",\"https://idp.mims.moe.gov.sg\":\"http://127.0.0.1:$IDP_PORT\"}"
@@ -77,8 +82,11 @@ start school-sim SCHOOL_SIM_VLE_PORT=$VLE_PORT SCHOOL_SIM_IDP_PORT=$IDP_PORT \
 start vault DATABASE_URL=$APP_URL PORT=$VAULT_PORT VAULT_DEV_KEY="$(hex 32)" \
   VAULT_FORM_KEY=$VAULT_FORM_KEY VAULT_TASK_KEY=$VAULT_TASK_KEY PUBLIC_URL=$PUBLIC_URL \
   node apps/vault/dist/main.js
-start worker DATABASE_URL=$APP_URL DBOS_DATABASE_URL=$ADMIN_URL TURN_TOKEN_KEY="$(hex 32)" \
-  TOOLHOST_MCP_URL=http://127.0.0.1:4798/mcp \
+start toolhost DATABASE_URL=$APP_URL PORT=$TOOLHOST_PORT TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
+  PORTAL_ACTION_KEY=$PORTAL_ACTION_KEY PUBLIC_URL=$PUBLIC_URL BROWSER_MODE=local \
+  node apps/toolhost/dist/main.js
+start worker DATABASE_URL=$APP_URL DBOS_DATABASE_URL=$ADMIN_URL TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
+  TOOLHOST_MCP_URL=http://127.0.0.1:$TOOLHOST_PORT/mcp \
   BOX_MODE=local BOX_LOCAL_ROOT="$E2E/boxes" BOX_AGENT_ENTRY="$ROOT/apps/box/dist/main.js" \
   BOX_SECRET_DEV_KEY="$(hex 32)" BOX_DEV_FALLBACK=0 \
   BROWSER_MODE=local BROWSER_LOCAL_ROOT="$E2E/browser" \
@@ -89,17 +97,20 @@ start worker DATABASE_URL=$APP_URL DBOS_DATABASE_URL=$ADMIN_URL TURN_TOKEN_KEY="
 start web DATABASE_URL=$APP_URL CODE_HASH_KEY=$CODE_HASH_KEY WEB_COOKIE_KEY="$(hex 32)" \
   PUBLIC_URL=$PUBLIC_URL RIFT_DEV_FAKE_GOOGLE=1 RIFT_DEV_FAKE_APPS=1 \
   VAULT_PUBLIC_URL=$VAULT_PUBLIC_URL VAULT_FORM_KEY=$VAULT_FORM_KEY \
+  TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT PORTAL_ACTION_KEY=$PORTAL_ACTION_KEY \
   pnpm --filter @rift/web exec next start -p $WEB_PORT
 
 wait_for() { for _ in $(seq 1 60); do curl -sf "$1" >/dev/null 2>&1 && return 0; sleep 1; done; echo "vault e2e: $1 never came up (logs: $E2E/logs)" >&2; exit 1; }
 wait_for "http://127.0.0.1:$VAULT_PORT/health"
 wait_for "http://127.0.0.1:$VLE_PORT/login"
+wait_for "http://127.0.0.1:$TOOLHOST_PORT/health"
 wait_for "$PUBLIC_URL/signin"
 
 echo "vault e2e: Playwright"
 status=0
 RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_CODE_HASH_KEY=$CODE_HASH_KEY \
   RIFT_E2E_PHONE_URL=http://127.0.0.1:$IDP_PORT/phone \
+  RIFT_E2E_TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT RIFT_E2E_TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
   pnpm --filter @rift/web exec playwright test e2e/vault.spec.ts || status=$?
 if [ $status -ne 0 ]; then
   echo "vault e2e: FAILED. Logs:" >&2

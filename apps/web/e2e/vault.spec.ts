@@ -1,4 +1,8 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { uuidv7 } from "@rift/core";
+import { signTurnToken } from "@rift/tools";
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
 import { fakeSignIn, shot, watchCsp } from "./helpers";
@@ -13,7 +17,12 @@ import { fakeSignIn, shot, watchCsp } from "./helpers";
  */
 const dbUrl = process.env["RIFT_E2E_DATABASE_URL"];
 const phoneUrl = process.env["RIFT_E2E_PHONE_URL"] ?? "";
-test.skip(!dbUrl || !phoneUrl, "run through scripts/e2e/vault.sh (pnpm e2e:vault)");
+const toolhostUrl = process.env["RIFT_E2E_TOOLHOST_URL"] ?? "";
+const turnKey = process.env["RIFT_E2E_TURN_TOKEN_KEY"] ?? "";
+test.skip(
+  !dbUrl || !phoneUrl || !toolhostUrl || !turnKey,
+  "run through scripts/e2e/vault.sh (pnpm e2e:vault)",
+);
 test.setTimeout(240_000);
 
 const run = Math.random().toString(36).slice(2, 7);
@@ -48,16 +57,57 @@ async function seedFamily(email: string) {
     "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
     [uuidv7(), maya.user_id, phone],
   );
+  const conversationId = uuidv7();
   await sql(
     "insert into app.conversations (id, channel, external_chat_id, user_id, last_message_at) values ($1, 'whatsapp', $2, $3, now())",
-    [uuidv7(), phone, maya.user_id],
+    [conversationId, phone, maya.user_id],
   );
   for (const name of ["Aarav", "Mira", "Dev"])
     await sql(
       "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', $3)",
       [uuidv7(), maya.household_id, name],
     );
-  return maya;
+  return { ...maya, conversationId };
+}
+
+/**
+ * What a turn in Maya's chat does when the model asks for a portal read: a `tools/call` to the
+ * toolhost over MCP with a turn token, so it runs through the policy and `runTool` (ADR-0010).
+ */
+async function modelCalls(
+  claims: { userId: string; conversationId: string },
+  name: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const turnId = uuidv7();
+  await sql("insert into app.turns (id, user_id, conversation_id) values ($1, $2, $3)", [
+    turnId,
+    claims.userId,
+    claims.conversationId,
+  ]);
+  const token = await signTurnToken(
+    {
+      userId: claims.userId,
+      turnId,
+      conversationId: claims.conversationId,
+      scope: { kind: "private" },
+      tainted: false,
+      run: { kind: "interactive" },
+    },
+    turnKey,
+  );
+  const transport = new StreamableHTTPClientTransport(new URL(`${toolhostUrl}/mcp`), {
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+  });
+  const client = new Client({ name: "vault-e2e", version: "0" });
+  await client.connect(transport as unknown as Transport);
+  try {
+    const r = await client.callTool({ name, arguments: args });
+    const content = r.content as Array<{ type: string; text?: string }>;
+    return JSON.parse(content[0]?.text ?? "{}") as Record<string, unknown>;
+  } finally {
+    await client.close();
+  }
 }
 
 /** Saves a MIMS login for `child` through the real form (posted to the vault service). */
@@ -148,7 +198,30 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   await waitOnVault(page, "Dev", "Signs in");
   await shot(page, "vault-2");
 
-  // 4. The School page has what Otie read; no password or code is stored anywhere.
+  // 4. The model asks to read Aarav's SLS: a card (vault.use asks first), answered on Approvals;
+  //    the toolhost runs the read through the policy, the worker reads, Maya is told.
+  const asked = await modelCalls(
+    { userId: maya.user_id, conversationId: maya.conversationId },
+    "school_portal_read",
+    { child: "Aarav", platform: "mims" },
+  );
+  expect(JSON.stringify(asked)).toContain("needs_approval");
+  await page.goto("/approvals");
+  await expect(page.getByText("Use Aarav's MIMS login to read SLS")).toBeVisible();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(async () => {
+    const reads = await sql<{ state: string; text: string | null }>(
+      `select t.state, o.payload->>'text' as text from app.browser_tasks t
+       join app.vault_items i on i.id = t.item_id
+       join app.household_members m on m.id = i.member_id
+       left join app.outbox_messages o on o.idempotency_key = 'browser-task:' || t.id::text
+       where t.purpose = 'read' and m.display_name = 'Aarav' and t.household_id = $1`,
+      [maya.household_id],
+    );
+    expect(reads).toEqual([{ state: "done", text: expect.stringMatching(/^Read Aarav's MIMS: /) }]);
+  }).toPass({ timeout: 120_000, intervals: [2_000] });
+
+  // 5. No password or code is stored anywhere.
   await page.goto("/vault");
   await expect(page.getByRole("region", { name: "Activity" })).toContainText(
     "Otie used Aarav's MIMS for you: read",
