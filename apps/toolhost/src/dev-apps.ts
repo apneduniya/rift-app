@@ -1,7 +1,8 @@
 import { accountLabel, APP_TOOLKITS } from "@rift/core";
 import { appAccounts, type Database, withUser } from "@rift/db";
 import type { AppAccount, AppResult, AppsClient } from "@rift/tools";
-import { fixtureEvents, fixtureMail } from "./dev-fixtures.js";
+import { readFileSync } from "node:fs";
+import { extraFixtureMails, fixtureEvents, fixtureMail } from "./dev-fixtures.js";
 
 /**
  * Development only (TOOLHOST_DEV_FAKE_APPS=1, never with RIFT_ENV=production): the portal's
@@ -16,6 +17,7 @@ export class DevFakeApps implements AppsClient {
   constructor(
     private readonly db: Database,
     private readonly now: () => Date = () => new Date(),
+    private readonly extraMailsFile: string | undefined = process.env["TOOLHOST_DEV_FIXTURE_MAILS"],
   ) {}
 
   async accounts(userId: string, toolkits: readonly string[]): Promise<AppAccount[]> {
@@ -36,7 +38,10 @@ export class DevFakeApps implements AppsClient {
     action: string,
     args: Record<string, unknown>,
   ): Promise<AppResult> {
-    if (action === "GMAIL_FETCH_EMAILS") return { ok: true, data: fixtureMail(args, this.now()) };
+    if (action === "GMAIL_FETCH_EMAILS") {
+      const extra = extraFixtureMails(this.extraMailsFile, (p) => readFileSync(p, "utf8"));
+      return { ok: true, data: fixtureMail(args, this.now(), extra) };
+    }
     if (action === "GOOGLECALENDAR_EVENTS_LIST")
       return { ok: true, data: fixtureEvents(args, this.now()) };
     this.n += 1;

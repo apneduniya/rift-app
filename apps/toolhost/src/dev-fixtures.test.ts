@@ -1,6 +1,6 @@
 import { gmailSchoolQuery, schoolMailMatch } from "@rift/core";
 import { describe, expect, it } from "vitest";
-import { fixtureEvents, fixtureMail } from "./dev-fixtures.js";
+import { extraFixtureMails, fixtureEvents, fixtureMail } from "./dev-fixtures.js";
 
 const now = new Date("2026-10-18T04:00:00Z"); // Sunday, noon in Singapore
 const DAY = 86_400_000;
@@ -62,5 +62,25 @@ describe("dev fixtures (fake-connected Gmail and Google Calendar)", () => {
     expect(titles).toContain("Mira: swimming");
     expect(titles).toContain("Aarav: football training (U12)");
     expect(titles).toContain("Mira: dentist check-up");
+  });
+
+  it("adds a test run's extra mails from a file, newest first, and ignores a bad file", () => {
+    const file = JSON.stringify([
+      { id: "x1", daysAgo: 0, hour: 7, sender: "a@example.com", subject: "Extra", body: "b" },
+      { id: "bad", daysAgo: "0" },
+    ]);
+    const extra = extraFixtureMails("/extra.json", () => file);
+    expect(extra.map((m) => m.id)).toEqual(["x1"]);
+    const { messages } = fixtureMail({ query: "newer_than:7d" }, now, extra) as {
+      messages: Mail[];
+    };
+    expect(messages[0]?.subject).toBe("Extra");
+    expect(extraFixtureMails(undefined, () => file)).toEqual([]);
+    expect(
+      extraFixtureMails("/x", () => {
+        throw new Error("missing");
+      }),
+    ).toEqual([]);
+    expect(extraFixtureMails("/x", () => "{not json")).toEqual([]);
   });
 });

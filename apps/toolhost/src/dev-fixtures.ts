@@ -9,7 +9,7 @@
 const DAY = 86_400_000;
 const SGT = "+08:00";
 
-interface FixtureMail {
+export interface FixtureMail {
   id: string;
   daysAgo: number;
   hour: number;
@@ -101,8 +101,43 @@ const MAILS: readonly FixtureMail[] = [
   },
 ];
 
+/**
+ * Extra fictional mails for a test run (TOOLHOST_DEV_FIXTURE_MAILS: a JSON file of FixtureMail),
+ * read on every call so a run can add one (an injection attempt, say) without a restart. A missing
+ * or malformed file adds nothing.
+ */
+export function extraFixtureMails(
+  path: string | undefined,
+  read: (p: string) => string,
+): FixtureMail[] {
+  if (!path) return [];
+  try {
+    const list: unknown = JSON.parse(read(path));
+    if (!Array.isArray(list)) return [];
+    return list.filter((m): m is FixtureMail => {
+      const o = m as Partial<FixtureMail> | null;
+      return (
+        typeof o === "object" &&
+        o !== null &&
+        typeof o.id === "string" &&
+        typeof o.daysAgo === "number" &&
+        typeof o.hour === "number" &&
+        typeof o.sender === "string" &&
+        typeof o.subject === "string" &&
+        typeof o.body === "string"
+      );
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** Gmail through Composio's `GMAIL_FETCH_EMAILS` shape: newest first, within `newer_than:Nd`. */
-export function fixtureMail(args: Record<string, unknown>, now: Date): Record<string, unknown> {
+export function fixtureMail(
+  args: Record<string, unknown>,
+  now: Date,
+  extra: readonly FixtureMail[] = [],
+): Record<string, unknown> {
   const query = typeof args["query"] === "string" ? args["query"] : "";
   const days = Number(/newer_than:(\d+)d/.exec(query)?.[1] ?? 90);
   // The School page's search names school senders and subjects; anything else reads the inbox.
@@ -114,7 +149,9 @@ export function fixtureMail(args: Record<string, unknown>, now: Date): Record<st
         .toLowerCase()
         .split(/\s+/)
         .filter(Boolean);
-  const messages = MAILS.filter((m) => m.daysAgo <= days)
+  const messages = [...extra, ...MAILS]
+    .sort((a, b) => a.daysAgo - b.daysAgo || b.hour - a.hour)
+    .filter((m) => m.daysAgo <= days)
     .filter(
       (m) =>
         !school ||
