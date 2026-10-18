@@ -57,7 +57,7 @@ Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work 
 6. Optional: check the agent. Install a throwaway token, `curl` `/health` on `127.0.0.1:4900`, then **remove it before saving**: `systemctl stop rift-box`, `rm /etc/rift/box.env`, `rm -rf /home/user/workspace/accounts`. Otherwise every box starts with that token. Since v3, any sign-in or turn call also creates members' Unix users (uids 70000–79999); run such checks on a box deployed from the template, not in the build sandbox.
 7. Save the template: `POST /named-snapshots {"sandboxId": "<id>", "name": "otie-box-v<N>"}`, then poll `GET /named-snapshots/otie-box-v<N>` until `status` is `ready` (7–10 s). Saving an existing name replaces it; boxes already deployed keep their copy ([named snapshots](https://docs.boat.dev/snapshots/templates.md)). Set `BOAT_TEMPLATE`, then delete the build sandbox (`DELETE` with `X-Ascii-Confirm-Delete: <id>`).
 
-Current template: **`otie-box-v3`** (2026-10-18; 2.14 GB; built on `small`; box agent from `feat/box-member-users` at `e5c4d6e`, launch merged, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds separate system users per member (ADR-0026): the root helper `rift-userctl`, its one sudoers rule, `jq`, `BOX_ISOLATION=users`, the members' uid range in the egress firewall and the unit hardening. `otie-box-v2` (2.14 GB) is kept until `BOAT_TEMPLATE` is switched everywhere; delete it then.
+Current template: **`otie-box-v3`** (2026-10-18; 2.15 GB; built on `small`; box agent from `feat/box-member-users` at `9c83d78`, launch merged, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds separate system users per member (ADR-0026): the root helper `rift-userctl`, its one sudoers rule, `jq`, `BOX_ISOLATION=users`, the members' uid range in the egress firewall and the unit hardening. `otie-box-v2` (2.14 GB) is kept until `BOAT_TEMPLATE` is switched everywhere; delete it then.
 
 Existing boxes keep their old image. To move a household to a new template, run the re-fork step from ADR-0016 §6a (not built yet).
 
@@ -223,7 +223,7 @@ The sequence, each start's class and reason from `app.box_starts`:
 
 Trial account, fictional members and tokens, nobody signed in, no model turns. A leftover build sandbox from an earlier attempt (`default`, archived) was deleted first.
 
-- **Build:** `bootstrap.sh` on a `small` sandbox ran in under 2 minutes, exit 0. The named snapshot was `ready` within seconds (2.14 GB). It was built twice: the second build replaced the first under the same name, after `launch` (leaving a family) was merged.
+- **Build:** `bootstrap.sh` on a `small` sandbox ran in under 2 minutes, exit 0. The named snapshot was `ready` within seconds (2.15 GB). It was built three times under the same name, each replacing the last: after `launch` (leaving a family) was merged, and after the Claude token margin went to 20 minutes. The results below are from the last build.
 - **Live box:** deployed from `otie-box-v3` (`small`, Ubuntu 24.04.4, kernel 6.8). A throwaway agent token was installed, and the agent logged `isolation: users`. Two fictional members took part: a parent A with fake Claude and Codex sign-ins (fictional tokens, the Codex one JWT-shaped), and a child B with none. There was also a chat group G. Codex's own sandbox (`codex sandbox -- <command>`), started through the helper as a turn's Codex is, did the reads.
 
 | Check (37, all passed) | Result |
@@ -241,6 +241,12 @@ Trial account, fictional members and tokens, nobody signed in, no model turns. A
 | Members' uids (70000–79999) are under the egress firewall | ok |
 | Leaving the family through the agent (`POST /accounts/remove` for A) deletes A's sign-in, folder, user, and B's copy of A's plan | ok |
 
+- **Real CLIs accept the sign-in shapes the helper reads.** Fictional files in each CLI's real layout: Claude's `.credentials.json` and Codex's `auth.json`, with a JWT-shaped `id_token` carrying Codex's plan claims and a nanosecond `last_refresh` as Codex writes it.
+  - Through the agent, A's own Claude reported `{"signedIn":true,"planType":"max"}`.
+  - `plan-status` was `fresh` for both CLIs.
+  - B on A's plan: Claude reported signed in (`authMethod` `oauth_token`, first party).
+  - B on A's plan: `codex login status` reported "Logged in using ChatGPT" on the copy with an empty refresh token. B's own Codex reported not logged in.
+  - A's own Codex `account/read` got as far as OpenAI, which refused the fictional token (`401`). So Codex parsed the file, and the member's uid reached the allowlisted host through the firewall.
 - The same box then ran the Docker scenario (`apps/box/test/isolation/scenario.sh`, fake CLIs): 77 of 77 checks passed on Boat's kernel.
 - Not covered: a real model turn on a shared plan, and a real token refresh by either CLI (both need a real sign-in).
-- Cost: two builds (150 s, 114 s) and two test boxes (137 s, 21 s), all `small`: 422 s, about $0.002. The template uses 2 of the 10 free named snapshots. All four sandboxes were deleted.
+- Cost: three builds (150, 114 and 225 s) and three test boxes (137, 21 and 83 s), all `small`: 730 s, about $0.004. The template uses 2 of the 10 free named snapshots. All six sandboxes were deleted.
