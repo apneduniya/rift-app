@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { connectedAccounts } from "./accounts.js";
 import { app, currentUserId, id, timestamps } from "./common.js";
 import { householdMembers, users } from "./identity.js";
 import { memoryFacts } from "./memory.js";
@@ -134,8 +135,8 @@ export const profileCandidates = app
 
 /**
  * Where each candidate was seen: the account, mail or event and the provider's id, with the
- * evidence quote on the one it came from. Removing an account deletes its rows, and candidates
- * left with none (flow E7).
+ * evidence quote on the source(s) it was found in. Removing an account deletes its rows, and
+ * candidates left with none (flow E7).
  */
 export const profileCandidateSources = app
   .table(
@@ -147,17 +148,30 @@ export const profileCandidateSources = app
       userId: uuid("user_id")
         .notNull()
         .references(() => users.id, { onDelete: "cascade" }),
-      /** The account's address, lower-cased. */
+      /** The account's address (or its stand-in label at scan time), lower-cased. */
       account: text("account").notNull(),
+      /**
+       * The connection it was read from: removal is keyed on this, since a label read before the
+       * address was known changes later. A reconnect re-points it to the new connection; null
+       * (rows from before 0059, or a connection deleted some other way) falls back to `account`.
+       */
+      connectedAccountId: uuid("connected_account_id").references(() => connectedAccounts.id, {
+        onDelete: "set null",
+      }),
       sourceType: text("source_type").notNull(),
       sourceId: text("source_id").notNull(),
       observedAt: timestamp("observed_at", { withTimezone: true }),
+      /**
+       * The model's evidence quote. The worker keeps it only where it is found (whitespace and
+       * case aside) in this source's own text, and nulls it otherwise (ADR-0023 §5).
+       */
       quote: text("quote"),
     },
     (t) => [
       primaryKey({ columns: [t.candidateId, t.sourceType, t.sourceId] }),
       check("profile_candidate_sources_type", sql`${t.sourceType} in ('mail', 'event')`),
       index("profile_candidate_sources_account_idx").on(t.userId, t.account),
+      index("profile_candidate_sources_connection_idx").on(t.connectedAccountId),
       ownerOnly(
         t.userId,
         sql`exists (select 1 from app.profile_candidates c where c.id = ${t.candidateId})`,

@@ -17,6 +17,7 @@ export class DevFakeApps implements AppsClient {
     return rows
       .filter((r) => r.status === "ok")
       .map((r) => ({
+        id: r.id,
         label: accountLabel(r),
         provider: APP_TOOLKITS[r.toolkit]?.provider === "microsoft" ? "microsoft" : "google",
         toolkit: r.toolkit,

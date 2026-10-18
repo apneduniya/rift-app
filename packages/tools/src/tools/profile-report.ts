@@ -6,7 +6,7 @@ import {
   storeProfileItems,
   withUser,
 } from "@rift/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { fail, ok } from "../context.js";
 import { PROFILE_REPORT, riftTool } from "../registry.js";
@@ -17,7 +17,8 @@ import { CALENDAR_TOOLKITS, MAIL_TOOLKITS } from "./apps/shared.js";
  * The only output of a profile scan (ADR-0023): what the person's own AI plan found in their
  * mail and calendars, as typed items for them to confirm. Code checks every source ref against
  * the scan's index (refs from an account removed meanwhile are dropped), counts the sources
- * itself and stores everything as `proposed`, visible to that person only. Once per scan.
+ * itself and stores everything as `proposed`, visible to that person only. Once per scan; the
+ * worker then checks the quotes and marks the scan ready.
  */
 export const profileReport = riftTool({
   name: PROFILE_REPORT,
@@ -31,20 +32,28 @@ export const profileReport = riftTool({
   async run(ctx, args) {
     const run = ctx.claims.run;
     if (run.kind !== "profile_scan") return fail("Only for profile scans.");
-    const connected = ctx.apps
-      ? new Set(
-          (
-            await ctx.apps.accounts(ctx.claims.userId, [...MAIL_TOOLKITS, ...CALENDAR_TOOLKITS])
-          ).map((a) => a.label.toLowerCase()),
-        )
+    const accounts = ctx.apps
+      ? await ctx.apps.accounts(ctx.claims.userId, [...MAIL_TOOLKITS, ...CALENDAR_TOOLKITS])
       : null;
+    // Still connected: by connection id where the read knew it (a stand-in label may have been
+    // replaced by the address since), else by label.
+    const connectedIds = new Set(accounts?.flatMap((a) => (a.id ? [a.id] : [])));
+    const connectedLabels = new Set(accounts?.map((a) => a.label.toLowerCase()));
+    const stillConnected = (r: ProfileRef) =>
+      !accounts ||
+      (r.accountId ? connectedIds.has(r.accountId) : connectedLabels.has(r.account.toLowerCase()));
     return withUser(ctx.db, ctx.claims.userId, async (tx) => {
       const S = schema.profileScans;
       const [scan] = await tx
         .select()
         .from(S)
         .where(
-          and(eq(S.id, run.scanId), eq(S.status, "extracting"), eq(S.turnId, ctx.claims.turnId)),
+          and(
+            eq(S.id, run.scanId),
+            eq(S.status, "extracting"),
+            eq(S.turnId, ctx.claims.turnId),
+            isNotNull(S.refs),
+          ),
         );
       if (!scan) return fail("This scan has already been reported.");
       const refs = (scan.refs ?? {}) as Record<string, ProfileRef>;
@@ -54,7 +63,7 @@ export const profileReport = riftTool({
         const sources = [...new Set(item.sources)]
           .map((r) => refs[r])
           .filter((r): r is ProfileRef => r !== undefined && r.id !== "")
-          .filter((r) => !connected || connected.has(r.account.toLowerCase()));
+          .filter(stillConnected);
         if (sources.length === 0) {
           dropped += 1;
           continue;
@@ -80,10 +89,9 @@ export const profileReport = riftTool({
         scanId: scan.id,
         items: [...byKey.values()],
       });
-      await tx
-        .update(S)
-        .set({ status: "ready", finishedAt: ctx.now, refs: null })
-        .where(eq(S.id, scan.id));
+      // Reported: the index goes now. The worker, which still holds the previews, checks the
+      // quotes and marks the scan ready (ADR-0023 §5), so no unchecked quote is ever shown.
+      await tx.update(S).set({ refs: null }).where(eq(S.id, scan.id));
       return ok({
         recorded: count,
         ...(dropped > 0 ? { skipped_without_valid_sources: dropped } : {}),

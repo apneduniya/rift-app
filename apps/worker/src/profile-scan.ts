@@ -1,9 +1,18 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { uuidv7 } from "@rift/core";
-import { claimProfileScans, schema, withSystem, withUser } from "@rift/db";
+import {
+  claimProfileScans,
+  clearScanQuotes,
+  scanSourceQuotes,
+  schema,
+  setSourceQuote,
+  withSystem,
+  withUser,
+} from "@rift/db";
 import type { ScanDigest } from "@rift/tools";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { buildProfilePrompt } from "./profile-prompt.js";
+import { checkQuotes } from "./profile-quotes.js";
 import { callBox, cfg, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
@@ -153,10 +162,46 @@ export async function readAndExtract(
   }
   const prompt = buildProfilePrompt({ userName: p.userName, now: new Date(), digest });
   const outcome = await callBox(userId, { ...p.turn, prompt });
+  // Still in this step, with the previews in memory: check the reported quotes, then show it.
+  await settleReport(scanId, userId, p.turn.turnId, digest);
   return {
     status: outcome.status,
     ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
   };
+}
+
+/** A scan whose model has reported (`extracting`, index cleared) and whose quotes wait for a check. */
+const reported = (scanId: string, turnId: string) => {
+  const S = schema.profileScans;
+  return and(eq(S.id, scanId), eq(S.turnId, turnId), eq(S.status, "extracting"), isNull(S.refs));
+};
+
+/**
+ * Once `profile_report` has stored the items: keeps each quote only where the cited source's own
+ * text contains it (ADR-0023 §5), then marks the scan ready. The previews are used here and
+ * dropped with the step; nothing of them is stored. No report: nothing to do.
+ */
+export async function settleReport(
+  scanId: string,
+  userId: string,
+  turnId: string,
+  digest: ScanDigest,
+): Promise<boolean> {
+  return withUser(cfg().db, userId, async (tx) => {
+    const [scan] = await tx
+      .select({ id: schema.profileScans.id })
+      .from(schema.profileScans)
+      .where(reported(scanId, turnId))
+      .for("update");
+    if (!scan) return false;
+    for (const c of checkQuotes(await scanSourceQuotes(tx, scanId), digest))
+      await setSourceQuote(tx, c.source, c.quote);
+    await tx
+      .update(schema.profileScans)
+      .set({ status: "ready", finishedAt: new Date() })
+      .where(eq(schema.profileScans.id, scanId));
+    return true;
+  });
 }
 
 /** Why a scan that didn't finish failed, as a short code for the page and the logs. */
@@ -188,6 +233,13 @@ export async function finishScan(
       .set({ status: turnStatus, outcome: { ...outcome } })
       .where(eq(schema.turns.id, turnId));
     const S = schema.profileScans;
+    // Reported but never checked (a restart lost the previews): its items stand, its quotes go.
+    const unchecked = await tx
+      .update(S)
+      .set({ status: "ready", finishedAt: new Date() })
+      .where(reported(scanId, turnId))
+      .returning({ id: S.id });
+    if (unchecked.length > 0) await clearScanQuotes(tx, scanId);
     await tx
       .update(S)
       .set({ status: "failed", finishedAt: new Date(), refs: null, error: failure(outcome) })

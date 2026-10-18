@@ -24,9 +24,15 @@ export const SCAN_LIMITS = {
   previewChars: 200,
 } as const;
 
+/**
+ * Each mail and event carries its provider id and connection so the worker can check the
+ * model's quotes against the source they cite (ADR-0023 §5); the prompt never shows them.
+ */
 export interface ScanMail {
   ref: string;
+  id: string;
   account: string;
+  accountId: string | null;
   from: string;
   subject: string;
   preview: string;
@@ -36,7 +42,9 @@ export interface ScanMail {
 
 export interface ScanEvent {
   ref: string;
+  id: string;
   account: string;
+  accountId: string | null;
   title: string;
   when: string;
   location: string | null;
@@ -141,15 +149,17 @@ export async function readProfileSources(
   const calendarAccounts = await apps.accounts(userId, CALENDAR_TOOLKITS).catch(() => []);
   let failed = 0;
 
-  const mails: Array<MailMessage & { account: string }> = [];
+  const mails: Array<MailMessage & { account: string; accountId: string | null }> = [];
   for (const account of mailAccounts) {
     const r = await readAccountMail(apps, userId, account, now, progress);
     if (!r.ok) failed += 1;
-    mails.push(...r.messages.map((m) => ({ ...m, account: account.label })));
+    mails.push(
+      ...r.messages.map((m) => ({ ...m, account: account.label, accountId: account.id ?? null })),
+    );
     await progress({ accounts: 1 });
   }
 
-  const events: Array<ScanEvent & { id: string; at: number }> = [];
+  const events: Array<ScanEvent & { at: number }> = [];
   const windows = [
     [new Date(now.getTime() - SCAN_LIMITS.pastDays * DAY), now],
     [now, new Date(now.getTime() + SCAN_LIMITS.aheadDays * DAY)],
@@ -174,6 +184,7 @@ export async function readProfileSources(
           ref: "",
           id: e.id,
           account: account.label,
+          accountId: account.id ?? null,
           title: e.title,
           when: e.allDay
             ? `${e.day ?? ""} (all day)`
@@ -202,13 +213,16 @@ export async function readProfileSources(
       const ref = `m${i + 1}`;
       refs[ref] = {
         account: m.account,
+        accountId: m.accountId,
         type: "mail",
         id: m.id ?? "",
         at: m.at ? new Date(m.at).toISOString() : null,
       };
       return {
         ref,
+        id: m.id ?? "",
         account: m.account,
+        accountId: m.accountId,
         from: m.from,
         subject: m.subject,
         preview: m.preview.slice(0, SCAN_LIMITS.previewChars),
@@ -219,13 +233,16 @@ export async function readProfileSources(
       const ref = `e${i + 1}`;
       refs[ref] = {
         account: e.account,
+        accountId: e.accountId,
         type: "event",
         id: e.id,
         at: e.at ? new Date(e.at).toISOString() : null,
       };
       return {
         ref,
+        id: e.id,
         account: e.account,
+        accountId: e.accountId,
         title: e.title,
         when: e.when,
         location: e.location,

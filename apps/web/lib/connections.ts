@@ -10,6 +10,7 @@ import {
   forgetAccountData,
   forgetProfileAccount,
   profileAccountItemCount,
+  repointProfileSources,
   schema,
   setAccountEmail,
   setAccountSharing,
@@ -137,6 +138,15 @@ export async function removeConnection(
     }
   }
   const removed = await withUser(db, userId, async (tx) => {
+    // What the profile scan found in it (ADR-0023): the sources read from these connections
+    // (keyed by id, so a stand-in label filled in later still matches), and the candidates found
+    // only there. Before the rows go. Facts the person already confirmed and saved stay theirs.
+    if (gone.length > 0)
+      await forgetProfileAccount(
+        tx,
+        account,
+        gone.map((r) => r.id),
+      );
     const n = await deleteAppAccounts(
       tx,
       gone.map((r) => r.id),
@@ -145,9 +155,6 @@ export async function removeConnection(
     // address (say Teams) couldn't be removed yet. A calendar still connected there is read
     // again at the next refresh.
     if (n > 0 && gone.some((r) => CALENDARS.has(r.toolkit))) await forgetAccountData(tx, account);
-    // What the profile scan found in it (ADR-0023), from any of its apps: its sources, and the
-    // candidates found only there. Facts the person already confirmed and saved stay theirs.
-    if (n > 0) await forgetProfileAccount(tx, account);
     if (n > 0 && n === rows.length) await confirmInChat(tx, userId, account);
     return n;
   });
@@ -161,12 +168,14 @@ export async function removeConnection(
  * stored per account must be counted here and deleted in `removeConnection`.
  */
 export async function storedItemCount(db: Database, userId: string, account: string) {
-  return withUser(
-    db,
-    userId,
-    async (tx) =>
-      (await accountItemCount(tx, account)) + (await profileAccountItemCount(tx, account)),
-  );
+  return withUser(db, userId, async (tx) => {
+    const ids = (await appAccounts(tx))
+      .filter((r) => accountLabel(r).toLowerCase() === account.trim().toLowerCase())
+      .map((r) => r.id);
+    return (
+      (await accountItemCount(tx, account)) + (await profileAccountItemCount(tx, account, ids))
+    );
+  });
 }
 
 /** Flow E7 step 3: "Removed maya@bank.com.sg. I deleted what I read from it." Once per account. */
@@ -284,7 +293,11 @@ export async function retireReplaced(
       // Still listed once (the newest wins); removal can be retried.
     }
   }
-  return withUser(db, userId, (tx) => deleteAppAccounts(tx, gone));
+  return withUser(db, userId, async (tx) => {
+    // Profile sources read from the old connections now belong to the new one (ADR-0023 §9).
+    await repointProfileSources(tx, gone, fresh.id);
+    return deleteAppAccounts(tx, gone);
+  });
 }
 
 /** Labels a just-recorded connection and retires what it replaced (best effort). */

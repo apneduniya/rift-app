@@ -11,6 +11,11 @@ export interface AppAccount {
   toolkit: string;
   /** What the family sees from this account. */
   sharing: "family_items" | "busy_free";
+  /**
+   * Our connection's id (`connected_accounts.id`, never Composio's), when known: what profile
+   * sources are keyed on, since the label changes once a stand-in's address is known.
+   */
+  id?: string;
 }
 
 export type AppResult =

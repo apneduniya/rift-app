@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "./dal.js";
 import { profileCandidates, profileCandidateSources, profileScans } from "./schema/index.js";
 
@@ -11,7 +11,10 @@ export type ProfileCandidateRow = typeof profileCandidates.$inferSelect;
 
 /** A source the model may cite, by its ref ("m12", "e3"): ids only, never content. */
 export interface ProfileRef {
+  /** The account's label when it was read: its address, or a stand-in until that is known. */
   account: string;
+  /** The connection (`connected_accounts.id`) it was read from, when known. */
+  accountId?: string | null;
   type: "mail" | "event";
   id: string;
   /** ISO date-time it was sent or starts, when known. */
@@ -103,6 +106,7 @@ export async function storeProfileItems(
           candidateId: row.id,
           userId: input.userId,
           account: s.account.toLowerCase(),
+          connectedAccountId: s.accountId ?? null,
           sourceType: s.type,
           sourceId: s.id,
           observedAt: s.at ? new Date(s.at) : null,
@@ -116,6 +120,69 @@ export async function storeProfileItems(
     .from(profileCandidates)
     .where(eq(profileCandidates.scanId, input.scanId));
   return n?.n ?? 0;
+}
+
+export interface ProfileSourceQuote {
+  candidateId: string;
+  account: string;
+  sourceType: string;
+  sourceId: string;
+  quote: string | null;
+}
+
+/** Every source of a scan's candidates, with its quote (the worker's quote check). */
+export async function scanSourceQuotes(tx: Tx, scanId: string): Promise<ProfileSourceQuote[]> {
+  const S = profileCandidateSources;
+  return tx
+    .select({
+      candidateId: S.candidateId,
+      account: S.account,
+      sourceType: S.sourceType,
+      sourceId: S.sourceId,
+      quote: S.quote,
+    })
+    .from(S)
+    .innerJoin(profileCandidates, eq(profileCandidates.id, S.candidateId))
+    .where(eq(profileCandidates.scanId, scanId));
+}
+
+/** Sets (or, with null, drops) one source's quote. */
+export async function setSourceQuote(
+  tx: Tx,
+  source: Pick<ProfileSourceQuote, "candidateId" | "sourceType" | "sourceId">,
+  quote: string | null,
+): Promise<void> {
+  const S = profileCandidateSources;
+  await tx
+    .update(S)
+    .set({ quote })
+    .where(
+      and(
+        eq(S.candidateId, source.candidateId),
+        eq(S.sourceType, source.sourceType),
+        eq(S.sourceId, source.sourceId),
+      ),
+    );
+}
+
+/** Drops every quote of a scan: what's left when they can no longer be checked. */
+export async function clearScanQuotes(tx: Tx, scanId: string): Promise<void> {
+  const S = profileCandidateSources;
+  await tx
+    .update(S)
+    .set({ quote: null })
+    .where(
+      and(
+        sql`${S.quote} is not null`,
+        inArray(
+          S.candidateId,
+          tx
+            .select({ id: profileCandidates.id })
+            .from(profileCandidates)
+            .where(eq(profileCandidates.scanId, scanId)),
+        ),
+      ),
+    );
 }
 
 export interface ProfileCandidateView {
@@ -193,14 +260,33 @@ export async function updateProfileCandidate(
 }
 
 /**
- * Removing an account (flow E7): deletes every source from that address and the candidates left
- * with none. Returns how many candidates went.
+ * Sources of one account: those read from its connections (by id, so a label filled in after
+ * the scan doesn't matter), and those with no connection id (older rows) by its address.
  */
-export async function forgetProfileAccount(tx: Tx, account: string): Promise<number> {
+function accountSources(account: string, connectionIds: readonly string[]): SQL {
+  const S = profileCandidateSources;
+  const byAddress = and(isNull(S.connectedAccountId), eq(S.account, account.trim().toLowerCase()));
+  return (
+    connectionIds.length > 0
+      ? or(inArray(S.connectedAccountId, [...connectionIds]), byAddress)
+      : byAddress
+  ) as SQL;
+}
+
+/**
+ * Removing an account (flow E7): deletes every source read from these connections (and, for
+ * rows without one, from that address) and the candidates left with none. Call before deleting
+ * the connection rows. Returns how many candidates went.
+ */
+export async function forgetProfileAccount(
+  tx: Tx,
+  account: string,
+  connectionIds: readonly string[] = [],
+): Promise<number> {
   const S = profileCandidateSources;
   const touched = await tx
     .delete(S)
-    .where(eq(S.account, account.trim().toLowerCase()))
+    .where(accountSources(account, connectionIds))
     .returning({ candidateId: S.candidateId });
   const ids = [...new Set(touched.map((t) => t.candidateId))];
   if (ids.length === 0) return 0;
@@ -217,11 +303,33 @@ export async function forgetProfileAccount(tx: Tx, account: string): Promise<num
 }
 
 /** How many candidates have a source from this account (the remove confirm screen). */
-export async function profileAccountItemCount(tx: Tx, account: string): Promise<number> {
+export async function profileAccountItemCount(
+  tx: Tx,
+  account: string,
+  connectionIds: readonly string[] = [],
+): Promise<number> {
   const S = profileCandidateSources;
   const [row] = await tx
     .select({ n: sql<number>`count(distinct ${S.candidateId})::int` })
     .from(S)
-    .where(eq(S.account, account.trim().toLowerCase()));
+    .where(accountSources(account, connectionIds));
   return row?.n ?? 0;
+}
+
+/**
+ * A reconnect replaces older connections with a new one for the same address and app: their
+ * profile sources move to it, so removing the account later still finds them. Call before
+ * deleting the old rows.
+ */
+export async function repointProfileSources(
+  tx: Tx,
+  fromIds: readonly string[],
+  toId: string,
+): Promise<void> {
+  if (fromIds.length === 0) return;
+  const S = profileCandidateSources;
+  await tx
+    .update(S)
+    .set({ connectedAccountId: toId })
+    .where(inArray(S.connectedAccountId, [...fromIds]));
 }

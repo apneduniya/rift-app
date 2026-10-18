@@ -157,6 +157,7 @@ export {
 export {
   candidateEvidence,
   claimProfileScans,
+  clearScanQuotes,
   forgetProfileAccount,
   latestProfileScan,
   OPEN_SCAN,
@@ -167,7 +168,11 @@ export {
   type ProfileItemInput,
   type ProfileRef,
   type ProfileScanRow,
+  type ProfileSourceQuote,
   queueProfileScan,
+  repointProfileSources,
+  scanSourceQuotes,
+  setSourceQuote,
   storeProfileItems,
   updateProfileCandidate,
 } from "./profile.js";

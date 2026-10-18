@@ -190,7 +190,8 @@ describe("profile_report (ADR-0023)", () => {
     const [scan] = await withUser(db, priya, (tx) =>
       tx.select().from(schema.profileScans).where(eq(schema.profileScans.id, scanId)),
     );
-    expect(scan).toMatchObject({ status: "ready", refs: null });
+    // Reported: the index is gone; the worker checks the quotes, then marks it ready.
+    expect(scan).toMatchObject({ status: "extracting", refs: null });
     // Once per scan.
     expect(
       await callTool(tools, "profile_report", { items: [] }, ctx(apps, run, turnId)),
@@ -214,6 +215,62 @@ describe("profile_report (ADR-0023)", () => {
     );
     const views = await withUser(db, priya, (tx) => profileCandidateViews(tx, scanId));
     expect(views.map((v) => v.kind)).toEqual(["child"]);
+  });
+
+  it("keys sources on the connection, so an address learned mid-scan keeps them", async () => {
+    const gmail = uuidv7();
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.connectedAccounts).values({
+        id: gmail,
+        userId: priya,
+        provider: "composio",
+        providerAccountId: "ca_gmail",
+        externalAccountId: "ca_gmail",
+        toolkit: "gmail",
+        scopes: [],
+      }),
+    );
+    const turnId = uuidv7();
+    await withUser(db, priya, (tx) =>
+      tx
+        .update(schema.profileScans)
+        .set({ status: "failed" })
+        .where(eq(schema.profileScans.userId, priya)),
+    );
+    const scanId = await newScan(priya);
+    // Read under the stand-in label; by the report the address is known.
+    const standIn: AppAccount[] = [
+      {
+        id: gmail,
+        label: "Gmail account 0001",
+        provider: "google",
+        toolkit: "gmail",
+        sharing: "busy_free",
+      },
+    ];
+    const digest = await readProfileSources(db, sources(standIn), priya, scanId, NOW);
+    expect(digest?.mails[0]).toMatchObject({ id: "g1", accountId: gmail });
+    await withUser(db, priya, (tx) =>
+      tx.update(schema.profileScans).set({ turnId }).where(eq(schema.profileScans.id, scanId)),
+    );
+    const known = sources([{ ...standIn[0]!, label: "priya@example.com" }]);
+    await callTool(
+      tools,
+      "profile_report",
+      { items: [{ details: { kind: "child", name: "Aarav" }, sources: ["m1"], quote: "Aarav" }] },
+      ctx(known, { kind: "profile_scan", scanId }, turnId),
+    );
+    const rows = await withUser(db, priya, (tx) =>
+      tx
+        .select({ connection: schema.profileCandidateSources.connectedAccountId })
+        .from(schema.profileCandidateSources)
+        .innerJoin(
+          schema.profileCandidates,
+          eq(schema.profileCandidates.id, schema.profileCandidateSources.candidateId),
+        )
+        .where(eq(schema.profileCandidates.scanId, scanId)),
+    );
+    expect(rows).toEqual([{ connection: gmail }]);
   });
 
   it("is the only tool a scan may call, and only a scan may call it", async () => {
