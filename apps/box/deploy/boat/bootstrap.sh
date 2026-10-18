@@ -2,11 +2,13 @@
 # Builds Rift's household box template inside a fresh Boat sandbox (ADR-0016 §6a). Run as `user`
 # (passwordless sudo) after copying the box agent bundle to /tmp/rift-box.tgz (see
 # docs/engineering/box-manager.md), then save the sandbox as a named snapshot (the template):
-#   boat snapshot <sandbox id> rift-box-v<N>
+#   POST /named-snapshots {"sandboxId": "<sandbox id>", "name": "otie-box-v<N>"}
 # What it sets up:
 # - a `rift` system user without sudo: the box agent and the CLIs run as it, never as `user`;
 # - pinned Node, Claude Code and Codex under /opt/rift (Boat's preinstalled CLIs are not used);
-# - /home/user/workspace (Boat snapshots keep /home/user), owned by rift, 0700;
+# - /home/user/workspace (Boat snapshots keep /home/user), owned by rift, 0700. A box deployed
+#   from the template gets /home/user back as 0750 (spike, 2026-10-18), so the agent's unit makes
+#   it traversable again before every start;
 # - systemd: rift-firewall (root, every boot and every 10 min; Boat snapshots don't keep firewall
 #   rules) and rift-box (the agent; starts once /etc/rift/box.env holds its token);
 # - /opt/rift/bin/rift-install-token: root helper the box provider calls once per box;
@@ -87,26 +89,21 @@ src="${1:?usage: rift-install-token <file>}"
 grep -Eq '^BOX_AGENT_TOKEN=[A-Za-z0-9_-]{24,}$' "$src" || { echo "bad token file" >&2; exit 1; }
 install -m 600 -o root -g root "$src" /etc/rift/box.env
 rm -f "$src"
+# A box deployed from the template restores /etc after systemd has loaded its units.
+systemctl daemon-reload
 systemctl restart rift-box.service
 SH
 sudo chmod 755 /opt/rift/bin/rift-install-token
 
 # 6. Egress allowlist for the rift user (guest-side; ADR-0016 §6a accepted risk). Hosts resolved to
-#    addresses at boot and every 10 minutes. UNVERIFIED list: confirm in the spike which hosts the
-#    pinned CLIs need for sign-in and turns; add Rift's toolhost host to /etc/rift/egress-hosts.
-if [ ! -f /etc/rift/egress-hosts ]; then
-  sudo tee /etc/rift/egress-hosts >/dev/null <<'HOSTS'
-api.anthropic.com
-claude.ai
-console.anthropic.com
-platform.claude.com
-statsig.anthropic.com
-api.openai.com
-auth.openai.com
-chatgpt.com
-registry.npmjs.org
-HOSTS
-fi
+#    addresses at boot and every 10 minutes. The provider hosts below are always added; hosts
+#    already in /etc/rift/egress-hosts (Rift's toolhost, runbook step 4) are kept. Partly verified
+#    (spike 2026-10-18, signed out only): sign-in and turn hosts are still unconfirmed.
+sudo touch /etc/rift/egress-hosts
+for host in api.anthropic.com claude.ai console.anthropic.com platform.claude.com \
+  statsig.anthropic.com api.openai.com auth.openai.com chatgpt.com registry.npmjs.org; do
+  grep -qxF "$host" /etc/rift/egress-hosts || echo "$host" | sudo tee -a /etc/rift/egress-hosts >/dev/null
+done
 sudo tee /opt/rift/bin/rift-firewall >/dev/null <<'SH'
 #!/usr/bin/env bash
 # Default-deny egress for the rift user: loopback, DNS, and HTTPS to the allowlisted hosts only.
@@ -177,6 +174,9 @@ EnvironmentFile=/etc/rift/box.env
 Environment=WORKSPACE_ROOT=${WORKSPACE} PORT=4900 BOX_AGENT_HOST=127.0.0.1 NODE_ENV=production
 Environment=HOME=/var/lib/rift PATH=/opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin
 Environment=WHISPER_BIN=/opt/rift/whisper/bin/whisper-cli WHISPER_MODEL=/opt/rift/whisper/ggml-small.bin WHISPER_FALLBACK_MODEL=/opt/rift/whisper/ggml-base.bin
+# As root ("+"): Boat restores /home/user as 0750 on a deploy from the template, which locks
+# rift out of the workspace (every request answered 500 until this ran).
+ExecStartPre=+/usr/bin/chmod o+x /home/user
 ExecStart=/opt/rift/node/bin/node /opt/rift/box/dist/main.js
 Restart=always
 RestartSec=2
@@ -192,4 +192,4 @@ UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable --now rift-firewall.service rift-firewall.timer
 sudo systemctl enable rift-box.service
-echo "Template ready. Save it: boat snapshot <this sandbox id> rift-box-v<N>"
+echo "Template ready. Remove any test token, then save it as a named snapshot otie-box-v<N>."
