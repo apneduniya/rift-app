@@ -4,6 +4,7 @@ import { boxesFromEnv } from "@rift/box-runtime";
 import {
   createDatabase,
   hasConnectedPlan,
+  hasOwnConnectedPlan,
   isSettingUp,
   planProvider,
   resolveIdentity,
@@ -104,6 +105,7 @@ const gateway = new Gateway({
     supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@otie.example.com",
   },
   hasAiPlan: (userId) => hasConnectedPlan(db, userId),
+  hasOwnPlan: (userId) => hasOwnConnectedPlan(db, userId),
   isSettingUp: (userId) => isSettingUp(db, userId),
   ...(process.env["PUBLIC_URL"] && process.env["CONNECT_LINK_KEY"]
     ? {

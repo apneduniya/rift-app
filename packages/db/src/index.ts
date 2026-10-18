@@ -79,6 +79,7 @@ export {
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export {
   hasConnectedPlan,
+  hasOwnConnectedPlan,
   isSettingUp,
   lastPrivateOutbound,
   planProvider,

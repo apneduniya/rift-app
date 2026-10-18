@@ -29,6 +29,13 @@ const has = (text: string, words: readonly string[]) =>
     new RegExp(`(^|\\W)${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|\\W)`).test(text),
   );
 
+/** Script replies per number per UTC day; the reply after the last says "tomorrow". */
+export const SCRIPT_DAILY_CAP = 20;
+
+/** "Finish setting up": a linked number whose sign-up isn't done (also the one line in groups). */
+export const setupLine = (resumeUrl: string) =>
+  `Your number is linked. Finish setting up in your browser and I'm ready: ${resumeUrl}`;
+
 /** Reply for one inbound message; `firstToday` is whether this is the first script reply today. */
 export function scriptReply(
   state: ScriptState,
@@ -36,8 +43,8 @@ export function scriptReply(
   links: ScriptLinks,
   repliesToday: number,
 ): OutboundMessage | null {
-  if (repliesToday >= 20)
-    return repliesToday === 20
+  if (repliesToday >= SCRIPT_DAILY_CAP)
+    return repliesToday === SCRIPT_DAILY_CAP
       ? { text: "Let's pick this up tomorrow. Say \"link\" any time you're ready." }
       : null;
   const text = norm(inbound.text);
@@ -82,10 +89,7 @@ export function scriptReply(
           { id: "3", label: "Talk to a person" },
         ],
       };
-    if (state.kind === "needs_setup")
-      return {
-        text: `Your number is linked. Finish setting up in your browser and I'm ready: ${state.resumeUrl}`,
-      };
+    if (state.kind === "needs_setup") return { text: setupLine(state.resumeUrl) };
     return {
       text: `${state.firstName ? `Hi ${state.firstName}. ` : ""}I need your AI account connected before I can help. It takes about a minute: ${state.reconnectUrl ?? links.setupUrl}`,
     };

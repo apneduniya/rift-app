@@ -445,6 +445,63 @@ describe("groups (ADR-0002 §7)", () => {
     expect(group).toEqual(["read g-family g2", "composing g-family"]);
   });
 
+  it("gives a member still setting up with no plan of his own the setup line in a group, quoted", async () => {
+    const adminUrl = inject("adminUrl");
+    const DANIEL = "+99955550041";
+    const daniel = await seedUser(adminUrl, "Daniel");
+    const kai = await seedUser(adminUrl, "Kai");
+    const KAI = "+99955550042";
+    await seed(adminUrl, [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now()), ($4, $5, 'whatsapp', $6, now())",
+        [uuidv7(), daniel, DANIEL, uuidv7(), kai, KAI],
+      ],
+    ]);
+    const settingUp = new Set([daniel, kai]);
+    const ownPlan = new Set([kai]); // Kai is setting up too, but on a plan of his own
+    const groups = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://otie.example.com/start", supportEmail: "help@otie.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+      isSettingUp: async (u) => settingUp.has(u),
+      hasOwnPlan: async (u) => ownPlan.has(u),
+    });
+    await groups.onMembership(added("g-lims", PRIYA, [PRIYA, DANIEL, KAI]));
+    await groups.onInbound(event(PRIYA, "lims-yes", "1"));
+    const before = enqueued.length;
+    await groups.onInbound({ ...event(DANIEL, "lims-d1", "@Otie what's on?"), groupId: "g-lims" });
+    expect(enqueued).toHaveLength(before);
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { groupId: "g-lims" },
+      message: {
+        text: "Your number is linked. Finish setting up in your browser and I'm ready: https://otie.example.com/signin",
+        replyTo: "lims-d1",
+      },
+    });
+    // His message is answered: Priya's next turn in the group doesn't pick it up.
+    const [d1] = await withUser(db, daniel, (tx) =>
+      tx
+        .select({ addressed: schema.messages.addressedToRift })
+        .from(schema.messages)
+        .where(eq(schema.messages.channelMessageId, "lims-d1")),
+    );
+    expect(d1?.addressed).toBe(false);
+    await groups.onInbound({ ...event(PRIYA, "lims-p1", "@Otie what's on?"), groupId: "g-lims" });
+    expect(enqueued.at(-1)?.[1]).toBe(priya);
+    // A member with a plan of his own still gets turns; so does Daniel once he has finished.
+    await groups.onInbound({ ...event(KAI, "lims-k1", "@Otie hi"), groupId: "g-lims" });
+    expect(enqueued.at(-1)?.[1]).toBe(kai);
+    settingUp.delete(daniel);
+    await groups.onInbound({ ...event(DANIEL, "lims-d2", "@Otie hi"), groupId: "g-lims" });
+    expect(enqueued.at(-1)?.[1]).toBe(daniel);
+    await groups.stop();
+  });
+
   it("leaves at once when it can't ask the person who added it", async () => {
     await gateway.onMembership(added("g-strangers", STRANGER, [STRANGER]));
     expect(adapter.left).toContain("g-strangers");

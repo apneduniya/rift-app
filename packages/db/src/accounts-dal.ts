@@ -15,6 +15,18 @@ export async function hasConnectedPlan(db: Database, userId: string): Promise<bo
   return rows.length > 0;
 }
 
+/** True if the user has a connected AI plan of their own (a plan shared with them doesn't count). */
+export async function hasOwnConnectedPlan(db: Database, userId: string): Promise<boolean> {
+  const rows = await withUser(db, userId, (tx) =>
+    tx
+      .select({ id: aiPlans.id })
+      .from(aiPlans)
+      .where(and(eq(aiPlans.ownerUserId, userId), sql`${aiPlans.status} = 'connected'`))
+      .limit(1),
+  );
+  return rows.length > 0;
+}
+
 /**
  * Which CLI the user's turns run on: their own connected plan first, else one shared with their
  * household (the worker's turn routing, ADR-0005). Null without a connected plan.

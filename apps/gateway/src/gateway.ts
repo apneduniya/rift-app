@@ -63,7 +63,13 @@ import { pageForLatestUpdate } from "./page-reply.js";
 import { answerSummaryShortcut, summaryShortcut } from "./summary-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
 import { ChatPresence, type PresenceOptions } from "./presence.js";
-import { type ScriptLinks, type ScriptState, scriptReply } from "./setup-script.js";
+import {
+  SCRIPT_DAILY_CAP,
+  type ScriptLinks,
+  type ScriptState,
+  scriptReply,
+  setupLine,
+} from "./setup-script.js";
 import type { BoxWaker } from "./wake.js";
 
 /**
@@ -147,6 +153,8 @@ export interface GatewayOptions {
   hasAiPlan?: (userId: string) => Promise<boolean>;
   /** Is this user still setting up in the portal? Then they get the fixed "finish setup" script. */
   isSettingUp?: (userId: string) => Promise<boolean>;
+  /** Does this user have a connected AI plan of their own (not one shared with them)? */
+  hasOwnPlan?: (userId: string) => Promise<boolean>;
   /** Portal base URL and key for "reconnect your AI plan" links; absent = the setup link. */
   connectLinks?: { baseUrl: string; key: string };
   /** Rift's own number on this shard, to recognise Rift in membership changes. */
@@ -335,6 +343,23 @@ export class Gateway {
         await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:summary`);
         return;
       }
+    }
+    // In a group, someone still setting up who has no plan of their own gets the same short
+    // setup line, quoted, instead of a model turn on another parent's shared plan (live run 2).
+    if (
+      event.groupId &&
+      (await this.opts.isSettingUp?.(recorded.userId)) &&
+      !(await this.opts.hasOwnPlan?.(recorded.userId))
+    ) {
+      // Answered here: no other member's turn in the group picks it up later.
+      await withSystem(db, (tx) =>
+        setMessageMedia(tx, {
+          messageId: recorded.messageId,
+          media: withoutPending(planned),
+          answered: true,
+        }),
+      );
+      return this.runGroupScript(event, this.portalUrl("/signin"));
     }
     if (!event.groupId && (await this.opts.isSettingUp?.(recorded.userId))) {
       await unplan();
@@ -821,6 +846,25 @@ export class Gateway {
       await this.reply(to, { text: `Okay, I've left ${name}.` }, `${event.messageId}:group-no`);
     }
     return true;
+  }
+
+  /**
+   * In a group: only the setup script's "finish setting up" line, quoting their message, counted
+   * against the same daily cap. Nothing else of the script is said in front of the family.
+   */
+  private async runGroupScript(event: InboundEvent, resumeUrl: string): Promise<void> {
+    if (!event.groupId) return;
+    const day = event.receivedAt.toISOString().slice(0, 10);
+    const count = this.scriptCount.get(event.from);
+    const n = count && count.day === day ? count.n : 0;
+    this.scriptCount.set(event.from, { day, n: n + 1 });
+    if (n >= SCRIPT_DAILY_CAP) return; // over the daily cap: ignored, so not read either
+    this.acknowledge(event, false);
+    await this.reply(
+      { channel: event.channel, shard: this.opts.shard, to: event.groupId, groupId: event.groupId },
+      { text: setupLine(resumeUrl), replyTo: event.messageId },
+      `${event.messageId}:script`,
+    );
   }
 
   /** The fixed setup script for people who haven't finished setup. Never in groups. */
