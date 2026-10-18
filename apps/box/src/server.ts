@@ -1,9 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { access, mkdir, readdir, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver } from "@rift/agent-driver";
 import { z } from "zod";
+import { type Isolation, isolationOff } from "./isolation.js";
 import { inboxFile, MediaError, saveUpload } from "./media.js";
 import type { MemoryWatch } from "./metrics.js";
 import type { TranscribeResult, Transcriber } from "./transcriber.js";
@@ -43,6 +44,11 @@ export interface BoxAgentOptions {
   forgetAccount?: (account: string) => Promise<void>;
   /** Machine memory for `GET /metrics` (dynamic sizing); absent: `/metrics` answers 404. */
   memory?: Pick<MemoryWatch, "read">;
+  /**
+   * Separate system users per member (ADR-0026). Sets up each sign-in owner's user and each turn
+   * folder before use. Default: off (everything as the agent's user, folders 0700).
+   */
+  isolation?: Pick<Isolation, "mode" | "account" | "folder" | "planStatus" | "inboxModes">;
   now?: () => number;
 }
 
@@ -84,6 +90,37 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
   const root = resolve(opts.workspaceRoot);
   const signInRoot = resolve(opts.signInRoot ?? join(root, "accounts"));
   const now = opts.now ?? Date.now;
+  const isolation = opts.isolation ?? isolationOff(root);
+  const users = isolation.mode === "users";
+  // With separate users, all turns in one folder run as that folder's Unix user, and a process can
+  // read the environment of another process of its own user (/proc/<pid>/environ), where Codex
+  // keeps its turn token. So a folder runs turns of one driver (provider and plan) at a time: a
+  // Claude turn waits while a Codex turn in the same folder runs, and vice versa. Turns of the
+  // same driver are already serialised (or steered) by that driver.
+  const onUser = new Map<
+    string,
+    { driver: string; count: number; idle: PromiseWithResolvers<void> }
+  >();
+  const enterUser = async (folder: string, driver: string): Promise<void> => {
+    for (;;) {
+      const r = onUser.get(folder);
+      if (!r) {
+        onUser.set(folder, { driver, count: 1, idle: Promise.withResolvers<void>() });
+        return;
+      }
+      if (r.driver === driver) {
+        r.count++;
+        return;
+      }
+      await r.idle.promise;
+    }
+  };
+  const leaveUser = (folder: string): void => {
+    const r = onUser.get(folder);
+    if (!r || --r.count > 0) return;
+    onUser.delete(folder);
+    r.idle.resolve();
+  };
   // In flight, for `/metrics`: the box manager never stops a box with any of these (a stop drops
   // memory, so it would cut a turn or a sign-in off).
   let openTurns = 0;
@@ -118,11 +155,29 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
     }
     return deny;
   };
+  /** With separate users every sign-in belongs to a member: a request must name the account. */
   const driverOf = (provider: unknown, account: unknown): AgentDriver | undefined => {
     const p = ProviderSchema.safeParse(provider);
     const a = Account.safeParse(account ?? undefined);
-    if (!p.success || !a.success) return undefined;
+    if (!p.success || !a.success || (users && !a.data)) return undefined;
     return opts.drivers(a.data ?? DEFAULT_ACCOUNT)[p.data];
+  };
+  /**
+   * A turn on someone else's plan can start: the owner's token lasts long enough, after a refresh
+   * through the owner's own CLI if it was about to run out.
+   */
+  const planReady = async (account: string, own: string, provider: Provider): Promise<boolean> => {
+    let status = await isolation.planStatus(account, own, provider);
+    if (status === "stale") {
+      const owners = opts.drivers(account)[provider];
+      await owners?.refreshSignIn?.().catch(() => undefined);
+      status = await isolation.planStatus(account, own, provider);
+    }
+    return status === "own" || status === "fresh";
+  };
+  /** The sign-in owner's user and folders, before a CLI runs on it. */
+  const prepareAccount = async (account: unknown): Promise<void> => {
+    if (typeof account === "string") await isolation.account(account);
   };
 
   return createServer((req, res) => {
@@ -160,6 +215,7 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       const account = url.searchParams.get("account");
       const d = driverOf(provider, account);
       if (!d) return json(res, 404, { error: "unknown provider" });
+      await prepareAccount(account);
       const status = await d.authStatus();
       if (status.signedIn) openSignIns.delete(signInKey(provider, account));
       return json(res, 200, status);
@@ -168,7 +224,8 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
     if (url.pathname === "/media/upload") {
       // Raw body: the file. Only the gateway calls this, for a known user's message (ADR-0014).
       const file = inboxFile(root, url.searchParams.get("folder"), url.searchParams.get("name"));
-      const bytes = await saveUpload(req, root, file);
+      await isolation.folder(dirname(dirname(file.absolute)));
+      const bytes = await saveUpload(req, root, file, isolation.inboxModes);
       return json(res, 200, { path: file.path, bytes });
     }
     const body = (await readJson(req)) as Record<string, unknown>;
@@ -176,6 +233,8 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
     if (url.pathname === "/auth/start") {
       const d = driverOf(body["provider"], body["account"]);
       if (!d) return json(res, 404, { error: "unknown provider" });
+      // The owner's user exists before the CLI's own sign-in runs as it.
+      await prepareAccount(body["account"]);
       const started = await d.authStart();
       openSignIns.set(signInKey(body["provider"], body["account"]), now());
       return json(res, 200, started);
@@ -274,16 +333,39 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         return !isAbsolute(p) || rel === "" || rel.startsWith("..") || isAbsolute(rel);
       });
       if (outside) return json(res, 400, { error: "images must be inside the turn's folder" });
+      // The CLI runs as another user in exactly the turn folder, never below it.
+      if (users && resolve(t.data.cwd) !== own)
+        return json(res, 400, { error: "cwd must be the member's or group's folder itself" });
       const request = { ...rest, denyPaths: await denyFor(own) };
-      await mkdir(request.cwd, { recursive: true, mode: 0o700 });
+      await prepareAccount(t.data.account);
+      await isolation.folder(own);
+      if (!users) await mkdir(request.cwd, { recursive: true, mode: 0o700 });
       // NDJSON: one event per line; the stream always ends with one `result` or `error`.
       res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+      let gone = false;
       req.on("close", () => {
-        if (!res.writableEnded) void d.cancel(request.turnId);
+        if (res.writableEnded) return;
+        gone = true;
+        void d.cancel(request.turnId);
       });
       openTurns++;
+      const account = users ? t.data.account : undefined;
       try {
-        for await (const event of d.turn(request)) res.write(`${JSON.stringify(event)}\n`);
+        if (account) await enterUser(own, `${t.data.provider}:${account}`);
+        try {
+          // Someone else's plan: the helper hands the run the plan's access token. One that runs
+          // out too soon is refreshed by the owner's own CLI first; a signed-out owner ends the turn.
+          const ready = account ? await planReady(account, own, t.data.provider) : true;
+          if (!ready) {
+            res.write(`${JSON.stringify({ type: "auth_required", provider: t.data.provider })}\n`);
+            res.write(
+              `${JSON.stringify({ type: "error", code: "auth_required", fatal: false, message: "The shared plan's sign-in has expired; its owner needs to reconnect it." })}\n`,
+            );
+          } else if (!gone)
+            for await (const event of d.turn(request)) res.write(`${JSON.stringify(event)}\n`);
+        } finally {
+          if (account) leaveUser(own);
+        }
       } finally {
         openTurns--;
       }
