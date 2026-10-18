@@ -1,0 +1,3 @@
+ALTER TABLE "app"."profile_candidate_sources" ADD COLUMN "connected_account_id" uuid;--> statement-breakpoint
+ALTER TABLE "app"."profile_candidate_sources" ADD CONSTRAINT "profile_candidate_sources_connected_account_id_connected_accounts_id_fk" FOREIGN KEY ("connected_account_id") REFERENCES "app"."connected_accounts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "profile_candidate_sources_connection_idx" ON "app"."profile_candidate_sources" USING btree ("connected_account_id");

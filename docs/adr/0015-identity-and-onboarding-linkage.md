@@ -60,7 +60,7 @@ The product is now **Otie** (heyotie.com, portal app.heyotie.com). The locked MV
 
    | Role | Steps |
    |---|---|
-   | Parent who starts the family (admin) | sign in → WhatsApp → accounts (mail and calendars, at least one) → AI plan → what I learned (placeholder) → personality and colour → family (invites, child profiles) → school logins (placeholder, saving off) → done |
+   | Parent who starts the family (admin) | sign in → WhatsApp → accounts (mail and calendars, at least one) → AI plan → what I learned (the profile scan, ADR-0023: queued at the accounts step, read and extracted on the person's own plan; review, save or carry on) → personality and colour → family (invites, child profiles) → school logins (placeholder, saving off) → done |
    | Second parent (co-admin, Flow B) | the same up to personality, then sharing (what the family sees from each account) → done |
    | Child with a phone (Flow C) | sign in → WhatsApp → personality → done |
 

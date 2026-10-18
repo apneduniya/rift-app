@@ -1,25 +1,20 @@
-import { Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
+import { db } from "@/lib/db";
+import { getProfileView } from "@/lib/profile";
 import { stepNumber } from "@/lib/steps";
-import {
-  actionsClass,
-  buttonClass,
-  Lead,
-  Loading,
-  Notice,
-  Screen,
-  Title,
-} from "../../_components/ui";
-import { finishProfile } from "../actions";
+import { Lead, Loading, Screen, Title } from "../../_components/ui";
+import { ProfileReview } from "../../profile/_components/profile-review";
+import { saveProfileStep, skipProfile } from "../actions";
 
 export const metadata: Metadata = { title: "What I learned" };
 
 /**
- * Flow A step 5, "Here is what I learned": a profile from mail and calendars with a source for
- * each line, and suggested automations. Placeholder until Phase 2 builds the scan; the route and
- * the step stay so the order doesn't change.
+ * Flow A step 5, "Here is what I learned" (ADR-0023): the profile Otie built from this person's
+ * own mail and calendars, a source for each line, and suggested automations. They confirm, fix
+ * or remove each item; Save adds children to the family step and starts the automations. The
+ * scan may still be running: they can carry on, and Home says when it's ready.
  */
 export default function ProfilePage() {
   return (
@@ -31,28 +26,20 @@ export default function ProfilePage() {
 
 async function Profile() {
   const p = await requireStep("profile");
+  const view = await getProfileView(db(), p.userId);
   return (
     <Screen step={stepNumber(p.role, "profile")}>
       <Title>Here is what I learned</Title>
       <Lead>
-        Otie will build your family&rsquo;s profile from your mail and calendars: your children,
-        their schools, regular events and key contacts, each with where it came from. You fix
-        anything that&rsquo;s wrong and pick the automations you want.
+        From your mail and calendars, so you don&rsquo;t have to type it. Say yes to what&rsquo;s
+        right, fix what isn&rsquo;t.
       </Lead>
-      <Notice tone="info" className="mt-8">
-        <span className="flex gap-2.5">
-          <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
-          <span>
-            This part is coming soon. For now, carry on: Otie starts learning once you&rsquo;re set
-            up.
-          </span>
-        </span>
-      </Notice>
-      <form action={finishProfile} className="flex flex-1 flex-col">
-        <div className={actionsClass}>
-          <button className={buttonClass.primary}>Continue</button>
-        </div>
-      </form>
+      <ProfileReview
+        view={view}
+        onSave={saveProfileStep}
+        onSkip={skipProfile}
+        saveLabel="Save and continue"
+      />
     </Screen>
   );
 }

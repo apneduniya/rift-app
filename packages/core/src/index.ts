@@ -60,6 +60,21 @@ export {
 } from "./media.js";
 export { addDays, localDate, toLocalIso, toUtc } from "./time.js";
 export {
+  FAMILY_KINDS,
+  PROFILE_KINDS,
+  PROFILE_REPORT_MAX_ITEMS,
+  type ProfileDetails,
+  ProfileDetailsSchema,
+  type ProfileKind,
+  ProfileKindSchema,
+  profileDetailLine,
+  profileKey,
+  type ProfileReportItem,
+  ProfileReportItemSchema,
+  profileStatement,
+  sourceCountText,
+} from "./profile.js";
+export {
   agoText,
   freeParents,
   HANDOVER_ASK,

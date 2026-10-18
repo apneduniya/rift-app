@@ -56,7 +56,7 @@ export class ComposioApps implements AppsClient {
       const provider = APP_TOOLKITS[row.toolkit]?.provider;
       if (!provider || seen.has(`${row.toolkit}:${label}`)) continue;
       seen.add(`${row.toolkit}:${label}`);
-      out.push({ label, provider, toolkit: row.toolkit, sharing: row.sharing });
+      out.push({ id: row.id, label, provider, toolkit: row.toolkit, sharing: row.sharing });
     }
     return out.toReversed();
   }
