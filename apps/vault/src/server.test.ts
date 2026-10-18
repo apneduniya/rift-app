@@ -126,6 +126,8 @@ describe("vault service (ADR-0017)", () => {
       id: claims.itemId,
       usernameHint: "aa•••@students.edu.sg",
       hasSecret: true,
+      // Signed in once to check it (a verify read is queued).
+      verifyState: "checking",
     });
     expect(await scanDatabase(CANARY)).toEqual([]);
     expect(await scanDatabase("aarav_k")).toEqual([]);

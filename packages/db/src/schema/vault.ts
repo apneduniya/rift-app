@@ -149,6 +149,11 @@ export const browserTasks = app
         .notNull()
         .references(() => users.id, { onDelete: "cascade" }),
       state: text("state").notNull().default("queued"),
+      /**
+       * `read` (asked for through the policy) or `verify`: the one sign-in check right after a
+       * parent saves a login on the portal (ADR-0017 scope, ADR-0025).
+       */
+      purpose: text("purpose").notNull().default("read"),
       /** Why it ended: a short code (`ok`, `login_failed`, `check_timeout`, `paused`, `error`, …). */
       result: text("result"),
       /** The provider's id of the browser VM, for cleanup if the worker dies mid-task. */
@@ -162,6 +167,7 @@ export const browserTasks = app
     (t) => [
       index("browser_tasks_state_idx").on(t.state, t.createdAt),
       index("browser_tasks_item_idx").on(t.itemId),
+      check("browser_tasks_purpose", sql`${t.purpose} in ('read', 'verify')`),
       check(
         "browser_tasks_state",
         sql`${t.state} in ('queued', 'running', 'waiting_check', 'done', 'needs_check', 'failed')`,
@@ -171,8 +177,9 @@ export const browserTasks = app
   .enableRLS();
 
 /**
- * A login check (Flow E1): the portal asks for Singpass, a code or a CAPTCHA. Only the parent who
- * saved the login (`user_id`) sees it, at /vault/check/:id, and completes it on their phone.
+ * A login check (Flow E1): the portal asks for Singpass, a code or a CAPTCHA. The parent it was
+ * sent to (`user_id`: who saved the login, or who asked if the saver has no chat with Otie) and
+ * the parent who saved it see it, at /vault/check/:id, and complete it on their phone.
  */
 export const vaultChecks = app
   .table(

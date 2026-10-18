@@ -239,6 +239,7 @@ export {
   vaultStateMine,
   vaultStoreItem,
   type VaultUseBy,
+  vaultVerifyItem,
 } from "./vault.js";
 export {
   candidateEvidence,

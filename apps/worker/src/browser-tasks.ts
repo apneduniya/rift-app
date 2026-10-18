@@ -74,6 +74,15 @@ export const browserMessages = {
         : "Open this link and type the code the school sent to your phone";
     return `${task.label} wants a login check before Otie can read ${firstName(task.memberName)}'s work. ${how}:\n${link}\n\nOtie carries on once it's done. Until then the School page keeps the last data.`;
   },
+  /** The sign-in check right after saving a login (purpose `verify`). */
+  verified(task: ClaimedBrowserTask, link: string): string {
+    return `Checked ${firstName(task.memberName)}'s ${task.label} login: it signs in. What Otie read is on the School page:\n${link}`;
+  },
+  verifyFailed(task: ClaimedBrowserTask, error: TaskError | "vm", vaultLink: string): string {
+    return error === "login_failed"
+      ? `The ${task.label} password you saved for ${firstName(task.memberName)} didn't sign in. Change it on the Vault page:\n${vaultLink}`
+      : `Otie couldn't check ${firstName(task.memberName)}'s ${task.label} login just now. It's saved; the Vault page shows how the check went:\n${vaultLink}`;
+  },
   done(task: ClaimedBrowserTask, items: readonly PortalItem[], link: string): string {
     const late = items.filter((i) => i.status === "late").length;
     const due = items.filter((i) => i.status === "due").length;
@@ -115,6 +124,12 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
   const checkTimeoutMs = d.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
   // The child's School page by member id (the page also takes its name key).
   const schoolLink = new URL(`/p/school/${task.memberId}`, d.publicUrl).toString();
+  const vaultLink = new URL("/vault", d.publicUrl).toString();
+  const verify = task.purpose === "verify";
+  const failedText = (error: TaskError | "vm") =>
+    verify
+      ? browserMessages.verifyFailed(task, error, vaultLink)
+      : browserMessages.failed(task, error);
   const finish = (
     state: "done" | "needs_check" | "failed",
     result: string,
@@ -230,7 +245,9 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
           "done",
           "ok",
           status.items ?? [],
-          browserMessages.done(task, status.items ?? [], schoolLink),
+          verify
+            ? browserMessages.verified(task, schoolLink)
+            : browserMessages.done(task, status.items ?? [], schoolLink),
         );
         log(JSON.stringify({ event: "browser_done", items: status.items?.length ?? 0 }));
         return;
@@ -238,7 +255,7 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
         const error = status.error ?? "error";
         if (error === "check_timeout")
           await finish("needs_check", error, [], browserMessages.needsCheck(task));
-        else await finish("failed", error, [], browserMessages.failed(task, error));
+        else await finish("failed", error, [], failedText(error));
         log(JSON.stringify({ event: "browser_failed", error }));
         return;
       }
@@ -250,7 +267,7 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
         error: error instanceof Error ? error.message.slice(0, 40) : "unknown",
       }),
     );
-    await finish("failed", "vm", [], browserMessages.failed(task, "vm")).catch(() => undefined);
+    await finish("failed", "vm", [], failedText("vm")).catch(() => undefined);
   } finally {
     if (handle) {
       const h = handle;

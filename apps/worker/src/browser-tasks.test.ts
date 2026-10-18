@@ -13,6 +13,7 @@ import {
   vaultItemsMine,
   vaultRequestRead,
   vaultStoreItem,
+  vaultVerifyItem,
   withSystem,
   withUser,
 } from "@rift/db";
@@ -248,5 +249,22 @@ describe("browser tasks in the worker", () => {
     expect(provider.destroyed).toEqual([`fake-${task.taskId}`]);
     const [msg] = await outbox(`browser-task:${task.taskId}`);
     expect((msg?.payload as { text: string } | undefined)?.text ?? "").toContain("couldn't read");
+  });
+
+  it("the sign-in check after saving says whether the password works", async () => {
+    const [login] = await withUser(db, maya, (tx) => vaultItemsMine(tx));
+    const taskId = await withUser(db, maya, (tx) => vaultVerifyItem(tx, login?.id ?? "", uuidv7()));
+    const [task] = await withSystem(db, (tx) => claimBrowserTasks(tx, 1, 120));
+    expect(task).toMatchObject({ taskId, purpose: "verify" });
+    const provider = new ScriptedProvider(() => [
+      { taskId: task!.taskId, state: "failed", error: "login_failed" },
+    ]);
+    await runBrowserTask(deps(provider), task!);
+    const [msg] = await outbox(`browser-task:${task!.taskId}`);
+    expect((msg?.payload as { text: string } | undefined)?.text).toBe(
+      "The MIMS password you saved for Aarav didn't sign in. Change it on the Vault page:\nhttp://portal.test/vault",
+    );
+    const [row] = await withUser(db, maya, (tx) => vaultItemsMine(tx));
+    expect(row?.verifyState).toBe("login_failed");
   });
 });

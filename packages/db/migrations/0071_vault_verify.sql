@@ -1,0 +1,2 @@
+ALTER TABLE "app"."browser_tasks" ADD COLUMN "purpose" text DEFAULT 'read' NOT NULL;--> statement-breakpoint
+ALTER TABLE "app"."browser_tasks" ADD CONSTRAINT "browser_tasks_purpose" CHECK ("app"."browser_tasks"."purpose" in ('read', 'verify'));

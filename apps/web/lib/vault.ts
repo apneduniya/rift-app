@@ -226,6 +226,32 @@ export async function loadCheck(
   return { kind: "check", check, codeForm };
 }
 
+/**
+ * The sign-in check after saving (ADR-0025), in plain words with a tone, or null when none ran.
+ * `needs_check` is shown by the login check itself.
+ */
+export function verifyText(
+  state: string | null,
+): { text: string; tone: "ok" | "muted" | "warn" } | null {
+  switch (state) {
+    case null:
+    case "needs_check":
+      return null;
+    case "checking":
+      return { text: "Checking it signs in…", tone: "muted" };
+    case "ok":
+      return { text: "Signs in", tone: "ok" };
+    case "login_failed":
+      return { text: "The password didn't sign in", tone: "warn" };
+    case "not_started":
+      return { text: "Not checked yet: Otie can't read portals here", tone: "muted" };
+    case "check_timeout":
+      return { text: "The login check wasn't done in time", tone: "warn" };
+    default:
+      return { text: "Couldn't check it just now", tone: "warn" };
+  }
+}
+
 /** Plain words for the activity log's codes (never values). */
 export function activityText(a: VaultActivityRow): string {
   const what = [a.memberName ? `${a.memberName}'s` : null, a.itemLabel ?? "a login"]

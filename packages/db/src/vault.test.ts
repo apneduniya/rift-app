@@ -31,6 +31,7 @@ import {
   vaultSetUseBy,
   vaultStateMine,
   vaultStoreItem,
+  vaultVerifyItem,
 } from "./vault.js";
 
 const adminUrl = inject("adminUrl");
@@ -542,7 +543,42 @@ describe("Vault when people leave, and closed families (ADR-0021, ADR-0025)", ()
       id: checkId,
       state: "waiting",
     });
-    expect(await withUser(db, f.ravi, (tx) => vaultCheckView(tx, checkId))).toBeNull();
+    // The saver sees it too, on their Vault page and the check page (ADR-0025).
+    expect(await withUser(db, f.ravi, (tx) => vaultCheckView(tx, checkId))).toMatchObject({
+      id: checkId,
+    });
+    const [mine] = await withUser(db, f.ravi, (tx) => vaultItemsMine(tx));
+    expect(mine).toMatchObject({ id: login.id, needsCheck: true, openCheckId: checkId });
+    // Aarav (a child) never does.
+    expect(await withUser(db, f.aaravUser, (tx) => vaultCheckView(tx, checkId))).toBeNull();
+  });
+
+  it("signs in once after saving: a verify read, shown on the Vault page", async () => {
+    const f = await family();
+    const login = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, login));
+    const taskId = await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()));
+    expect(taskId).not.toBeNull();
+    // Only one read of a login at a time.
+    expect(await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()))).toBeNull();
+    let [row] = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
+    expect(row?.verifyState).toBe("checking");
+    const claimed = await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+    expect(claimed.find((c) => c.taskId === taskId)?.purpose).toBe("verify");
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: taskId ?? "",
+        state: "failed",
+        result: "login_failed",
+        items: [],
+        message: null,
+      }),
+    );
+    [row] = await withUser(db, f.maya, (tx) => vaultItemsMine(tx));
+    expect(row?.verifyState).toBe("login_failed");
+    // Paused: no check.
+    await withUser(db, f.maya, (tx) => vaultSetPaused(tx, true));
+    expect(await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()))).toBeNull();
   });
 
   it("a closed family's reads are refused and never started", async () => {
