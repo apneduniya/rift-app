@@ -125,7 +125,7 @@ The activity log (`vault_activity`) has no foreign key to the login or its reads
   - a password pasted into chat
   - afterwards, every app column is scanned for each password and code
 
-  It is not part of `pnpm check`. One unexplained failure was seen in about nine runs (a Singpass read ending `error`) and couldn't be reproduced since.
+  It is not part of `pnpm check`. The e2e found a real race: while a Singpass page reloads itself, the runner could briefly see no check marker, decide the check was over, and fail. "No check" must now be seen twice, half a second apart, and a submitted form waits for its next page.
 - Tests:
   - the vault service scans every app column for a canary password
   - the runner drives real Chromium against the fake MIMS/SLS: sign-in, Singpass approval on the fake phone, a typed code, a wrong password, a check timeout, a page that echoes the password, and a third-party script that must be blocked
