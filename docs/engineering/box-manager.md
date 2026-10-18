@@ -79,7 +79,7 @@ Existing boxes keep their old image. To move a household to a new template, run 
 
 ## Spike checklist (Boat, needs the account)
 
-Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026-10-18). Done: 2, 3, 4 (with a test stream), 6 (resume only), 9 (1-minute note only), 10 (with a test stream). Partly done: 1 (template only; the manager can't reach a Boat box yet, see driver bug 1), 7 (signed out only). Open: 5, 8, 11, and the Singapore ↔ EU round trip.
+Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026-10-18). Done: 2, 3, 4 (with a test stream), 6 (resume only), 8, 10 (with a test stream). Partly done: 1 (template only; the manager can't reach a Boat box yet, see driver bug 1), 7 (signed out only), 9 (1-minute note only, no turn running at the same time). Open: 5, 11, the 10-minute note, and the Singapore ↔ EU round trip.
 
 1. Bootstrap a template and create a box through the manager.
 2. Confirm the `rift` user can reach `/home/user/workspace`.
@@ -104,12 +104,12 @@ Run on a Boat trial account (2 sandboxes at once, auto-stop at most 2 h, no `lar
 | `bootstrap.sh` | 49 s (first build), 57 s (rebuild), exit 0. Boat's image already has `cmake`, `gcc`, `make` and `git`, so the script removes no build tools |
 | Named snapshot save | 7–10 s to `ready` |
 | Template size | 2.14 GB (`sizeBytes`). `/opt/rift` is 1.5 GB: Node 205 MB, CLIs 678 MB, whisper.cpp and models 610 MB, box agent 9.5 MB. Root disk went from 20 to 22 GB used (69 GB disk) |
-| Create from the template → `ready` | 0.9, 1.4 and 2.7 s |
+| Create from the template, timed from the create call (the driver's `create` path) | The call returns in 3.7 s; `ready` at 4.3 s; token installed (file write plus root helper) at 13.7 s; first route `/health` 200 at 18.5 s; `hydrated` at 23.6 s. `/health` still answered 200 after hydration and after a stop/resume (11.7 s) |
 | Pinned versions in the box | `/health`: Claude Code 2.1.296 and Codex 0.162.1, `versionMatches: true` |
 | Claude Code install | npm 11 warns that `allow-scripts` skipped the postinstall. The native binary is still installed (`bin/claude.exe` is the linux-x64 ELF), so nothing needs to change |
 
 **Bugs found and fixed in `bootstrap.sh`**
-- **`/home/user` comes back as `0750` on a deploy from the template**, so `rift` can't reach the workspace and every agent request answers `500`. Bootstrap's `chmod o+x` is not kept. The fix: `ExecStartPre=+/usr/bin/chmod o+x /home/user` in `rift-box.service`. Checked on a fresh deploy and on 8 resumes.
+- **`/home/user` comes back as `0750` on a deploy from the template**, so `rift` can't reach the workspace and every agent request answers `500`. Bootstrap's `chmod o+x` is not kept. The fix: `ExecStartPre=+/usr/bin/chmod o+x /home/user` in `rift-box.service`. Checked on two fresh deploys of the fixed template, including after full hydration, and on 9 resumes.
 - `rift-install-token` now runs `systemctl daemon-reload` first. After a deploy, systemd loads the units before Boat restores `/etc` and warns that the unit changed on disk.
 - Runbook step 4: the script only wrote the provider hosts when `/etc/rift/egress-hosts` was missing, so adding the toolhost first dropped all of them. It now merges.
 
@@ -136,7 +136,7 @@ Run on a Boat trial account (2 sandboxes at once, auto-stop at most 2 h, no `lar
 | 4 | 5.5 s | 1.4 s | 2.0 s | 7.0 s |
 | 5 | 7.3 s | 1.1 s | 2.2 s | 7.4 s |
 
-Median 9.0 s to a working agent. Three more resumes (two size changes, one before a Whisper run) took 7.3–12.2 s. `rift-firewall` and `rift-box` came back by themselves every time. Resume with `ttlSeconds` moves `archiveAfter` to resume time + ttl, as the driver expects.
+Median 9.0 s to a working agent. Four more resumes (two size changes, one before a Whisper run, one on a fresh deploy) took 7.3–12.2 s. `rift-firewall` and `rift-box` came back by themselves every time. Resume with `ttlSeconds` moves `archiveAfter` to resume time + ttl, as the driver expects.
 
 **Size change on resume:** works. On a stopped (`archived`) box, call `POST /sandboxes/{id}/resume` with `{"type": "small", "ttlSeconds": 7200}`. The box came back as `small` (the API reports the type), and a later resume with `"type": "default"` moved it back. On a running box the same call answers `409 sandbox_running_stop_first` and nothing changes. `large` could not be tried on the trial ([change size](https://docs.boat.dev/machines/change-size.md)).
 
@@ -166,7 +166,8 @@ Median 9.0 s to a working agent. Three more resumes (two size changes, one befor
 
 **Other**
 - `429 IP_RATE_LIMIT_EXCEEDED` came back once while we polled at about 2 requests/s, and cleared within a minute. The cause is unclear.
-- Cost: 2,492 s of `default` time billed (about $0.03). The template uses 1 of the 10 free named snapshots. All spike sandboxes were deleted, confirmed with `GET /sandboxes` across all states.
+- Monitoring off (checklist 8): `GET /sandboxes/{id}/command-history` answers `409 monitoring_off`.
+- Cost: 2,549 s of `default` time billed (about $0.03). The template uses 1 of the 10 free named snapshots. All spike sandboxes were deleted, confirmed with `GET /sandboxes` across all states.
 
 **Driver bugs (not fixed here; `packages/box-manager` and `packages/box-provider-boat` are being changed on `feat/box-sizing`)**
 1. **Route token.** `BoatBoxProvider.endpoint()` puts `_token` in `BoxAccess.query`, and `boxUrl()` adds it to every request. Boat then answers with a redirect and `fetch` ends at `403`, so no Boat box is reachable. The fix is to send the route token as a header, `Cookie: _port_auth=<token>`. For example, `BoxAccess` gets `headers`, stored with the box secrets, and `boxHeaders()` merges them in. Keep `Authorization` and `X-Rift-Box-Token` as they are: both pass through.
