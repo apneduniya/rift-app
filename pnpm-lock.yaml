@@ -135,6 +135,43 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
+  apps/vault:
+    dependencies:
+      '@aws-sdk/client-kms':
+        specifier: ^3.1149.0
+        version: 3.1149.0
+      '@rift/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@rift/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
+      '@rift/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@testcontainers/postgresql':
+        specifier: ^12.2.0
+        version: 12.2.0
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   apps/wa-sim:
     dependencies:
       '@rift/channels':
@@ -529,6 +566,19 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+
+  packages/vault:
+    dependencies:
+      jose:
+        specifier: ^6.2.12
+        version: 6.2.12
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@rift/config':
+        specifier: workspace:*
+        version: link:../config
 
 packages:
 
