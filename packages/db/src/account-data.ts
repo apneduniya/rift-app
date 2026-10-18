@@ -52,3 +52,46 @@ export async function repointWeekConnection(
   );
   return Number(r.rows[0]?.["n"] ?? 0);
 }
+
+/**
+ * School items filed from mail read from one of the current user's mailboxes (ADR-0024): read
+ * from these connections, or, without one, from that address. The confirm screen counts them.
+ */
+export async function schoolMailItemCount(
+  tx: Tx,
+  account: string,
+  connectionIds: readonly string[] = [],
+): Promise<number> {
+  const r = await tx.execute(
+    sql`select app_private.school_account_item_count(${account}, ${uuids(connectionIds)}) as n`,
+  );
+  return Number(r.rows[0]?.["n"] ?? 0);
+}
+
+/**
+ * Deletes them, and the mail rows they came from. Call before deleting the connection rows.
+ * Returns how many School items went.
+ */
+export async function forgetSchoolMail(
+  tx: Tx,
+  account: string,
+  connectionIds: readonly string[] = [],
+): Promise<number> {
+  const r = await tx.execute(
+    sql`select app_private.school_forget_account(${account}, ${uuids(connectionIds)}) as n`,
+  );
+  return Number(r.rows[0]?.["n"] ?? 0);
+}
+
+/** A reconnect: the school mail read from the retired connections moves to the new one. */
+export async function repointSchoolMail(
+  tx: Tx,
+  fromIds: readonly string[],
+  toId: string,
+): Promise<number> {
+  if (fromIds.length === 0) return 0;
+  const r = await tx.execute(
+    sql`select app_private.school_repoint_connection(${uuids(fromIds)}, ${toId}::uuid) as n`,
+  );
+  return Number(r.rows[0]?.["n"] ?? 0);
+}
