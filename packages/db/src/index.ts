@@ -32,6 +32,10 @@ export {
   createHouseholdInvite,
   FamilyError,
   householdInvitePreview,
+  leaveFamilyPreview,
+  type LeavePreview,
+  leaveMyFamily,
+  type LeaveOutcome,
   type InvitePreview,
   type InviteRole,
   type InviteStatus,
@@ -93,7 +97,14 @@ export {
   suppressEmail,
 } from "./email.js";
 export { createPage, dailySummariesToSync, dueRoutines, viewPage } from "./routines-dal.js";
-export { accountItemCount, forgetAccountData } from "./account-data.js";
+export {
+  accountItemCount,
+  forgetAccountData,
+  forgetSchoolMail,
+  repointSchoolMail,
+  repointWeekConnection,
+  schoolMailItemCount,
+} from "./account-data.js";
 export {
   DAILY_SUMMARY,
   type SummaryLevel,
@@ -170,6 +181,9 @@ export {
   type BoxSizingSignals,
   type BoxStatus,
   type BoxUsageRow,
+  boxAccountRemovalsDue,
+  boxAccountRemoved,
+  boxesWithRemovals,
   boxForTurn,
   boxSignedIn,
   boxSizingSignals,

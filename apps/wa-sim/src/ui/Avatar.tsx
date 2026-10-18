@@ -1,5 +1,6 @@
 import type { Person } from "../shared/model.js";
 import { initials } from "./format.js";
+import otieAvatar from "./otie-avatar.svg";
 
 export function Avatar({
   person,
@@ -10,8 +11,20 @@ export function Avatar({
   group?: string;
   size?: number;
 }) {
-  const label = person ? (person.isRift ? "R" : initials(person.name)) : "👪";
-  const background = person ? (person.isRift ? "#008069" : person.color) : "#8696a0";
+  if (person?.isRift)
+    return (
+      <img
+        className="avatar"
+        src={otieAvatar}
+        alt=""
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+        title={person.name}
+      />
+    );
+  const label = person ? initials(person.name) : "👪";
+  const background = person ? person.color : "#8696a0";
   return (
     <span
       className="avatar"

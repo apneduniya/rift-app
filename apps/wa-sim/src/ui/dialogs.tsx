@@ -138,7 +138,7 @@ export function PeopleDialog({
     <Dialog title="People" onClose={onClose}>
       <p className="muted small">
         Everyone here is fictional, on the unassigned +999 country code. Open a person in a new tab
-        to be several people at once. Rift is played by the bot connection.
+        to be several people at once. Otie is played by the bot connection.
       </p>
       <ul className="pick">
         {Object.values(view.people).map((p) => (

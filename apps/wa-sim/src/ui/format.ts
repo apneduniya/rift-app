@@ -36,7 +36,7 @@ export const chatPeer = (chat: Chat, me: string, view: SimView): Person | undefi
 const nameOf = (id: string, me: string, view: SimView) =>
   id === me ? "You" : (view.people[id]?.name ?? "Someone");
 
-/** "Priya added Arjun and Rift", from the viewer's point of view. */
+/** "Priya added Arjun and Otie", from the viewer's point of view. */
 export function systemText(m: Message, me: string, view: SimView): string {
   const s = m.system;
   if (!s) return "";

@@ -126,7 +126,7 @@ beforeAll(async () => {
       [aarav, household],
     ],
   ]);
-  await chatFor(maya, "+99944440001");
+  await chatFor(maya, "+99946460001");
   await withUser(db, maya, (tx) =>
     vaultStoreItem(tx, {
       id: uuidv7(),

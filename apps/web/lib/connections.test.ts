@@ -2,10 +2,16 @@ import { uuidv7 } from "@rift/core";
 import {
   createDatabase,
   ensureMyHousehold,
+  fileSchoolItems,
+  finishSchoolMail,
+  noteSchoolMail,
   profileCandidateViews,
   queueProfileScan,
   schema,
+  schoolItems,
+  schoolMailSource,
   storeProfileItems,
+  storeWeekAccount,
   weekItems,
   withUser,
 } from "@rift/db";
@@ -205,6 +211,158 @@ describe("Connections page data (ADR-0019 as built)", () => {
     expect(await storedItemCount(db, maya, "maya@work.example.org")).toBe(1);
     await removeConnection(db, c, maya, "maya@work.example.org");
     expect(await kinds()).toEqual([]);
+  });
+
+  it("deletes Family Week items read before the address was known, and after a reconnect", async () => {
+    const noor = await seedUser(inject("adminUrl"), "Noor");
+    await withUser(db, noor, (tx) => ensureMyHousehold(tx));
+    const connect = async (externalAccountId: string) => {
+      const id = uuidv7();
+      await withUser(db, noor, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id,
+          userId: noor,
+          provider: "composio",
+          providerAccountId: externalAccountId,
+          externalAccountId,
+          toolkit: "googlecalendar",
+          scopes: [],
+        }),
+      );
+      return id;
+    };
+    const day = 864e5;
+    const read = (id: string, label: string, events: string[]) =>
+      withUser(db, noor, (tx) =>
+        storeWeekAccount(tx, {
+          toolkit: "googlecalendar",
+          account: label,
+          connectionId: id,
+          from: new Date(Date.now() - day),
+          to: new Date(Date.now() + 8 * day),
+          ok: true,
+          events: events.map((e, i) => ({
+            id: e,
+            title: e,
+            location: null,
+            startsAt: new Date(Date.now() + (i + 1) * 36e5),
+            endsAt: new Date(Date.now() + (i + 2) * 36e5),
+            allDay: false,
+          })),
+        }),
+      );
+    const home = await connect("ca_noor_home");
+    const work = await connect("ca_noor_work");
+    // Family Week read both before their addresses were known: items carry the stand-in labels.
+    await read(home, `Google Calendar account ${home.slice(-4)}`, ["Swim"]);
+    await read(work, `Google Calendar account ${work.slice(-4)}`, ["Standup", "Review"]);
+    // Later the Connections page learns the addresses; the work calendar is then reconnected.
+    const { c } = fakeConnector({
+      ca_noor_home: "noor@example.com",
+      ca_noor_work: "noor@work.example.org",
+      ca_noor_work_2: "noor@work.example.org",
+    });
+    await listConnections(db, c, noor);
+    await connect("ca_noor_work_2");
+    await settleNewConnection(db, c, noor, "googlecalendar", "ca_noor_work_2");
+
+    const titles = async () =>
+      (
+        await withUser(db, noor, (tx) =>
+          weekItems(tx, new Date(Date.now() - day), new Date(Date.now() + day)),
+        )
+      ).map((i) => i.title);
+    expect(await storedItemCount(db, noor, "noor@example.com")).toBe(1);
+    expect(await removeConnection(db, c, noor, "noor@example.com")).toEqual({
+      removed: 1,
+      failed: 0,
+    });
+    expect(await titles()).toEqual(["Standup", "Review"]);
+    expect(await storedItemCount(db, noor, "noor@work.example.org")).toBe(2);
+    await removeConnection(db, c, noor, "noor@work.example.org");
+    expect(await titles()).toEqual([]);
+  });
+
+  it("deletes School items from mail read before the address was known, and after a reconnect", async () => {
+    const sara = await seedUser(inject("adminUrl"), "Sara");
+    const household = await withUser(db, sara, (tx) => ensureMyHousehold(tx));
+    const kid = uuidv7();
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.household_members (id, household_id, role, display_name, colour) values ($1, $2, 'child_profile', 'Leo', 'gold')",
+        [kid, household],
+      ],
+    ]);
+    const connect = async (externalAccountId: string) => {
+      const id = uuidv7();
+      await withUser(db, sara, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id,
+          userId: sara,
+          provider: "composio",
+          providerAccountId: externalAccountId,
+          externalAccountId,
+          toolkit: "gmail",
+          sharing: "family_items",
+          scopes: [],
+        }),
+      );
+      return id;
+    };
+    // One school email read from a mailbox under its stand-in label, with one item filed from it.
+    const readMail = async (connectionId: string, messageId: string, title: string) => {
+      const run = uuidv7();
+      await withUser(db, sara, async (tx) => {
+        await noteSchoolMail(
+          tx,
+          run,
+          [
+            {
+              toolkit: "gmail",
+              account: `Gmail account ${connectionId.slice(-4)}`,
+              connectionId,
+              messageId,
+              label: "School email",
+              link: null,
+              receivedAt: new Date(),
+            },
+          ],
+          5,
+        );
+        const source = await schoolMailSource(tx, run, "m1");
+        await fileSchoolItems(tx, {
+          childMemberId: kid,
+          sourceKind: "mail",
+          sourceId: source?.id ?? "",
+          label: "School email",
+          link: null,
+          items: [{ externalId: messageId, kind: "form", title, dueAt: null, status: "due" }],
+        });
+        await finishSchoolMail(tx, run, true);
+      });
+    };
+    const home = await connect("ca_sara_home");
+    const work = await connect("ca_sara_work");
+    await readMail(home, "h-1", "Trip form");
+    await readMail(work, "w-1", "Sports day");
+    const { c } = fakeConnector({
+      ca_sara_home: "sara@example.com",
+      ca_sara_work: "sara@work.example.org",
+      ca_sara_work_2: "sara@work.example.org",
+    });
+    await listConnections(db, c, sara);
+    await connect("ca_sara_work_2");
+    await settleNewConnection(db, c, sara, "gmail", "ca_sara_work_2");
+
+    const titles = async () =>
+      (await withUser(db, sara, (tx) => schoolItems(tx, kid))).map((i) => i.title).toSorted();
+    expect(await titles()).toEqual(["Sports day", "Trip form"]);
+    expect(await storedItemCount(db, sara, "sara@example.com")).toBe(1);
+    await removeConnection(db, c, sara, "sara@example.com");
+    expect(await titles()).toEqual(["Sports day"]);
+    expect(await storedItemCount(db, sara, "sara@work.example.org")).toBe(1);
+    await removeConnection(db, c, sara, "sara@work.example.org");
+    expect(await titles()).toEqual([]);
   });
 
   it("clears Family Week items from a removed calendar at once, even if Teams stays", async () => {

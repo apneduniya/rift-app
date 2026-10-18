@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Fake WhatsApp for local Rift development and tests. Never deployed.",
+  "description": "Fake WhatsApp for local Otie development and tests. Never deployed.",
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/server/main.ts --dev",
     "start": "vite build && tsx src/server/main.ts",

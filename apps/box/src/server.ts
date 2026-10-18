@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { access, mkdir, readdir } from "node:fs/promises";
+import { access, mkdir, readdir, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver } from "@rift/agent-driver";
@@ -35,6 +35,12 @@ export interface BoxAgentOptions {
   transcriber?: { transcribe: Transcriber["transcribe"]; readonly pending: number };
   /** How often a long transcription stream sends a keep-alive line (default 15 s). */
   keepAliveMs?: number;
+  /**
+   * Leaving a family (ADR-0021 as built): stop and forget this account's CLI drivers before
+   * `POST /accounts/remove` deletes its folders. Absent, account removal is refused: the
+   * developer's shared box (BOX_ACCOUNTS=single) has one sign-in, the developer's own.
+   */
+  forgetAccount?: (account: string) => Promise<void>;
   /** Machine memory for `GET /metrics` (dynamic sizing); absent: `/metrics` answers 404. */
   memory?: Pick<MemoryWatch, "read">;
   now?: () => number;
@@ -188,6 +194,24 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       openSignIns.delete(signInKey("claude", code.data.account));
       return json(res, 200, { ok: true });
     }
+    if (url.pathname === "/accounts/remove") {
+      // A member left the family: their sign-in folder and their own folder go. Idempotent.
+      const a = z.strictObject({ account: z.string().uuid() }).safeParse(body);
+      if (!a.success) return json(res, 400, { error: "bad request" });
+      if (!opts.forgetAccount) return json(res, 409, { error: "accounts are not removable here" });
+      const account = a.data.account;
+      const folders = [
+        [signInRoot, join(signInRoot, account)],
+        [join(root, "members"), join(root, "members", account)],
+      ] as const;
+      if (folders.some(([parent, f]) => !directlyInside(f, parent)))
+        return json(res, 400, { error: "bad request" });
+      await opts.forgetAccount(account);
+      for (const key of openSignIns.keys())
+        if (key.endsWith(`:${account}`)) openSignIns.delete(key);
+      for (const [, f] of folders) await rm(f, { recursive: true, force: true });
+      return json(res, 200, { ok: true });
+    }
     if (url.pathname === "/cancel") {
       const c = z
         .strictObject({ provider: ProviderSchema, account: Account, turnId: z.string().uuid() })
@@ -267,6 +291,12 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
     }
     return json(res, 404, { error: "not found" });
   }
+}
+
+/** True if `path` is a direct child of `dir` (one segment, no `..`). */
+function directlyInside(path: string, dir: string): boolean {
+  const rel = relative(resolve(dir), resolve(path));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) && !rel.includes(sep);
 }
 
 function signInKey(provider: unknown, account: unknown): string {

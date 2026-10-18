@@ -1,5 +1,5 @@
 {
-  "id": "8c1064dc-c73a-4806-ad60-e2a2288fb0f3",
+  "id": "2ccf5c35-914c-493a-94cf-ec4dc662702c",
   "prevId": "1b69e11c-35f9-4916-aa5d-5d2078786428",
   "version": "7",
   "dialect": "postgresql",
@@ -7278,6 +7278,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "connected_account_id": {
+          "name": "connected_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "external_id": {
           "name": "external_id",
           "type": "text",
@@ -7439,6 +7445,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "week_items_connection_idx": {
+          "name": "week_items_connection_idx",
+          "columns": [
+            {
+              "expression": "connected_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7468,6 +7489,20 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "week_items_connected_account_id_connected_accounts_id_fk": {
+          "name": "week_items_connected_account_id_connected_accounts_id_fk",
+          "tableFrom": "week_items",
+          "tableTo": "connected_accounts",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "connected_account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "week_items_owner_member_id_household_members_id_fk": {
@@ -7644,6 +7679,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "connected_account_id": {
+          "name": "connected_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_ok_at": {
           "name": "last_ok_at",
           "type": "timestamp with time zone",
@@ -7690,6 +7731,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "week_sources_connection_idx": {
+          "name": "week_sources_connection_idx",
+          "columns": [
+            {
+              "expression": "connected_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7719,6 +7775,20 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "week_sources_connected_account_id_connected_accounts_id_fk": {
+          "name": "week_sources_connected_account_id_connected_accounts_id_fk",
+          "tableFrom": "week_sources",
+          "tableTo": "connected_accounts",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "connected_account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -7882,1006 +7952,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "app.browser_tasks": {
-      "name": "browser_tasks",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "result": {
-          "name": "result",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "box_ref": {
-          "name": "box_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "browser_tasks_state_idx": {
-          "name": "browser_tasks_state_idx",
-          "columns": [
-            {
-              "expression": "state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "browser_tasks_item_idx": {
-          "name": "browser_tasks_item_idx",
-          "columns": [
-            {
-              "expression": "item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "browser_tasks_household_id_households_id_fk": {
-          "name": "browser_tasks_household_id_households_id_fk",
-          "tableFrom": "browser_tasks",
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "browser_tasks_item_id_vault_items_id_fk": {
-          "name": "browser_tasks_item_id_vault_items_id_fk",
-          "tableFrom": "browser_tasks",
-          "tableTo": "vault_items",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "browser_tasks_requested_by_users_id_fk": {
-          "name": "browser_tasks_requested_by_users_id_fk",
-          "tableFrom": "browser_tasks",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "browser_tasks_state": {
-          "name": "browser_tasks_state",
-          "value": "\"app\".\"browser_tasks\".\"state\" in ('queued', 'running', 'waiting_check', 'done', 'needs_check', 'failed')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "app.school_portal_items": {
-      "name": "school_portal_items",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "child_member_id": {
-          "name": "child_member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "due_at": {
-          "name": "due_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "grade": {
-          "name": "grade",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_label": {
-          "name": "source_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "school_portal_items_uq": {
-          "name": "school_portal_items_uq",
-          "columns": [
-            {
-              "expression": "item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "external_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "school_portal_items_child_idx": {
-          "name": "school_portal_items_child_idx",
-          "columns": [
-            {
-              "expression": "child_member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "due_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "school_portal_items_household_id_households_id_fk": {
-          "name": "school_portal_items_household_id_households_id_fk",
-          "tableFrom": "school_portal_items",
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "school_portal_items_child_member_id_household_members_id_fk": {
-          "name": "school_portal_items_child_member_id_household_members_id_fk",
-          "tableFrom": "school_portal_items",
-          "tableTo": "household_members",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "child_member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "school_portal_items_item_id_vault_items_id_fk": {
-          "name": "school_portal_items_item_id_vault_items_id_fk",
-          "tableFrom": "school_portal_items",
-          "tableTo": "vault_items",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "school_portal_items_kind": {
-          "name": "school_portal_items_kind",
-          "value": "\"app\".\"school_portal_items\".\"kind\" in ('assignment', 'test', 'grade')"
-        },
-        "school_portal_items_status": {
-          "name": "school_portal_items_status",
-          "value": "\"app\".\"school_portal_items\".\"status\" is null or \"app\".\"school_portal_items\".\"status\" in ('due', 'late', 'done')"
-        },
-        "school_portal_items_title": {
-          "name": "school_portal_items_title",
-          "value": "length(\"app\".\"school_portal_items\".\"title\") between 1 and 200"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "app.vault_activity": {
-      "name": "vault_activity",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "item_label": {
-          "name": "item_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actor_user_id": {
-          "name": "actor_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "private_to": {
-          "name": "private_to",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "result": {
-          "name": "result",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "task_id": {
-          "name": "task_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "vault_activity_household_idx": {
-          "name": "vault_activity_household_idx",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "vault_activity_task_uq": {
-          "name": "vault_activity_task_uq",
-          "columns": [
-            {
-              "expression": "task_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "vault_activity_household_id_households_id_fk": {
-          "name": "vault_activity_household_id_households_id_fk",
-          "tableFrom": "vault_activity",
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vault_activity_member_id_household_members_id_fk": {
-          "name": "vault_activity_member_id_household_members_id_fk",
-          "tableFrom": "vault_activity",
-          "tableTo": "household_members",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "vault_activity_actor_user_id_users_id_fk": {
-          "name": "vault_activity_actor_user_id_users_id_fk",
-          "tableFrom": "vault_activity",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "vault_activity_private_to_users_id_fk": {
-          "name": "vault_activity_private_to_users_id_fk",
-          "tableFrom": "vault_activity",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "private_to"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "vault_activity_action": {
-          "name": "vault_activity_action",
-          "value": "\"app\".\"vault_activity\".\"action\" in ('added', 'replaced', 'removed', 'paused', 'resumed', 'use_by_changed', 'used')"
-        },
-        "vault_activity_result": {
-          "name": "vault_activity_result",
-          "value": "\"app\".\"vault_activity\".\"result\" in ('ok', 'started', 'failed', 'needs_check', 'refused')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "app.vault_checks": {
-      "name": "vault_checks",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "task_id": {
-          "name": "task_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'waiting'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "done_at": {
-          "name": "done_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "vault_checks_task_uq": {
-          "name": "vault_checks_task_uq",
-          "columns": [
-            {
-              "expression": "task_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "vault_checks_task_id_browser_tasks_id_fk": {
-          "name": "vault_checks_task_id_browser_tasks_id_fk",
-          "tableFrom": "vault_checks",
-          "tableTo": "browser_tasks",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vault_checks_item_id_vault_items_id_fk": {
-          "name": "vault_checks_item_id_vault_items_id_fk",
-          "tableFrom": "vault_checks",
-          "tableTo": "vault_items",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vault_checks_user_id_users_id_fk": {
-          "name": "vault_checks_user_id_users_id_fk",
-          "tableFrom": "vault_checks",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "vault_checks_kind": {
-          "name": "vault_checks_kind",
-          "value": "\"app\".\"vault_checks\".\"kind\" in ('singpass', 'code', 'captcha')"
-        },
-        "vault_checks_state": {
-          "name": "vault_checks_state",
-          "value": "\"app\".\"vault_checks\".\"state\" in ('waiting', 'done', 'expired')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "app.vault_form_uses": {
-      "name": "vault_form_uses",
-      "schema": "app",
-      "columns": {
-        "nonce": {
-          "name": "nonce",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "app.vault_households": {
-      "name": "vault_households",
-      "schema": "app",
-      "columns": {
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "paused_at": {
-          "name": "paused_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paused_by": {
-          "name": "paused_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "vault_households_household_id_households_id_fk": {
-          "name": "vault_households_household_id_households_id_fk",
-          "tableFrom": "vault_households",
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vault_households_paused_by_users_id_fk": {
-          "name": "vault_households_paused_by_users_id_fk",
-          "tableFrom": "vault_households",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "paused_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "app.vault_items": {
-      "name": "vault_items",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "username_hint": {
-          "name": "username_hint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "secret_envelope": {
-          "name": "secret_envelope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "added_by": {
-          "name": "added_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "use_by": {
-          "name": "use_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'parents'"
-        },
-        "may_do": {
-          "name": "may_do",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{read}'::text[]"
-        },
-        "check_state": {
-          "name": "check_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_used_at": {
-          "name": "last_used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_read_ok_at": {
-          "name": "last_read_ok_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "vault_items_login_uq": {
-          "name": "vault_items_login_uq",
-          "columns": [
-            {
-              "expression": "member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "platform",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "origin",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "vault_items_household_idx": {
-          "name": "vault_items_household_idx",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "vault_items_household_id_households_id_fk": {
-          "name": "vault_items_household_id_households_id_fk",
-          "tableFrom": "vault_items",
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vault_items_member_id_household_members_id_fk": {
-          "name": "vault_items_member_id_household_members_id_fk",
-          "tableFrom": "vault_items",
-          "tableTo": "household_members",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vault_items_added_by_users_id_fk": {
-          "name": "vault_items_added_by_users_id_fk",
-          "tableFrom": "vault_items",
-          "tableTo": "users",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "added_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "vault_items_platform": {
-          "name": "vault_items_platform",
-          "value": "\"app\".\"vault_items\".\"platform\" in ('mims', 'parents_gateway', 'other')"
-        },
-        "vault_items_origin": {
-          "name": "vault_items_origin",
-          "value": "\"app\".\"vault_items\".\"origin\" ~ '^https://[a-z0-9.-]+(:[0-9]+)?$'"
-        },
-        "vault_items_label": {
-          "name": "vault_items_label",
-          "value": "length(\"app\".\"vault_items\".\"label\") between 1 and 80"
-        },
-        "vault_items_use_by": {
-          "name": "vault_items_use_by",
-          "value": "\"app\".\"vault_items\".\"use_by\" in ('parents', 'me')"
-        },
-        "vault_items_may_do": {
-          "name": "vault_items_may_do",
-          "value": "\"app\".\"vault_items\".\"may_do\" <@ '{read}'::text[]"
-        },
-        "vault_items_check_state": {
-          "name": "vault_items_check_state",
-          "value": "\"app\".\"vault_items\".\"check_state\" is null or \"app\".\"vault_items\".\"check_state\" = 'needs_check'"
-        }
-      },
       "isRLSEnabled": true
     },
     "app.school_feeds": {

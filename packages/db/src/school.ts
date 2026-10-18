@@ -275,7 +275,13 @@ export async function schoolRefreshed(tx: Tx, householdId: string): Promise<void
 
 export interface SchoolMailCandidate {
   toolkit: "gmail" | "outlook";
+  /** The mailbox's label as read: its address, or a stand-in until that is known. */
   account: string;
+  /**
+   * The connection read (`connected_accounts.id`, the caller's own): what removal is keyed on. A
+   * mail whose connection is gone (removed mid-run) or isn't the caller's is skipped.
+   */
+  connectionId?: string | null;
   messageId: string;
   label: string;
   link: string | null;
@@ -293,6 +299,7 @@ export async function noteSchoolMail(
     mails.map((m) => ({
       toolkit: m.toolkit,
       account: m.account,
+      connection: m.connectionId ?? null,
       message_id: m.messageId,
       label: m.label,
       link: m.link,

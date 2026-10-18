@@ -9,6 +9,9 @@ import type {
 } from "@rift/box-manager";
 import { decrypt, encrypt, type KeyProvider } from "@rift/crypto";
 import {
+  boxAccountRemovalsDue,
+  boxAccountRemoved,
+  boxesWithRemovals,
   type BoxRow,
   boxForTurn,
   boxSignedIn,
@@ -125,6 +128,19 @@ export class DbBoxStore implements BoxStore {
 
   async claimResize(id: string, before: Date): Promise<boolean> {
     return withSystem(this.db, (tx) => claimBoxResize(tx, id, before));
+  }
+
+  async removalsDue(id: string): Promise<string[]> {
+    return withSystem(this.db, (tx) => boxAccountRemovalsDue(tx, id));
+  }
+
+  async accountRemoved(id: string, account: string, ok: boolean): Promise<void> {
+    await withSystem(this.db, (tx) => boxAccountRemoved(tx, id, account, ok));
+  }
+
+  async withRemovals(): Promise<BoxRecord[]> {
+    const rows = await withSystem(this.db, (tx) => boxesWithRemovals(tx));
+    return Promise.all(rows.map((r) => this.open(r)));
   }
 
   private seal(id: string, secrets: BoxSecrets): Promise<string> {

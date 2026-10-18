@@ -63,6 +63,15 @@ export interface BoxStore {
    * only if the last resize was before `before`.
    */
   claimResize(id: string, before: Date): Promise<boolean>;
+  /**
+   * Sign-ins waiting to be removed from this box: people who left its family (ADR-0021 as
+   * built). Anyone back in the family since is never listed.
+   */
+  removalsDue(id: string): Promise<string[]>;
+  /** The box agent removed (`ok`) or failed to remove an account's sign-in. */
+  accountRemoved(id: string, account: string, ok: boolean): Promise<void>;
+  /** Running boxes with sign-ins waiting to be removed. */
+  withRemovals(): Promise<BoxRecord[]>;
 }
 
 /** One box start, for cost reporting: no PII, no content. */
@@ -97,6 +106,15 @@ export interface Boxes {
   forTurn(userId: string, provider: "claude" | "codex", need?: BoxNeed): Promise<TurnBox | null>;
   /** Mark the box used (end of a turn, sign-in poll). */
   release(endpoint: BoxEndpoint): Promise<void>;
-  /** Stop idle boxes; wake signed-in boxes before the substrate drops a stopped disk. */
+  /**
+   * Stop idle boxes; wake signed-in boxes before the substrate drops a stopped disk; remove the
+   * sign-ins of people who left a family from running boxes.
+   */
   sweep(): Promise<SweepResult>;
+  /**
+   * Someone left the family of box `boxId` (ADR-0021 as built): remove the waiting sign-ins now
+   * if the box is running; a stopped box has them removed when it next starts. Never starts a
+   * box. Returns how many were removed.
+   */
+  removeSignIns(boxId: string): Promise<number>;
 }

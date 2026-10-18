@@ -1,5 +1,6 @@
 import { uuidv7 } from "@rift/core";
 import { afterAll, describe, expect, inject, it } from "vitest";
+import { forgetSchoolMail, schoolMailItemCount } from "./account-data.js";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
 import { FamilyError } from "./family.js";
@@ -79,6 +80,19 @@ const mail = (id: string) => ({
   receivedAt: new Date(),
 });
 
+/** A Gmail connection whose address isn't known yet. Returns its id. */
+async function gmailConnection(user: string): Promise<string> {
+  const id = uuidv7();
+  await seed(adminUrl, [
+    [
+      `insert into app.connected_accounts (id, user_id, provider, provider_account_id, toolkit, external_account_id, sharing, scopes)
+       values ($1, $2, 'composio', $3, 'gmail', $3, 'family_items', '{}')`,
+      [id, user, `ca_${uuidv7()}`],
+    ],
+  ]);
+  return id;
+}
+
 describe("School page access (ADR-0024)", () => {
   it("parents see every child; a child only themself; an outsider nothing", async () => {
     const f = await family();
@@ -142,16 +156,23 @@ describe("School page access (ADR-0024)", () => {
 
   it("shows an email's link only to the parent whose mailbox it is in", async () => {
     const f = await family();
-    await withUser(db, f.maya, (tx) =>
-      fileSchoolItems(tx, {
-        childMemberId: f.aarav,
-        sourceKind: "mail",
-        sourceId: uuidv7(),
-        label: "Google Classroom email",
-        link: "https://mail.google.com/mail/u/0/#all/abc",
-        items: [essay],
-      }),
-    );
+    const run = uuidv7();
+    await withUser(db, f.maya, async (tx) => {
+      await noteSchoolMail(tx, run, [mail("abc")], 1);
+      const source = await schoolMailSource(tx, run, "m1");
+      // Only from an email this parent's run noted: a made-up source files nothing.
+      const filing = (sourceId: string) =>
+        fileSchoolItems(tx, {
+          childMemberId: f.aarav,
+          sourceKind: "mail",
+          sourceId,
+          label: "Google Classroom email",
+          link: "https://mail.google.com/mail/u/0/#all/abc",
+          items: [essay],
+        });
+      expect(await filing(uuidv7())).toBe(0);
+      expect(await filing(source?.id ?? "")).toBe(1);
+    });
     const [mine] = await withUser(db, f.maya, (tx) => schoolItems(tx, f.aarav));
     const [theirs] = await withUser(db, f.arjun, (tx) => schoolItems(tx, f.aarav));
     const [child] = await withUser(db, f.aaravUser, (tx) => schoolItems(tx, f.aarav));
@@ -304,5 +325,82 @@ describe("school mail runs", () => {
       await withUser(db, f.maya, (tx) => finishSchoolMail(tx, run, false));
     }
     expect(gaveUp).toBe(true);
+  });
+
+  it("keys school mail on the connection: relabels when the address arrives, deletes by id", async () => {
+    const f = await family();
+    const conn = await gmailConnection(f.maya);
+    const standIn = `Gmail account ${conn.slice(-4)}`;
+    const address = "maya.late@example.com";
+    const at = (account: string, id: string, connectionId: string | null = conn) => ({
+      ...mail(id),
+      account,
+      connectionId,
+    });
+
+    // Read before the address was known, under the stand-in; an item is filed from it.
+    const run1 = uuidv7();
+    expect(
+      await withUser(db, f.maya, (tx) => noteSchoolMail(tx, run1, [at(standIn, "late1")], 5)),
+    ).toHaveLength(1);
+    const source = await withUser(db, f.maya, (tx) => schoolMailSource(tx, run1, "m1"));
+    await withUser(db, f.maya, (tx) =>
+      fileSchoolItems(tx, {
+        childMemberId: f.aarav,
+        sourceKind: "mail",
+        sourceId: source?.id ?? "",
+        label: "Google Classroom email",
+        link: null,
+        items: [essay],
+      }),
+    );
+    await withUser(db, f.maya, (tx) => finishSchoolMail(tx, run1, true));
+
+    // The address arrives: the same email under it is not read again (the row is relabelled).
+    expect(
+      await withUser(db, f.maya, (tx) => noteSchoolMail(tx, uuidv7(), [at(address, "late1")], 5)),
+    ).toEqual([]);
+    // Someone else's connection, or one that is gone, is skipped.
+    const arjunConn = await gmailConnection(f.arjun);
+    expect(
+      await withUser(db, f.maya, (tx) =>
+        noteSchoolMail(
+          tx,
+          uuidv7(),
+          [at(address, "late2", arjunConn), at(address, "late3", uuidv7())],
+          5,
+        ),
+      ),
+    ).toEqual([]);
+
+    // An old mail row stays while an item still comes from it, so removal still finds the item.
+    await seed(adminUrl, [
+      [
+        "update app.school_mail_seen set created_at = now() - interval '91 days' where id = $1",
+        [source?.id],
+      ],
+    ]);
+    await withSystem(db, (tx) => schoolRefreshed(tx, f.household));
+    expect(await withUser(db, f.maya, (tx) => schoolMailItemCount(tx, address))).toBe(0);
+    expect(await withUser(db, f.maya, (tx) => schoolMailItemCount(tx, address, [conn]))).toBe(1);
+    expect(await withUser(db, f.maya, (tx) => forgetSchoolMail(tx, address, [conn]))).toBe(1);
+    expect(await withUser(db, f.maya, (tx) => schoolItems(tx, f.aarav))).toEqual([]);
+    // A run still holding that email files nothing once it is gone.
+    expect(
+      await withUser(db, f.maya, (tx) =>
+        fileSchoolItems(tx, {
+          childMemberId: f.aarav,
+          sourceKind: "mail",
+          sourceId: source?.id ?? "",
+          label: "Google Classroom email",
+          link: null,
+          items: [essay],
+        }),
+      ),
+    ).toBe(0);
+    // Its mail rows went too: a reconnected mailbox reads it afresh.
+    expect(
+      await withUser(db, f.maya, (tx) => noteSchoolMail(tx, uuidv7(), [at(address, "late1")], 5)),
+    ).toHaveLength(1);
   });
 });

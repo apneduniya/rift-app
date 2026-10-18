@@ -54,7 +54,7 @@ export class UiHub {
     };
     switch (cmd.type) {
       case "act": {
-        if (cmd.personId === s.riftId) throw new SimError("Rift is played by the bot connection");
+        if (cmd.personId === s.riftId) throw new SimError("Otie is played by the bot connection");
         if (!s.person(cmd.personId)) throw new SimError("Unknown person");
         if (client.actingAs === cmd.personId) return;
         const prev = client.actingAs;
@@ -68,7 +68,7 @@ export class UiHub {
         return this.send(client, { type: "result", requestId: cmd.requestId, id: person.id });
       }
       case "person.rename":
-        if (cmd.id === s.riftId) throw new SimError("Rift's name is fixed");
+        if (cmd.id === s.riftId) throw new SimError("Otie's name is fixed");
         s.renamePerson(cmd.id, cmd.name);
         return;
       case "chat.direct": {

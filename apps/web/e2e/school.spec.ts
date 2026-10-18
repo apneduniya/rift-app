@@ -39,14 +39,28 @@ const file = (
   kind: "mail" | "chat",
   label: string,
   items: object[],
-): Array<[string, unknown[]]> => [
-  ["select set_config('app.user_id', $1, false)", [user]],
-  [
-    "select app_private.school_file_items($1, $2::app.school_source_kind, $3, $4, null, $5::jsonb)",
-    [child, kind, uuidv7(), label, JSON.stringify(items)],
-  ],
-  ["select set_config('app.user_id', '', false)", []],
-];
+): Array<[string, unknown[]]> => {
+  const source = uuidv7();
+  return [
+    // Mail items come only from an email the parent's run noted (ADR-0024).
+    ...(kind === "mail"
+      ? ([
+          [
+            `insert into app.school_mail_seen (id, household_id, user_id, toolkit, account, message_id, label, status)
+             select $1, m.household_id, $2, 'gmail', 'maya@example.com', $1, $3, 'done'
+             from app.household_members m where m.user_id = $2`,
+            [source, user, label],
+          ],
+        ] as Array<[string, unknown[]]>)
+      : []),
+    ["select set_config('app.user_id', $1, false)", [user]],
+    [
+      "select app_private.school_file_items($1, $2::app.school_source_kind, $3, $4, null, $5::jsonb)",
+      [child, kind, source, label, JSON.stringify(items)],
+    ],
+    ["select set_config('app.user_id', '', false)", []],
+  ];
+};
 
 async function seedFamily(mayaEmail: string) {
   const [maya] = await sql<{ user_id: string; household_id: string }>([

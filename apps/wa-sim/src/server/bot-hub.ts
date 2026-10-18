@@ -30,10 +30,10 @@ export interface BotHubOptions {
   onTyping: (chatId: string, personId: string, state: "composing" | "paused") => void;
 }
 
-/** The `/bot` endpoint: one bot at a time logs in as Rift and sees what Rift's phone would. */
+/** The `/bot` endpoint: one bot at a time logs in as Otie and sees what Otie's phone would. */
 export class BotHub {
   private bot: WebSocket | undefined;
-  /** Last statuses seen for Rift's own messages, to emit receipts only on change. */
+  /** Last statuses seen for Otie's own messages, to emit receipts only on change. */
   private readonly receipts = new Map<string, Record<string, TickStatus>>();
 
   constructor(private readonly opts: BotHubOptions) {
@@ -94,7 +94,7 @@ export class BotHub {
     if (previous) {
       this.bot = undefined;
       state.setConnected(state.riftId, -1);
-      previous.close(SIM_CLOSE.replaced, "another bot logged in as Rift");
+      previous.close(SIM_CLOSE.replaced, "another bot logged in as Otie");
     }
     this.bot = ws;
     const rift = state.rift();
@@ -108,14 +108,14 @@ export class BotHub {
         members: c.members.map((id) => state.person(id)?.phone ?? ""),
       }));
     this.send(ws, { type: "welcome", protocol: SIM_PROTOCOL_VERSION, self: this.ref(rift), chats });
-    // Messages that arrived while Rift was offline are delivered now, like a phone coming online.
+    // Messages that arrived while Otie was offline are delivered now, like a phone coming online.
     const backlog = state
       .listMessages()
       .filter((m) => m.status[rift.id] === "sent" && !m.system && !m.deleted)
       .toSorted((a, b) => a.at - b.at);
     for (const m of backlog) this.send(ws, { type: "message", message: this.toBot(m, true) });
     state.setConnected(rift.id, 1);
-    this.opts.log(`bot: logged in as Rift (${backlog.length} queued message(s) delivered)`);
+    this.opts.log(`bot: logged in as Otie (${backlog.length} queued message(s) delivered)`);
   }
 
   private handle(ws: WebSocket, cmd: SimBotCommand): void {
@@ -240,7 +240,7 @@ export class BotHub {
     }
   }
 
-  /** Reactions, edits and deletes by others, in chats Rift is in. Not queued while offline. */
+  /** Reactions, edits and deletes by others, in chats Otie is in. Not queued while offline. */
   private onChange(
     ws: WebSocket,
     e: Extract<StateEvent, { type: "reaction" | "edited" | "deleted" }>,

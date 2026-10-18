@@ -24,6 +24,11 @@ export interface RefreshResult {
   accounts: number;
   failed: number;
   changed: number;
+  /**
+   * Accounts skipped because their connection was removed while they were read (the job's
+   * result is the log): what removal deleted stays deleted. By toolkit and connection id only.
+   */
+  gone?: Array<{ toolkit: string; connectionId: string }>;
   /** Owner colours written to calendars, skipped (guests) or failed (ADR-0022 as built). */
   colours?: { coloured: number; skipped: number; failed: number };
 }
@@ -74,16 +79,25 @@ export async function refreshFamilyWeek(
         );
         const events = read.ok ? read.events.flatMap((e) => toInput(e) ?? []) : [];
         if (!read.ok) result.failed += 1;
-        result.changed += await withUser(db, member.userId, (tx) =>
+        const changed = await withUser(db, member.userId, (tx) =>
           storeWeekAccount(tx, {
             toolkit: account.toolkit,
             account: account.label,
+            connectionId: account.id ?? null,
             from,
             to,
             ok: read.ok,
             events,
           }),
         );
+        if (changed === null) {
+          result.gone = [
+            ...(result.gone ?? []),
+            { toolkit: account.toolkit, connectionId: account.id ?? "" },
+          ];
+          return;
+        }
+        result.changed += changed;
       }),
     );
   }
