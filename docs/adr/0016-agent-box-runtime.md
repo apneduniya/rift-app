@@ -336,12 +336,18 @@ How §1, §1a, §4 and §6a run today. Runbook: [box-manager.md](../engineering/
 
 **Spike (2026-10-18, trial account, signed out, no model turns; details in the [runbook](../engineering/box-manager.md#spike-results-2026-10-18)):**
 - **Template.** `otie-box-v1` is a named snapshot of 2.14 GB, built by `bootstrap.sh` in under a minute. A box created from it was `ready` 4.3 s after the create call and answered `/health` through the route at 18.5 s, token install included (one sample).
-- **Route auth.** The route forwards `Authorization` and `X-Rift-Box-Token` unchanged. Boat accepts its own route token only as `Cookie: _port_auth=<token>`. A `?_token=` URL answers `302` plus `Set-Cookie`, which `fetch` turns into a `403`, so the driver's query-parameter route secret does not work yet (fix pending in the provider and manager).
+- **Route auth.** The route forwards `Authorization` and `X-Rift-Box-Token` unchanged. Boat accepts its own route token only as `Cookie: _port_auth=<token>`. A `?_token=` URL answers `302` plus `Set-Cookie`, which `fetch` turns into a `403`, so the driver's first query-parameter route secret did not work. Fixed in `b7a0e5e` (the token goes as the cookie) and verified through the box manager on 2026-10-18.
 - **Streams.** A streamed response stayed open through the route for 600 s with a line every 15 s, and for silent gaps of 200, 330 and 900 s.
 - **`rift` and `/home/user`.** `rift` can traverse `/home/user` only with `o+x`. Boat restores `/home/user` as `0750` on a deploy from the template, so the agent's unit now sets it before every start.
 - **Wake.** Resume to `ready` took 2.0–7.4 s; resume to the first `/health` 200 through the route took 7.0–13.8 s (5 samples, median 9.0 s).
 - **Size on resume.** `POST /resume {"type": …}` changes the size of a stopped box; on a running box it answers `409 sandbox_running_stop_first`.
-- **Egress.** The firewall rules come back on every boot. Signed out, only `api.anthropic.com` (Claude Code) and `github.com` (Codex at start, refused) were contacted. Sign-in and turn hosts are still unverified.
+- **Egress.** The firewall rules come back on every boot. Signed out, only `api.anthropic.com` (Claude Code) and `github.com` (Codex at start, refused) were contacted. The `github.com` call was Codex's curated plugin sync. Since `otie-box-v2`, `/etc/codex/config.toml` turns plugins off box-wide (`features.plugins = false`), including for the sign-in and health app-servers that get no per-turn flags, and an app-server start makes no refused connection. Sign-in and turn hosts are still unverified.
+- **Template v2 and dynamic sizing end to end (2026-10-18).** `otie-box-v2` (2.14 GB) adds `/metrics`, the 30-day inbox sweep (ADR-0014 §5) and the Codex config. `otie-box-v1` is deleted. Through the box manager on Boat:
+  - The first sign-in created a `small` box (`chat`) that answered `/health` through the route in 12.2 s.
+  - A voice note for the running box did not resize it.
+  - After the idle stop, a cold voice-note start resumed it as `standard` (`transcription`, 16.3 s). A 20 s note then took 8.8 s, with a machine-wide peak of 1.93 GB.
+  - After the next idle stop, a plain start came back `small` (`chat`).
+  - `/metrics` showed 4.11 GB total on `small` and 8.33 GB on `standard`. `/proc/pressure/memory` and `oom_kill` exist in the Boat guest.
 
 **Separate Unix users per member: evaluated, not in v1.** The CLIs and box agent run as one unprivileged user (`rift`, no sudo, egress-firewalled). Members are separated by sign-in folders and, for Claude, per-turn file-tool deny rules (see the Codex gap above). Neither CLI has a shell (Bash denied; Codex `features.shell_tool=false`).
 - Per-member Unix users would need the agent to switch users (root or a sudo rule per CLI binary).

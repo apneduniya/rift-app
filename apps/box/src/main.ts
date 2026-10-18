@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { ClaudeCliDriver } from "@rift/agent-driver/claude-cli";
 import { CodexDriver } from "@rift/agent-driver/codex";
 import { MemoryWatch } from "./metrics.js";
+import { startInboxSweep } from "./retention.js";
 import { createBoxAgent, type DriverSet } from "./server.js";
 import { Transcriber } from "./transcriber.js";
 
@@ -79,6 +80,8 @@ const agent = createBoxAgent({
   // Peak memory and OOM kills for the box manager's sizing (GET /metrics).
   memory: new MemoryWatch().start(),
 });
+// Inbox retention (ADR-0014 §5): attachments go 30 days after they arrived; on start and daily.
+startInboxSweep(workspaceRoot);
 agent.listen(port, host, () =>
   process.stdout.write(
     `box agent on ${host}:${port}, workspace ${workspaceRoot}${single ? " (one shared sign-in)" : ""}\n`,

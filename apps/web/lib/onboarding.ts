@@ -8,6 +8,7 @@ import {
   issueLinkCode,
   type MemberColour,
   myLinkFailure,
+  queueProfileScan,
   resolveAuthIdentity,
   schema,
   setHouseholdName,
@@ -508,6 +509,9 @@ export async function finishAccountsStep(db: Database, userId: string): Promise<
       .limit(1);
     if (rows.length === 0) return false;
     await advance(tx, userId, "accounts");
+    // The profile scan of their own mail and calendars (ADR-0023): the worker starts it once
+    // they have their own AI plan, the next step.
+    await queueProfileScan(tx, { id: uuidv7(), userId });
     return true;
   });
 }

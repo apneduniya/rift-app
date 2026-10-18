@@ -22,6 +22,11 @@ export const TurnClaimsSchema = z.strictObject({
       routineId: z.string(),
       mode: z.enum(["do_it", "draft_for_me", "just_tell_me"]),
     }),
+    /**
+     * A profile scan (ADR-0023): the person's own mail and calendar headers are in the prompt,
+     * and the only tool it may call is `profile_report`, for this scan.
+     */
+    z.strictObject({ kind: z.literal("profile_scan"), scanId: z.string().uuid() }),
   ]),
 });
 export type TurnClaims = z.infer<typeof TurnClaimsSchema>;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fail, ok, type AppAccount, type ToolContext } from "../../context.js";
+import { type AppAccount, type AppsClient, fail, ok, type ToolContext } from "../../context.js";
 import type { Prepared } from "../../registry.js";
 import { riftTool } from "../../registry.js";
 import { formatLocal } from "../../time.js";
@@ -65,6 +65,119 @@ function listOf<T>(data: unknown, key: string): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
+/** One mail as read from Gmail or Outlook: headers and a short preview, never the body. */
+export interface MailMessage {
+  id: string | null;
+  from: string;
+  subject: string;
+  preview: string;
+  /** Epoch ms it arrived; 0 when unknown. */
+  at: number;
+}
+
+/** Where the next page starts: Gmail's page token or Outlook's skip count. */
+export type MailCursor = { pageToken: string } | { skip: number };
+
+export type MailPage =
+  | { ok: true; messages: MailMessage[]; next: MailCursor | null }
+  | { ok: false; error: string; notConnected?: boolean };
+
+const failed = (r: { error: string; notConnected?: boolean }): MailPage => ({
+  ok: false,
+  error: r.error,
+  ...(r.notConnected ? { notConnected: true } : {}),
+});
+
+/**
+ * One page of an account's inbox from `since` to `now` (newest first on Outlook; Gmail doesn't
+ * promise an order), skipping Gmail promotions and social. Shared by `mail_recent` and the
+ * profile scan (ADR-0023), so both read mail the same way. `userId` is whose connection it is.
+ */
+export async function readMailPage(
+  apps: AppsClient,
+  userId: string,
+  account: AppAccount,
+  opts: {
+    since: Date;
+    now: Date;
+    pageSize: number;
+    search?: string | undefined;
+    cursor?: MailCursor | undefined;
+  },
+): Promise<MailPage> {
+  const since = opts.since.getTime();
+  if (account.toolkit === "outlook") {
+    const skip = opts.cursor && "skip" in opts.cursor ? opts.cursor.skip : 0;
+    // Graph can't combine $search with a date filter: search alone, then keep the window here.
+    const r = await apps.execute(
+      userId,
+      "OUTLOOK_LIST_MESSAGES",
+      {
+        folder: "inbox",
+        ...(opts.search
+          ? { search: opts.search }
+          : {
+              received_date_time_ge: opts.since.toISOString(),
+              orderby: ["receivedDateTime desc"],
+            }),
+        top: opts.pageSize,
+        ...(skip > 0 ? { skip } : {}),
+      },
+      account.label,
+    );
+    if (!r.ok) return failed(r);
+    const raw = listOf<OutlookMessage>(r.data, "value");
+    const messages = raw.map((m) => ({
+      id: m.id ?? null,
+      from: clean(
+        m.from?.emailAddress?.name
+          ? `${m.from.emailAddress.name} <${m.from.emailAddress.address ?? ""}>`
+          : m.from?.emailAddress?.address,
+        120,
+      ),
+      subject: clean(m.subject, 200),
+      preview: clean(m.bodyPreview, 300),
+      at: m.receivedDateTime ? Date.parse(m.receivedDateTime) : 0,
+    }));
+    return {
+      ok: true,
+      messages: messages.filter((m) => !m.at || m.at >= since),
+      next: raw.length >= opts.pageSize ? { skip: skip + raw.length } : null,
+    };
+  }
+  const days = Math.max(1, Math.ceil((opts.now.getTime() - since) / 86_400_000));
+  const query = [`newer_than:${days}d`, "-category:promotions", "-category:social", opts.search]
+    .filter(Boolean)
+    .join(" ");
+  const pageToken = opts.cursor && "pageToken" in opts.cursor ? opts.cursor.pageToken : null;
+  const r = await apps.execute(
+    userId,
+    "GMAIL_FETCH_EMAILS",
+    {
+      query,
+      max_results: opts.pageSize,
+      include_payload: false,
+      verbose: false,
+      ...(pageToken ? { page_token: pageToken } : {}),
+    },
+    account.label,
+  );
+  if (!r.ok) return failed(r);
+  const messages = listOf<GmailMessage>(r.data, "messages").map((m) => ({
+    id: m.messageId ?? null,
+    from: clean(m.sender, 120),
+    subject: clean(m.subject, 200),
+    preview: clean(m.preview?.body ?? m.snippet, 300),
+    at: m.messageTimestamp ? Date.parse(m.messageTimestamp) : 0,
+  }));
+  const next = dataOf(r.data)["nextPageToken"];
+  return {
+    ok: true,
+    messages: messages.filter((m) => !m.at || m.at >= since),
+    next: typeof next === "string" && next ? { pageToken: next } : null,
+  };
+}
+
 async function readMail(
   ctx: ToolContext,
   account: AppAccount,
@@ -73,70 +186,22 @@ async function readMail(
 ): Promise<{ ok: true; items: MailItem[] } | { ok: false; error: object }> {
   const apps = ctx.apps;
   if (!apps) return { ok: false, error: accountError(account, "not connected", true) };
-  const since = ctx.now.getTime() - hours * 3_600_000;
-  const item = (m: Omit<MailItem, "account" | "app" | "received">): MailItem => ({
-    account: account.label,
-    app: toolkitName(account.toolkit),
-    ...m,
-    received: m.at ? formatLocal(new Date(m.at), ctx.timeZone) : null,
+  const r = await readMailPage(apps, ctx.claims.userId, account, {
+    since: new Date(ctx.now.getTime() - hours * 3_600_000),
+    now: ctx.now,
+    pageSize: 25,
+    search,
   });
-  if (account.toolkit === "outlook") {
-    // Graph can't combine $search with a date filter: search alone, then keep the window here.
-    const r = await apps.execute(
-      ctx.claims.userId,
-      "OUTLOOK_LIST_MESSAGES",
-      search
-        ? { folder: "inbox", search, top: 25 }
-        : {
-            folder: "inbox",
-            received_date_time_ge: new Date(since).toISOString(),
-            orderby: ["receivedDateTime desc"],
-            top: 25,
-          },
-      account.label,
-    );
-    if (!r.ok) return { ok: false, error: accountError(account, r.error, r.notConnected) };
-    const items = listOf<OutlookMessage>(r.data, "value").map((m) =>
-      item({
-        id: m.id ?? null,
-        from: clean(
-          m.from?.emailAddress?.name
-            ? `${m.from.emailAddress.name} <${m.from.emailAddress.address ?? ""}>`
-            : m.from?.emailAddress?.address,
-          120,
-        ),
-        subject: clean(m.subject, 200),
-        preview: clean(m.bodyPreview, 300),
-        at: m.receivedDateTime ? Date.parse(m.receivedDateTime) : 0,
-      }),
-    );
-    return { ok: true, items: items.filter((m) => !m.at || m.at >= since) };
-  }
-  const query = [
-    `newer_than:${Math.max(1, Math.ceil(hours / 24))}d`,
-    "-category:promotions",
-    "-category:social",
-    search ?? "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const r = await apps.execute(
-    ctx.claims.userId,
-    "GMAIL_FETCH_EMAILS",
-    { query, max_results: 25, include_payload: false, verbose: false },
-    account.label,
-  );
   if (!r.ok) return { ok: false, error: accountError(account, r.error, r.notConnected) };
-  const items = listOf<GmailMessage>(r.data, "messages").map((m) =>
-    item({
-      id: m.messageId ?? null,
-      from: clean(m.sender, 120),
-      subject: clean(m.subject, 200),
-      preview: clean(m.preview?.body ?? m.snippet, 300),
-      at: m.messageTimestamp ? Date.parse(m.messageTimestamp) : 0,
-    }),
-  );
-  return { ok: true, items: items.filter((m) => !m.at || m.at >= since) };
+  return {
+    ok: true,
+    items: r.messages.map((m) => ({
+      account: account.label,
+      app: toolkitName(account.toolkit),
+      ...m,
+      received: m.at ? formatLocal(new Date(m.at), ctx.timeZone) : null,
+    })),
+  };
 }
 
 export const mailRecent = riftTool({

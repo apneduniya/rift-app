@@ -102,6 +102,9 @@ export function descriptorFor<P>(tool: RiftTool<z.ZodType, P>, args: P): PolicyD
 /** Tools that talk to the user in the chat; routine runs use routine_report instead. */
 export const CHAT_ONLY: ReadonlySet<string> = new Set(["send_to_user", "react_to_message"]);
 
+/** The one tool a profile scan run may call, and only it (ADR-0023). */
+export const PROFILE_REPORT = "profile_report";
+
 /** Validates and prepares the arguments of a call, or says what was wrong. */
 export async function prepareCall(
   tool: RiftTool,
@@ -136,6 +139,14 @@ export async function callTool(
   const { approvalId: _approval, ...base } = context;
   const ctx: ToolContext = { ...base, tools };
   // Routine runs speak only through routine_report and the notification gate (updates-and-pages §3.4).
+  // A profile scan (ADR-0023) reads untrusted mail with no outward tools: only its report.
+  const scan = ctx.claims.run.kind === "profile_scan";
+  if (scan !== (name === PROFILE_REPORT))
+    return fail(
+      scan
+        ? "A profile scan can only call profile_report."
+        : "profile_report is only for profile scans.",
+    );
   const automation = ctx.claims.run.kind === "automation";
   if (automation && CHAT_ONLY.has(name))
     return fail("Routines can't message the user directly. Use routine_report.");

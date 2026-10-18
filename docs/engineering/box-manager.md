@@ -26,7 +26,7 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOX_SECRET_DEV_KEY` | local, boat outside production | 64 hex characters; encrypts box secrets in Postgres |
 | `BOX_SECRET_KMS_KEY_ID` | boat (required in production) | KMS key for box secret envelopes (`@rift/crypto`) |
 | `BOAT_API_KEY` | boat | Boat service API key (`boat_…`). Give it the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host |
-| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v1` (built 2026-10-18) |
+| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v2` (built 2026-10-18) |
 | `BOX_MIN_CLASS`, `BOX_MAX_CLASS` | local, boat | Caps on the size class a start may pick (`small`, `standard`, `large`; defaults `small` and `standard`). Set both to `standard` to pin every box to 8 GB. `BOX_MAX_CLASS=large` once Boat is past its trial (the trial has no `large`) |
 | `BOAT_LARGE_TYPE` | boat | What the `large` class runs on: `large` (default; 8 vCPU, 16 GB) or `xlarge` (16 vCPU, 32 GB; needs Boat's $100 plan) |
 | `BOAT_MACHINE_TYPE` | boat | **Deprecated, testing only.** Pins every Boat box to one type (`small`, `default`, `large`, `xlarge`) and overrides dynamic sizing. Unset by default; remove after the Boat spike |
@@ -47,7 +47,7 @@ The box image sets these (`/opt/whisper` in the Docker image, `/opt/rift/whisper
 
 ## Building the Boat template
 
-Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work too). It took about 5 minutes; the bootstrap itself ran in 49–57 s.
+Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work too). It took about 5 minutes; the bootstrap itself ran in 49–98 s.
 
 1. Bundle the box agent: `pnpm --filter "@rift/box..." build && pnpm --filter @rift/box deploy --prod --legacy /tmp/rift-box && COPYFILE_DISABLE=1 tar --no-xattrs -czf /tmp/rift-box.tgz -C /tmp/rift-box .` (1.3 MB; the `tar` flags keep macOS `._*` files out).
 2. Create a `default` sandbox with no account secrets and no monitoring: `POST /sandboxes {"type": "default", "ttlSeconds": 7200, "noEnv": true, "monitoring": false}` with an `Idempotency-Key`. A deploy from the template inherits `noEnv` from this sandbox ([`from`](https://boat.dev/openapi.yaml)).
@@ -57,7 +57,7 @@ Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work 
 6. Optional: check the agent. Install a throwaway token, `curl` `/health` on `127.0.0.1:4900`, then **remove it before saving**: `systemctl stop rift-box`, `rm /etc/rift/box.env`, `rm -rf /home/user/workspace/accounts`. Otherwise every box starts with that token.
 7. Save the template: `POST /named-snapshots {"sandboxId": "<id>", "name": "otie-box-v<N>"}`, then poll `GET /named-snapshots/otie-box-v<N>` until `status` is `ready` (7–10 s). Saving an existing name replaces it; boxes already deployed keep their copy ([named snapshots](https://docs.boat.dev/snapshots/templates.md)). Set `BOAT_TEMPLATE`, then delete the build sandbox (`DELETE` with `X-Ascii-Confirm-Delete: <id>`).
 
-Current template: **`otie-box-v1`** (2026-10-18; 2.14 GB; box agent from `launch` at `1f6a4a1`, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5).
+Current template: **`otie-box-v2`** (2026-10-18; 2.14 GB; box agent from `chore/boat-v2` at `ed32015`, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds `GET /metrics` (dynamic sizing), the 30-day inbox sweep, and `/etc/codex/config.toml` with Codex plugins off. `otie-box-v1` was deleted once v2 passed the e2e below.
 
 Existing boxes keep their old image. To move a household to a new template, run the re-fork step from ADR-0016 §6a (not built yet).
 
@@ -84,13 +84,13 @@ Plain chat starts `small`. A voice note or a long job starts `standard`. A run w
 - **Cost by class:** `select size_class, count(*) from app.box_starts where started_at > now() - interval '7 days' group by 1`. This counts starts, not hours. Boat's usage page has the hours.
 - **Resizing a running box:** this happens only for an explicit `needs` above its class. It needs the box idle (no turn, voice note or sign-in in flight) and no other resize of that box in the last 10 minutes. The manager then stops the box and resumes it at the new class, a cold start of a few seconds. Otherwise the job runs at the current size. A box is never shrunk while running; it shrinks at its next start after the idle stop.
 - **Boat refused the size:** shrinking to `small` (12 GB disk) fails with `type_too_small` when the workspace is bigger. `xlarge` without the $100 plan fails too. The box then resumes at its current size, and the start is recorded with reason `provider_kept`.
-- **Old template, no metrics:** `/metrics` exists only in box images built after 2026-10-18. Boxes on an older Boat template size only from the caller's hint and the household's pending work. They keep no usage history, and they are never resized while running (`no_metrics`). Rebuild the template (above) to get it.
+- **Old template, no metrics:** `/metrics` exists only in box images from `otie-box-v2` on. Boxes on an older Boat template size only from the caller's hint and the household's pending work. They keep no usage history, and they are never resized while running (`no_metrics`). Rebuild the template (above) to get it.
 - **Pin a size** (for example while measuring): set `BOX_MIN_CLASS` and `BOX_MAX_CLASS` to the same class. `BOAT_MACHINE_TYPE` still works for testing, but it is deprecated.
 - **For long jobs (profile scan, school extraction):** start the box with `{ work: "long_job" }`, or set `box: { work: "long_job", needs: "standard" }` on the opened turn. Use `needs: "large"` only for jobs known to be heavy.
 
 ## Voice notes, photos and PDFs (ADR-0014 as built)
 
-- **Where files go:** the gateway uploads each attachment of a known user's message to Otie into the turn folder's inbox in the household box: `members/<user id>/inbox/<message id>.<ext>`, or `groups/<group id>/inbox/…` for a group mention. Postgres keeps only the state and that path (`messages.media`). Nothing removes inbox files yet (retention is a follow-up).
+- **Where files go:** the gateway uploads each attachment of a known user's message to Otie into the turn folder's inbox in the household box: `members/<user id>/inbox/<message id>.<ext>`, or `groups/<group id>/inbox/…` for a group mention. Postgres keeps only the state and that path (`messages.media`). The box agent deletes inbox files 30 days after they arrived (ADR-0014 §5), when it starts and then daily, and logs an `inbox_sweep` line of counts. It never follows symlinks and touches nothing outside the inboxes.
 - **Set up transcription locally:** `scripts/dev/whisper.sh` (downloads `ggml-small.bin`, 466 MiB, and checks its SHA-256; `scripts/dev/whisper.sh base` for the fallback) and `brew install whisper-cpp ffmpeg`. `scripts/dev/up.sh` then adds `WHISPER_MODEL` to `.dev/env.sh`; box agents started after that pick it up (local boxes inherit it). Without it, a voice note gets the dev-only "(dev) Voice notes aren't set up on this machine" reply.
 - **Try it in the simulator:** in http://localhost:4800 click the microphone, speak, then click stop to send a voice note (it arrives as `audio/webm`), or attach a photo or PDF. Typing shows while the note is transcribed; the turn sees `[voice note, 0:12] <what you said>`.
 - **One at a time:** each box transcribes one note at a time (a queue of up to 20), one `whisper-cli` process per note, so memory stays at one model.
@@ -99,7 +99,7 @@ Plain chat starts `small`. A voice note or a long job starts `standard`. A run w
 
 ## Spike checklist (Boat, needs the account)
 
-Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026-10-18). Done: 2, 3, 4 (with a test stream), 6 (resume only), 8, 10 (with a test stream). Partly done: 1 (template only; the manager can't reach a Boat box yet, see driver bug 1), 7 (signed out only), 9 (1-minute note only, no turn running at the same time). Open: 5, 11, the 10-minute note, and the Singapore ↔ EU round trip.
+Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026-10-18). Done: 1 and 3 (through the box manager since `otie-box-v2`, e2e below), 2, 4 (with a test stream), 6 (resume only), 8, 10 (with a test stream). Partly done: 7 (signed out only), 9 (1-minute and 20-second notes only, no turn running at the same time), 12 (see the item). Open: 5, 11, the 10-minute note, and the Singapore ↔ EU round trip.
 
 1. Bootstrap a template and create a box through the manager.
 2. Confirm the `rift` user can reach `/home/user/workspace`.
@@ -112,7 +112,7 @@ Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026
 9. Time `whisper-cli` (`small`) on a 1-minute and a 10-minute synthetic note on the `default` machine (4 threads) and on `small` (2 threads), with a turn running at the same time. Read peak memory from `GET /metrics` and check it stays under 8 GB, and whether `small` falls back to the `base` model.
 10. Stream a 10-minute `/media/transcribe` (keep-alive lines every 15 s) through the hosted route.
 11. Upload a 20 MB PDF through the hosted route.
-12. Dynamic sizing: resizing on resume works both ways (results below). Still open: whether a shrink of a full workspace comes back as `type_too_small` with 409 or 400; whether `/proc/pressure/memory` and `oom_kill` in `/proc/vmstat` exist in a Boat guest (`GET /metrics` reports them); one Claude Code turn's peak memory, to check the 60% threshold.
+12. Dynamic sizing: resizing on resume works both ways, and the box manager sizes Boat boxes as designed (e2e below). `/proc/pressure/memory` and `oom_kill` in `/proc/vmstat` exist in a Boat guest. Still open: whether a shrink of a full workspace comes back as `type_too_small` with 409 or 400; one Claude Code turn's peak memory, to check the 60% threshold.
 
 ## Spike results 2026-10-18
 
@@ -168,7 +168,7 @@ Median 9.0 s to a working agent. Four more resumes (two size changes, one before
 - Hosts the CLIs looked up while signed out:
   - `claude --version`, `codex --version`, `codex login status`: none.
   - `claude auth status`: `api.anthropic.com`.
-  - `codex app-server` start: `github.com`, which was refused. This looks like Codex's plugin sync: it left `.tmp/plugins.sync.lock` and `.tmp/git-*` in `CODEX_HOME`. Either turn it off in the Codex config or accept the refusal; github.com is not on the list.
+  - `codex app-server` start: `github.com`, which was refused. This was Codex's curated plugin sync (`features.plugins`, on by default): it left `.tmp/plugins.sync.lock` and `.tmp/git-*` in `CODEX_HOME`. Turned off since `otie-box-v2` (below).
   - The `boat.dev` and OVH S3 lookups are Boat's own restore, not `rift`.
 - Sign-in and turn hosts are still unverified.
 
@@ -189,6 +189,31 @@ Median 9.0 s to a working agent. Four more resumes (two size changes, one before
 - `429 IP_RATE_LIMIT_EXCEEDED` came back once while we polled at about 2 requests/s, and cleared within a minute. The cause is unclear.
 - Monitoring off (checklist 8): `GET /sandboxes/{id}/command-history` answers `409 monitoring_off`.
 - Cost: 2,549 s of `default` time billed (about $0.03). The template uses 1 of the 10 free named snapshots. All spike sandboxes were deleted, confirmed with `GET /sandboxes` across all states.
+
+**Template v2 and end-to-end through the box manager (2026-10-18)**
+
+Trial account, synthetic data only, nobody signed in, no model turns. The box manager, `DbBoxStore` and the Boat provider ran against a scratch database, with `BOAT_TEMPLATE=otie-box-v2` and the default caps (`small`–`standard`).
+
+- **Build:** `bootstrap.sh` ran in 98 s; the named snapshot was `ready` about 2 s after the save call; 2.14 GB. The build sandbox billed 257 s of `default`.
+- **Codex plugins off:** `/etc/codex/config.toml` (Codex's system config layer) sets `features.plugins = false` and `remote_plugin = false`. In the build sandbox, as `rift` with an empty `CODEX_HOME`, an `app-server` start then created no `.tmp/plugins.sync.lock` and hit the firewall's REJECT rule 0 times. A control run with `-c features.plugins=true` created the lock and was refused 4 times over IPv4 and 4 over IPv6. The sync is gated on `features.plugins` in Codex's source (`codex-rs/core-plugins`, `rust-v0.162.1`).
+- **Kernel files for `/metrics`:** kernel 6.8. `/proc/pressure/memory` exists, and `/metrics` reported `peakPressure` 0.18–0.86 just after boot. `/proc/vmstat` has `oom_kill` (0).
+
+The sequence, each start's class and reason from `app.box_starts`:
+
+| Step | Call | Took | Start recorded | `/metrics` `totalBytes` |
+|---|---|---|---|---|
+| 1 | `forSignIn` creates the box from the template | 12.2 s to `/health` 200 through the route (cookie token) | `small`, `chat` | 4.11 GB |
+| 2 | `forTurn(…, { work: "transcription" })` on the running box | 1.1 s | none (a warm box is not resized for a voice note) | n/a |
+| 3 | `sweep()` after backdating `last_used_at` | 1.3 s; usage saved: peak 1.39 GB at `small` | n/a | n/a |
+| 4 | `forTurn(…, { work: "transcription" })`, cold | 16.3 s (waits for `archived`, resumes as `default`) | `standard`, `transcription` | 8.33 GB |
+| 5 | `sweep()`, then plain `forTurn(…, { work: "chat" })`, cold | 15.7 s | `small`, `chat` | 4.11 GB |
+
+- Step 4: `uploadToBox` of a 61 KB, 20 s synthetic Opus note took 1.3 s, and a 2 KB JPEG was accepted too. `transcribeInBox` took 8.8 s on `standard` (4 threads, `small` model), and the transcript was correct. The machine-wide peak during that run was 1.93 GB (sampled every 5 s, so short spikes can be missed). That is under the 2.4 GB threshold (60% of `small`), so step 5 went back to `small`.
+- Idle on a fresh box: 1.39 GB used of 4.11 GB on `small` and 1.51 GB of 8.33 GB on `standard`.
+- `destroy(…, { force: true })` deleted the sandbox in 0.4 s. A list across all states then showed no sandboxes.
+- Cost: build 257 s of `default` ($0.0026), e2e box 34 billable seconds ($0.0003). About $0.003 in all.
+
+**CLI caches in the box:** nothing beyond the inboxes is deleted by Otie. With plugins off, Codex keeps no plugin checkout. Claude Code has its own `cleanupPeriodDays` setting for old session transcripts; it was not checked on 2.1.296. Codex's `sessions/` in each `CODEX_HOME` holds what a resumed turn needs, so it stays. Codex's SQLite state and log files there are not swept either, until there is a measured reason to bound them.
 
 **Driver bugs (fixed on `feat/box-sizing`, 2026-10-18)**
 1. **Route token.** `BoatBoxProvider.endpoint()` put `_token` in `BoxAccess.query`, and `boxUrl()` added it to every request. Boat answered with a redirect, and `fetch` ended at `403`, so no Boat box was reachable. Fixed: the route token now goes as a header, `Cookie: _port_auth=<token>`. `BoxAccess.headers` is stored encrypted with the box secrets and merged in by `boxHeaders()`. Boxes saved with the old `query` are migrated on their next start.

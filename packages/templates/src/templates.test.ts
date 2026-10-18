@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SUGGESTED, TEMPLATES, template } from "./index.js";
+import { PROFILE_SUGGESTIONS, SUGGESTED, TEMPLATES, template } from "./index.js";
 
 describe("templates", () => {
   it("all validate and have unique slugs", () => {
@@ -25,6 +25,21 @@ describe("templates", () => {
     expect(daily?.trigger).toEqual({ rrule: "FREQ=DAILY", at: "18:00" });
     expect(SUGGESTED.map((t) => t.slug)).not.toContain("daily-summary");
     expect(SUGGESTED.length).toBe(TEMPLATES.length - 1);
+  });
+
+  it("suggests the profile step's automations from real templates, three on (ADR-0023)", () => {
+    for (const s of PROFILE_SUGGESTIONS) expect(template(s.slug)).toBeDefined();
+    expect(PROFILE_SUGGESTIONS.filter((s) => s.on === true).map((s) => s.slug)).toEqual([
+      "school-mail-calendar",
+      "bills-due",
+      "trip-page",
+    ]);
+    // Report-only for now, and quiet when there's nothing: they never act on their own.
+    for (const slug of ["school-mail-calendar", "bills-due", "trip-page", "homework-check"]) {
+      const t = template(slug);
+      expect(t?.quietIfEmpty).toBe(true);
+      expect(t?.defaultMode).toBe("just_tell_me");
+    }
   });
 
   it("every template tells the agent how to report", () => {

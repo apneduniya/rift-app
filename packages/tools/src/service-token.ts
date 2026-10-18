@@ -3,13 +3,20 @@ import { z } from "zod";
 
 /**
  * Short-lived token for the worker's background jobs on the toolhost (ADR-0022): refresh a
- * family's week, or write an accepted handover through to the calendars. A different audience
+ * family's week, write an accepted handover through to the calendars, or read one person's own
+ * mail and calendars for their profile scan (ADR-0023). A different audience
  * from turn tokens, so a turn token (which a box holds) can never start one, and these can never
  * call tools over MCP.
  */
 export const ServiceJobSchema = z.discriminatedUnion("job", [
   z.strictObject({ job: z.literal("week_refresh"), householdId: z.string().uuid() }),
   z.strictObject({ job: z.literal("week_handover"), handoverId: z.string().uuid() }),
+  /** Read one person's own mail and calendars for their profile scan (ADR-0023). */
+  z.strictObject({
+    job: z.literal("profile_scan_read"),
+    userId: z.string().uuid(),
+    scanId: z.string().uuid(),
+  }),
 ]);
 export type ServiceJob = z.infer<typeof ServiceJobSchema>;
 

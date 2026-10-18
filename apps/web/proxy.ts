@@ -25,6 +25,7 @@ export const config = {
     "/account",
     "/p/week",
     "/home",
+    "/profile",
     "/approvals",
     "/connections/:path*",
     "/automations",
