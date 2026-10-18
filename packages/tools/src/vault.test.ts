@@ -117,6 +117,15 @@ function ctx(
 
 const said = (text: string): TriggerMessage[] => [{ id: uuidv7(), text, fromUser: true }];
 
+/** Asks to read Sofia's portal, from a tainted or a clean session. */
+const askSofia = (tainted: boolean) =>
+  callTool(
+    tools,
+    "school_portal_read",
+    { child: "Sofia", platform: "mims" },
+    ctx(said("how is sofia doing in sls?"), { tainted }),
+  ) as Promise<{ ok: boolean; data: { needs_approval: boolean; approval_id: string } }>;
+
 const read = {
   itemId: "",
   memberId: "",
@@ -357,13 +366,6 @@ describe("school_portal_read through the toolhost", () => {
         useBy: "parents",
       }),
     );
-    const ask = (tainted: boolean) =>
-      callTool(
-        tools,
-        "school_portal_read",
-        { child: "Sofia", platform: "mims" },
-        ctx(said("how is sofia doing in sls?"), { tainted }),
-      ) as Promise<{ ok: boolean; data: { needs_approval: boolean; approval_id: string } }>;
     const cards = async (id: string) =>
       (
         await withUser(db, maya, (tx) =>
@@ -376,16 +378,16 @@ describe("school_portal_read through the toolhost", () => {
 
     // Tainted: a card with no "Always". Asked again in a later turn: the same card, shown again
     // (so that turn has a reply). From a clean session: a new card that offers "Always".
-    const tainted = await ask(true);
+    const tainted = await askSofia(true);
     expect(tainted).toMatchObject({ ok: true, data: { needs_approval: true } });
     expect(await cards(tainted.data.approval_id)).toEqual([["Yes", "No"]]);
-    const again = await ask(true);
+    const again = await askSofia(true);
     expect(again.data.approval_id).toBe(tainted.data.approval_id);
     expect(await cards(tainted.data.approval_id)).toEqual([
       ["Yes", "No"],
       ["Yes", "No"],
     ]);
-    const clean = await ask(false);
+    const clean = await askSofia(false);
     expect(clean.data.approval_id).not.toBe(tainted.data.approval_id);
     expect(await cards(clean.data.approval_id)).toEqual([["Yes", "No", "Always for this site"]]);
     await seed(adminUrl, [

@@ -237,13 +237,13 @@ export class CodexDriver implements AgentDriver {
       client.request("turn/interrupt", { threadId, turnId: codexTurnId }).catch(() => undefined);
     };
 
-    let learnedTurn: (id: string) => void = () => undefined;
+    let learnedTurn: ((id: string) => void) | undefined;
     const learnTurnId = (id: string | undefined): void => {
       if (!id || codexTurnId) return;
       codexTurnId = id;
       // A cancel that arrived before Codex told us its turn id is sent now.
       if (stopRequested) sendInterrupt();
-      learnedTurn(id);
+      learnedTurn?.(id);
     };
 
     client.onServerRequest((method, params) =>

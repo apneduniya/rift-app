@@ -150,7 +150,7 @@ export function fixtureMail(
         .split(/\s+/)
         .filter(Boolean);
   const messages = [...extra, ...MAILS]
-    .sort((a, b) => a.daysAgo - b.daysAgo || b.hour - a.hour)
+    .toSorted((a, b) => a.daysAgo - b.daysAgo || b.hour - a.hour)
     .filter((m) => m.daysAgo <= days)
     .filter(
       (m) =>
