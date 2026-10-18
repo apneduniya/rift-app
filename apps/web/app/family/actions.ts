@@ -117,7 +117,7 @@ export async function remove(memberId: unknown): Promise<boolean> {
   const id = Id.safeParse(memberId);
   if (!id.success) return false;
   try {
-    return await removeMember(db(), userId, id.data);
+    return (await removeMember(db(), userId, id.data)).ok;
   } catch (error) {
     if (error instanceof FamilyError) return false;
     throw error;
