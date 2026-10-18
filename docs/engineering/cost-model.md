@@ -99,10 +99,10 @@ No warm-window setting changes either figure. The levers are listed below:
    - The cost cap holds compute near the credit (compute is $11–12 at the 1-minute floor), but once the starts run out Boat answers 429 and messages wait.
    - **Needs a decision before about 60 users.** Measure starts per household in the first weeks: at 1.5 conversations per user a day and batched reads, 40 households fit in about 230 starts.
 3. **Composio Pro (+$29) is the largest discretionary line.** With it, the 50-user total is ≈ $101.
-4. **The start-limit rule sees household boxes only.** Browser VMs are created by a second provider instance and are not in `app.box_starts`.
+4. **The start-limit rule counts browser VMs too** (since 2026-10-18, ADR-0025). Browser VMs come from a second provider instance, so they aren't in `app.box_starts`. Each one is recorded in `app.browser_vm_starts`, and `box_fleet_usage` adds them to the starts and to `small` compute. A family's queued reads share one VM (up to 5), so a family's reads due together cost one start.
    - With the defaults, at 50 users, household boxes make 137–146 starts a day. That is under the rule's 80% threshold (160), so the rule stays off and the table above is what the defaults do.
    - Don't lower `BOAT_STARTS_PER_DAY` to make room for reads. Below the household's own start rate the rule would hold every window, night included, at 10 minutes. That is the fixed-10 column ($74–76, over the $20 credit) and saves only about 1% of starts, because longer windows barely change starts at this usage.
-   - Count browser starts properly instead (follow-up), and alert on Boat `429` (below).
+   - Browser starts are counted (above); still alert on Boat `429` (below).
 
 ### Boat's billing increment
 

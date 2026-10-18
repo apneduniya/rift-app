@@ -254,6 +254,11 @@ export const notes = app
         .array()
         .notNull()
         .default(sql`'{}'::text[]`),
+      /**
+       * Saved in a turn that had untrusted content (ADR-0010 §4): note_search then taints the turn
+       * it is read in. Null: saved before this was recorded, treated as tainted.
+       */
+      taintedTurn: boolean("tainted_turn"),
       ...timestamps,
     },
     (t) => [

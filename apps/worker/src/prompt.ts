@@ -69,7 +69,16 @@ export interface PromptInput {
   profile: string[];
   history: PromptMessage[];
   incoming: PromptMessage[];
+  /**
+   * A fresh session after a tainted one was rotated (ADR-0010 as built, session taint): the
+   * history is the person's own typed messages only, after a code-made note.
+   */
+  rotated?: boolean;
 }
+
+/** The code-made note a rotated session starts its history with, instead of the old context. */
+export const ROTATED_NOTE =
+  "(Fresh session: earlier tool results and replies are no longer here; below are only the user's own recent messages. Call tools again if you need something.)";
 
 export const RULES = `You are Otie, a personal assistant for a family, talking on WhatsApp. Each family member has their own chat with you.
 - Reply ONLY by calling the send_to_user tool (or react_to_message, below). Anything you write outside them is never seen.
@@ -177,6 +186,7 @@ export function buildPrompt(p: PromptInput): string {
   }
   if (p.profile.length > 0)
     parts.push("", "What you know (confirmed unless marked):", ...p.profile.map((f) => `- ${f}`));
+  if (p.rotated) parts.push("", ROTATED_NOTE);
   if (p.history.length > 0)
     parts.push("", "Recent conversation:", ...p.history.map((m) => line(m, p.timeZone)));
   parts.push("", "New message(s) to answer:", ...p.incoming.map((m) => line(m, p.timeZone)));

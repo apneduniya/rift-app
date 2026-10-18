@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { fail, ok, type ToolContext } from "../../context.js";
 import type { Prepared } from "../../registry.js";
-import { riftTool } from "../../registry.js";
+import { ownError, riftTool } from "../../registry.js";
 import { formatLocal } from "../../time.js";
 import { isGroupTurn, PRIVATE_ONLY } from "../common.js";
 import {
@@ -10,6 +10,7 @@ import {
   addresses,
   dataOf,
   eachAccount,
+  echoesOutside,
   NOTICE,
   outward,
   readAccounts,
@@ -121,7 +122,7 @@ export const teamsSendMessage = riftTool({
     account: z.string().max(320).optional().describe(accountInput("Teams")),
   }),
   async prepare(ctx, args): Promise<Prepared<Post>> {
-    if (isGroupTurn(ctx)) return { ok: false, error: PRIVATE_ONLY };
+    if (isGroupTurn(ctx)) return ownError(PRIVATE_ONLY);
     const acct = await writeAccount(ctx, TEAMS_TOOLKITS, "Teams", args.account);
     if (!acct.ok) return acct;
     const r = await ctx.apps?.execute(
@@ -130,7 +131,9 @@ export const teamsSendMessage = riftTool({
       { chat_id: args.chat_id, expand: ["members"] },
       acct.account.label,
     );
-    if (!r?.ok) return { ok: false, error: `Couldn't find that chat: ${r?.error ?? ""}` };
+    // The provider's error text: outside.
+    if (!r?.ok)
+      return { ok: false, error: `Couldn't find that chat: ${r?.error ?? ""}`, outside: true };
     const chat = dataOf(r.data) as Chat;
     const me = acct.account.label.toLowerCase();
     const emails = addresses(
@@ -148,7 +151,10 @@ export const teamsSendMessage = riftTool({
       },
     };
   },
-  policy: outward<Post>("apps.send", (p) => ({ account: p.account, recipients: p.recipients })),
+  // Its lookups (the chat's members and topic) come from Teams: they taint the turn.
+  policy: echoesOutside(
+    outward<Post>("apps.send", (p) => ({ account: p.account, recipients: p.recipients })),
+  ),
   card: (p) =>
     `💬 Post in Teams as ${p.account}, in ${p.topic ? `“${p.topic}”` : "the chat"} with ${p.people.join(", ") || "its members"}:\n\n${p.text}`,
   record: {

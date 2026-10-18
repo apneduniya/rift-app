@@ -64,8 +64,18 @@ export const cliSessions = app
       /** `me` or `group:<id>` (ADR-0016 §1a). */
       scope: text("scope").notNull(),
       resumeId: text("resume_id").notNull(),
-      /** Set after forget or correction so the next turn starts fresh (ADR-0008). */
+      /**
+       * Set when the session is replaced (the CLI started a new one), or rotated after it was
+       * tainted and then idle (ADR-0010 as built, session taint): the next turn starts fresh.
+       */
       retiredAt: timestamp("retired_at", { withTimezone: true }),
+      /**
+       * A turn in this session had untrusted content (from the start or from a tool), so it is
+       * still in the session's context: every turn that resumes it is tainted (ADR-0010 §4).
+       */
+      taintedAt: timestamp("tainted_at", { withTimezone: true }),
+      /** The last turn that ran in this session: idle time is counted from here. */
+      lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [

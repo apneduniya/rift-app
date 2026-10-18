@@ -12,11 +12,11 @@ import { seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import type { ToolContext, ToolResult, TriggerMessage } from "./context.js";
+import type { AppsClient, ToolContext, ToolResult, TriggerMessage } from "./context.js";
 import { ok } from "./context.js";
 import { callTool, riftTool, toolMap, V1_TOOLS } from "./index.js";
 import { runTool } from "./registry.js";
-import { fakeApps, GOOGLE, MICROSOFT } from "./test/fake-apps.js";
+import { data, fakeApps, GOOGLE, MICROSOFT } from "./test/fake-apps.js";
 import { ownDescriptor } from "./tools/common.js";
 import { untrusted } from "./tools/apps/shared.js";
 
@@ -83,7 +83,7 @@ beforeAll(async () => {
 });
 
 /** One turn as the toolhost runs it: the token's taint, plus any mark an earlier call left. */
-function turn(tokenTainted = false) {
+function turn(tokenTainted = false, apps: AppsClient = fakeApps([...GOOGLE, ...MICROSOFT])) {
   const turnId = uuidv7();
   const state = { marked: false };
   const call = (name: string, args: unknown, said = "go on"): Promise<ToolResult> => {
@@ -102,7 +102,7 @@ function turn(tokenTainted = false) {
       timeZone: "Asia/Singapore",
       triggers,
       receipts: [],
-      apps: fakeApps([...GOOGLE, ...MICROSOFT]),
+      apps,
       portalUrl: "http://portal.test",
       browserReads: true,
       browserWaitMs: 0,
@@ -213,6 +213,159 @@ const plainCtx = (mark: () => Promise<void>): ToolContext => ({
   receipts: [],
   markTainted: mark,
 });
+const google = () =>
+  fakeApps(GOOGLE, {
+    GOOGLECALENDAR_CREATE_EVENT: () => data({ id: "evt-1" }),
+    GOOGLECALENDAR_EVENTS_GET: () =>
+      data({
+        summary: "Parents' evening",
+        start: { dateTime: "2026-10-20T10:00:00Z" },
+        end: { dateTime: "2026-10-20T11:00:00Z" },
+        attendees: [],
+      }),
+    GOOGLECALENDAR_PATCH_EVENT: () => data({ id: "evt-1" }),
+    GOOGLECALENDAR_UPDATE_EVENT: () => data({ id: "evt-1" }),
+  });
+
+describe("tools that echo outside text (ADR-0010 as built, fix/session-taint)", () => {
+  it("a calendar add runs without asking and doesn't taint: it echoes only the model's own words", async () => {
+    const t = turn(false, google());
+    const added = await t.call("calendar_add_event", {
+      title: "Dentist",
+      start: "2026-10-20T15:00",
+    });
+    expect(added).toMatchObject({ ok: true, data: { added: true } });
+    expect(added.untrusted).toBeUndefined();
+    expect(t.tainted()).toBe(false);
+    // The site grant still covers the portal read in this turn.
+    expect(await t.call("school_portal_read", PORTAL)).toMatchObject({
+      data: { state: "reading" },
+    });
+  });
+
+  it("a failed lookup taints only when its error carries outside text", async () => {
+    // Our own message, nothing from outside in it: not tainted.
+    const notConnected = turn(false, fakeApps([]));
+    expect(
+      await notConnected.call("calendar_move_event", {
+        event_id: "evt-1",
+        start: "2026-10-20T17:00",
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("isn't connected") });
+    expect(notConnected.tainted()).toBe(false);
+    // Ours too: no login saved for that child.
+    const noLogin = turn();
+    expect(
+      await noLogin.call("school_portal_read", { child: "Mira", platform: "mims" }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("No MIMS login is saved") });
+    expect(noLogin.tainted()).toBe(false);
+    // It lists account labels, which come from the provider: tainted.
+    const several = turn();
+    expect(
+      await several.call("calendar_move_event", { event_id: "evt-1", start: "2026-10-20T17:00" }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("several calendar accounts") });
+    expect(several.tainted()).toBe(true);
+    const unknown = turn(false, google());
+    expect(
+      await unknown.call("calendar_move_event", {
+        event_id: "evt-1",
+        start: "2026-10-20T17:00",
+        account: "nobody@example.com",
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("Connected: priya@example.com") });
+    expect(unknown.tainted()).toBe(true);
+    // The provider's error text: tainted.
+    const provider = turn(false, fakeApps(GOOGLE));
+    expect(
+      await provider.call("calendar_move_event", { event_id: "nope", start: "2026-10-20T17:00" }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("Couldn't find that event") });
+    expect(provider.tainted()).toBe(true);
+  });
+
+  it("a calendar move taints the turn: its result echoes the event it looked up", async () => {
+    const t = turn(false, google());
+    const moved = await t.call("calendar_move_event", {
+      event_id: "evt-1",
+      start: "2026-10-20T17:00",
+    });
+    expect(moved.untrusted).toBe(true);
+    expect(t.tainted()).toBe(true);
+  });
+
+  it("a calendar delete's lookup goes only to the card; a failed lookup taints", async () => {
+    const asked = turn(false, google());
+    expect(await asked.call("calendar_delete_event", { event_id: "evt-1" })).toMatchObject({
+      data: { needs_approval: true },
+    });
+    expect(asked.tainted()).toBe(false);
+    const missing = turn(false, fakeApps(GOOGLE));
+    expect(await missing.call("calendar_delete_event", { event_id: "nope" })).toMatchObject({
+      ok: false,
+    });
+    expect(missing.tainted()).toBe(true);
+  });
+
+  it("teams_send_message: a failed chat lookup (outside text in the error) taints the turn", async () => {
+    const t = turn(false, fakeApps(MICROSOFT));
+    const r = await t.call("teams_send_message", { chat_id: "c1", text: "On my way" });
+    expect(r).toMatchObject({ ok: false });
+    expect(t.tainted()).toBe(true);
+  });
+
+  it("app_accounts taints the turn: the labels come from the provider", async () => {
+    const t = turn();
+    expect(await t.call("app_accounts", {})).toMatchObject({ ok: true, untrusted: true });
+    expect(t.tainted()).toBe(true);
+  });
+
+  it("memory_search taints only when a fact it returns was saved in a tainted turn", async () => {
+    const saving = turn(true);
+    expect(
+      await saving.call(
+        "memory_write",
+        { statement: "Aarav's coach is Mr Tan", kind: "other", evidence_quote: "coach is Mr Tan" },
+        "Aarav's coach is Mr Tan",
+      ),
+    ).toMatchObject({ ok: true });
+    const clean = turn();
+    expect(
+      await clean.call(
+        "memory_write",
+        { statement: "Aarav likes chess", kind: "preference", evidence_quote: "likes chess" },
+        "Aarav likes chess",
+      ),
+    ).toMatchObject({ ok: true });
+
+    const reading = turn();
+    const plain = await reading.call("memory_search", { query: "chess" });
+    expect(plain).toMatchObject({ ok: true, data: { facts: [{ fact: "Aarav likes chess" }] } });
+    expect(plain.untrusted).toBeUndefined();
+    expect(reading.tainted()).toBe(false);
+    const outside = await reading.call("memory_search", { query: "coach" });
+    expect(outside).toMatchObject({
+      ok: true,
+      untrusted: true,
+      data: { facts: [{ fact: "Aarav's coach is Mr Tan", saved_from_outside_content: true }] },
+    });
+    expect(reading.tainted()).toBe(true);
+  });
+
+  it("note_search taints only when a note it returns was saved in a tainted turn", async () => {
+    await turn(true).call("note_save", { text: "Swim gala forms: Mrs Lee's link" });
+    await turn().call("note_save", { text: "Locker code idea: otter" });
+    const reading = turn();
+    const plain = await reading.call("note_search", { query: "otter" });
+    expect(plain.untrusted).toBeUndefined();
+    expect(reading.tainted()).toBe(false);
+    const outside = await reading.call("note_search", { query: "gala" });
+    expect(outside).toMatchObject({
+      untrusted: true,
+      data: { notes: [{ saved_from_outside_content: true }] },
+    });
+    expect(reading.tainted()).toBe(true);
+  });
+});
+
 describe("runTool", () => {
   let ran = 0;
   const outside = riftTool({

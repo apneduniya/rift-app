@@ -21,6 +21,16 @@ export const untrusted = <A>(capability: Capability): PolicyDescriptor<A> => ({
 });
 
 /**
+ * The same descriptor, but its results echo what came from outside (an invite's title and guests,
+ * a Teams chat's members, an account's label from the provider): they taint the turn and are
+ * fenced (ADR-0010 as built). Policy decisions don't change.
+ */
+export const echoesOutside = <A>(d: PolicyDescriptor<A>): PolicyDescriptor<A> => ({
+  ...d,
+  untrustedOutput: true,
+});
+
+/**
  * An outward write (ADR-0010 §0): keyed on the account and the people it reaches, run once per
  * approval or grant use, never unattended without a manifest.
  */
@@ -57,7 +67,13 @@ export const accountInput = (what: string) =>
 const list = (accounts: readonly AppAccount[]) =>
   [...new Set(accounts.map((a) => a.label))].join(", ");
 
-export type Accounts = { ok: true; accounts: AppAccount[] } | { ok: false; error: string };
+/**
+ * Failures say whether they carry outside text (ADR-0010 as built): "not connected" is ours
+ * (`outside: false`); a message that lists account labels is not, because labels come from the
+ * provider (`outside: true`, like `app_accounts`).
+ */
+export type Accounts =
+  { ok: true; accounts: AppAccount[] } | { ok: false; error: string; outside: boolean };
 
 /** The connected accounts to read: all of them, or the one the model named. */
 export async function readAccounts(
@@ -66,15 +82,19 @@ export async function readAccounts(
   what: string,
   account?: string,
 ): Promise<Accounts> {
-  if (!ctx.apps) return { ok: false, error: notConnected(what) };
+  if (!ctx.apps) return { ok: false, error: notConnected(what), outside: false };
   const all = await ctx.apps.accounts(ctx.claims.userId, toolkits);
-  if (all.length === 0) return { ok: false, error: notConnected(what) };
+  if (all.length === 0) return { ok: false, error: notConnected(what), outside: false };
   if (account === undefined) return { ok: true, accounts: all };
   const wanted = account.trim().toLowerCase();
   const chosen = all.filter((a) => a.label.toLowerCase() === wanted);
   return chosen.length > 0
     ? { ok: true, accounts: chosen }
-    : { ok: false, error: `No ${what} account "${account}". Connected: ${list(all)}.` };
+    : {
+        ok: false,
+        error: `No ${what} account "${account}". Connected: ${list(all)}.`,
+        outside: true,
+      };
 }
 
 /**
@@ -86,15 +106,16 @@ export async function writeAccount(
   toolkits: readonly string[],
   what: string,
   account?: string,
-): Promise<{ ok: true; account: AppAccount } | { ok: false; error: string }> {
+): Promise<{ ok: true; account: AppAccount } | { ok: false; error: string; outside: boolean }> {
   const r = await readAccounts(ctx, toolkits, what, account);
   if (!r.ok) return r;
   const [first, ...rest] = r.accounts;
-  if (!first) return { ok: false, error: notConnected(what) };
+  if (!first) return { ok: false, error: notConnected(what), outside: false };
   if (rest.length > 0)
     return {
       ok: false,
       error: `The user has several ${what} accounts (${list(r.accounts)}). Pass account: the one the item came from, or ask the user which.`,
+      outside: true,
     };
   return { ok: true, account: first };
 }

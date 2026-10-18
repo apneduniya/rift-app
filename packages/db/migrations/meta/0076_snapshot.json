@@ -1,5 +1,5 @@
 {
-  "id": "773f922c-e2b2-42f7-803f-7b68bf92ca22",
+  "id": "296d5485-5e10-4886-9077-78d0edd3f8db",
   "prevId": "a04d5e13-50c4-44bf-b3b8-3bdcdf28cbab",
   "version": "7",
   "dialect": "postgresql",
@@ -4475,6 +4475,12 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
+        "tainted_turn": {
+          "name": "tainted_turn",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4889,6 +4895,18 @@
         },
         "retired_at": {
           "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tainted_at": {
+          "name": "tainted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_used_at": {
+          "name": "last_used_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -8154,13 +8172,6 @@
           "notNull": true,
           "default": "'queued'"
         },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'read'"
-        },
         "result": {
           "name": "result",
           "type": "text",
@@ -8292,10 +8303,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "browser_tasks_purpose": {
-          "name": "browser_tasks_purpose",
-          "value": "\"app\".\"browser_tasks\".\"purpose\" in ('read', 'verify')"
-        },
         "browser_tasks_state": {
           "name": "browser_tasks_state",
           "value": "\"app\".\"browser_tasks\".\"state\" in ('queued', 'running', 'waiting_check', 'done', 'needs_check', 'failed')"
@@ -8329,81 +8336,6 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "app.browser_vm_starts": {
-      "name": "browser_vm_starts",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reads": {
-          "name": "reads",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "stopped_at": {
-          "name": "stopped_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "browser_vm_starts_started_idx": {
-          "name": "browser_vm_starts_started_idx",
-          "columns": [
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "browser_vm_starts_household_id_households_id_fk": {
-          "name": "browser_vm_starts_household_id_households_id_fk",
-          "tableFrom": "browser_vm_starts",
-          "tableTo": "households",
-          "schemaTo": "app",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

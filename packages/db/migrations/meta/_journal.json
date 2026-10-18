@@ -537,15 +537,22 @@
     {
       "idx": 76,
       "version": "7",
-      "when": 1792316096024,
-      "tag": "0076_vault_verify",
+      "when": 1792316147824,
+      "tag": "0076_session_taint",
       "breakpoints": true
     },
     {
       "idx": 77,
       "version": "7",
-      "when": 1792316096763,
-      "tag": "0077_vault_verify_security",
+      "when": 1792317464516,
+      "tag": "0077_vault_verify",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1792317465295,
+      "tag": "0078_vault_verify_security",
       "breakpoints": true
     }
   ]
