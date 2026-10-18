@@ -35,6 +35,7 @@ import {
   hashCode,
   lastPrivateOutbound,
   linkWhatsApp,
+  openChat,
   openWeekHandover,
   pendingGroup,
   recordEdit,
@@ -609,6 +610,10 @@ export class Gateway {
         // Best guess until the browser or the person says otherwise (never overrides them).
         const zone = timeZoneForNumber(event.from);
         if (zone) await withSystem(this.opts.db, (tx) => guessTimeZone(tx, event.from, zone));
+        // Their chat exists from now on: the profile scan during sign-up runs in it (ADR-0023).
+        await withSystem(this.opts.db, (tx) =>
+          openChat(tx, { channel: event.channel, shard: this.opts.shard, sender: event.from }),
+        );
         return this.answerLink(event, "linked");
       }
       if (r.outcome !== "unknown") failure ??= r.outcome;

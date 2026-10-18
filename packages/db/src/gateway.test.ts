@@ -8,11 +8,12 @@ import {
   failStaleMedia,
   finishOutbox,
   hasMessagedRift,
+  openChat,
   recordInbound,
   redactInbound,
   setMessageMedia,
 } from "./gateway.js";
-import { messages, outboxMessages } from "./schema/index.js";
+import { conversations, messages, outboxMessages } from "./schema/index.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
 const adminUrl = inject("adminUrl");
@@ -204,5 +205,32 @@ describe("gateway entry points (ADR-0002)", () => {
         ),
       ),
     ).toMatch(/row-level security/);
+  });
+});
+
+describe("the chat opens when the number is linked (ADR-0015, ADR-0023)", () => {
+  it("opens the person's own chat once, with no message, and only for a verified number", async () => {
+    const mei = await seedUser(adminUrl, "Mei");
+    const MEI = "+99911110009";
+    await seed(adminUrl, [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), mei, MEI],
+      ],
+    ]);
+    const open = (sender: string) =>
+      withSystem(db, (tx) => openChat(tx, { channel: "whatsapp", shard: 8, sender }));
+    const first = await open(MEI);
+    expect(first).toBeTruthy();
+    expect(await open(MEI)).toBe(first);
+    const mine = await withUser(db, mei, (tx) => tx.select().from(conversations));
+    expect(mine.map((c) => c.id)).toEqual([first]);
+    expect(await withUser(db, mei, (tx) => tx.select().from(messages))).toEqual([]);
+    expect(await open("+99911110010")).toBeNull();
+    // Their first message lands in the same chat.
+    const r = await withSystem(db, (tx) =>
+      recordInbound(tx, { ...inbound(MEI, "mei-1"), shard: 8 }),
+    );
+    expect(r?.conversationId).toBe(first);
   });
 });
