@@ -1,6 +1,7 @@
 import { uuidv7 } from "@rift/core";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
+import { accountItemCount, forgetAccountData, repointWeekConnection } from "./account-data.js";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
 import { FamilyError } from "./family.js";
@@ -58,14 +59,21 @@ async function member(household: string, name: string, role: string, colour: str
   return user;
 }
 
-async function account(user: string, email: string, sharing: "family_items" | "busy_free") {
+/** A calendar connection; `email` null = its address isn't known yet. Returns its id. */
+async function account(
+  user: string,
+  email: string | null,
+  sharing: "family_items" | "busy_free",
+): Promise<string> {
+  const id = uuidv7();
   await seed(adminUrl, [
     [
       `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
        values ($1, $2, 'composio', $3, $4, 'googlecalendar', $3, $5, '{}')`,
-      [uuidv7(), user, `ca_${uuidv7()}`, email, sharing],
+      [id, user, `ca_${uuidv7()}`, email, sharing],
     ],
   ]);
+  return id;
 }
 
 async function chat(user: string): Promise<string> {
@@ -143,11 +151,18 @@ async function family() {
   };
 }
 
-const store = (user: string, acct: string, events: WeekEventInput[], ok = true) =>
+const store = (
+  user: string,
+  acct: string,
+  events: WeekEventInput[],
+  ok = true,
+  connectionId: string | null = null,
+) =>
   withUser(db, user, (tx) =>
     storeWeekAccount(tx, {
       toolkit: "googlecalendar",
       account: acct,
+      connectionId,
       from: FROM,
       to: TO,
       ok,
@@ -693,5 +708,69 @@ describe("Family Week (ADR-0022)", () => {
       [f.household],
     );
     expect(page).toEqual({ done: true, refresh_requested_at: null });
+  });
+
+  it("keys a calendar on its connection: relabels when the address arrives, deletes by id", async () => {
+    const f = await family();
+    const cal = await account(f.maya, null, "family_items");
+    const standIn = `Google Calendar account ${cal.slice(-4)}`;
+    // Read before the address was known, under the stand-in; Otie added one of them.
+    await withUser(db, f.maya, (tx) =>
+      noteOtieEvent(tx, {
+        toolkit: "googlecalendar",
+        account: standIn,
+        externalId: "s2",
+        source: "chat",
+        ownerName: "Arjun",
+      }),
+    );
+    await store(
+      f.maya,
+      standIn,
+      [event("s1", "Swim", 8, 9), event("s2", "Costume", 10, 11)],
+      true,
+      cal,
+    );
+    expect(await withUser(db, f.maya, (tx) => accountItemCount(tx, "maya@late.example.com"))).toBe(
+      0,
+    );
+    expect(
+      await withUser(db, f.maya, (tx) => accountItemCount(tx, "maya@late.example.com", [cal])),
+    ).toBe(2);
+
+    // The address arrives; the next read is under it. Same events, no second copy, marks kept.
+    await seed(adminUrl, [
+      ["update app.connected_accounts set email = 'maya@late.example.com' where id = $1", [cal]],
+    ]);
+    await store(
+      f.maya,
+      "maya@late.example.com",
+      [event("s1", "Swim", 8, 9), event("s2", "Costume", 10, 11)],
+      true,
+      cal,
+    );
+    const items = await read(f.maya);
+    expect(items.map((i) => [i.title, i.account])).toEqual([
+      ["Swim", "maya@late.example.com"],
+      ["Costume", "maya@late.example.com"],
+    ]);
+    expect(items[1]).toMatchObject({ otieSource: "chat", ownerMemberId: f.arjunMember });
+    expect((await withUser(db, f.maya, (tx) => weekSources(tx))).map((s) => s.account)).toEqual([
+      "maya@late.example.com",
+    ]);
+
+    // Someone else's connection, or another app's, is refused.
+    const other = await account(f.arjun, null, "busy_free");
+    expect(await pgErrorOf(store(f.maya, "maya@late.example.com", [], true, other))).toMatch(
+      /bad_source/,
+    );
+    expect(await withUser(db, f.maya, (tx) => repointWeekConnection(tx, [cal], other))).toBe(0);
+
+    // Removing it by the connection deletes everything read from it.
+    expect(
+      await withUser(db, f.maya, (tx) => forgetAccountData(tx, "maya@late.example.com", [cal])),
+    ).toBe(2);
+    expect(await read(f.maya)).toEqual([]);
+    expect(await withUser(db, f.maya, (tx) => weekSources(tx))).toEqual([]);
   });
 });

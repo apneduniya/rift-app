@@ -1,6 +1,6 @@
 {
-  "id": "0eab722a-cb43-439a-8ca6-ee7b37cb049e",
-  "prevId": "c4d2fc6f-4a6f-482e-bb97-09476d4d96e4",
+  "id": "009ee704-a609-4a90-ae21-fc019b07e1d7",
+  "prevId": "2ccf5c35-914c-493a-94cf-ec4dc662702c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -761,12 +761,6 @@
         "name": {
           "name": "name",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -6316,112 +6310,6 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
-    "app.box_account_removals": {
-      "name": "box_account_removals",
-      "schema": "app",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "box_id": {
-          "name": "box_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_at": {
-          "name": "requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "done_at": {
-          "name": "done_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_attempt_at": {
-          "name": "last_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "box_account_removals_open_uq": {
-          "name": "box_account_removals_open_uq",
-          "columns": [
-            {
-              "expression": "box_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"app\".\"box_account_removals\".\"done_at\" is null",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "box_account_removals_box_id_boxes_id_fk": {
-          "name": "box_account_removals_box_id_boxes_id_fk",
-          "tableFrom": "box_account_removals",
-          "columnsFrom": [
-            "box_id"
-          ],
-          "tableTo": "boxes",
-          "schemaTo": "app",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "box_account_removals_outcome": {
-          "name": "box_account_removals_outcome",
-          "value": "\"app\".\"box_account_removals\".\"outcome\" in ('removed', 'rejoined')"
-        }
-      },
-      "isRLSEnabled": true
-    },
     "app.box_starts": {
       "name": "box_starts",
       "schema": "app",
@@ -7390,6 +7278,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "connected_account_id": {
+          "name": "connected_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "external_id": {
           "name": "external_id",
           "type": "text",
@@ -7551,6 +7445,21 @@
           "with": {},
           "method": "btree",
           "concurrently": false
+        },
+        "week_items_connection_idx": {
+          "name": "week_items_connection_idx",
+          "columns": [
+            {
+              "expression": "connected_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
         }
       },
       "foreignKeys": {
@@ -7581,6 +7490,20 @@
           ],
           "onUpdate": "no action",
           "onDelete": "cascade"
+        },
+        "week_items_connected_account_id_connected_accounts_id_fk": {
+          "name": "week_items_connected_account_id_connected_accounts_id_fk",
+          "tableFrom": "week_items",
+          "columnsFrom": [
+            "connected_account_id"
+          ],
+          "tableTo": "connected_accounts",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "week_items_owner_member_id_household_members_id_fk": {
           "name": "week_items_owner_member_id_household_members_id_fk",
@@ -7756,6 +7679,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "connected_account_id": {
+          "name": "connected_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_ok_at": {
           "name": "last_ok_at",
           "type": "timestamp with time zone",
@@ -7802,6 +7731,21 @@
           "with": {},
           "method": "btree",
           "concurrently": false
+        },
+        "week_sources_connection_idx": {
+          "name": "week_sources_connection_idx",
+          "columns": [
+            {
+              "expression": "connected_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
         }
       },
       "foreignKeys": {
@@ -7832,6 +7776,20 @@
           ],
           "onUpdate": "no action",
           "onDelete": "cascade"
+        },
+        "week_sources_connected_account_id_connected_accounts_id_fk": {
+          "name": "week_sources_connected_account_id_connected_accounts_id_fk",
+          "tableFrom": "week_sources",
+          "columnsFrom": [
+            "connected_account_id"
+          ],
+          "tableTo": "connected_accounts",
+          "schemaTo": "app",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},

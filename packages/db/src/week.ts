@@ -86,7 +86,11 @@ export async function storeWeekAccount(
   tx: Tx,
   input: {
     toolkit: string;
+    /** The account's label as read: its address, or a stand-in until that is known. */
     account: string;
+    /** The connection read (`connected_accounts.id`, the current user's own): what removal and
+     * relabelling are keyed on. */
+    connectionId?: string | null;
     from: Date;
     to: Date;
     ok: boolean;
@@ -103,7 +107,7 @@ export async function storeWeekAccount(
   }));
   const r = await guarded(
     tx.execute(
-      sql`select app_private.week_store_account(${input.toolkit}, ${input.account}, ${input.from.toISOString()}::timestamptz, ${input.to.toISOString()}::timestamptz, ${input.ok}, ${JSON.stringify(items)}::jsonb) as n`,
+      sql`select app_private.week_store_account(${input.toolkit}, ${input.account}, ${input.from.toISOString()}::timestamptz, ${input.to.toISOString()}::timestamptz, ${input.ok}, ${JSON.stringify(items)}::jsonb, ${input.connectionId ?? null}::uuid) as n`,
     ),
   );
   return Number(r.rows[0]?.["n"] ?? 0);
