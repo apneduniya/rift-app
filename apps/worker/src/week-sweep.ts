@@ -31,12 +31,16 @@ export const jobsUrlFrom = (mcpUrl: string): string => new URL("/jobs", mcpUrl).
 const BATCH = 5;
 
 /** Runs one job on the toolhost; throws on anything but 200 so the step can retry. */
-export async function runJob(job: ServiceJob, d: WeekSweepDeps = need()): Promise<unknown> {
+export async function runJob(
+  job: ServiceJob,
+  d: WeekSweepDeps = need(),
+  timeoutMs = 120_000,
+): Promise<unknown> {
   const token = await signServiceToken(job, d.key);
   const r = await fetch(d.jobsUrl, {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!r.ok) throw new Error(`toolhost job ${job.job} failed: ${r.status}`);
   return r.json();

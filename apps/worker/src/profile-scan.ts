@@ -17,6 +17,7 @@ import { runJob } from "./week-sweep.js";
 const BATCH = 5;
 /** A queued scan waiting for a plan is offered again after this long. */
 const CLAIM_LAPSE_SECONDS = 60;
+const READ_TIMEOUT_MS = 6 * 60_000;
 export const PROFILE_TOOLS = ["mcp__rift__profile_report"] as const;
 
 async function profileScanSweepImpl(_scheduledAt: Date): Promise<void> {
@@ -111,7 +112,12 @@ export interface ScanOutcome {
 export type ReadSources = (userId: string, scanId: string) => Promise<ScanDigest | null>;
 
 const readViaToolhost: ReadSources = async (userId, scanId) => {
-  const r = (await runJob({ job: "profile_scan_read", userId, scanId })) as {
+  // 90 days of several accounts is a few dozen sequential app calls: allow minutes, not seconds.
+  const r = (await runJob(
+    { job: "profile_scan_read", userId, scanId },
+    undefined,
+    READ_TIMEOUT_MS,
+  )) as {
     digest?: ScanDigest | null;
   };
   return r.digest ?? null;
