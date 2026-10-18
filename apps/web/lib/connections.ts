@@ -8,6 +8,8 @@ import {
   type Database,
   deleteAppAccounts,
   forgetAccountData,
+  forgetProfileAccount,
+  profileAccountItemCount,
   schema,
   setAccountEmail,
   setAccountSharing,
@@ -143,6 +145,9 @@ export async function removeConnection(
     // address (say Teams) couldn't be removed yet. A calendar still connected there is read
     // again at the next refresh.
     if (n > 0 && gone.some((r) => CALENDARS.has(r.toolkit))) await forgetAccountData(tx, account);
+    // What the profile scan found in it (ADR-0023), from any of its apps: its sources, and the
+    // candidates found only there. Facts the person already confirmed and saved stay theirs.
+    if (n > 0) await forgetProfileAccount(tx, account);
     if (n > 0 && n === rows.length) await confirmInChat(tx, userId, account);
     return n;
   });
@@ -150,13 +155,18 @@ export async function removeConnection(
 }
 
 /**
- * How many items Otie stored from this account (the confirm screen says so). Today that's its
- * Family Week items (ADR-0022); mail and calendars are otherwise read live, and memory facts keep
- * their source message, not the account. Anything new stored per account must be counted here
- * and deleted by `app_private.week_forget_account` (or its successor).
+ * How many items Otie stored from this account (the confirm screen says so): its Family Week
+ * items (ADR-0022) and what the profile scan found in it (ADR-0023); mail and calendars are
+ * otherwise read live, and memory facts keep their source message, not the account. Anything new
+ * stored per account must be counted here and deleted in `removeConnection`.
  */
 export async function storedItemCount(db: Database, userId: string, account: string) {
-  return withUser(db, userId, (tx) => accountItemCount(tx, account));
+  return withUser(
+    db,
+    userId,
+    async (tx) =>
+      (await accountItemCount(tx, account)) + (await profileAccountItemCount(tx, account)),
+  );
 }
 
 /** Flow E7 step 3: "Removed maya@bank.com.sg. I deleted what I read from it." Once per account. */
