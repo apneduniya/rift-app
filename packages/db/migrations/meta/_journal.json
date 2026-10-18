@@ -467,8 +467,22 @@
     {
       "idx": 66,
       "version": "7",
-      "when": 1792312457985,
-      "tag": "0066_leave_followups",
+      "when": 1792312270109,
+      "tag": "0066_school_mail_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1792312270893,
+      "tag": "0067_account_removal_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1792313472651,
+      "tag": "0068_leave_followups",
       "breakpoints": true
     }
   ]

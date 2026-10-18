@@ -4,13 +4,17 @@ import {
   createDatabase,
   dueHandoverSyncs,
   ensureMyHousehold,
+  forgetAccountData,
   openWeekHandover,
   recordInbound,
+  schema,
   weekItems,
+  weekSources,
   withSystem,
   withUser,
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
+import { eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { AppAccount, AppResult, AppsClient, ToolContext, TriggerMessage } from "./context.js";
@@ -844,5 +848,77 @@ describe("service tokens", () => {
       key,
     );
     await expect(verifyServiceToken(turn, key)).rejects.toThrow();
+  });
+});
+
+describe("Family Week refresh while an account is removed", () => {
+  it("skips a calendar removed mid-read and stores the rest", async () => {
+    const noor = await seedUser(adminUrl, "Noor Haddad");
+    const home = await withUser(db, noor, (tx) => ensureMyHousehold(tx));
+    const connect = async (email: string) => {
+      const id = uuidv7();
+      await seed(adminUrl, [
+        [
+          `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+           values ($1, $2, 'composio', $3, $4, 'googlecalendar', $3, 'family_items', '{}')`,
+          [id, noor, `ca_${uuidv7()}`, email],
+        ],
+      ]);
+      return id;
+    };
+    const kept = await connect("noor@example.com");
+    const removed = await connect("noor@old.example.com");
+    const accounts: AppAccount[] = [
+      {
+        id: kept,
+        label: "noor@example.com",
+        provider: "google",
+        toolkit: "googlecalendar",
+        sharing: "family_items",
+      },
+      {
+        id: removed,
+        label: "noor@old.example.com",
+        provider: "google",
+        toolkit: "googlecalendar",
+        sharing: "family_items",
+      },
+    ];
+    const apps: AppsClient = {
+      accounts: async () => accounts,
+      async execute(_userId, action, _args, account): Promise<AppResult> {
+        if (action !== "GOOGLECALENDAR_EVENTS_LIST") return { ok: false, error: "no fake" };
+        if (account === "noor@old.example.com")
+          // The person removes this account while it is being read (flow E7, as the portal does).
+          await withUser(db, noor, async (tx) => {
+            await forgetAccountData(tx, "noor@old.example.com", [removed]);
+            await tx
+              .delete(schema.connectedAccounts)
+              .where(eq(schema.connectedAccounts.id, removed));
+          });
+        const id = account === "noor@example.com" ? "dentist" : "old-gym";
+        return {
+          ok: true,
+          data: {
+            items: [
+              { id, summary: id, start: { dateTime: day(2, 9) }, end: { dateTime: day(2, 10) } },
+            ],
+          },
+        };
+      },
+    };
+    const r = await refreshFamilyWeek(db, apps, home, new Date());
+    expect(r).toMatchObject({
+      accounts: 2,
+      failed: 0,
+      gone: [{ toolkit: "googlecalendar", connectionId: removed }],
+    });
+    const items = await withUser(db, noor, (tx) =>
+      weekItems(tx, new Date(Date.now() - 864e5), new Date(Date.now() + 8 * 864e5)),
+    );
+    expect(items.map((i) => i.title)).toEqual(["dentist"]);
+    expect((await withUser(db, noor, (tx) => weekSources(tx))).map((s) => s.account)).toEqual([
+      "noor@example.com",
+    ]);
   });
 });

@@ -773,4 +773,49 @@ describe("Family Week (ADR-0022)", () => {
     expect(await read(f.maya)).toEqual([]);
     expect(await withUser(db, f.maya, (tx) => weekSources(tx))).toEqual([]);
   });
+
+  it("relabels a suppression with its connection, so a moved event stays moved", async () => {
+    const f = await family();
+    const cal = await account(f.maya, null, "family_items");
+    const standIn = `Google Calendar account ${cal.slice(-4)}`;
+    await store(f.maya, standIn, [event("k1", "Swim", 8, 9)], true, cal);
+    // The event moved to someone else's calendar in a handover: its old copy is suppressed.
+    await seed(adminUrl, [
+      [
+        "insert into app.week_suppressed (household_id, source_user_id, toolkit, account, external_id) values ($1, $2, 'googlecalendar', $3, 'k2')",
+        [f.household, f.maya, standIn],
+      ],
+    ]);
+    await store(
+      f.maya,
+      "maya@moved.example.com",
+      [event("k1", "Swim", 8, 9), event("k2", "Piano", 10, 11)],
+      true,
+      cal,
+    );
+    expect((await read(f.maya)).map((i) => i.title)).toEqual(["Swim"]);
+    const c = new pg.Client({ connectionString: adminUrl });
+    await c.connect();
+    try {
+      const rows = await c.query(
+        "select account from app.week_suppressed where source_user_id = $1",
+        [f.maya],
+      );
+      expect(rows.rows).toEqual([{ account: "maya@moved.example.com" }]);
+    } finally {
+      await c.end();
+    }
+  });
+
+  it("stores nothing for a connection removed while it was read", async () => {
+    const f = await family();
+    const cal = await account(f.maya, "maya@gone.example.com", "family_items");
+    await seed(adminUrl, [["delete from app.connected_accounts where id = $1", [cal]]]);
+    expect(
+      await store(f.maya, "maya@gone.example.com", [event("g1", "Swim", 8, 9)], true, cal),
+    ).toBe(null);
+    expect(await store(f.maya, "maya@gone.example.com", [], false, cal)).toBe(null);
+    expect(await read(f.maya)).toEqual([]);
+    expect(await withUser(db, f.maya, (tx) => weekSources(tx))).toEqual([]);
+  });
 });

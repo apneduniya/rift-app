@@ -1,7 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { uuidv7 } from "@rift/core";
 import { DevKeyProvider } from "@rift/crypto";
-import { createDatabase, ensureMyHousehold, fileSchoolItems, withUser } from "@rift/db";
+import {
+  createDatabase,
+  ensureMyHousehold,
+  fileSchoolItems,
+  noteSchoolMail,
+  schoolMailSource,
+  withUser,
+} from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { addFeed, loadSchoolPage, removeFeed, schoolSettings } from "./school";
@@ -44,16 +51,38 @@ beforeAll(async () => {
     link: string | null,
     items: Parameters<typeof fileSchoolItems>[1]["items"],
   ) =>
-    withUser(db, maya, (tx) =>
-      fileSchoolItems(tx, {
+    withUser(db, maya, async (tx) => {
+      // Mail items come only from an email the parent's run noted.
+      let sourceId = uuidv7();
+      if (kind === "mail") {
+        const run = uuidv7();
+        const messageId = uuidv7();
+        await noteSchoolMail(
+          tx,
+          run,
+          [
+            {
+              toolkit: "gmail",
+              account: "maya@example.com",
+              messageId,
+              label,
+              link,
+              receivedAt: null,
+            },
+          ],
+          1,
+        );
+        sourceId = (await schoolMailSource(tx, run, "m1"))?.id ?? sourceId;
+      }
+      return fileSchoolItems(tx, {
         childMemberId: child,
         sourceKind: kind,
-        sourceId: uuidv7(),
+        sourceId,
         label,
         link,
         items,
-      }),
-    );
+      });
+    });
   await file(aarav, "mail", "Google Classroom email", "https://mail.google.com/mail/u/0/#all/1", [
     {
       externalId: "a",

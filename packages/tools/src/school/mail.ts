@@ -168,7 +168,8 @@ export async function findSchoolMail(
     ).catch(() => []);
     for (const m of got) {
       const match = schoolMailMatch(m);
-      if (match) found.push({ ...m, label: match.label });
+      // Keyed on the connection (ADR-0024): removing the mailbox finds it whatever its label was.
+      if (match) found.push({ ...m, label: match.label, connectionId: a.id ?? null });
     }
   }
   found.sort((x, y) => (y.receivedAt?.getTime() ?? 0) - (x.receivedAt?.getTime() ?? 0));

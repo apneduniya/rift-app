@@ -107,6 +107,7 @@ Adarsh's decisions of 2026-10-18, built in migrations 0050–0052. **Needs revie
   - A read under a new label for the same connection first relabels what it stored: items, the source, Otie's marks, suppressions and the event a handover covers removing. So the page never shows the same event twice, and owners and handovers carry over.
   - Removal (`week_forget_account`, before the connection rows go) and the confirm screen's count (`week_account_item_count`) match the removed connections' ids. Rows without one (before 0062) match by address. Otie's marks and suppressions go under every label those rows had.
   - A reconnect moves the rows from the connections it retires to the new one (`week_repoint_connection`).
+  - A calendar removed while a refresh reads it is skipped (migration 0067): `week_store_account` stores nothing and returns null when its connection is gone, and the refresh lists it under `gone` (toolkit and connection id) in its result instead of failing. The store holds a key-share lock on the connection and removal locks the connection rows first, so a store either finishes before the removal's delete (which then sees its rows) or finds the connection gone.
 
 ## As built: the School page (feat/school-page, 2026-10-18)
 
@@ -122,6 +123,7 @@ Tests that must keep passing:
 - `packages/db/src/week.test.ts`: a calendar read under a stand-in label, relabelled when the address arrives (one copy, Otie's mark and owner kept), another person's connection refused, and deletion by connection id; cross-family denial, busy/free redaction and switching (owner sees own titles), stale sources, owners only through handovers, give and take, the approval binding, idempotent re-asks, titles of asks only while shared, owner colours due, the handover round trip, suppression after a move, Otie marks, the strip and refresh claims.
 - `packages/tools/src/week.test.ts`: the refresh with fake apps, the summary, card → yes → answer → calendar move with the covered removal (no second card, recorded once, not reusable for this or another event) → refresh still shows one item "was Maya's"; a handover from the page; "I'll take it" → the owner's "Give it" → the move with no second card (recorded once against the owner's answer, not reusable, not by anyone else), with guests by then (a card), and a parent handing over an event on someone else's calendar (that owner's card); owner colours (Google, Outlook, guests skipped); the colour mapping.
 - `apps/web/lib/connections.test.ts`: removing an account deletes Family Week items read under a stand-in label before the address was known, and after a reconnect.
+- `packages/tools/src/week.test.ts` (refresh while an account is removed): the removed calendar is skipped and the rest stored. `packages/db/src/week.test.ts` also covers a suppression relabelled with its connection and a store for a gone connection.
 - `packages/policy/src/decide.covered.test.ts`, `packages/tools/src/week-policy.test.ts` (cards and policy table).
 - The gateway's handover answers (give and take; a "Give it"/short yes for an event on the owner's own calendar records their approval, for one on someone else's it doesn't), the toolhost's `/jobs` refusing turn tokens and `/portal` `week_handover`, the portal's page data, and `apps/web/e2e/week.spec.ts` (needs `TOOLHOST_URL` and `PORTAL_ACTION_KEY` for the handover step).
 
@@ -131,4 +133,4 @@ Revisit if Composio cost per family exceeds the ADR-0019 budget, or if families 
 
 - [updates-and-pages research](../research/updates-and-pages.md) §3.9–3.12
 - Founder frontend README, "Living pages" and "Access"
-- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`, `0050`–`0052`, `0062_week_source_connection.sql`, `0063_week_source_connection_security.sql`; `packages/db/src/week.ts`, `packages/db/src/account-data.ts`; `apps/web/lib/connections.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
+- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`, `0050`–`0052`, `0062_week_source_connection.sql`, `0063_week_source_connection_security.sql`, `0067_account_removal_security.sql`; `packages/db/src/week.ts`, `packages/db/src/account-data.ts`; `apps/web/lib/connections.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
