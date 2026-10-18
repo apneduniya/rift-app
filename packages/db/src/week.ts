@@ -81,7 +81,10 @@ async function guarded<T>(run: Promise<T>): Promise<T> {
   }
 }
 
-/** Current user (the account's owner): store one account's read; returns items changed. */
+/**
+ * Current user (the account's owner): store one account's read; returns items changed, or null
+ * when its connection is gone (removed while it was read): nothing is stored then.
+ */
 export async function storeWeekAccount(
   tx: Tx,
   input: {
@@ -96,7 +99,7 @@ export async function storeWeekAccount(
     ok: boolean;
     events: readonly WeekEventInput[];
   },
-): Promise<number> {
+): Promise<number | null> {
   const items = input.events.map((e) => ({
     id: e.id,
     title: e.title,
@@ -110,7 +113,8 @@ export async function storeWeekAccount(
       sql`select app_private.week_store_account(${input.toolkit}, ${input.account}, ${input.from.toISOString()}::timestamptz, ${input.to.toISOString()}::timestamptz, ${input.ok}, ${JSON.stringify(items)}::jsonb, ${input.connectionId ?? null}::uuid) as n`,
     ),
   );
-  return Number(r.rows[0]?.["n"] ?? 0);
+  const n = r.rows[0]?.["n"];
+  return n === null || n === undefined ? null : Number(n);
 }
 
 /** Current user: their family's items overlapping [from, to), redacted for them. */

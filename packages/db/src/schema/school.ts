@@ -9,6 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { connectedAccounts } from "./accounts.js";
 import { app, id } from "./common.js";
 import { householdMembers, households, users } from "./identity.js";
 
@@ -138,7 +139,19 @@ export const schoolMailSeen = app
         .notNull()
         .references(() => users.id, { onDelete: "cascade" }),
       toolkit: text("toolkit").notNull(),
+      /**
+       * The mailbox's label when read: its address, or a stand-in until that is known. A read
+       * under a new label for the same connection relabels the row.
+       */
       account: text("account").notNull(),
+      /**
+       * The connection the mail was read from. Removing the account deletes by it (and the items
+       * filed from the mail); a reconnect re-points it. Null (rows from before 0066, or a
+       * connection deleted some other way) falls back to `account`.
+       */
+      connectedAccountId: uuid("connected_account_id").references(() => connectedAccounts.id, {
+        onDelete: "set null",
+      }),
       messageId: text("message_id").notNull(),
       turnId: uuid("turn_id"),
       ref: text("ref"),
@@ -158,6 +171,7 @@ export const schoolMailSeen = app
     (t) => [
       uniqueIndex("school_mail_seen_uq").on(t.userId, t.toolkit, t.account, t.messageId),
       index("school_mail_seen_turn_idx").on(t.turnId),
+      index("school_mail_seen_connection_idx").on(t.connectedAccountId),
       check("school_mail_seen_status", sql`${t.status} in ('pending', 'done')`),
     ],
   )
