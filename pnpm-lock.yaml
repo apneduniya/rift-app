@@ -112,6 +112,9 @@ importers:
       '@rift/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@rift/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
       '@rift/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -189,6 +192,9 @@ importers:
       '@rift/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@rift/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
       '@rift/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -498,6 +504,9 @@ importers:
       '@rift/core':
         specifier: workspace:*
         version: link:../core
+      '@rift/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@rift/db':
         specifier: workspace:*
         version: link:../db

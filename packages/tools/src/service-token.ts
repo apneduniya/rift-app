@@ -10,6 +10,8 @@ import { z } from "zod";
 export const ServiceJobSchema = z.discriminatedUnion("job", [
   z.strictObject({ job: z.literal("week_refresh"), householdId: z.string().uuid() }),
   z.strictObject({ job: z.literal("week_handover"), handoverId: z.string().uuid() }),
+  /** Read a family's school calendar links (ADR-0023). */
+  z.strictObject({ job: z.literal("school_refresh"), householdId: z.string().uuid() }),
 ]);
 export type ServiceJob = z.infer<typeof ServiceJobSchema>;
 

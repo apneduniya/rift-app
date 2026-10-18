@@ -9,7 +9,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { connectLinkUrl, uuidv7, verifyPortalAction } from "@rift/core";
-import { type Database, schema, withUser } from "@rift/db";
+import { type KeyProvider } from "@rift/crypto";
+import { type Database, schema, schoolRefreshed, withSystem, withUser } from "@rift/db";
 import {
   answerFromPortal,
   approveByClick,
@@ -18,6 +19,7 @@ import {
   JOB_TOOLS,
   undoAction,
   refreshFamilyWeek,
+  refreshSchoolFeeds,
   type RunTool,
   runCovered,
   type ServiceJob,
@@ -50,6 +52,8 @@ export interface ToolhostOptions {
   portalActionKey?: string;
   /** The portal's base URL (PUBLIC_URL), for live page links such as /p/week. */
   portalUrl?: string;
+  /** Key for school calendar links (ADR-0023); absent = calendar links are off. */
+  schoolFeedKeys?: KeyProvider;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -217,13 +221,25 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     } catch {
       return void res.writeHead(401, { "www-authenticate": "Bearer" }).end();
     }
+    const done = (result: unknown) =>
+      void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
+    // School calendar links need the key, not the app connector (ADR-0023). Without a key
+    // nothing can be read; the family is still marked refreshed so it isn't claimed every sweep.
+    if (job.job === "school_refresh") {
+      const keys = opts.schoolFeedKeys;
+      if (!keys) {
+        await withSystem(opts.db, (tx) => schoolRefreshed(tx, job.householdId));
+        return done({ feeds: 0, failed: 0, changed: 0, off: true });
+      }
+      return done(await refreshSchoolFeeds(opts.db, keys, job.householdId, now()));
+    }
     const apps = opts.apps;
     if (!apps) return void res.writeHead(503).end();
-    const result =
+    done(
       job.job === "week_refresh"
         ? await refreshFamilyWeek(opts.db, apps, job.householdId, now(), runJob)
-        : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) };
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
+        : { outcome: await syncHandover({ db: opts.db, apps, run: runJob }, job.handoverId) },
+    );
   }
 
   function mcpServer(claims: TurnClaims): Server {
@@ -320,6 +336,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       ...(opts.apps ? { apps: opts.apps } : {}),
       ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
       ...(opts.portalUrl ? { portalUrl: opts.portalUrl } : {}),
+      ...(opts.schoolFeedKeys ? { schoolFeedKeys: opts.schoolFeedKeys } : {}),
       ...connectLinkFor(claims),
     };
   }

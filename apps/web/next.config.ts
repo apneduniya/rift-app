@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
   ...(process.env["NEXT_OUTPUT"] === "standalone" ? { output: "standalone" as const } : {}),
   poweredByHeader: false,
   // The box runtime spawns local box agents and talks to KMS: plain Node require, not bundled.
-  serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk", "@rift/box-runtime"],
+  serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk", "@rift/box-runtime", "@rift/crypto"],
   // Sign-up moved from /onboarding/* to /start/* (Otie, 2026-10-17); sign-in resumes the step.
   async redirects() {
     return [{ source: "/onboarding/:path*", destination: "/signin", permanent: false }];

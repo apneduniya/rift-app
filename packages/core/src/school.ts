@@ -69,18 +69,6 @@ export function findFeedUrls(text: string): string[] {
   return out;
 }
 
-/** Where a feed's encrypted URL lives: the envelope only opens for exactly this row. */
-export const schoolFeedContext = (feed: {
-  id: string;
-  householdId: string;
-  childMemberId: string;
-}): Readonly<Record<string, string>> => ({
-  table: "school_feeds",
-  id: feed.id,
-  household: feed.householdId,
-  child: feed.childMemberId,
-});
-
 // ---------------------------------------------------------------------------------------------
 // School mail
 // ---------------------------------------------------------------------------------------------
@@ -352,4 +340,23 @@ export function kindFromText(title: string, categories: readonly string[] = []):
   if (/\b(?:due|deadline|submit|submission|homework|assignment|worksheet|project|essay)\b/i.test(t))
     return "assignment";
   return "event";
+}
+
+const shortDay = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone })
+    .format(d)
+    .replace(",", "");
+const shortTime = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hour12: true, timeZone })
+    .format(d)
+    .replace(":00", "");
+
+/** "Thu 5 Nov" or "Thu 5 Nov, 4 pm"; "today" and "tomorrow" by name. Empty when undated. */
+export function dueText(dueAt: Date | null, allDay: boolean, timeZone: string, now: Date): string {
+  if (!dueAt) return "";
+  const date = localDate(dueAt, timeZone);
+  const today = localDate(now, timeZone);
+  const day =
+    date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : shortDay(dueAt, timeZone);
+  return allDay ? day : `${day}, ${shortTime(dueAt, timeZone)}`;
 }

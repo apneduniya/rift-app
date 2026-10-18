@@ -1,3 +1,4 @@
+import { schoolFeedKeysFromEnv } from "@rift/crypto";
 import { createDatabase } from "@rift/db";
 import { v1Tools } from "@rift/tools";
 import { ComposioApps } from "./composio.js";
@@ -15,10 +16,13 @@ const { db } = createDatabase(required("DATABASE_URL"));
 const devFakeApps =
   process.env["TOOLHOST_DEV_FAKE_APPS"] === "1" && process.env["RIFT_ENV"] !== "production";
 const port = Number(process.env["PORT"] ?? 4700);
+// School calendar links (ADR-0023): KMS, or a dev key outside production; unset = off.
+const schoolFeedKeys = schoolFeedKeysFromEnv(process.env, process.env["RIFT_ENV"] === "production");
 createToolhost({
   db,
   turnTokenKey: required("TURN_TOKEN_KEY"),
   tools: v1Tools(),
+  ...(schoolFeedKeys ? { schoolFeedKeys } : {}),
   ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
   ...(process.env["PUBLIC_URL"] ? { portalUrl: process.env["PUBLIC_URL"] } : {}),
   ...(process.env["CONNECT_LINK_KEY"] && process.env["PAGE_BASE_URL"]

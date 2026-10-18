@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@rift/core": "workspace:*",
+    "@rift/crypto": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/policy": "workspace:*",
     "@rift/templates": "workspace:*",

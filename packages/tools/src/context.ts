@@ -1,3 +1,4 @@
+import type { KeyProvider } from "@rift/crypto";
 import type { Database } from "@rift/db";
 import type { RiftTool } from "./registry.js";
 import type { TurnClaims } from "./turn-token.js";
@@ -68,6 +69,8 @@ export interface ToolContext {
   pageBaseUrl?: string;
   /** The portal's base URL (PUBLIC_URL), for live pages people open signed in (`/p/week`). */
   portalUrl?: string;
+  /** Key that seals school calendar links (ADR-0023); absent = calendar links are off. */
+  schoolFeedKeys?: KeyProvider;
   /** A signed one-tap link to connect an app for this user and chat; absent = not available. */
   connectLink?: (app: string, opts?: { another?: boolean }) => string;
   /** The tool set of this call, so an approved action can run (set by `callTool`). */

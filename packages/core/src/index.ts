@@ -81,6 +81,7 @@ export {
 export {
   childKeys,
   childSlug,
+  dueText,
   findFeedUrls,
   type FeedUrl,
   gmailSchoolQuery,
@@ -93,7 +94,6 @@ export {
   SCHOOL_NEXT,
   SCHOOL_STALE_MS,
   SCHOOL_STATUSES,
-  schoolFeedContext,
   type SchoolEntry,
   type SchoolKind,
   schoolMailMatch,

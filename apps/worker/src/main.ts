@@ -10,6 +10,7 @@ import { summarySyncSweep } from "./summaries.js";
 import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 import { configureWeekSweep, jobsUrlFrom, weekSweep } from "./week-sweep.js";
+import { schoolSweep } from "./school-sweep.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -78,6 +79,7 @@ await DBOS.applySchedules([
   { scheduleName: "summary-sync", workflowFn: summarySyncSweep, schedule: "15 * * * * *" },
   { scheduleName: "box-sweep", workflowFn: boxSweep, schedule: "0 * * * * *" },
   { scheduleName: "week-sweep", workflowFn: weekSweep, schedule: "15 * * * * *" },
+  { scheduleName: "school-sweep", workflowFn: schoolSweep, schedule: "45 * * * * *" },
 ]);
 process.stdout.write(
   `worker running${setupReminders ? "" : " (setup reminder emails off: set PUBLIC_URL, EMAIL_LINK_KEY and RESEND_API_KEY)"}\n`,
