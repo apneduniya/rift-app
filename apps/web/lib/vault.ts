@@ -264,7 +264,8 @@ export function activityText(a: VaultActivityRow): string {
     case "replaced":
       return `${who} replaced the password for ${what}`;
     case "removed":
-      return `${who} removed ${what}`;
+      // No actor: it went with its child profile, or with the parent who alone could use it.
+      return a.actorIsMe || a.actorName ? `${who} removed ${what}` : `${what} was removed`;
     case "paused":
       return `${who} paused the Vault`;
     case "resumed":

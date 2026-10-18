@@ -150,3 +150,37 @@ GRANT EXECUTE ON FUNCTION
   app_private.vault_items_mine(),
   app_private.browser_claim_tasks(integer, interval)
   TO rift_app;
+--> statement-breakpoint
+
+-- The activity log is the Vault's audit record (ADR-0025): it has no foreign key to the login
+-- or its reads, so it outlives them. A login deleted any other way than "Remove" (its child
+-- profile removed, the parent who alone could use it left) gets its "removed" entry here, with no
+-- actor; the member reference is dropped if the member is gone. Codes and pseudonymous ids only,
+-- never a secret.
+CREATE FUNCTION app_private.vault_item_gone() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM app.households h WHERE h.id = OLD.household_id) THEN
+      RETURN OLD; -- the family itself is being deleted: so is its log
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM app.vault_activity a
+                   WHERE a.item_id = OLD.id AND a.action = 'removed') THEN
+      INSERT INTO app.vault_activity (id, household_id, item_id, item_label, member_id,
+                                      actor_user_id, private_to, action, result)
+      VALUES (uuidv7(), OLD.household_id, OLD.id, OLD.label,
+              (SELECT m.id FROM app.household_members m WHERE m.id = OLD.member_id),
+              NULL,
+              CASE WHEN OLD.use_by = 'me'
+                        AND EXISTS (SELECT 1 FROM app.users u WHERE u.id = OLD.added_by)
+                   THEN OLD.added_by END,
+              'removed', 'ok');
+    END IF;
+    RETURN OLD;
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.vault_item_gone() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER vault_items_gone AFTER DELETE ON app.vault_items
+  FOR EACH ROW EXECUTE FUNCTION app_private.vault_item_gone();

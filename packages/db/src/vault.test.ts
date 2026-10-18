@@ -581,6 +581,39 @@ describe("Vault when people leave, and closed families (ADR-0021, ADR-0025)", ()
     expect(await withUser(db, f.maya, (tx) => vaultVerifyItem(tx, login.id, uuidv7()))).toBeNull();
   });
 
+  it("keeps the activity log when a login goes with its child profile (an audit record)", async () => {
+    const f = await family();
+    const login = item(f, { memberId: f.mira, label: "MIMS" });
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, login));
+    const { taskId } = await startTask(f, login.id);
+    await withSystem(db, (tx) => vaultFill(tx, { taskId, itemId: login.id, origin: MIMS }));
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, { taskId, state: "done", result: "ok", items: [], message: null }),
+    );
+    expect((await withUser(db, f.maya, (tx) => removeHouseholdMember(tx, f.mira))).ok).toBe(true);
+    const log = await withUser(db, f.maya, (tx) => vaultActivityMine(tx));
+    expect(log.map((a) => [a.action, a.result, a.itemLabel])).toEqual([
+      ["removed", "ok", "MIMS"],
+      ["used", "ok", "MIMS"],
+      ["added", "ok", "MIMS"],
+    ]);
+    // The removal has no actor, and Mira's name is gone with her profile.
+    expect(log[0]).toMatchObject({ actorIsMe: false, actorName: null, memberName: null });
+    // "Remove" logs once, not twice.
+    const other = item(f, {
+      platform: "other",
+      origin: "https://portal.school.example",
+      label: "Portal",
+    });
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, other));
+    await withUser(db, f.maya, (tx) => vaultRemoveItem(tx, other.id));
+    const after = await withUser(db, f.maya, (tx) => vaultActivityMine(tx));
+    expect(after.filter((a) => a.itemLabel === "Portal").map((a) => a.action)).toEqual([
+      "removed",
+      "added",
+    ]);
+  });
+
   it("a closed family's reads are refused and never started", async () => {
     const f = await family();
     const login = item(f);

@@ -502,15 +502,29 @@
     {
       "idx": 71,
       "version": "7",
-      "when": 1792314838789,
-      "tag": "0071_vault_verify",
+      "when": 1792314902260,
+      "tag": "0071_close_destroys_box",
       "breakpoints": true
     },
     {
       "idx": 72,
       "version": "7",
-      "when": 1792314873818,
-      "tag": "0072_vault_verify_security",
+      "when": 1792314916450,
+      "tag": "0072_close_destroys_box_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1792315136590,
+      "tag": "0073_vault_verify",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1792315137386,
+      "tag": "0074_vault_verify_security",
       "breakpoints": true
     }
   ]

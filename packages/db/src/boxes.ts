@@ -23,6 +23,8 @@ export interface BoxRow {
   resizedAt: Date | null;
   /** The last run, from the box agent's metrics; null before the first reading. */
   usage: BoxUsageRow | null;
+  /** Its family closed and it waits to be deleted through the provider (ADR-0021 as built). */
+  destroyRequestedAt: Date | null;
 }
 
 /** Provider-neutral size classes (the vendor's machine types never reach the database). */
@@ -53,6 +55,7 @@ const toRow = (r: Record<string, unknown>): BoxRow => {
     lastUsedAt: new Date(r["last_used_at"] as string | Date),
     sizeClass: (r["size_class"] as BoxSizeClass | null) ?? null,
     resizedAt: date(r["resized_at"]),
+    destroyRequestedAt: date(r["destroy_requested_at"]),
     usage:
       r["usage_class"] && usageAt
         ? {
@@ -214,4 +217,21 @@ export async function boxAccountRemoved(
 export async function boxesWithRemovals(tx: Tx): Promise<BoxRow[]> {
   const r = await tx.execute(sql`select * from app_private.boxes_with_removals()`);
   return r.rows.map(toRow);
+}
+
+/** Boxes of closed families waiting to be deleted, past their retry backoff (the sweep). System. */
+export async function boxesToDestroy(tx: Tx, limit: number): Promise<BoxRow[]> {
+  const r = await tx.execute(sql`select * from app_private.boxes_to_destroy(${limit})`);
+  return r.rows.map(toRow);
+}
+
+/** The provider deleted the box: mark it destroyed, clear its endpoint, audit. System path. */
+export async function boxDestroyed(tx: Tx, id: string): Promise<void> {
+  await tx.execute(sql`select app_private.box_destroyed(${id})`);
+}
+
+/** The provider's delete failed (`error`: a short code, never a URL). Returns attempts so far. */
+export async function boxDestroyFailed(tx: Tx, id: string, error: string): Promise<number> {
+  const r = await tx.execute(sql`select app_private.box_destroy_failed(${id}, ${error}) as n`);
+  return Number(r.rows[0]?.["n"] ?? 0);
 }

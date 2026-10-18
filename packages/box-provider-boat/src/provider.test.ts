@@ -114,6 +114,16 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(await p.status({ boxId: "b", externalId: ID })).toBe("missing");
   });
 
+  it("treats a sandbox already gone as deleted, and reports any other failure", async () => {
+    const gone = provider({ [`DELETE /sandboxes/${ID}`]: [[404, { error: "not_found" }]] });
+    await gone.p.destroy({ boxId: "b", externalId: ID });
+    const down = provider({ [`DELETE /sandboxes/${ID}`]: [[500, { error: "internal" }]] });
+    await expect(down.p.destroy({ boxId: "b", externalId: ID })).rejects.toMatchObject({
+      name: "BoxUnavailable",
+      reason: "provider",
+    });
+  });
+
   it("resumes, stops, extends auto-stop and deletes with the confirm header", async () => {
     const { p, calls } = provider({
       [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],

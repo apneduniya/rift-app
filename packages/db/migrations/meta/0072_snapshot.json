@@ -1,6 +1,6 @@
 {
-  "id": "bb479c99-70af-4165-b239-fa0f829bc658",
-  "prevId": "5b322350-7e37-4e48-8967-92d1a92814ab",
+  "id": "70958f5b-6124-456d-98b8-89507c9104b7",
+  "prevId": "c88c864b-f406-4763-8fc8-a242f967ea94",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6640,6 +6640,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "destroy_requested_at": {
+          "name": "destroy_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "destroy_attempts": {
+          "name": "destroy_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "destroy_last_attempt_at": {
+          "name": "destroy_last_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "destroy_error": {
+          "name": "destroy_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6691,6 +6716,22 @@
           "isUnique": false,
           "with": {},
           "method": "btree",
+          "concurrently": false
+        },
+        "boxes_destroy_due_idx": {
+          "name": "boxes_destroy_due_idx",
+          "columns": [
+            {
+              "expression": "destroy_requested_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"app\".\"boxes\".\"destroy_requested_at\" is not null and \"app\".\"boxes\".\"status\" <> 'destroyed'",
           "concurrently": false
         }
       },
@@ -8101,13 +8142,6 @@
           "notNull": true,
           "default": "'queued'"
         },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'read'"
-        },
         "result": {
           "name": "result",
           "type": "text",
@@ -8239,15 +8273,43 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "browser_tasks_purpose": {
-          "name": "browser_tasks_purpose",
-          "value": "\"app\".\"browser_tasks\".\"purpose\" in ('read', 'verify')"
-        },
         "browser_tasks_state": {
           "name": "browser_tasks_state",
           "value": "\"app\".\"browser_tasks\".\"state\" in ('queued', 'running', 'waiting_check', 'done', 'needs_check', 'failed')"
         }
       },
+      "isRLSEnabled": true
+    },
+    "app.browser_vm_leftovers": {
+      "name": "browser_vm_leftovers",
+      "schema": "app",
+      "columns": {
+        "task_id": {
+          "name": "task_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "box_ref": {
+          "name": "box_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "app.school_portal_items": {

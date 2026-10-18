@@ -177,6 +177,20 @@ export const browserTasks = app
   .enableRLS();
 
 /**
+ * Browser VMs whose task row was deleted while the VM was still recorded (a login, child profile
+ * or family removed mid-read; a family closing, ADR-0021 as built). Kept by a trigger on
+ * `browser_tasks` so the worker's lost-task sweep still destroys the VM if its runner is gone.
+ * System-only like the rest.
+ */
+export const browserVmLeftovers = app
+  .table("browser_vm_leftovers", {
+    taskId: uuid("task_id").primaryKey(),
+    boxRef: text("box_ref").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  })
+  .enableRLS();
+
+/**
  * A login check (Flow E1): the portal asks for Singpass, a code or a CAPTCHA. The parent it was
  * sent to (`user_id`: who saved the login, or who asked if the saver has no chat with Otie) and
  * the parent who saved it see it, at /vault/check/:id, and complete it on their phone.

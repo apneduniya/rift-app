@@ -68,7 +68,14 @@ export interface BoxProvider {
   keepAlive?(box: BoxHandle): Promise<void>;
 }
 
-export type BoxUnavailableReason = "capacity" | "provider" | "unhealthy" | "error" | "no_box";
+export type BoxUnavailableReason =
+  | "capacity"
+  | "provider"
+  | "unhealthy"
+  | "error"
+  | "no_box"
+  /** Its family closed: the box is being deleted and never starts again. */
+  | "closed";
 
 /** The box can't be used right now. Messages never carry secrets or endpoints. */
 export class BoxUnavailable extends Error {
