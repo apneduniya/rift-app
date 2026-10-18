@@ -87,6 +87,9 @@ if [ -n "$build_only" ]; then sudo apt-get purge -y $build_only; fi
 sudo rm -rf /opt/rift/box && sudo mkdir -p /opt/rift/box
 sudo tar -xzf "$BUNDLE" -C /opt/rift/box
 sudo chown -R root:root /opt/rift
+# Readable by rift whatever the builder's umask was: a bundle built from a restored turbo cache
+# kept 0600 files, and the agent crash-looped on EACCES (live run 2, 2026-10-18). Never writable.
+sudo chmod -R u+rwX,go+rX,go-w /opt/rift/box
 
 # 4. The workspace: members' sign-ins and folders. /home/user must be traversable by rift and by
 #    the members' users; the workspace and its top folders are 0711 (traverse, never list).
