@@ -26,8 +26,8 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOX_SECRET_DEV_KEY` | local, boat outside production | 64 hex characters; encrypts box secrets in Postgres |
 | `BOX_SECRET_KMS_KEY_ID` | boat (required in production) | KMS key for box secret envelopes (`@rift/crypto`) |
 | `BOAT_API_KEY` | boat | Boat service API key (`boat_…`). Give it the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host |
-| `BOAT_TEMPLATE` | boat | Named snapshot of the box template, e.g. `rift-box-v1` |
-| `BOX_MIN_CLASS`, `BOX_MAX_CLASS` | local, boat | Caps on the size class a start may pick (`small`, `standard`, `large`; defaults `small` and `large`). Set both to `standard` to pin every box to 8 GB |
+| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v1` (built 2026-10-18) |
+| `BOX_MIN_CLASS`, `BOX_MAX_CLASS` | local, boat | Caps on the size class a start may pick (`small`, `standard`, `large`; defaults `small` and `standard`). Set both to `standard` to pin every box to 8 GB. `BOX_MAX_CLASS=large` once Boat is past its trial (the trial has no `large`) |
 | `BOAT_LARGE_TYPE` | boat | What the `large` class runs on: `large` (default; 8 vCPU, 16 GB) or `xlarge` (16 vCPU, 32 GB; needs Boat's $100 plan) |
 | `BOAT_MACHINE_TYPE` | boat | **Deprecated, testing only.** Pins every Boat box to one type (`small`, `default`, `large`, `xlarge`) and overrides dynamic sizing. Unset by default; remove after the Boat spike |
 | `BOAT_ORG`, `BOAT_API_BASE` | boat | Optional: bill to an organization; API base (default `https://boat.dev/api/v1`) |
@@ -47,11 +47,17 @@ The box image sets these (`/opt/whisper` in the Docker image, `/opt/rift/whisper
 
 ## Building the Boat template
 
-1. Bundle the box agent: `pnpm --filter "@rift/box..." build && pnpm --filter @rift/box deploy --prod --legacy /tmp/rift-box && tar -czf /tmp/rift-box.tgz -C /tmp/rift-box .`
-2. Create a sandbox with no account secrets: `boat new --type small --no-env`.
-3. Copy `/tmp/rift-box.tgz` and `apps/box/deploy/boat/bootstrap.sh` into it with `boat scp`.
-4. Add the toolhost's hostname to `/etc/rift/egress-hosts`, then run `bash bootstrap.sh` inside the sandbox.
-5. Save the template: `boat snapshot <sandbox id> rift-box-v<N>`. Set `BOAT_TEMPLATE` to it, then delete the build sandbox.
+Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work too). It took about 5 minutes; the bootstrap itself ran in 49–57 s.
+
+1. Bundle the box agent: `pnpm --filter "@rift/box..." build && pnpm --filter @rift/box deploy --prod --legacy /tmp/rift-box && COPYFILE_DISABLE=1 tar --no-xattrs -czf /tmp/rift-box.tgz -C /tmp/rift-box .` (1.3 MB; the `tar` flags keep macOS `._*` files out).
+2. Create a `default` sandbox with no account secrets and no monitoring: `POST /sandboxes {"type": "default", "ttlSeconds": 7200, "noEnv": true, "monitoring": false}` with an `Idempotency-Key`. A deploy from the template inherits `noEnv` from this sandbox ([`from`](https://boat.dev/openapi.yaml)).
+3. Copy `/tmp/rift-box.tgz` and `apps/box/deploy/boat/bootstrap.sh` to `/tmp` in the sandbox: `PUT /sandboxes/{id}/files` with `encoding: base64` (5 MiB limit).
+4. Optional: put the toolhost's hostname in `/etc/rift/egress-hosts` first. The script keeps it and adds the provider hosts.
+5. Run the script detached, since it outlasts the 600 s limit on synchronous commands: `POST /sandboxes/{id}/commands {"command": "nohup bash -c 'bash /tmp/bootstrap.sh > /tmp/bs.log 2>&1; echo $? > /tmp/bs.rc' >/dev/null 2>&1 &"}`. Then poll `/tmp/bs.rc`.
+6. Optional: check the agent. Install a throwaway token, `curl` `/health` on `127.0.0.1:4900`, then **remove it before saving**: `systemctl stop rift-box`, `rm /etc/rift/box.env`, `rm -rf /home/user/workspace/accounts`. Otherwise every box starts with that token.
+7. Save the template: `POST /named-snapshots {"sandboxId": "<id>", "name": "otie-box-v<N>"}`, then poll `GET /named-snapshots/otie-box-v<N>` until `status` is `ready` (7–10 s). Saving an existing name replaces it; boxes already deployed keep their copy ([named snapshots](https://docs.boat.dev/snapshots/templates.md)). Set `BOAT_TEMPLATE`, then delete the build sandbox (`DELETE` with `X-Ascii-Confirm-Delete: <id>`).
+
+Current template: **`otie-box-v1`** (2026-10-18; 2.14 GB; box agent from `launch` at `1f6a4a1`, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5).
 
 Existing boxes keep their old image. To move a household to a new template, run the re-fork step from ADR-0016 §6a (not built yet).
 
@@ -61,7 +67,7 @@ Existing boxes keep their old image. To move a household to a new template, run 
 - **Stop a box now:** set `last_used_at` to more than 10 minutes ago. The next `box-sweep` (every minute) stops it. Stopping keeps everyone's sign-ins.
 - **Delete a box:** only on account deletion or on a support request. Use `BoxManager.destroy(boxId)`. It refuses while any member has a plan sign-in, unless forced. Deleting signs everyone in that household out and removes their CLI history; Rift's own data stays in Postgres.
 - **Local boxes:** `scripts/dev/down.sh` stops them. To start over, `rm -rf .box-dev/boxes` and delete the `app.boxes` rows.
-- **Cold start:** a turn for a stopped box waits for the start, up to 90 s. Measured locally: 0.15–0.5 s. On Boat, "a few seconds" (docs), not yet measured.
+- **Cold start:** a turn for a stopped box waits for the start, up to 90 s. Measured locally: 0.15–0.5 s. On Boat, resume to the first `/health` 200 through the route took 7–14 s (spike results below).
 - **Stopped too long:** Boat deletes a stopped sandbox's disk after 14 days. The sweep wakes signed-in boxes after 12 days, at most 2 per sweep. Each wake counts as a Boat start (12/min, 60/h, 200/day on the $20 plan).
 
 ## Box sizes (ADR-0016 dynamic sizing, 2026-10-18)
@@ -88,10 +94,12 @@ Plain chat starts `small`. A voice note or a long job starts `standard`. A run w
 - **Set up transcription locally:** `scripts/dev/whisper.sh` (downloads `ggml-small.bin`, 466 MiB, and checks its SHA-256; `scripts/dev/whisper.sh base` for the fallback) and `brew install whisper-cpp ffmpeg`. `scripts/dev/up.sh` then adds `WHISPER_MODEL` to `.dev/env.sh`; box agents started after that pick it up (local boxes inherit it). Without it, a voice note gets the dev-only "(dev) Voice notes aren't set up on this machine" reply.
 - **Try it in the simulator:** in http://localhost:4800 click the microphone, speak, then click stop to send a voice note (it arrives as `audio/webm`), or attach a photo or PDF. Typing shows while the note is transcribed; the turn sees `[voice note, 0:12] <what you said>`.
 - **One at a time:** each box transcribes one note at a time (a queue of up to 20), one `whisper-cli` process per note, so memory stays at one model.
-- **Measured on an M2 Mac (CPU only, 4 threads, `small`, 2026-10-17, synthetic clips):** a 64 s note took 25.6 s (about 0.4× real time); short notes cost 9–16 s each, because Whisper always works on a 30-second window; peak memory 0.79–1.04 GB. All five scope languages were detected correctly (en, zh, ms, hi, ta). With Metal (the Mac default) the same short notes take 2–4 s. Boat figures are a spike item.
+- **Measured on an M2 Mac (CPU only, 4 threads, `small`, 2026-10-17, synthetic clips):** a 64 s note took 25.6 s (about 0.4× real time); short notes cost 9–16 s each, because Whisper always works on a 30-second window; peak memory 0.79–1.04 GB. All five scope languages were detected correctly (en, zh, ms, hi, ta). With Metal (the Mac default) the same short notes take 2–4 s. On Boat `default`, a 60 s note takes 7–11 s (spike results below).
 - **Delete a family's files:** they live in the box workspace; destroying the box (above) removes them.
 
 ## Spike checklist (Boat, needs the account)
+
+Status after the first spike: see [Spike results 2026-10-18](#spike-results-2026-10-18). Done: 2, 3, 4 (with a test stream), 6 (resume only), 8, 10 (with a test stream). Partly done: 1 (template only; the manager can't reach a Boat box yet, see driver bug 1), 7 (signed out only), 9 (1-minute note only, no turn running at the same time). Open: 5, 11, the 10-minute note, and the Singapore ↔ EU round trip.
 
 1. Bootstrap a template and create a box through the manager.
 2. Confirm the `rift` user can reach `/home/user/workspace`.
@@ -104,4 +112,84 @@ Plain chat starts `small`. A voice note or a long job starts `standard`. A run w
 9. Time `whisper-cli` (`small`) on a 1-minute and a 10-minute synthetic note on the `default` machine (4 threads) and on `small` (2 threads), with a turn running at the same time. Read peak memory from `GET /metrics` and check it stays under 8 GB, and whether `small` falls back to the `base` model.
 10. Stream a 10-minute `/media/transcribe` (keep-alive lines every 15 s) through the hosted route.
 11. Upload a 20 MB PDF through the hosted route.
-12. Dynamic sizing: stop a box, resume it with `{"type":"default"}`, and confirm `Sandbox.type` and the vCPU count change. Try shrinking a `default` box to `small` to see whether `type_too_small` comes back as 409 or 400. Confirm `/proc/pressure/memory` and `oom_kill` in `/proc/vmstat` exist in a Boat guest. Measure one Claude Code turn's peak memory, to check the 60% threshold.
+12. Dynamic sizing: resizing on resume works both ways (results below). Still open: whether a shrink of a full workspace comes back as `type_too_small` with 409 or 400; whether `/proc/pressure/memory` and `oom_kill` in `/proc/vmstat` exist in a Boat guest (`GET /metrics` reports them); one Claude Code turn's peak memory, to check the 60% threshold.
+
+## Spike results 2026-10-18
+
+Run on a Boat trial account (2 sandboxes at once, auto-stop at most 2 h, no `large`) with the REST API. Every box was a `default` machine: AMD Ryzen 9 9950X, 4 vCPU, 7.9 GB visible, `machineProvider: baremetal`, Ubuntu 24.04.4, kernel 6.8. Its public address was IPv6 in OVH's range, and DNS showed snapshot storage at OVH `eu-west-par`. Only synthetic data was used. Nobody signed in to Claude or OpenAI and no model turn ran, so sign-in, turns and two-member isolation (checklist 5) are still open. All timings were taken from a developer machine outside Boat, polling every 0.25–0.5 s.
+
+**Template**
+
+| What | Result |
+|---|---|
+| `bootstrap.sh` | 49 s (first build), 57 s (rebuild), exit 0. Boat's image already has `cmake`, `gcc`, `make` and `git`, so the script removes no build tools |
+| Named snapshot save | 7–10 s to `ready` |
+| Template size | 2.14 GB (`sizeBytes`). `/opt/rift` is 1.5 GB: Node 205 MB, CLIs 678 MB, whisper.cpp and models 610 MB, box agent 9.5 MB. Root disk went from 20 to 22 GB used (69 GB disk) |
+| Create from the template, timed from the create call (the driver's `create` path) | The call returns in 3.7 s; `ready` at 4.3 s; token installed (file write plus root helper) at 13.7 s; first route `/health` 200 at 18.5 s; `hydrated` at 23.6 s. `/health` still answered 200 after hydration and after a stop/resume (11.7 s) |
+| Pinned versions in the box | `/health`: Claude Code 2.1.296 and Codex 0.162.1, `versionMatches: true` |
+| Claude Code install | npm 11 warns that `allow-scripts` skipped the postinstall. The native binary is still installed (`bin/claude.exe` is the linux-x64 ELF), so nothing needs to change |
+
+**Bugs found and fixed in `bootstrap.sh`**
+- **`/home/user` comes back as `0750` on a deploy from the template**, so `rift` can't reach the workspace and every agent request answers `500`. Bootstrap's `chmod o+x` is not kept. The fix: `ExecStartPre=+/usr/bin/chmod o+x /home/user` in `rift-box.service`. Checked on two fresh deploys of the fixed template, including after full hydration, and on 9 resumes.
+- `rift-install-token` now runs `systemctl daemon-reload` first. After a deploy, systemd loads the units before Boat restores `/etc` and warns that the unit changed on disk.
+- Runbook step 4: the script only wrote the provider hosts when `/etc/rift/egress-hosts` was missing, so adding the toolhost first dropped all of them. It now merges.
+
+**Hosted route** ([public URLs](https://docs.boat.dev/hosting.md))
+
+| What | Result |
+|---|---|
+| No credentials | `403 Access denied` from Boat |
+| `Cookie: _port_auth=<route token>` | Passes. The request reaches the agent with `Authorization` and `X-Rift-Box-Token` unchanged, and a `POST` body intact |
+| `?_token=<route token>` on the URL | `302` to the same path without the token, plus `Set-Cookie`. Node `fetch` follows it without the cookie and gets `403`, for GET and POST alike. **The box manager does this today (driver bug 1 below)** |
+| `Authorization: Bearer <route token>` | `403`. Boat accepts the route token only as the cookie or the query |
+| Headers the app sees | Boat adds `via` and `x-forwarded-for`/`-host`/`-proto`, and forwards the `_port_auth` cookie to the app |
+| Streamed response, a line every 15 s | Ran the full 600 s |
+| Streamed response, silent | 200 s, 330 s and **900 s** with no bytes all completed. 900 s is the longest turn `wallClockMs` allows. A test server stood in for `/turn` and `/media/transcribe` |
+| Between `ready` and the agent listening | `502 upstream unavailable` for about 5 s. The manager's `waitHealthy` covers it |
+
+**Wake (stop → resume)**, 5 samples on one box:
+
+| # | stop → `archived` | resume call | resume → `ready` | resume → first route `/health` 200 |
+|---|---|---|---|---|
+| 1 | 32.1 s | 4.4 s | 7.4 s | 13.8 s |
+| 2 | 29.4 s | 3.2 s | 3.8 s | 9.5 s |
+| 3 | 5.5 s | 2.5 s | 3.6 s | 9.0 s |
+| 4 | 5.5 s | 1.4 s | 2.0 s | 7.0 s |
+| 5 | 7.3 s | 1.1 s | 2.2 s | 7.4 s |
+
+Median 9.0 s to a working agent. Four more resumes (two size changes, one before a Whisper run, one on a fresh deploy) took 7.3–12.2 s. `rift-firewall` and `rift-box` came back by themselves every time. Resume with `ttlSeconds` moves `archiveAfter` to resume time + ttl, as the driver expects.
+
+**Size change on resume:** works. On a stopped (`archived`) box, call `POST /sandboxes/{id}/resume` with `{"type": "small", "ttlSeconds": 7200}`. The box came back as `small` (the API reports the type), and a later resume with `"type": "default"` moved it back. On a running box the same call answers `409 sandbox_running_stop_first` and nothing changes. `large` could not be tried on the trial ([change size](https://docs.boat.dev/machines/change-size.md)).
+
+**Egress (guest firewall, `rift` user)**
+- Each boot restores 26 IPv4 and 26 IPv6 allow rules.
+- As `rift`: `api.anthropic.com` is reachable; `example.com` and `github.com` are refused.
+- `user` is not affected: Boat's commands, file API and routes kept working with the rules in place.
+- Hosts the CLIs looked up while signed out:
+  - `claude --version`, `codex --version`, `codex login status`: none.
+  - `claude auth status`: `api.anthropic.com`.
+  - `codex app-server` start: `github.com`, which was refused. This looks like Codex's plugin sync: it left `.tmp/plugins.sync.lock` and `.tmp/git-*` in `CODEX_HOME`. Either turn it off in the Codex config or accept the refusal; github.com is not on the list.
+  - The `boat.dev` and OVH S3 lookups are Boat's own restore, not `rift`.
+- Sign-in and turn hosts are still unverified.
+
+**Whisper `small` on Boat `default`** (60 s synthetic English clip, 4 threads, as `rift`):
+- 9.9, 10.3 and 10.2 s (about 0.17× real time), peak RSS 819 MB.
+- On another box right after a resume: 10.6 s for the first run, then 7.4 s.
+- `base`: 3.8 s, 341 MB.
+- Transcripts were correct.
+
+**RAM**
+- Boat's own services use 1.0–1.25 GB; about 6.7 GB stays available.
+- Box agent idle: 72–82 MB RSS.
+- Peaks: `claude --version` 38 MB, `claude auth status` 157 MB, `codex --version` 49 MB.
+- `codex app-server` idle, signed out: 49 MB Node launcher plus 88 MB native.
+- The CLIs during a turn are not measured (that needs a sign-in).
+
+**Other**
+- `429 IP_RATE_LIMIT_EXCEEDED` came back once while we polled at about 2 requests/s, and cleared within a minute. The cause is unclear.
+- Monitoring off (checklist 8): `GET /sandboxes/{id}/command-history` answers `409 monitoring_off`.
+- Cost: 2,549 s of `default` time billed (about $0.03). The template uses 1 of the 10 free named snapshots. All spike sandboxes were deleted, confirmed with `GET /sandboxes` across all states.
+
+**Driver bugs (fixed on `feat/box-sizing`, 2026-10-18)**
+1. **Route token.** `BoatBoxProvider.endpoint()` put `_token` in `BoxAccess.query`, and `boxUrl()` added it to every request. Boat answered with a redirect, and `fetch` ended at `403`, so no Boat box was reachable. Fixed: the route token now goes as a header, `Cookie: _port_auth=<token>`. `BoxAccess.headers` is stored encrypted with the box secrets and merged in by `boxHeaders()`. Boxes saved with the old `query` are migrated on their next start.
+2. `BoatBoxProvider.create` fell back to `machineType ?? "small"`. Fixed: the size class decides the type, and a create without a class is refused (dynamic sizing, ADR-0016).
