@@ -21,7 +21,8 @@
     "@rift/templates": "workspace:*",
     "@rift/tools": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "@rift/vault": "workspace:*"
   },
   "devDependencies": {
     "@rift/config": "workspace:*",

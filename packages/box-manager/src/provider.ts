@@ -56,7 +56,11 @@ export interface BoxProvider {
   start(box: BoxHandle, spec: BoxSpec): Promise<BoxStarted | void>;
   /** Stop it; the workspace (sign-ins, CLI sessions) stays. */
   stop(box: BoxHandle): Promise<void>;
-  /** Delete it and its workspace for good. Only ever called by a person (runbook). */
+  /**
+   * Delete it and its workspace for good. For household boxes only ever called by a person
+   * (runbook). The one automatic caller is the worker for browser VMs (ADR-0025), a separate
+   * provider instance whose VMs live for one task and hold nothing worth keeping.
+   */
   destroy(box: BoxHandle): Promise<void>;
   status(box: BoxHandle): Promise<BoxState>;
   endpoint(box: BoxHandle): Promise<BoxAccess>;

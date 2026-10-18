@@ -1,0 +1,252 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { BoxHandle, BoxProvider, BoxSpec } from "@rift/box-manager";
+import { uuidv7 } from "@rift/core";
+import {
+  claimBrowserTasks,
+  createDatabase,
+  ensureMyHousehold,
+  recordInbound,
+  schema,
+  schoolPortalItemsFor,
+  schoolPortalState,
+  vaultItemsMine,
+  vaultRequestRead,
+  vaultStoreItem,
+  withSystem,
+  withUser,
+} from "@rift/db";
+import { seed, seedUser } from "@rift/db/testing";
+import { type TaskStatus, verifyTaskToken } from "@rift/vault";
+import { like } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { type BrowserTaskDeps, runBrowserTask } from "./browser-tasks.js";
+
+/**
+ * The worker's side of a browser read (ADR-0025) with a fake provider whose "VM" is a scripted
+ * runner: one VM per task, destroyed after; Flow E1 messages the parent who saved the login; a
+ * read that never got its check keeps the last data and shows "needs a login check".
+ */
+const adminUrl = inject("adminUrl");
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+const TASK_KEY = "t".repeat(32);
+const MIMS = "https://vle.learning.moe.edu.sg";
+const ENVELOPE = '{"v":1,"k":"dev-local","w":"x","i":"y","c":"z","t":"t"}';
+
+const ITEM = {
+  kind: "assignment" as const,
+  title: "Science worksheet: Magnets",
+  subject: "Science",
+  dueAt: "2026-11-05T23:59:00+08:00",
+  status: "due" as const,
+  grade: null,
+  sourceLabel: "SLS",
+  externalId: "a-101",
+};
+
+/** A provider whose VMs are local HTTP servers playing back `script`, one status per poll. */
+class ScriptedProvider implements BoxProvider {
+  readonly driver = "fake";
+  readonly created: BoxSpec[] = [];
+  readonly destroyed: string[] = [];
+  readonly started: unknown[] = [];
+  private readonly servers = new Map<string, Server>();
+  constructor(private readonly script: () => TaskStatus[]) {}
+
+  async create(spec: BoxSpec) {
+    this.created.push(spec);
+    const steps = this.script();
+    const server = createServer((req, res) => {
+      if (req.headers["x-rift-box-token"] !== spec.agentToken) return res.writeHead(401).end();
+      let raw = "";
+      req.on("data", (c) => (raw += String(c)));
+      req.on("end", () => {
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/health") return res.end('{"ok":true}');
+        if (req.method === "POST" && req.url === "/tasks") {
+          this.started.push(JSON.parse(raw));
+          return res.writeHead(202).end("{}");
+        }
+        const next = steps.length > 1 ? steps.shift() : steps[0];
+        res.end(JSON.stringify(next));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    this.servers.set(spec.boxId, server);
+    return { externalId: `fake-${spec.boxId}` };
+  }
+  async start() {}
+  async stop() {}
+  async destroy(box: BoxHandle) {
+    this.destroyed.push(box.externalId);
+    this.servers.get(box.boxId)?.close();
+  }
+  async status() {
+    return "running" as const;
+  }
+  async endpoint(box: BoxHandle) {
+    const port = (this.servers.get(box.boxId)!.address() as AddressInfo).port;
+    return { url: `http://127.0.0.1:${port}`, workspaceRoot: "/" };
+  }
+}
+
+let maya = "";
+let aarav = "";
+
+async function chatFor(userId: string, phone: string): Promise<void> {
+  await seed(adminUrl, [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), userId, phone],
+    ],
+  ]);
+  await withSystem(db, (tx) =>
+    recordInbound(tx, {
+      channel: "whatsapp",
+      shard: 0,
+      sender: phone,
+      channelMessageId: `b-${phone}`,
+      text: "hi",
+      media: [],
+      forwarded: false,
+      addressedToRift: true,
+      sentAt: new Date(),
+    }),
+  );
+}
+
+beforeAll(async () => {
+  maya = await seedUser(adminUrl, "Maya");
+  const household = await withUser(db, maya, (tx) => ensureMyHousehold(tx));
+  aarav = uuidv7();
+  await seed(adminUrl, [
+    [
+      "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', 'Aarav')",
+      [aarav, household],
+    ],
+  ]);
+  await chatFor(maya, "+99944440001");
+  await withUser(db, maya, (tx) =>
+    vaultStoreItem(tx, {
+      id: uuidv7(),
+      nonce: uuidv7(),
+      householdId: household,
+      memberId: aarav,
+      platform: "mims",
+      origin: MIMS,
+      label: "MIMS",
+      usernameHint: "aa•••",
+      envelope: ENVELOPE,
+      useBy: "parents",
+    }),
+  );
+});
+
+async function claimOne() {
+  const [login] = await withUser(db, maya, (tx) => vaultItemsMine(tx));
+  await withUser(db, maya, (tx) => vaultRequestRead(tx, login?.id ?? "", uuidv7()));
+  const [task] = await withSystem(db, (tx) => claimBrowserTasks(tx, 1, 120));
+  if (!task) throw new Error("no task");
+  return task;
+}
+
+const deps = (provider: BoxProvider): BrowserTaskDeps => ({
+  db,
+  provider,
+  vaultUrl: "http://vault.test",
+  taskKey: TASK_KEY,
+  publicUrl: "http://portal.test",
+  pollMs: 10,
+  checkTimeoutMs: 60_000,
+});
+
+async function outbox(prefix: string) {
+  return withUser(db, maya, (tx) =>
+    tx
+      .select()
+      .from(schema.outboxMessages)
+      .where(like(schema.outboxMessages.idempotencyKey, `${prefix}%`)),
+  );
+}
+
+describe("browser tasks in the worker", () => {
+  it("runs one read in its own small VM, stores it, tells the parent, and destroys the VM", async () => {
+    const task = await claimOne();
+    const provider = new ScriptedProvider(() => [
+      { taskId: task.taskId, state: "running" },
+      { taskId: task.taskId, state: "done", items: [ITEM] },
+    ]);
+    await runBrowserTask(deps(provider), task);
+    expect(provider.created).toEqual([
+      expect.objectContaining({ boxId: task.taskId, size: "small" }),
+    ]);
+    expect(provider.destroyed).toEqual([`fake-${task.taskId}`]);
+    const [start] = provider.started as Array<Record<string, unknown>>;
+    expect(start).toMatchObject({
+      reader: "mims_sls",
+      origin: MIMS,
+      allowedOrigins: expect.arrayContaining([MIMS, "https://idp.mims.moe.gov.sg"]),
+    });
+    expect(start).not.toHaveProperty("originMap");
+    expect(await verifyTaskToken(String(start?.["taskToken"]), TASK_KEY)).toMatchObject({
+      taskId: task.taskId,
+      origin: MIMS,
+    });
+    const items = await withUser(db, maya, (tx) => schoolPortalItemsFor(tx, aarav));
+    expect(items).toEqual([expect.objectContaining({ title: ITEM.title, status: "due" })]);
+    const [done] = await outbox(`browser-task:${task.taskId}`);
+    expect(done?.payload).toEqual({
+      text: `Read Aarav's MIMS: 1 due. It's on the School page:\nhttp://portal.test/p/school/${aarav}`,
+    });
+  });
+
+  it("Flow E1: messages the parent who saved the login, then carries on after the check", async () => {
+    const task = await claimOne();
+    const provider = new ScriptedProvider(() => [
+      { taskId: task.taskId, state: "waiting_check", check: { kind: "singpass" } },
+      { taskId: task.taskId, state: "waiting_check", check: { kind: "singpass" } },
+      { taskId: task.taskId, state: "running" },
+      { taskId: task.taskId, state: "done", items: [{ ...ITEM, status: "late" }] },
+    ]);
+    await runBrowserTask(deps(provider), task);
+    const [check] = await outbox(`vault-check:${task.taskId}`);
+    expect((check?.payload as { text: string } | undefined)?.text ?? "").toMatch(
+      /^MIMS wants a login check before Otie can read Aarav's work\. Open this link, then approve the request in your Singpass app:\nhttp:\/\/portal\.test\/vault\/check\/[0-9a-f-]{36}/,
+    );
+    const [state] = await withUser(db, maya, (tx) => schoolPortalState(tx, aarav));
+    expect(state).toMatchObject({ needsCheck: false });
+    expect(provider.destroyed).toHaveLength(1);
+  });
+
+  it("keeps the last data and shows 'needs a login check' when nobody does it", async () => {
+    const task = await claimOne();
+    const provider = new ScriptedProvider(() => [
+      { taskId: task.taskId, state: "waiting_check", check: { kind: "code" } },
+      { taskId: task.taskId, state: "failed", error: "check_timeout" },
+    ]);
+    await runBrowserTask(deps(provider), task);
+    const [state] = await withUser(db, maya, (tx) => schoolPortalState(tx, aarav));
+    expect(state).toMatchObject({ needsCheck: true });
+    expect(await withUser(db, maya, (tx) => schoolPortalItemsFor(tx, aarav))).toEqual([
+      expect.objectContaining({ title: ITEM.title, status: "late" }),
+    ]);
+    const [msg] = await outbox(`browser-task:${task.taskId}`);
+    expect((msg?.payload as { text: string } | undefined)?.text ?? "").toContain(
+      "wasn't done in time",
+    );
+    expect(provider.destroyed).toHaveLength(1);
+  });
+
+  it("fails cleanly (and still destroys the VM) when the runner never comes up", async () => {
+    const task = await claimOne();
+    const provider = new ScriptedProvider(() => []);
+    const broken: BoxProvider = Object.assign(Object.create(provider) as BoxProvider, {
+      endpoint: async () => ({ url: "http://127.0.0.1:1", workspaceRoot: "/" }),
+    });
+    await runBrowserTask({ ...deps(broken), bootTimeoutMs: 300 }, task);
+    expect(provider.destroyed).toEqual([`fake-${task.taskId}`]);
+    const [msg] = await outbox(`browser-task:${task.taskId}`);
+    expect((msg?.payload as { text: string } | undefined)?.text ?? "").toContain("couldn't read");
+  });
+});
