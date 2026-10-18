@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { BOX_CLASSES, classRank, type SizingLimits } from "@rift/box-manager";
 import { z } from "zod";
 
 /**
@@ -33,7 +34,17 @@ const Env = z.object({
   BOAT_API_KEY: z.string().min(1).optional(),
   BOAT_API_BASE: z.string().url().optional(),
   BOAT_TEMPLATE: z.string().min(1).optional(),
-  BOAT_MACHINE_TYPE: z.enum(["small", "default", "large", "xlarge"]).default("default"),
+  /** Dynamic sizing caps (ADR-0016, 2026-10-18): the smallest and largest class a box gets. */
+  BOX_MIN_CLASS: z.enum(BOX_CLASSES).default("small"),
+  // `standard` while Boat is on its trial (no `large` until 2026-10-24); raise to `large` after.
+  BOX_MAX_CLASS: z.enum(BOX_CLASSES).default("standard"),
+  /**
+   * Deprecated, for testing only: every Boat box at this one type, overriding dynamic sizing.
+   * Unset (the default): the manager picks a class per start.
+   */
+  BOAT_MACHINE_TYPE: z.enum(["small", "default", "large", "xlarge"]).optional(),
+  /** What the `large` class runs on; `xlarge` must be allowed explicitly ($100 Boat plan). */
+  BOAT_LARGE_TYPE: z.enum(["large", "xlarge"]).default("large"),
   BOAT_ORG: z.string().min(1).optional(),
   BOX_SECRET_KMS_KEY_ID: z.string().min(1).optional(),
   BOX_SECRET_DEV_KEY: z
@@ -57,15 +68,19 @@ export type BoxConfig =
       ports: { from: number; to: number };
       fallback: SharedEndpointConfig | null;
       keys: KeyConfig;
+      sizing: SizingLimits;
     }
   | {
       mode: "boat";
       apiKey: string;
       apiBase: string | undefined;
       template: string;
-      machineType: "small" | "default" | "large" | "xlarge";
+      /** Deprecated fixed type (testing only); undefined means dynamic sizing. */
+      machineType: "small" | "default" | "large" | "xlarge" | undefined;
+      largeType: "large" | "xlarge";
       org: string | undefined;
       keys: KeyConfig;
+      sizing: SizingLimits;
     };
 
 export type KeyConfig = { kmsKeyId: string } | { devKey: string };
@@ -92,6 +107,9 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
         }
       : null;
 
+  const sizing: SizingLimits = { min: env.BOX_MIN_CLASS, max: env.BOX_MAX_CLASS };
+  if (classRank(sizing.min) > classRank(sizing.max))
+    throw new BoxConfigError("BOX_MIN_CLASS is larger than BOX_MAX_CLASS");
   if (production && mode !== "boat")
     throw new BoxConfigError("production runs boxes on Boat: set BOX_MODE=boat");
   const keys = (): KeyConfig => {
@@ -121,6 +139,7 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
       ports: env.BOX_LOCAL_PORTS,
       fallback: env.BOX_DEV_FALLBACK === "1" ? shared : null,
       keys: keys(),
+      sizing,
     };
   }
   if (!env.BOAT_API_KEY || !env.BOAT_TEMPLATE)
@@ -131,7 +150,9 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
     apiBase: env.BOAT_API_BASE,
     template: env.BOAT_TEMPLATE,
     machineType: env.BOAT_MACHINE_TYPE,
+    largeType: env.BOAT_LARGE_TYPE,
     org: env.BOAT_ORG,
     keys: keys(),
+    sizing,
   };
 }

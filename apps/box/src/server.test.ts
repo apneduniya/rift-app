@@ -178,3 +178,71 @@ describe("box agent (ADR-0016 §2)", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("GET /metrics (dynamic sizing)", () => {
+  it("reports memory and what is in flight, to the box manager only", async () => {
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const slow: AgentDriver = {
+      ...fake,
+      authStatus: async () => ({ signedIn: false }),
+      async *turn(req: TurnRequest): AsyncIterable<DriverEvent> {
+        await gate;
+        yield {
+          type: "result",
+          turnId: req.turnId,
+          subtype: "success",
+          isError: false,
+          text: "",
+        } as DriverEvent;
+      },
+    };
+    const memory = {
+      read: () => ({
+        uptimeSeconds: 5,
+        memory: { totalBytes: 4e9, usedBytes: 1e9, peakUsedBytes: 2e9, peakPressure: null },
+        oomKills: 0,
+      }),
+    };
+    const agent = createBoxAgent({
+      token: TOKEN,
+      workspaceRoot: tmpRoot,
+      drivers: () => ({ claude: slow }),
+      transcriber: { transcribe: async () => ({ status: "unavailable" }), pending: 2 },
+      memory,
+    });
+    await new Promise<void>((r) => agent.listen(0, r));
+    const url = `http://127.0.0.1:${(agent.address() as AddressInfo).port}`;
+    const get = (path: string, init: RequestInit = {}, token = TOKEN) =>
+      fetch(`${url}${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      });
+    const busy = async () =>
+      ((await (await get("/metrics")).json()) as { busy: Record<string, number> }).busy;
+    try {
+      expect((await get("/metrics", {}, "wrong-token-wrong-token-xx")).status).toBe(401);
+      expect(await (await get("/metrics")).json()).toEqual({
+        ...memory.read(),
+        busy: { turns: 0, transcriptions: 2, signIns: 0 },
+      });
+
+      const running = get("/turn", { method: "POST", body: JSON.stringify(turn()) });
+      await vi.waitFor(async () => expect((await busy()).turns).toBe(1));
+      release();
+      await (await running).text();
+      expect((await busy()).turns).toBe(0);
+
+      await get("/auth/start", { method: "POST", body: JSON.stringify({ provider: "claude" }) });
+      expect((await busy()).signIns).toBe(1);
+      await get("/auth/code", {
+        method: "POST",
+        body: JSON.stringify({ provider: "claude", code: "abcd-1234" }),
+      });
+      expect((await busy()).signIns).toBe(0);
+    } finally {
+      await new Promise<void>((r) => agent.close(() => r()));
+    }
+    // Without a memory watch (older wiring) there is no /metrics.
+    expect((await call("/metrics")).status).toBe(404);
+  });
+});

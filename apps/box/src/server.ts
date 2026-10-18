@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver } from "@rift/agent-driver";
 import { z } from "zod";
 import { inboxFile, MediaError, saveUpload } from "./media.js";
+import type { MemoryWatch } from "./metrics.js";
 import type { TranscribeResult, Transcriber } from "./transcriber.js";
 
 /**
@@ -34,7 +35,13 @@ export interface BoxAgentOptions {
   transcriber?: { transcribe: Transcriber["transcribe"]; readonly pending: number };
   /** How often a long transcription stream sends a keep-alive line (default 15 s). */
   keepAliveMs?: number;
+  /** Machine memory for `GET /metrics` (dynamic sizing); absent: `/metrics` answers 404. */
+  memory?: Pick<MemoryWatch, "read">;
+  now?: () => number;
 }
+
+/** A sign-in started and not finished counts as in flight this long (OAuth codes expire sooner). */
+export const SIGN_IN_OPEN_MS = 10 * 60_000;
 
 /** Turns and sign-ins without an account (an older control plane) use this one. */
 export const DEFAULT_ACCOUNT = "default";
@@ -70,6 +77,15 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
   const expected = Buffer.from(opts.token);
   const root = resolve(opts.workspaceRoot);
   const signInRoot = resolve(opts.signInRoot ?? join(root, "accounts"));
+  const now = opts.now ?? Date.now;
+  // In flight, for `/metrics`: the box manager never stops a box with any of these (a stop drops
+  // memory, so it would cut a turn or a sign-in off).
+  let openTurns = 0;
+  const openSignIns = new Map<string, number>();
+  const signInsOpen = (): number => {
+    for (const [k, at] of openSignIns) if (now() - at > SIGN_IN_OPEN_MS) openSignIns.delete(k);
+    return openSignIns.size;
+  };
 
   const authorised = (req: IncomingMessage): boolean => {
     const header = req.headers["x-rift-box-token"];
@@ -122,11 +138,25 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         if (d) out[name] = await d.health();
       return json(res, 200, out);
     }
+    if (method === "GET" && url.pathname === "/metrics") {
+      if (!opts.memory) return json(res, 404, { error: "not found" });
+      return json(res, 200, {
+        ...opts.memory.read(),
+        busy: {
+          turns: openTurns,
+          transcriptions: opts.transcriber?.pending ?? 0,
+          signIns: signInsOpen(),
+        },
+      });
+    }
     if (method === "GET" && url.pathname === "/auth/status") {
-      const d = driverOf(url.searchParams.get("provider"), url.searchParams.get("account"));
-      return d
-        ? json(res, 200, await d.authStatus())
-        : json(res, 404, { error: "unknown provider" });
+      const provider = url.searchParams.get("provider");
+      const account = url.searchParams.get("account");
+      const d = driverOf(provider, account);
+      if (!d) return json(res, 404, { error: "unknown provider" });
+      const status = await d.authStatus();
+      if (status.signedIn) openSignIns.delete(signInKey(provider, account));
+      return json(res, 200, status);
     }
     if (method !== "POST") return json(res, 404, { error: "not found" });
     if (url.pathname === "/media/upload") {
@@ -139,9 +169,10 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
 
     if (url.pathname === "/auth/start") {
       const d = driverOf(body["provider"], body["account"]);
-      return d
-        ? json(res, 200, await d.authStart())
-        : json(res, 404, { error: "unknown provider" });
+      if (!d) return json(res, 404, { error: "unknown provider" });
+      const started = await d.authStart();
+      openSignIns.set(signInKey(body["provider"], body["account"]), now());
+      return json(res, 200, started);
     }
     if (url.pathname === "/auth/code") {
       const code = z
@@ -154,6 +185,7 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       const d = code.success ? driverOf("claude", code.data.account) : undefined;
       if (!code.success || !d) return json(res, 400, { error: "bad request" });
       await d.authCode(code.data.code);
+      openSignIns.delete(signInKey("claude", code.data.account));
       return json(res, 200, { ok: true });
     }
     if (url.pathname === "/cancel") {
@@ -225,11 +257,20 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       req.on("close", () => {
         if (!res.writableEnded) void d.cancel(request.turnId);
       });
-      for await (const event of d.turn(request)) res.write(`${JSON.stringify(event)}\n`);
+      openTurns++;
+      try {
+        for await (const event of d.turn(request)) res.write(`${JSON.stringify(event)}\n`);
+      } finally {
+        openTurns--;
+      }
       return void res.end();
     }
     return json(res, 404, { error: "not found" });
   }
+}
+
+function signInKey(provider: unknown, account: unknown): string {
+  return `${String(provider)}:${String(account ?? DEFAULT_ACCOUNT)}`;
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {

@@ -95,6 +95,8 @@ export async function prepareScan(scanId: string, userId: string): Promise<Prepa
         run: { kind: "profile_scan", scanId },
         allowedTools: PROFILE_TOOLS,
         ownPlanOnly: true,
+        // A long job with a big prompt (ADR-0016 dynamic sizing).
+        box: { work: "long_job", needs: "standard" },
       },
     };
   });

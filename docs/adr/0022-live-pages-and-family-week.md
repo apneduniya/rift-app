@@ -1,6 +1,6 @@
 # ADR-0022: Serve live pages from a stored page model at fixed, signed-in URLs, starting with Family Week
 
-- **Status:** Proposed (built on feat/family-week, 2026-10-18; needs review by Harshith: data model, security boundary, toolhost jobs)
+- **Status:** Accepted (Adarsh, 2026-10-18). Records the locked scope (live pages for family members only) and Adarsh's 18 Oct decisions: one yes per handover, owners see their own busy/free titles, page changes are handovers
 - **Date:** 2026-10-18
 - **Deciders:** Harshith (data model, security); product calls are the founders' (Otie MVP scope, locked 2026-10-16)
 - **Notion record:** to be logged

@@ -23,7 +23,25 @@ import { eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 import { routineRun } from "./routines.js";
-import { callBox, cfg, configureWorker, conversationTurn, sessionScope } from "./turn.js";
+import {
+  boxNeedOf,
+  callBox,
+  cfg,
+  configureWorker,
+  conversationTurn,
+  sessionScope,
+} from "./turn.js";
+
+describe("box sizing hint of a turn (ADR-0016, 2026-10-18)", () => {
+  it("is chat, routine for automation runs, or the turn's own need", () => {
+    expect(boxNeedOf({})).toEqual({ work: "chat" });
+    expect(boxNeedOf({ run: { kind: "automation", routineId: "r", mode: "do_it" } })).toEqual({
+      work: "routine",
+    });
+    const scan = { work: "long_job", needs: "standard" } as const;
+    expect(boxNeedOf({ box: scan })).toEqual(scan);
+  });
+});
 
 const KEY = "test-only-turn-token-key-0123456789";
 const BOX_TOKEN = "test-only-box-agent-token-0123";
@@ -297,6 +315,8 @@ describe("household boxes (ADR-0016 §1a, ADR-0005 plan scope)", () => {
     expect(byUser(kavya)?.token).toBe(homeBox.token);
     expect(byUser(zoe)?.token).toBe(zoeBox.token);
     expect(homeBox.token).not.toBe(zoeBox.token);
+    // Dynamic sizing through the real store: both boxes were created `small` for plain work.
+    expect(provider.sizes()).toEqual(["small", "small"]);
 
     // CLI sessions belong to a sign-in in a box: Dev continues his session on Kavya's sign-in…
     await seed(adminUrl, [

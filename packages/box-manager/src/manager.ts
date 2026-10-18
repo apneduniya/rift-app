@@ -1,7 +1,27 @@
 import { randomBytes } from "node:crypto";
 import { type BoxEndpoint, boxHealthy } from "./endpoint.js";
-import { type BoxHandle, type BoxProvider, type BoxSpec, BoxUnavailable } from "./provider.js";
-import type { Boxes, BoxRecord, BoxStore, SweepResult, TurnBox } from "./store.js";
+import { type BoxMetrics, boxBusy, boxMetrics } from "./metrics.js";
+import {
+  type BoxAccess,
+  type BoxHandle,
+  type BoxProvider,
+  type BoxSpec,
+  type BoxStarted,
+  BoxUnavailable,
+} from "./provider.js";
+import {
+  type BoxClass,
+  type BoxNeed,
+  chooseBoxClass,
+  classRank,
+  DEFAULT_LIMITS,
+  nextUsage,
+  RESIZE_MIN_INTERVAL_MS,
+  ROUTINE_HORIZON_MS,
+  type SizingDecision,
+  type SizingLimits,
+} from "./sizing.js";
+import type { Boxes, BoxRecord, BoxStartRecord, BoxStore, SweepResult, TurnBox } from "./store.js";
 
 /** Stop a box this long after its last use (ADR-0016 §4: 10-minute warm window). */
 export const IDLE_STOP_MS = 10 * 60_000;
@@ -17,6 +37,24 @@ export const COLD_START_TIMEOUT_MS = 90_000;
  * start budget (Boat $20 plan: 12 starts a minute, https://docs.boat.dev/limits.md).
  */
 export const STALE_WAKES_PER_SWEEP = 2;
+/**
+ * The class assumed for a box last started before dynamic sizing (no class recorded): the fixed
+ * size decided on 2026-10-17 (Boat `default`).
+ */
+export const ASSUMED_CLASS: BoxClass = "standard";
+
+/** A sizing event, logged for cost reporting. Ids and codes only, never content. */
+export type BoxSizeEvent =
+  | ({ event: "box_start"; boxId: string } & BoxStartRecord)
+  | {
+      event: "box_resize_skipped";
+      boxId: string;
+      driver: string;
+      class: BoxClass;
+      want: BoxClass;
+      why: "busy" | "rate_limited" | "no_metrics";
+    }
+  | { event: "box_stop_skipped"; boxId: string; driver: string; why: "busy" };
 
 export interface BoxManagerOptions {
   provider: BoxProvider;
@@ -30,12 +68,20 @@ export interface BoxManagerOptions {
   newToken?: () => string;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
+  /** BOX_MIN_CLASS / BOX_MAX_CLASS. */
+  limits?: SizingLimits;
+  resizeMinIntervalMs?: number;
+  /** The box agent's `GET /metrics` (test seam). */
+  metrics?: (endpoint: BoxEndpoint) => Promise<BoxMetrics | null>;
+  /** Sizing events (default: one JSON line on stdout). */
+  log?: (event: BoxSizeEvent) => void;
 }
 
 /**
  * The box manager (ADR-0016 §1, §4): one box per household, created when a member first signs in,
  * started on demand when a turn arrives, stopped after `idleMs` without use, never destroyed on
- * its own. Provider-neutral: everything substrate-specific is behind `BoxProvider`.
+ * its own. Each start picks a size class (dynamic sizing, ADR-0016 2026-10-18). Provider-neutral:
+ * everything substrate-specific is behind `BoxProvider`.
  */
 export class BoxManager implements Boxes {
   private readonly inFlight = new Map<string, Promise<BoxEndpoint>>();
@@ -46,6 +92,10 @@ export class BoxManager implements Boxes {
   private readonly newToken: () => string;
   private readonly now: () => Date;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly limits: SizingLimits;
+  private readonly resizeMs: number;
+  private readonly metrics: (endpoint: BoxEndpoint) => Promise<BoxMetrics | null>;
+  private readonly log: (event: BoxSizeEvent) => void;
 
   constructor(private readonly opts: BoxManagerOptions) {
     this.idleMs = opts.idleMs ?? IDLE_STOP_MS;
@@ -55,16 +105,25 @@ export class BoxManager implements Boxes {
     this.newToken = opts.newToken ?? (() => randomBytes(32).toString("base64url"));
     this.now = opts.now ?? (() => new Date());
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.limits = opts.limits ?? DEFAULT_LIMITS;
+    this.resizeMs = opts.resizeMinIntervalMs ?? RESIZE_MIN_INTERVAL_MS;
+    // Short: the sweep reads boxes one at a time, and an unreachable agent only means "unknown".
+    this.metrics = opts.metrics ?? ((e) => boxMetrics(e, 1_500));
+    this.log = opts.log ?? ((e) => process.stdout.write(`${JSON.stringify(e)}\n`));
   }
 
-  async forSignIn(userId: string): Promise<BoxEndpoint> {
+  async forSignIn(userId: string, need: BoxNeed = { work: "sign_in" }): Promise<BoxEndpoint> {
     const record = await this.opts.store.ensureMine(userId, this.opts.provider.driver, () => ({
       agentToken: this.newToken(),
     }));
-    return this.ready(record);
+    return this.ready(record, need);
   }
 
-  async forTurn(userId: string, provider: "claude" | "codex"): Promise<TurnBox | null> {
+  async forTurn(
+    userId: string,
+    provider: "claude" | "codex",
+    need?: BoxNeed,
+  ): Promise<TurnBox | null> {
     const target = await this.opts.store.forTurn(userId, provider);
     const { fallback } = this.opts;
     if (!target) return fallback ? { endpoint: fallback, account: userId } : null;
@@ -72,7 +131,7 @@ export class BoxManager implements Boxes {
       if (fallback) return { endpoint: fallback, account: target.account };
       throw new BoxUnavailable("no_box", "the household has no box for this plan");
     }
-    return { endpoint: await this.ready(target.box), account: target.account };
+    return { endpoint: await this.ready(target.box, need), account: target.account };
   }
 
   async release(endpoint: BoxEndpoint): Promise<void> {
@@ -86,6 +145,14 @@ export class BoxManager implements Boxes {
     for (const box of await this.opts.store.idle(new Date(now - this.idleMs))) {
       if (box.driver !== this.opts.provider.driver || !box.externalId) continue;
       const h = handle(box, box.externalId);
+      // Keep the run's memory before the stop (a resume starts the counters over), and leave a
+      // box alone while something runs in it: a long turn touches the box only when it ends.
+      const m = await this.observe(box);
+      if (m && boxBusy(m)) {
+        await this.opts.store.touch(box.id);
+        this.log({ event: "box_stop_skipped", boxId: box.id, driver: box.driver, why: "busy" });
+        continue;
+      }
       try {
         await this.opts.provider.stop(h);
         await this.opts.store.save(box.id, { status: "stopped" });
@@ -103,7 +170,8 @@ export class BoxManager implements Boxes {
     for (const box of stale.slice(0, STALE_WAKES_PER_SWEEP)) {
       if (box.driver !== this.opts.provider.driver) continue;
       try {
-        await this.ready(box); // touches it; the next sweeps stop it again after the idle window
+        // Touches it; the next sweeps stop it again after the idle window. Only a wake: ask small.
+        await this.ready(box, { needs: "small" });
         result.woken++;
       } catch {
         result.failed++;
@@ -125,40 +193,63 @@ export class BoxManager implements Boxes {
     await this.opts.store.save(boxId, { status: "destroyed" });
   }
 
-  /** One wake per box at a time in this process; providers make create/start safe to repeat. */
-  private ready(record: BoxRecord): Promise<BoxEndpoint> {
+  /**
+   * One wake per box at a time in this process; providers make create/start safe to repeat. A
+   * caller that joins a wake already under way gets the box at the size that wake chose.
+   */
+  private ready(record: BoxRecord, need?: BoxNeed): Promise<BoxEndpoint> {
     let pending = this.inFlight.get(record.id);
     if (!pending) {
-      pending = this.bringUp(record).finally(() => this.inFlight.delete(record.id));
+      pending = this.bringUp(record, need).finally(() => this.inFlight.delete(record.id));
       this.inFlight.set(record.id, pending);
     }
     return pending;
   }
 
-  private async bringUp(record: BoxRecord): Promise<BoxEndpoint> {
+  private async bringUp(record: BoxRecord, need?: BoxNeed): Promise<BoxEndpoint> {
     const { provider, store } = this.opts;
     const spec: BoxSpec = { boxId: record.id, agentToken: record.secrets.agentToken };
+    let resize = false;
 
-    // Warm path: recorded as running and the agent answers.
-    if (record.status === "running" && record.endpoint && record.workspaceRoot) {
-      const warm = endpointOf(record, record.endpoint, record.workspaceRoot, record.secrets.query);
-      if (await this.healthy(warm)) return this.used(record.id, record.externalId, warm);
-    }
-
-    let externalId = record.externalId;
     try {
+      // Warm path: recorded as running and the agent answers.
+      if (record.status === "running" && record.endpoint && record.workspaceRoot) {
+        const warm = endpointOf(record, record.endpoint, record.workspaceRoot, record.secrets);
+        if (await this.healthy(warm)) {
+          if (!(await this.resizeWarm(record, warm, need)))
+            return await this.used(record.id, record.externalId, warm);
+          resize = true; // stopped to change size: started again below at the class it needs
+        }
+      }
+
+      let externalId = record.externalId;
       if (!externalId) {
-        externalId = (await provider.create(spec)).externalId;
+        const decision = await this.decide(record, need);
+        const created = await provider.create({ ...spec, size: decision.class });
+        externalId = created.externalId;
         await store.save(record.id, { externalId, status: "running" });
+        await this.started(record, decision, created, false);
       } else {
-        const state = await provider.status(handle(record, externalId));
-        // `starting`: another process is waking it; start() waits until it is up.
-        if (state === "stopped" || state === "starting")
-          await provider.start(handle(record, externalId), spec);
-        else if (state === "missing") {
+        const h = handle(record, externalId);
+        const state = resize ? "stopped" : await provider.status(h);
+        if (state === "stopped") {
+          const decision = await this.decide(record, need);
+          const started = await provider.start(h, { ...spec, size: decision.class });
+          await this.started(record, decision, started, resize);
+        } else if (state === "starting") {
+          // Another process is waking it at the class it chose (and records it): wait for it.
+          await provider.start(h, spec);
+        } else if (state === "missing") {
           // The substrate lost it (e.g. a stopped disk past retention): members sign in again.
-          externalId = (await provider.create({ ...spec, replaces: externalId })).externalId;
+          const decision = await this.decide(record, need);
+          const created = await provider.create({
+            ...spec,
+            replaces: externalId,
+            size: decision.class,
+          });
+          externalId = created.externalId;
           await store.save(record.id, { externalId, status: "running" });
+          await this.started(record, decision, created, false);
         } else if (state === "error") {
           await store.save(record.id, { status: "error" });
           throw new BoxUnavailable("error", "the box is in an error state");
@@ -169,11 +260,18 @@ export class BoxManager implements Boxes {
         status: "running",
         endpoint: access.url,
         workspaceRoot: access.workspaceRoot,
-        ...(sameQuery(access.query, record.secrets.query)
+        // New route secrets (or the old `?_token` form moving to a header): keep them, encrypted.
+        ...(sameRoute(access, record.secrets)
           ? {}
-          : { secrets: { agentToken: spec.agentToken, query: access.query } }),
+          : {
+              secrets: {
+                agentToken: spec.agentToken,
+                query: access.query,
+                headers: access.headers,
+              },
+            }),
       });
-      const endpoint = endpointOf(record, access.url, access.workspaceRoot, access.query);
+      const endpoint = endpointOf(record, access.url, access.workspaceRoot, access);
       if (!(await this.waitHealthy(endpoint)))
         throw new BoxUnavailable("unhealthy", "the box agent did not answer after start");
       return await this.used(record.id, externalId, endpoint);
@@ -181,6 +279,90 @@ export class BoxManager implements Boxes {
       if (error instanceof BoxUnavailable) throw error;
       throw new BoxUnavailable("provider", "the box provider refused or failed", { cause: error });
     }
+  }
+
+  /** The class for this start, from the caller's need, household work and the last run. */
+  private async decide(record: BoxRecord, need: BoxNeed | undefined): Promise<SizingDecision> {
+    const horizon = new Date(this.now().getTime() + ROUTINE_HORIZON_MS);
+    const signals = await this.opts.store.signals(record.id, horizon);
+    return chooseBoxClass({ need, signals, usage: record.usage }, this.limits);
+  }
+
+  private async started(
+    record: BoxRecord,
+    decision: SizingDecision,
+    applied: BoxStarted | void,
+    resize: boolean,
+  ): Promise<void> {
+    // The provider may have kept another size (e.g. Boat refuses to shrink onto a smaller disk).
+    const cls = (applied && applied.size) || decision.class;
+    const start: BoxStartRecord = {
+      driver: record.driver,
+      class: cls,
+      reason: cls === decision.class ? decision.reason : "provider_kept",
+      resize,
+    };
+    await this.opts.store.recordStart(record.id, start);
+    this.log({ event: "box_start", boxId: record.id, ...start });
+  }
+
+  /**
+   * A running box whose caller explicitly needs a bigger class: stop it, so the start that follows
+   * picks the class. Never while anything runs in it (a stop drops memory), at most once per
+   * `resizeMinIntervalMs` across processes, and only on providers that can resize. True when the
+   * box was stopped; otherwise the caller runs at the current size.
+   */
+  private async resizeWarm(
+    record: BoxRecord,
+    warm: BoxEndpoint,
+    need: BoxNeed | undefined,
+  ): Promise<boolean> {
+    const { provider, store } = this.opts;
+    const want = need?.needs;
+    if (!want || !provider.resizable || !record.externalId) return false;
+    const current = record.size ?? ASSUMED_CLASS;
+    const target = classRank(want) > classRank(this.limits.max) ? this.limits.max : want;
+    if (classRank(target) <= classRank(current)) return false;
+    const skip = (why: "busy" | "rate_limited" | "no_metrics"): false => {
+      this.log({
+        event: "box_resize_skipped",
+        boxId: record.id,
+        driver: record.driver,
+        class: current,
+        want: target,
+        why,
+      });
+      return false;
+    };
+    const m = await this.metrics(warm).catch(() => null);
+    if (!m) return skip("no_metrics");
+    if (boxBusy(m)) return skip("busy");
+    const since = new Date(this.now().getTime() - this.resizeMs);
+    if (!(await store.claimResize(record.id, since))) return skip("rate_limited");
+    await this.keepUsage(record, m);
+    await provider.stop(handle(record, record.externalId));
+    await store.save(record.id, { status: "stopped" });
+    return true;
+  }
+
+  /** Reads the box agent's metrics and keeps them as the run's usage; null if unreadable. */
+  private async observe(record: BoxRecord): Promise<BoxMetrics | null> {
+    if (!record.endpoint || !record.workspaceRoot) return null;
+    const e = endpointOf(record, record.endpoint, record.workspaceRoot, record.secrets);
+    const m = await this.metrics(e).catch(() => null);
+    if (m) await this.keepUsage(record, m);
+    return m;
+  }
+
+  private async keepUsage(record: BoxRecord, m: BoxMetrics): Promise<void> {
+    const usage = nextUsage(record.usage, {
+      class: record.size ?? ASSUMED_CLASS,
+      peakMemoryBytes: m.memory.peakUsedBytes,
+      oomKills: m.oomKills,
+      at: this.now(),
+    });
+    // Best effort: losing one run's figures only makes the next start's guess less informed.
+    await this.opts.store.saveUsage(record.id, usage).catch(() => undefined);
   }
 
   private async used(
@@ -213,14 +395,26 @@ function endpointOf(
   record: BoxRecord,
   url: string,
   workspaceRoot: string,
-  query: Readonly<Record<string, string>> | undefined,
+  route: Pick<BoxAccess, "query" | "headers">,
 ): BoxEndpoint {
-  return { boxId: record.id, url, token: record.secrets.agentToken, query, workspaceRoot };
+  return {
+    boxId: record.id,
+    url,
+    token: record.secrets.agentToken,
+    query: route.query,
+    headers: route.headers,
+    workspaceRoot,
+  };
 }
 
-function sameQuery(
-  a: Readonly<Record<string, string>> | undefined,
-  b: Readonly<Record<string, string>> | undefined,
+type Route = Pick<BoxAccess, "query" | "headers">;
+function sameRoute(a: Route, b: Route): boolean {
+  return sameMap(a.query, b.query) && sameMap(a.headers, b.headers);
+}
+
+function sameMap(
+  x: Readonly<Record<string, string>> | undefined,
+  y: Readonly<Record<string, string>> | undefined,
 ): boolean {
-  return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+  return JSON.stringify(x ?? {}) === JSON.stringify(y ?? {});
 }

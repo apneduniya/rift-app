@@ -21,7 +21,7 @@ export interface ProfileRef {
 /** Scans are open while queued, reading or extracting. */
 export const OPEN_SCAN = ["queued", "reading", "extracting"] as const;
 
-/** System: claims queued scans for the sweep (see migration 0056). */
+/** System: claims queued scans for the sweep (see migration 0058). */
 export async function claimProfileScans(
   tx: Tx,
   limit: number,

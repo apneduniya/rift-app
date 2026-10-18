@@ -3,6 +3,8 @@
  * Fly.io or Rift's own Firecracker fleet) must do for one box. Nothing vendor-specific crosses this
  * line: the manager knows a box only by Rift's id and the provider's opaque `externalId`.
  */
+import type { BoxClass } from "./sizing.js";
+
 export type BoxState = "running" | "starting" | "stopped" | "missing" | "error";
 
 /** What a provider needs to bring a box up: Rift's id and the box agent's secret. */
@@ -11,6 +13,16 @@ export interface BoxSpec {
   agentToken: string;
   /** Set when re-creating a box the substrate lost: the old machine id (fresh idempotency). */
   replaces?: string | undefined;
+  /**
+   * The size class to create or start it at (dynamic sizing). Unset: the provider keeps the
+   * current size (start) or uses its smallest (create). Providers without sizes ignore it.
+   */
+  size?: BoxClass | undefined;
+}
+
+/** What a create or start actually applied, when the provider knows (e.g. a refused resize). */
+export interface BoxStarted {
+  size?: BoxClass | undefined;
 }
 
 export interface BoxHandle {
@@ -19,20 +31,29 @@ export interface BoxHandle {
   externalId: string;
 }
 
-/** How to reach the box agent. `query` holds route secrets some providers need; never log it. */
+/**
+ * How to reach the box agent. `query` and `headers` hold route secrets some providers need (Boat:
+ * the `_port_auth` cookie header); stored encrypted with the box secrets, never logged.
+ */
 export interface BoxAccess {
   url: string;
   workspaceRoot: string;
   query?: Readonly<Record<string, string>> | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface BoxProvider {
   /** Stored with the box, e.g. `local` or `boat`. */
   readonly driver: string;
+  /**
+   * True when `start` can bring a stopped box back at a different `spec.size` (Boat: resume with
+   * a new type). Without it the manager never stops a running box to resize it.
+   */
+  readonly resizable?: boolean;
   /** Provision a new box running the box agent with `spec.agentToken`. Safe to retry. */
-  create(spec: BoxSpec): Promise<{ externalId: string }>;
-  /** Wake a stopped box (cold start). Its workspace survives. */
-  start(box: BoxHandle, spec: BoxSpec): Promise<void>;
+  create(spec: BoxSpec): Promise<{ externalId: string } & BoxStarted>;
+  /** Wake a stopped box (cold start), at `spec.size` if set. Its workspace survives. */
+  start(box: BoxHandle, spec: BoxSpec): Promise<BoxStarted | void>;
   /** Stop it; the workspace (sign-ins, CLI sessions) stays. */
   stop(box: BoxHandle): Promise<void>;
   /** Delete it and its workspace for good. Only ever called by a person (runbook). */

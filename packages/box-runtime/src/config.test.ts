@@ -56,10 +56,39 @@ describe("box configuration", () => {
     expect(() => parseBoxConfig({ ...boat, BOX_SECRET_DEV_KEY: DEV_KEY })).toThrow(/KMS/);
     expect(parseBoxConfig({ ...boat, BOX_SECRET_KMS_KEY_ID: "alias/rift-boxes" })).toMatchObject({
       mode: "boat",
-      machineType: "default",
+      // Dynamic sizing by default: no fixed type, `large` never silently becomes `xlarge`.
+      machineType: undefined,
+      largeType: "large",
+      sizing: { min: "small", max: "standard" },
       keys: { kmsKeyId: "alias/rift-boxes" },
     });
     expect(() => parseBoxConfig({ ...boat, BOAT_TEMPLATE: undefined })).toThrow(/BOAT_TEMPLATE/);
+  });
+
+  it("reads the sizing caps and the deprecated fixed Boat type", () => {
+    const boat = {
+      BOX_MODE: "boat",
+      BOAT_API_KEY: "boat_not_real",
+      BOAT_TEMPLATE: "rift-box-v1",
+      BOX_SECRET_DEV_KEY: DEV_KEY,
+    };
+    expect(
+      parseBoxConfig({
+        ...boat,
+        BOX_MIN_CLASS: "standard",
+        BOX_MAX_CLASS: "standard",
+        BOAT_MACHINE_TYPE: "default",
+        BOAT_LARGE_TYPE: "xlarge",
+      }),
+    ).toMatchObject({
+      sizing: { min: "standard", max: "standard" },
+      machineType: "default",
+      largeType: "xlarge",
+    });
+    expect(() =>
+      parseBoxConfig({ ...boat, BOX_MIN_CLASS: "large", BOX_MAX_CLASS: "small" }),
+    ).toThrow(/BOX_MIN_CLASS/);
+    expect(() => parseBoxConfig({ ...boat, BOX_MAX_CLASS: "xlarge" })).toThrow(BoxConfigError);
   });
 
   it("never echoes secret values in configuration errors", () => {
