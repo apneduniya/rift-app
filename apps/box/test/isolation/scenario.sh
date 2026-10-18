@@ -151,8 +151,8 @@ wait 2>/dev/null || true
 # --- shared plan: token freshness and refusals --------------------------------------------------
 check "plan status: fresh" fresh "$(ctl plan-status $A claude)"
 check "plan status of a member with no sign-in: missing" missing "$(ctl plan-status $B claude)"
-claude_cred $A access-a 60
-check "plan status: a Claude token about to run out is stale" stale "$(ctl plan-status $A claude)"
+claude_cred $A access-a 1080
+check "plan status: a Claude token with less than 20 minutes left is stale" stale "$(ctl plan-status $A claude)"
 check "shared: no run on a stale token" refused \
   "$(if run $A members $B whoami >/dev/null 2>&1; then echo accepted; else echo refused; fi)"
 claude_cred $A access-a 28800
@@ -160,8 +160,8 @@ codex_auth $A codexsig-a 864000 "2026-01-01T00:00:00Z"
 check "plan status: a Codex sign-in not refreshed for over a week is stale" stale "$(ctl plan-status $A codex)"
 codex_auth $A codexsig-a 600 "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 check "plan status: a Codex token about to run out is stale" stale "$(ctl plan-status $A codex)"
-codex_auth $A codexsig-a 864000 "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-check "plan status: Codex fresh again" fresh "$(ctl plan-status $A codex)"
+codex_auth $A codexsig-a 864000 "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+check "plan status: Codex fresh again (last_refresh in nanoseconds, as Codex writes it)" fresh "$(ctl plan-status $A codex)"
 check "plan status prints no token" no "$(ctl plan-status $A claude | grep -q access && echo yes || echo no)"
 
 # Symlinks planted in either home never make root read or write anything else.

@@ -60,7 +60,7 @@ Option B.
 
    The refresh token never leaves the owner's folder, so only the owner's own CLI refreshes and rotates it. Neither side can read the other's folder, transcripts or sign-in. The agent never sees a token: it is not in sudo's `env_keep`, and the helper sets it itself.
 5. **Freshness.** `plan-status <owner> <cli>` answers `fresh`, `stale` or `missing` and never prints a token.
-   - **Claude** is fresh with more than 15 minutes left (`expiresAt`). A turn runs at most 6 minutes.
+   - **Claude** is fresh with more than 20 minutes left (`expiresAt`). The agent accepts turns of up to 15 minutes, and a token handed over in the environment can't be refreshed mid-turn.
    - **Codex** is fresh with more than 1 hour left on the access token (the JWT's `exp`) and a `last_refresh` under 7 days old. Codex refreshes by itself after 8 days, and the copy can't.
 
    Before a shared-plan turn the agent asks for the status. If the token is stale, it has the owner's CLI refresh it, running as the owner (`refreshSignIn`). For Codex that is `account/read {refreshToken: true}`. For Claude it is the `get_usage` probe, an authenticated request with no model call. The agent then asks again. If the token is still not fresh, or the owner is signed out, the turn ends with `auth_required`, and the worker's reconnect path applies. `run` refuses a stale or missing token itself too.

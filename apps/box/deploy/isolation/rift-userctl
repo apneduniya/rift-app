@@ -185,7 +185,7 @@ each_id() { # folder function
 }
 
 # --- shared plans: the access token, never the owner's files ----------------------------------
-CLAUDE_MARGIN=900   # a Claude token must last 15 more minutes (a turn runs at most 6)
+CLAUDE_MARGIN=1200  # a Claude token must last 20 more minutes (the agent allows turns up to 15)
 CODEX_MARGIN=3600   # a Codex token must last 1 more hour
 CODEX_MAX_AGE=604800 # Codex refreshes on its own after 8 days; the copy has no refresh token
 
