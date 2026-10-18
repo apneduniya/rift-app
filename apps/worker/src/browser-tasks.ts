@@ -148,8 +148,14 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
     const access = await d.provider.endpoint(handle);
     const endpoint: BoxEndpoint = { boxId: task.taskId, token: agentToken, ...access };
     const bootUntil = Date.now() + (d.bootTimeoutMs ?? 90_000);
+    let bootLease = Date.now();
     while (!(await boxHealthy(endpoint, 3_000, f))) {
       if (Date.now() > bootUntil) throw new Error("vm");
+      // A slow boot must not outlive the lease (the sweep would call the task lost).
+      if (Date.now() - bootLease > 30_000) {
+        bootLease = Date.now();
+        await withSystem(d.db, (tx) => leaseBrowserTask(tx, task.taskId, LEASE_SECONDS));
+      }
       await sleep(500);
     }
 
@@ -181,7 +187,7 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
 
     const deadline = Date.now() + checkTimeoutMs + 5 * 60_000;
     let checked = false;
-    let lastLease = Date.now();
+    let lastLease = 0; // renewed on the first poll
     for (;;) {
       if (Date.now() > deadline) throw new Error("vm");
       await sleep(pollMs);
