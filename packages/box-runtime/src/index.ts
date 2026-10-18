@@ -25,6 +25,7 @@ export function providerFor(config: Exclude<BoxConfig, { mode: "shared" }>): Box
         ...(config.apiBase ? { baseUrl: config.apiBase } : {}),
         template: config.template,
         machineType: config.machineType,
+        largeType: config.largeType,
         org: config.org,
       });
   }
@@ -46,6 +47,7 @@ export function boxesFromEnv(
   return new BoxManager({
     provider: providerFor(config),
     store: new DbBoxStore(db, keyProviderFor(config.keys)),
+    limits: config.sizing,
     ...(config.mode === "local" && config.fallback
       ? { fallback: { ...config.fallback, boxId: null } }
       : {}),
