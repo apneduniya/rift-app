@@ -67,9 +67,13 @@ export const accountInput = (what: string) =>
 const list = (accounts: readonly AppAccount[]) =>
   [...new Set(accounts.map((a) => a.label))].join(", ");
 
-/** Failures here are our own messages (not connected, which account), so `outside: false`. */
+/**
+ * Failures say whether they carry outside text (ADR-0010 as built): "not connected" is ours
+ * (`outside: false`); a message that lists account labels is not, because labels come from the
+ * provider (`outside: true`, like `app_accounts`).
+ */
 export type Accounts =
-  { ok: true; accounts: AppAccount[] } | { ok: false; error: string; outside: false };
+  { ok: true; accounts: AppAccount[] } | { ok: false; error: string; outside: boolean };
 
 /** The connected accounts to read: all of them, or the one the model named. */
 export async function readAccounts(
@@ -89,7 +93,7 @@ export async function readAccounts(
     : {
         ok: false,
         error: `No ${what} account "${account}". Connected: ${list(all)}.`,
-        outside: false,
+        outside: true,
       };
 }
 
@@ -102,7 +106,7 @@ export async function writeAccount(
   toolkits: readonly string[],
   what: string,
   account?: string,
-): Promise<{ ok: true; account: AppAccount } | { ok: false; error: string; outside: false }> {
+): Promise<{ ok: true; account: AppAccount } | { ok: false; error: string; outside: boolean }> {
   const r = await readAccounts(ctx, toolkits, what, account);
   if (!r.ok) return r;
   const [first, ...rest] = r.accounts;
@@ -111,7 +115,7 @@ export async function writeAccount(
     return {
       ok: false,
       error: `The user has several ${what} accounts (${list(r.accounts)}). Pass account: the one the item came from, or ask the user which.`,
-      outside: false,
+      outside: true,
     };
   return { ok: true, account: first };
 }

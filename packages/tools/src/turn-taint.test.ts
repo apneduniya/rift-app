@@ -244,23 +244,36 @@ describe("tools that echo outside text (ADR-0010 as built, fix/session-taint)", 
   });
 
   it("a failed lookup taints only when its error carries outside text", async () => {
-    // Our own message ("several accounts, pass account"): not tainted.
-    const several = turn();
-    const r = await several.call("calendar_move_event", {
-      event_id: "evt-1",
-      start: "2026-10-20T17:00",
-    });
-    expect(r).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("several calendar accounts"),
-    });
-    expect(several.tainted()).toBe(false);
+    // Our own message, nothing from outside in it: not tainted.
+    const notConnected = turn(false, fakeApps([]));
+    expect(
+      await notConnected.call("calendar_move_event", {
+        event_id: "evt-1",
+        start: "2026-10-20T17:00",
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("isn't connected") });
+    expect(notConnected.tainted()).toBe(false);
     // Ours too: no login saved for that child.
     const noLogin = turn();
     expect(
       await noLogin.call("school_portal_read", { child: "Mira", platform: "mims" }),
     ).toMatchObject({ ok: false, error: expect.stringContaining("No MIMS login is saved") });
     expect(noLogin.tainted()).toBe(false);
+    // It lists account labels, which come from the provider: tainted.
+    const several = turn();
+    expect(
+      await several.call("calendar_move_event", { event_id: "evt-1", start: "2026-10-20T17:00" }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("several calendar accounts") });
+    expect(several.tainted()).toBe(true);
+    const unknown = turn(false, google());
+    expect(
+      await unknown.call("calendar_move_event", {
+        event_id: "evt-1",
+        start: "2026-10-20T17:00",
+        account: "nobody@example.com",
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("Connected: priya@example.com") });
+    expect(unknown.tainted()).toBe(true);
     // The provider's error text: tainted.
     const provider = turn(false, fakeApps(GOOGLE));
     expect(
