@@ -200,7 +200,10 @@ export interface SchoolPortalState {
   label: string;
   needsCheck: boolean;
   lastReadOkAt: Date | null;
+  /** The waiting login check's id, only for the parent who must do it. */
   openCheckId: string | null;
+  /** First name of whoever has the waiting check's link; parents only (null for a child). */
+  checkBy: string | null;
 }
 
 /** Current user (a parent, or the child): the portal logins behind a child's School page. */
@@ -216,6 +219,7 @@ export async function schoolPortalState(
     needsCheck: x["check_state"] === "needs_check",
     lastReadOkAt: date(x["last_read_ok_at"]),
     openCheckId: str(x["open_check_id"]),
+    checkBy: str(x["check_by"]) || null,
   }));
 }
 

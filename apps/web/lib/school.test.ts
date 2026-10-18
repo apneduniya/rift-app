@@ -11,7 +11,7 @@ import {
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { addFeed, loadSchoolPage, removeFeed, schoolSettings } from "./school";
+import { addFeed, loadSchoolPage, portalCheckHint, removeFeed, schoolSettings } from "./school";
 
 /** The School page's data (ADR-0024): who sees which child, groups, sources. Fictional people. */
 const adminUrl = inject("adminUrl");
@@ -180,5 +180,22 @@ describe("calendar links in Family settings", () => {
     const feed = settings?.[1]?.feeds[0]?.id ?? "";
     expect(await removeFeed(db, aaravUser, feed)).toBe(false);
     expect(await removeFeed(db, maya, feed)).toBe(true);
+  });
+});
+
+describe("a pending login check on the School page, per viewer", () => {
+  it("tells the recipient to use her link, the other parent who has it, and a child nothing", () => {
+    expect(portalCheckHint({ checkId: "c1", checkBy: "Maya" }, true)).toBe(
+      "Check it from the link Otie sent you.",
+    );
+    expect(portalCheckHint({ checkId: null, checkBy: "Maya" }, true)).toBe("Maya has the link.");
+    expect(portalCheckHint({ checkId: null, checkBy: null }, true)).toBe(
+      "Ask Otie in chat to read it again for a new link.",
+    );
+    expect(portalCheckHint({ checkId: null, checkBy: null }, false)).toBe("");
+    for (const hint of [true, false].map((parent) =>
+      portalCheckHint({ checkId: null, checkBy: "Maya" }, parent),
+    ))
+      expect(hint).not.toContain("saved the login");
   });
 });

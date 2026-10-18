@@ -54,6 +54,21 @@ export function isCodexAuthError(error: TurnError | null | undefined): boolean {
   return code === "unauthorized" || status === 401;
 }
 
+/**
+ * Codex's "you've hit your usage limit" (`codexErrorInfo: "usageLimitExceeded"`). It is reported
+ * like a `rate_limits` update with the plan rejected, so the worker stores the plan as limited
+ * and the person's next turn falls back to their other plan (ADR-0005). Codex gives the reset
+ * only in words, so none is passed: the worker then tries the plan again after an hour, or as soon
+ * as a `account/rateLimits/updated` says it's usable.
+ */
+export function isCodexUsageLimit(error: TurnError | null | undefined): boolean {
+  if (!error) return false;
+  const { code } = codexErrorCode(error.codexErrorInfo);
+  return code?.replace(/[_-]/g, "").toLowerCase() === "usagelimitexceeded";
+}
+
+const USAGE_LIMIT: AgentEvent = { type: "rate_limits", limits: { status: "rejected" } };
+
 export function windowLabel(minutes: number | null, fallback: string): string {
   if (minutes == null) return fallback;
   if (minutes % 10_080 === 0) return minutes === 10_080 ? "weekly" : `${minutes / 10_080}w`;
@@ -281,6 +296,7 @@ export function decodeCodexNotification(method: string, params: unknown): CodexD
             kind: note.willRetry ? "retry" : "general",
             code,
           },
+          ...(isCodexUsageLimit(note.error) ? [USAGE_LIMIT] : []),
         ],
       };
     }
@@ -302,7 +318,8 @@ export function decodeCodexNotification(method: string, params: unknown): CodexD
     case "turn/completed": {
       const turn = p.turn as Turn;
       const { result, authFailed } = turnResult(turn);
-      return { events: [], result, authFailed, codexTurnId: turn.id };
+      const events = isCodexUsageLimit(turn.error) ? [USAGE_LIMIT] : [];
+      return { events, result, authFailed, codexTurnId: turn.id };
     }
     default:
       return { ...base, events: [{ type: "raw", provider: "codex", data: { method, params } }] };

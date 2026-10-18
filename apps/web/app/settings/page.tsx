@@ -8,7 +8,7 @@ import type { Provider } from "@/lib/box";
 import { listPlans, myPlans, planName } from "@/lib/connections";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { maySharePlan } from "@/lib/onboarding";
+import { mayConnectOwnPlan } from "@/lib/onboarding";
 import { getSettings } from "@/lib/settings";
 import { AppNav } from "../_components/app-nav";
 import {
@@ -30,8 +30,8 @@ export const metadata: Metadata = { title: "Settings" };
 
 /**
  * Settings (MVP scope Part 6 C): personality, colour, the daily summary (on/off, time, less),
- * quiet hours, the connected AI plan (no model picker: Otie picks; a parent can add a second plan
- * and pick which one Otie uses first, ADR-0005), the email backup choice, and
+ * quiet hours, the connected AI plan (no model picker: Otie picks; any member can connect a plan of
+ * their own, or a second one, and pick which one Otie uses first, ADR-0005), the email backup choice, and
  * leaving the family (its own confirm screen, /settings/leave; ADR-0021 as built).
  */
 export default function SettingsPage(props: PageProps<"/settings">) {
@@ -55,8 +55,8 @@ async function Settings({ searchParams }: PageProps<"/settings">) {
     myPlans(db(), p.userId),
     listApprovals(db(), p.userId, new Date()),
   ]);
-  // A parent can add the provider they don't have yet, or sign a signed-out plan back in.
-  const canAdd = maySharePlan(p.role);
+  // Any member can add the provider they don't have yet, or sign a signed-out plan back in.
+  const canAdd = mayConnectOwnPlan(p.role);
   const ownConnected = mine.filter((m) => m.status === "connected");
   const sp = await searchParams;
   const ineligible = typeof sp["ineligible"] === "string" ? sp["provider"] : null;
@@ -111,7 +111,7 @@ async function Settings({ searchParams }: PageProps<"/settings">) {
                       <span className="block text-[14px] leading-snug text-muted">
                         {signedOut
                           ? "Sign in again so Otie can use it."
-                          : `Connect your own ${pr.product} plan. It stays yours until you share it.`}
+                          : `Connect your own ${pr.product} plan. Otie uses it for you, and it isn't shared.`}
                       </span>
                     </h3>
                   </div>

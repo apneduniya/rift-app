@@ -78,7 +78,10 @@ Option C, built as follows.
 
 ### 4. Flow E1: login check
 
-When the portal asks for Singpass or a one-time code, the runner reports `waiting_check`. The worker opens a check and messages **the parent who saved the login** (or, if they left, the parent who asked) in their own chat, with `/vault/check/:id`. The School page shows "needs a login check" and keeps the last read.
+When the portal asks for Singpass or a one-time code, the runner reports `waiting_check`. The worker opens a check and messages **the parent who saved the login** (or, if they left, the parent who asked) in their own chat, with `/vault/check/:id`. The School page shows "needs a login check" and keeps the last read. What else it says depends on the viewer (fix/run2-leftovers, migration 0087: `school_portal_state.check_by`, parents only):
+  - the parent who has the check: "Check it from the link Otie sent you", plus "Do it now";
+  - the other parent: "<name> has the link";
+  - a child: nothing more.
 
 - **Singpass**: the parent approves in the Singpass app. The page moves on by itself and the read continues.
 - If the parent who saved the login has never messaged Otie, Otie can't message them first (ADR-0002), so the check goes to the parent who asked (confirmed by Adarsh, 2026-10-18). The saver still sees the pending check on their `/vault` page and can do it from there.

@@ -1,6 +1,6 @@
 import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import type { SchoolCard, SchoolView } from "@/lib/school";
+import { portalCheckHint, type SchoolCard, type SchoolView } from "@/lib/school";
 import { buttonClass, MemberAvatar, Notice, StatusChip } from "../../../../_components/ui";
 import { refreshSchoolPage } from "../actions";
 
@@ -80,12 +80,14 @@ export function SchoolBoard({ view }: { view: SchoolView }) {
         .map((x) => (
           <Notice key={x.label} className="mt-5">
             {x.label} needs a login check before Otie can read it again.{" "}
-            {x.checkId ? (
-              <Link href={`/vault/check/${x.checkId}`} className="font-medium underline">
-                Do it now
-              </Link>
-            ) : (
-              "The parent who saved the login has a link in their chat."
+            {portalCheckHint(x, view.parent)}
+            {x.checkId && (
+              <>
+                {" "}
+                <Link href={`/vault/check/${x.checkId}`} className="font-medium underline">
+                  Do it now
+                </Link>
+              </>
             )}{" "}
             This page shows the last read{x.lastRead ? ` (${x.lastRead})` : ""}.
           </Notice>

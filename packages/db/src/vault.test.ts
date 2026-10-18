@@ -363,9 +363,15 @@ describe("login checks and the School page (Flow E1)", () => {
     expect(await withUser(db, f.ravi, (tx) => vaultCheckView(tx, checkId))).toBeNull();
     const state = await withUser(db, f.maya, (tx) => schoolPortalState(tx, f.aarav));
     expect(state).toEqual([expect.objectContaining({ needsCheck: true, openCheckId: checkId })]);
+    // Ravi, the other parent: no link, but he's told who has it. Aarav, the child: neither.
+    expect((await withUser(db, f.ravi, (tx) => schoolPortalState(tx, f.aarav)))[0]).toMatchObject({
+      needsCheck: true,
+      openCheckId: null,
+      checkBy: "Maya",
+    });
     expect(
-      (await withUser(db, f.ravi, (tx) => schoolPortalState(tx, f.aarav)))[0]?.openCheckId,
-    ).toBeNull();
+      (await withUser(db, f.aaravUser, (tx) => schoolPortalState(tx, f.aarav)))[0],
+    ).toMatchObject({ needsCheck: true, openCheckId: null, checkBy: null });
 
     expect(await withSystem(db, (tx) => browserCheckPassed(tx, taskId))).toBe(true);
     expect(await withSystem(db, (tx) => leaseBrowserTask(tx, taskId, 300, "local-browser-1"))).toBe(

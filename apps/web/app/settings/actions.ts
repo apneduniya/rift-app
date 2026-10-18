@@ -7,7 +7,7 @@ import { z } from "zod";
 import { setPreferredPlan } from "@/lib/connections";
 import { clearSessionCookie, currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { getProgress, maySharePlan } from "@/lib/onboarding";
+import { getProgress, mayConnectOwnPlan } from "@/lib/onboarding";
 import { pollPlan, sendPlanCode, type StartResult, startPlanSignIn } from "@/lib/plan";
 import { currentStep } from "@/lib/steps";
 import { leaveFamily } from "@/lib/family";
@@ -104,29 +104,29 @@ export async function leave(_prev: LeaveState, formData: FormData): Promise<Leav
 }
 
 /**
- * Adding a second AI plan after sign-up (ADR-0005, choosing between two plans): the same real
- * sign-in as the onboarding step, in the person's own box, for a parent who has finished signing
- * up (children use a parent's shared plan). A new plan is never shared until they share it on
- * Connections.
+ * Connecting a plan of one's own after sign-up (ADR-0005, choosing between two plans): the same
+ * real sign-in as the onboarding step, in the person's own box, for any member who has finished
+ * signing up, children included. A new plan is never shared; only a parent can share theirs, on
+ * Connections (and the database refuses a child's).
  */
-async function signedUpParent(): Promise<string | null> {
+async function signedUpMember(): Promise<string | null> {
   const userId = await currentUserId();
   if (!userId) redirect("/signin");
   const p = await getProgress(db(), userId);
-  if (!p || currentStep(p) !== "done" || !maySharePlan(p.role)) return null;
+  if (!p || currentStep(p) !== "done" || !mayConnectOwnPlan(p.role)) return null;
   return userId;
 }
 
 const PlanProvider = z.enum(["claude", "codex"]);
 
 export async function settingsPlanStart(provider: unknown): Promise<StartResult> {
-  const userId = await signedUpParent();
+  const userId = await signedUpMember();
   if (!userId) return { kind: "unavailable" };
   return startPlanSignIn(userId, PlanProvider.parse(provider));
 }
 
 export async function settingsPlanCode(code: unknown): Promise<{ ok: boolean }> {
-  const userId = await signedUpParent();
+  const userId = await signedUpMember();
   const parsed = z.string().trim().min(4).max(400).safeParse(code);
   if (!userId || !parsed.success) return { ok: false };
   return { ok: await sendPlanCode(userId, parsed.data) };
@@ -135,7 +135,7 @@ export async function settingsPlanCode(code: unknown): Promise<{ ok: boolean }> 
 export async function settingsPlanStatus(
   provider: unknown,
 ): Promise<{ kind: string; planType?: string }> {
-  const userId = await signedUpParent();
+  const userId = await signedUpMember();
   if (!userId) return { kind: "unavailable" };
   const r = await pollPlan(userId, PlanProvider.parse(provider));
   return "planType" in r && r.planType ? { kind: r.kind, planType: r.planType } : { kind: r.kind };

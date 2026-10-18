@@ -552,6 +552,15 @@ export async function recordConnectedPlan(
   return { kind: "connected", planType };
 }
 
+/**
+ * Anyone who signs in may connect a plan of their own, children included (ADR-0005, Accepted):
+ * it then goes first for their own turns. Only a parent's plan can be shared (`maySharePlan`).
+ * A child profile has no account, so it never connects anything.
+ */
+export function mayConnectOwnPlan(role: Role | null): boolean {
+  return role !== "child_profile";
+}
+
 /** Only the parents who run the family may share their plan with it (ADR-0005, 2026-10-17). */
 export function maySharePlan(role: Role | null): boolean {
   return role === "admin" || role === "co_admin";

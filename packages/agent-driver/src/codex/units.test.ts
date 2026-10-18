@@ -5,6 +5,7 @@ import {
   codexErrorCode,
   decodeCodexNotification,
   isCodexAuthError,
+  isCodexUsageLimit,
   mapRateLimits,
   windowLabel,
 } from "./normalize.js";
@@ -196,5 +197,43 @@ describe("codexConfigArgs", () => {
       "-c",
       'd=["y","z"]',
     ]);
+  });
+});
+
+describe("Codex usage limit (ADR-0005: fall back to the other plan)", () => {
+  const limit = {
+    message: "You've hit your usage limit. Try again at 3:04 PM.",
+    codexErrorInfo: "usageLimitExceeded",
+    additionalDetails: null,
+  };
+  const rejected = { type: "rate_limits", limits: { status: "rejected" } };
+
+  it("an error notification also reports the plan as rejected", () => {
+    const d = decodeCodexNotification("error", { turnId: "t1", willRetry: false, error: limit });
+    expect(d.events).toEqual([expect.objectContaining({ type: "warning" }), rejected]);
+    expect(d.authFailed).toBeUndefined();
+  });
+
+  it("a turn that failed on it reports the plan as rejected before its result", () => {
+    const d = decodeCodexNotification("turn/completed", {
+      turn: { id: "t1", status: "failed", error: limit, durationMs: 5 },
+    });
+    expect(d.events).toEqual([rejected]);
+    expect(d.result).toMatchObject({ subtype: "error" });
+  });
+
+  it("other errors don't, and the variant's spellings are all recognised", () => {
+    const other = decodeCodexNotification("error", {
+      turnId: "t1",
+      willRetry: true,
+      error: { message: "Reconnecting", codexErrorInfo: "other", additionalDetails: null },
+    });
+    expect(other.events.some((e) => e.type === "rate_limits")).toBe(false);
+    expect(completedWith("failed").events).toEqual([]);
+    for (const info of ["usage_limit_exceeded", { usageLimitExceeded: { httpStatusCode: 429 } }])
+      expect(
+        isCodexUsageLimit({ message: "", codexErrorInfo: info, additionalDetails: null }),
+      ).toBe(true);
+    expect(isCodexUsageLimit(null)).toBe(false);
   });
 });

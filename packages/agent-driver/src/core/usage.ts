@@ -41,6 +41,6 @@ export interface RateLimits {
   credits?: { hasCredits: boolean; unlimited: boolean; balance?: string | undefined } | undefined;
   /** Plan tier, e.g. 'pro' | 'max' | 'plus'. */
   planType?: string | undefined;
-  /** Claude only: 'rejected' means the plan's limit was hit. */
+  /** 'rejected' means the plan's limit was hit (Claude's rate-limit event; Codex's usage-limit error). */
   status?: "allowed" | "allowed_warning" | "rejected" | undefined;
 }

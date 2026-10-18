@@ -1,5 +1,6 @@
 import { findLinkCodes, uuidv7 } from "@rift/core";
 import {
+  choosePlanProvider,
   createDatabase,
   hashCode,
   redeemLinkCode,
@@ -12,6 +13,7 @@ import { seed } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { appsFor, connectableApp } from "./apps";
+import { setPlanSharing } from "./connections";
 import {
   acceptInvite,
   askForNewInvite,
@@ -36,6 +38,7 @@ import {
   finishSimpleStep,
   getProgress,
   issueWhatsAppCode,
+  mayConnectOwnPlan,
   knownAccount,
   normalizeEmail,
   pathFor,
@@ -295,6 +298,23 @@ describe("Flows B and C: joining through an invite", () => {
     // The child sees the parent's shared plan (and can't share one).
     const visible = await withUser(db, aarav, (tx) => tx.select().from(schema.aiPlans));
     expect(visible).toHaveLength(1);
+    expect(await withUser(db, aarav, (tx) => choosePlanProvider(tx, aarav))).toBe("claude");
+
+    // Later he connects a plan of his own from Settings (ADR-0005: anyone who signs in may). It
+    // goes first for his turns, and it is never shared.
+    expect(mayConnectOwnPlan("child")).toBe(true);
+    expect(mayConnectOwnPlan("child_profile")).toBe(false);
+    expect(await recordConnectedPlan(db, aarav, "codex", "plus")).toMatchObject({
+      kind: "connected",
+    });
+    const [own] = await withUser(db, aarav, (tx) =>
+      tx.select().from(schema.aiPlans).where(eq(schema.aiPlans.ownerUserId, aarav)),
+    );
+    expect(own).toMatchObject({ provider: "codex", sharedWithHousehold: false });
+    expect(await setPlanSharing(db, aarav, own?.id ?? "", true)).toBe(false);
+    expect(await withUser(db, aarav, (tx) => choosePlanProvider(tx, aarav))).toBe("codex");
+    // Maya's turns still run on her own plan; she never gets his.
+    expect(await withUser(db, maya, (tx) => choosePlanProvider(tx, maya))).toBe("claude");
   });
 
   it("invites are single use, can be revoked and resent, and expired links ask the parent", async () => {

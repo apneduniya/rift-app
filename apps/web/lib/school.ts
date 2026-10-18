@@ -77,12 +77,13 @@ export interface SchoolView {
   /**
    * School portals read with a Vault login (ADR-0025). `needsCheck`: a portal asked for Singpass
    * or a code and nobody has done it yet; the page keeps its last read. `checkId` only for the
-   * parent who must do it.
+   * parent who must do it; `checkBy` (who has the link) only for parents.
    */
   portals: Array<{
     label: string;
     needsCheck: boolean;
     checkId: string | null;
+    checkBy: string | null;
     lastRead: string | null;
   }>;
   sections: {
@@ -209,6 +210,7 @@ export async function loadSchoolPage(
           label: x.label,
           needsCheck: x.needsCheck,
           checkId: parent ? x.openCheckId : null,
+          checkBy: parent ? x.checkBy : null,
           lastRead: x.lastReadOkAt ? agoText(x.lastReadOkAt, now) : null,
         })),
         sections: {
@@ -341,4 +343,19 @@ export async function removeFeed(db: Database, userId: string, feedId: string): 
       throw error;
     }
   });
+}
+
+/**
+ * What a viewer is told about a portal's pending login check, after "needs a login check": the
+ * parent who has the link, to use it; another parent, who has it; a child, nothing more.
+ */
+export function portalCheckHint(
+  p: { checkId: string | null; checkBy: string | null },
+  parent: boolean,
+): string {
+  if (p.checkId) return "Check it from the link Otie sent you.";
+  if (!parent) return "";
+  return p.checkBy
+    ? `${p.checkBy} has the link.`
+    : "Ask Otie in chat to read it again for a new link.";
 }
