@@ -21,6 +21,16 @@ export const untrusted = <A>(capability: Capability): PolicyDescriptor<A> => ({
 });
 
 /**
+ * The same descriptor, but its results echo what came from outside (an invite's title and guests,
+ * a Teams chat's members, an account's label from the provider): they taint the turn and are
+ * fenced (ADR-0010 as built). Policy decisions don't change.
+ */
+export const echoesOutside = <A>(d: PolicyDescriptor<A>): PolicyDescriptor<A> => ({
+  ...d,
+  untrustedOutput: true,
+});
+
+/**
  * An outward write (ADR-0010 §0): keyed on the account and the people it reaches, run once per
  * approval or grant use, never unattended without a manifest.
  */

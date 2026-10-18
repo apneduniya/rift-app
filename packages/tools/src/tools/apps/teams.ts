@@ -10,6 +10,7 @@ import {
   addresses,
   dataOf,
   eachAccount,
+  echoesOutside,
   NOTICE,
   outward,
   readAccounts,
@@ -148,7 +149,10 @@ export const teamsSendMessage = riftTool({
       },
     };
   },
-  policy: outward<Post>("apps.send", (p) => ({ account: p.account, recipients: p.recipients })),
+  // Its lookups (the chat's members and topic) come from Teams: they taint the turn.
+  policy: echoesOutside(
+    outward<Post>("apps.send", (p) => ({ account: p.account, recipients: p.recipients })),
+  ),
   card: (p) =>
     `💬 Post in Teams as ${p.account}, in ${p.topic ? `“${p.topic}”` : "the chat"} with ${p.people.join(", ") || "its members"}:\n\n${p.text}`,
   record: {

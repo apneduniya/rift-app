@@ -32,7 +32,7 @@ export interface BoxTurnOutcome {
   /** Milliseconds from request to: CLI session ready, first tool call, end of turn. */
   timings: { sessionMs?: number; firstToolMs?: number; totalMs?: number };
   /** Which CLI session key the turn used and the session it continued (null: fresh). */
-  session?: { scope: string; resumedFrom: string | null };
+  session?: { scope: string; resumedFrom: string | null; tainted?: boolean };
 }
 
 interface WireEvent {

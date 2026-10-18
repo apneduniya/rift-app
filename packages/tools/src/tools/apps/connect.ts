@@ -2,7 +2,13 @@ import { z } from "zod";
 import { fail, ok, type ToolContext } from "../../context.js";
 import { riftTool } from "../../registry.js";
 import { isGroupTurn, ownDescriptor, PRIVATE_ONLY } from "../common.js";
-import { CALENDAR_TOOLKITS, MAIL_TOOLKITS, TEAMS_TOOLKITS, toolkitName } from "./shared.js";
+import {
+  CALENDAR_TOOLKITS,
+  MAIL_TOOLKITS,
+  TEAMS_TOOLKITS,
+  toolkitName,
+  untrusted,
+} from "./shared.js";
 
 /** Apps a chat link can connect (the portal's catalog, apps/web/lib/apps.ts, has the same ids). */
 const CONNECTABLE = {
@@ -57,7 +63,8 @@ export const appAccounts = riftTool({
   description:
     "Which mail, calendar and Teams accounts the user has connected, by address, with what the family sees from each. Use the address as account in other tools.",
   input: z.strictObject({}),
-  policy: ownDescriptor("apps.read"),
+  // Labels are the provider's account names and addresses: outside text (ADR-0010 as built).
+  policy: untrusted("apps.read"),
   async run(ctx: ToolContext) {
     if (isGroupTurn(ctx)) return fail(PRIVATE_ONLY);
     if (!ctx.apps) return ok({ accounts: [] });

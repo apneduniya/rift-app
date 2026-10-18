@@ -61,6 +61,13 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
    * this site", ADR-0017). Only these are loaded from `app.grants`; tools without it see none.
    */
   standingGrants?: readonly GrantKind[];
+  /**
+   * For tools whose results carry outside content only sometimes (text saved in a tainted turn):
+   * says, from the result's data, whether this one does. `runTool` then marks the turn tainted
+   * before the result is returned, and flags it for fencing (ADR-0010 as built, session taint).
+   * Tools whose results always may carry it declare `untrustedOutput` on the descriptor instead.
+   */
+  untrustedResult?(data: unknown): boolean;
   run(ctx: ToolContext, args: P): Promise<ToolResult>;
 }
 
@@ -132,9 +139,15 @@ export async function runTool<P>(
   ctx: ToolContext,
   args: P,
 ): Promise<ToolResult> {
-  if (!hasUntrustedOutput(tool, args)) return tool.run(ctx, args);
-  await ctx.markTainted?.();
+  if (hasUntrustedOutput(tool, args)) {
+    await ctx.markTainted?.();
+    const result = await tool.run(ctx, args);
+    return { ...result, untrusted: true };
+  }
   const result = await tool.run(ctx, args);
+  if (!result.ok || !tool.untrustedResult?.(result.data)) return result;
+  // Marked before the result leaves: if the mark can't be stored, the result is not returned.
+  await ctx.markTainted?.();
   return { ...result, untrusted: true };
 }
 
@@ -155,7 +168,12 @@ export async function prepareCall(
       error: `Invalid arguments for ${tool.name}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`,
     };
   }
-  return tool.prepare ? tool.prepare(ctx, parsed.data) : { ok: true, args: parsed.data };
+  if (!tool.prepare) return { ok: true, args: parsed.data };
+  const prepared = await tool.prepare(ctx, parsed.data);
+  // A tool with untrusted output may look things up in `prepare` (a Teams chat's members, an
+  // event's title and guests); a failure there goes back to the model, so it taints the turn.
+  if (!prepared.ok && tool.policy.untrustedOutput) await ctx.markTainted?.();
+  return prepared;
 }
 
 /**
