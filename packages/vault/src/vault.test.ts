@@ -45,6 +45,9 @@ describe("pasted secrets (ADR-0017)", () => {
     "Class 4B is in room 201",
     "PE on 12 Nov, bring the kit",
     "The Zoom passcode is in the email",
+    "Our postal code 048622",
+    "PIN code 560001, Bengaluru",
+    "zip code 94107",
   ])("leaves %j alone", (text) => {
     expect(detectSecrets(text)).toEqual({ hits: [], redacted: text });
   });

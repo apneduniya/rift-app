@@ -29,8 +29,12 @@ const PLACEHOLDER: Record<SecretKind, string> = {
 /** "password: hunter2", "pw is hunter2", "my pass = x", "login aarav / pass x", "密码 x". */
 const PASSWORD_CONTEXT =
   /\b(?:pass(?:word|wd|code)?|pwd|pw|pin)\b(\s*(?:is|=|:|-|→)\s*|\s+)(?:is\s+)?["'“‘]?([^\s"'”’]{4,})/giu;
-/** "code 123456", "OTP: 4821", "verification code is 902113". */
-const CODE_CONTEXT = /\b(?:otp|code|token|tac)\b\s*(?:is|=|:|-)?\s*(?:is\s+)?(\d{4,8})\b/giu;
+/**
+ * "code 123456", "OTP: 4821", "verification code is 902113". Not a postal, PIN (Indian postal),
+ * area, promo or course code: "postal code 048622" is an address, not a secret.
+ */
+const CODE_CONTEXT =
+  /(?<!\b(?:postal|post|zip|pin|area|country|promo|discount|class|course|subject|school)[\s-]?)\b(?:otp|code|token|tac)\b\s*(?:is|=|:|-)?\s*(?:is\s+)?(\d{4,8})\b/giu;
 /** Known API key and token prefixes. */
 const KEY_PREFIX =
   /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/gu;
