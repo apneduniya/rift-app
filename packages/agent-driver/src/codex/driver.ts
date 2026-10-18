@@ -161,6 +161,13 @@ export class CodexDriver implements AgentDriver {
     );
   }
 
+  /** `account/read {refreshToken: true}`: Codex's own refresh-token flow, then the status. */
+  async refreshSignIn(): Promise<void> {
+    await this.withClient((client) =>
+      client.request<GetAccountResponse>("account/read", { refreshToken: true }),
+    );
+  }
+
   async rateLimits(): Promise<RateLimits | undefined> {
     try {
       return await this.withClient(async (client) => {

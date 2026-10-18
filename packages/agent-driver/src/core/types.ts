@@ -70,6 +70,11 @@ export interface AgentDriver {
   authCode(code: string): Promise<void>;
   /** `GET /auth/status`. */
   authStatus(): Promise<AuthStatusResult>;
+  /**
+   * Ask the CLI to refresh its stored sign-in now, as the sign-in's owner. The box calls it before
+   * handing a shared plan's access token to another member's turn (ADR-0026). Best effort.
+   */
+  refreshSignIn?(): Promise<void>;
   /** Current plan limits, if the provider reports them. */
   rateLimits(): Promise<RateLimits | undefined>;
   /** `POST /turn`: always ends in exactly one `result` or `error` event. */

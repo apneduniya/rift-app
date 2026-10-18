@@ -325,6 +325,14 @@ describe("CodexDriver auth", () => {
     });
   });
 
+  it("refreshSignIn asks Codex for its own token refresh (shared plans, ADR-0026)", async () => {
+    const { driver, handles } = setup({});
+    await driver.refreshSignIn();
+    expect(handles[0]?.requests.find((r) => r.method === "account/read")?.params).toEqual({
+      refreshToken: true,
+    });
+  });
+
   it("rateLimits maps account/rateLimits/read", async () => {
     const { driver } = setup({});
     await expect(driver.rateLimits()).resolves.toMatchObject({

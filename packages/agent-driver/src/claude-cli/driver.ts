@@ -124,6 +124,14 @@ export class ClaudeCliDriver implements AgentDriver {
     return parseClaudeAuthStatus(stdout);
   }
 
+  /**
+   * The usage probe (`get_usage`, no model call) is an authenticated request to Anthropic, so the
+   * CLI refreshes a sign-in that is about to run out before making it.
+   */
+  async refreshSignIn(): Promise<void> {
+    await this.rateLimits();
+  }
+
   rateLimits(): Promise<RateLimits | undefined> {
     return readClaudeRateLimits({ runtime: this.runtime, command: this.command, env: this.env() });
   }
