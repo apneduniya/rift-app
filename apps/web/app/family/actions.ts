@@ -17,6 +17,7 @@ import {
   revokeInvite,
   saveProfile,
 } from "@/lib/family";
+import { removeSignInsAfter } from "@/lib/leave";
 import { allowAttempt, cleanName, getProgress, pathFor } from "@/lib/onboarding";
 
 /**
@@ -117,7 +118,9 @@ export async function remove(memberId: unknown): Promise<boolean> {
   const id = Id.safeParse(memberId);
   if (!id.success) return false;
   try {
-    return (await removeMember(db(), userId, id.data)).ok;
+    const r = await removeMember(db(), userId, id.data);
+    removeSignInsAfter(r.boxId);
+    return r.ok;
   } catch (error) {
     if (error instanceof FamilyError) return false;
     throw error;

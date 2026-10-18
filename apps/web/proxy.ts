@@ -28,6 +28,6 @@ export const config = {
     "/approvals",
     "/connections/:path*",
     "/automations",
-    "/settings",
+    "/settings/:path*",
   ],
 };

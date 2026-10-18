@@ -118,8 +118,7 @@ export function FamilyManager({
                     className={buttonClass.small}
                     disabled={pending}
                     onClick={() => {
-                      if (window.confirm(`Remove ${m.name} from the family?`))
-                        act(() => remove(m.id));
+                      if (window.confirm(removeQuestion(m))) act(() => remove(m.id));
                     }}
                   >
                     Remove
@@ -224,6 +223,12 @@ export function FamilyManager({
       )}
     </div>
   );
+}
+
+/** What removing someone does, said before it happens (the same path as leaving, ADR-0021). */
+function removeQuestion(m: ManagerMember): string {
+  if (m.role === "child_profile") return `Remove ${m.name}'s profile from the family?`;
+  return `Remove ${m.name} from the family? Their calendars leave the family's week, an AI plan they share stops being shared, and they're signed out. Otie tells them in their chat.`;
 }
 
 function inviteForm(role: "co_admin" | "child", m?: ManagerMember): FormData {
