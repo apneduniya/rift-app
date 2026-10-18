@@ -25,10 +25,16 @@ export const SandboxState = z.enum([
 ]);
 export type SandboxState = z.infer<typeof SandboxState>;
 
+/** Machine sizes (`Sandbox.type`, `CreateSandboxRequest.type`, `ResumeRequest.type`). */
+export const MachineType = z.enum(["small", "default", "large", "xlarge"]);
+export type MachineType = z.infer<typeof MachineType>;
+
 const Sandbox = z.object({
   id: z.string(),
   state: SandboxState,
   health: z.enum(["ok", "degraded"]).optional(),
+  /** "what the sandbox was created with, or the size it was last resumed or forked onto". */
+  type: MachineType.optional(),
 });
 const SandboxEnvelope = z.object({ sandbox: Sandbox });
 const HostPort = z.object({ url: z.string().url() });
@@ -36,7 +42,6 @@ const CommandFinished = z.object({ exitCode: z.number().int().nullable(), timedO
 const ErrorEnvelope = z.object({ code: z.string().optional() }).loose();
 
 export type BoatSandbox = z.infer<typeof Sandbox>;
-export type MachineType = "small" | "default" | "large" | "xlarge";
 
 export class BoatApiError extends Error {
   constructor(
@@ -94,9 +99,17 @@ export class BoatApi {
     }
   }
 
-  /** `POST /sandboxes/{id}/resume`. */
-  async resume(id: string, ttlSeconds: number | null): Promise<void> {
-    await this.call("POST", `${this.p(id)}/resume`, "resume", { ttlSeconds });
+  /**
+   * `POST /sandboxes/{id}/resume`. `type` moves it onto another size ("Omit to keep the sandbox's
+   * current type"); only from stopped (`409 sandbox_running_stop_first` otherwise), refused with
+   * `type_too_small` when its data won't fit the smaller disk and `403 machine_class_plan_required`
+   * for `xlarge` without the $100 plan (https://docs.boat.dev/machines/change-size.md).
+   */
+  async resume(id: string, ttlSeconds: number | null, type?: MachineType): Promise<void> {
+    await this.call("POST", `${this.p(id)}/resume`, "resume", {
+      ttlSeconds,
+      ...(type ? { type } : {}),
+    });
   }
 
   /** `POST /sandboxes/{id}/stop`: snapshot, then archive. */

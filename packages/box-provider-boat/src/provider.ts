@@ -1,8 +1,10 @@
 import {
   type BoxAccess,
+  type BoxClass,
   type BoxHandle,
   type BoxProvider,
   type BoxSpec,
+  type BoxStarted,
   type BoxState,
   BoxUnavailable,
 } from "@rift/box-manager";
@@ -10,6 +12,7 @@ import {
   BoatApi,
   BoatApiError,
   type BoatApiOptions,
+  type BoatSandbox,
   type MachineType,
   type SandboxState,
 } from "./api.js";
@@ -28,7 +31,16 @@ import {
 export interface BoatBoxProviderOptions extends BoatApiOptions {
   /** Named snapshot of the box template, e.g. `rift-box-v1`. */
   template: string;
-  machineType?: MachineType;
+  /**
+   * Deprecated, for testing only (`BOAT_MACHINE_TYPE`): every box at this one type, whatever
+   * class the manager asks for. Unset: dynamic sizing (`CLASS_TYPES`).
+   */
+  machineType?: MachineType | undefined;
+  /**
+   * What the `large` class runs on: `large` (8 vCPU, 16 GB), or `xlarge` (16 vCPU, 32 GB) only
+   * when explicitly allowed (`BOAT_LARGE_TYPE=xlarge`; needs Boat's $100 plan).
+   */
+  largeType?: "large" | "xlarge" | undefined;
   /**
    * Boat's own auto-stop, a safety net behind the manager's idle stop: it counts from the last
    * resume or PATCH, not from activity, so the manager pushes it back on every use.
@@ -48,8 +60,37 @@ const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
 /** The template's root-owned helper that moves the token into the agent's EnvironmentFile. */
 const INSTALL_TOKEN = "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env";
 
+/**
+ * Size classes → Boat machine types (https://docs.boat.dev/machines.md, read 2026-10-18):
+ * small 2 vCPU / 4 GB $0.018/h, default 4 / 8 $0.036/h, large 8 / 16 $0.072/h. `xlarge`
+ * (16 / 32, $0.200/h, $100 plan) only through `largeType`. No GPU on any size.
+ */
+export const CLASS_TYPES: Readonly<Record<BoxClass, MachineType>> = {
+  small: "small",
+  standard: "default",
+  large: "large",
+};
+const TYPE_CLASSES: Readonly<Record<MachineType, BoxClass>> = {
+  small: "small",
+  default: "standard",
+  large: "large",
+  xlarge: "large",
+};
+/**
+ * A resume onto another type that Boat refuses for the type itself: the sandbox "stays exactly as
+ * it was", so it resumes at its current type instead (https://docs.boat.dev/machines/change-size.md,
+ * https://docs.boat.dev/limits.md).
+ */
+const TYPE_REFUSED = [
+  "type_too_small",
+  "machine_class_plan_required",
+  "trial_machine_class_not_allowed",
+];
+
 export class BoatBoxProvider implements BoxProvider {
   readonly driver = "boat";
+  /** Boat resizes on resume: stop, then resume with a new `type`. */
+  readonly resizable = true;
   private readonly api: BoatApi;
   private readonly ttl: number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -61,12 +102,12 @@ export class BoatBoxProvider implements BoxProvider {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
-  async create(spec: BoxSpec): Promise<{ externalId: string }> {
+  async create(spec: BoxSpec): Promise<{ externalId: string } & BoxStarted> {
     const sandbox = await this.guard(() =>
       this.api.create(
         {
           from: this.opts.template,
-          type: this.opts.machineType ?? "small",
+          type: this.typeFor(spec.size) ?? "small",
           ttlSeconds: this.ttl,
           // No account secrets in a box users' agents run in; no command history kept at Boat.
           noEnv: true,
@@ -76,15 +117,31 @@ export class BoatBoxProvider implements BoxProvider {
         spec.replaces ? `${spec.boxId}:${spec.replaces}` : spec.boxId,
       ),
     );
-    await this.waitUp(sandbox.id);
+    const up = await this.waitUp(sandbox.id);
     await this.installToken(sandbox.id, spec.agentToken);
-    return { externalId: sandbox.id };
+    return { externalId: sandbox.id, ...sizeOf(up) };
   }
 
-  async start(box: BoxHandle, _spec: BoxSpec): Promise<void> {
-    // The token lives in /etc/rift (kept by Boat snapshots), so a resume needs nothing else.
-    await this.guard(() => this.api.resume(box.externalId, this.ttl), [409]);
-    await this.waitUp(box.externalId);
+  /**
+   * Resume, at `spec.size` if set (Boat: "A running sandbox cannot change size. Stop it first,
+   * then resume it with the new size"). Memory is not restored on resume; the workspace is. The
+   * token lives in /etc/rift (kept by Boat snapshots), so a resume needs nothing else.
+   */
+  async start(box: BoxHandle, spec: BoxSpec): Promise<BoxStarted> {
+    const type = this.typeFor(spec.size);
+    // A stop is "snapshot, then archive": a resume with a type waits until it is `archived`.
+    if (type) await this.waitArchived(box.externalId);
+    try {
+      await this.api.resume(box.externalId, this.ttl, type);
+    } catch (error) {
+      const code = error instanceof BoatApiError ? error.code : undefined;
+      if (type && code && TYPE_REFUSED.includes(code))
+        // Refused for the type alone, nothing changed: resume at the size it already has.
+        await this.guard(() => this.api.resume(box.externalId, this.ttl), [409]);
+      // Any other 409: already running or resuming (another process woke it).
+      else if (!(error instanceof BoatApiError && error.status === 409)) throw unavailable(error);
+    }
+    return sizeOf(await this.waitUp(box.externalId));
   }
 
   async stop(box: BoxHandle): Promise<void> {
@@ -118,12 +175,30 @@ export class BoatBoxProvider implements BoxProvider {
     await this.guard(() => this.api.setTtl(box.externalId, this.ttl));
   }
 
-  private async waitUp(id: string): Promise<void> {
+  /** The Boat type for a class; the deprecated fixed `machineType` wins when set. */
+  private typeFor(size: BoxClass | undefined): MachineType | undefined {
+    if (this.opts.machineType) return this.opts.machineType;
+    if (!size) return undefined;
+    return size === "large" ? (this.opts.largeType ?? "large") : CLASS_TYPES[size];
+  }
+
+  private async waitArchived(id: string): Promise<void> {
+    const deadline = Date.now() + (this.opts.readyTimeoutMs ?? 180_000);
+    for (;;) {
+      const sandbox = await this.guard(() => this.api.get(id));
+      if (!sandbox || sandbox.state !== "archiving") return;
+      if (Date.now() > deadline)
+        throw new BoxUnavailable("unhealthy", "the Boat sandbox did not finish stopping");
+      await this.sleep(1_000);
+    }
+  }
+
+  private async waitUp(id: string): Promise<BoatSandbox> {
     const deadline = Date.now() + (this.opts.readyTimeoutMs ?? 180_000);
     for (;;) {
       const sandbox = await this.guard(() => this.api.get(id));
       if (!sandbox) throw new BoxUnavailable("provider", "the Boat sandbox disappeared");
-      if (UP.includes(sandbox.state)) return;
+      if (UP.includes(sandbox.state)) return sandbox;
       if (sandbox.state === "error" || sandbox.state === "cancelled")
         throw new BoxUnavailable("error", `the Boat sandbox is ${sandbox.state}`);
       if (Date.now() > deadline)
@@ -165,15 +240,23 @@ export class BoatBoxProvider implements BoxProvider {
     try {
       return await fn();
     } catch (error) {
-      if (error instanceof BoatApiError) {
-        if (ignore.includes(error.status)) return undefined as T;
-        // 429 start/concurrency limits, 402 billing, 503 no ready machine: capacity, retry later.
-        const reason = [402, 429, 503].includes(error.status) ? "capacity" : "provider";
-        throw new BoxUnavailable(reason, error.message, { cause: error });
-      }
-      throw error;
+      if (error instanceof BoatApiError && ignore.includes(error.status)) return undefined as T;
+      throw unavailable(error);
     }
   }
+}
+
+/** Boat errors → BoxUnavailable; anything else as it is. */
+function unavailable(error: unknown): unknown {
+  if (!(error instanceof BoatApiError)) return error;
+  // 429 start/concurrency limits, 402 billing, 503 no ready machine: capacity, retry later.
+  const reason = [402, 429, 503].includes(error.status) ? "capacity" : "provider";
+  return new BoxUnavailable(reason, error.message, { cause: error });
+}
+
+/** The class a sandbox actually runs at, from its reported `type` (absent: unknown). */
+function sizeOf(sandbox: BoatSandbox): BoxStarted {
+  return sandbox.type ? { size: TYPE_CLASSES[sandbox.type] } : {};
 }
 
 function stateOf(state: SandboxState): BoxState {
