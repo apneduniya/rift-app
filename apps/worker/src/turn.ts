@@ -57,6 +57,13 @@ export interface OpenedTurn {
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
+  /** The MCP tools this turn may use (default: the v1 set). A profile scan has one. */
+  allowedTools?: readonly string[];
+  /**
+   * Run only on the person's own sign-in, never a plan a parent shares: their mail would
+   * otherwise land in someone else's CLI session (ADR-0023).
+   */
+  ownPlanOnly?: boolean;
 }
 
 /**
@@ -312,6 +319,10 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
     return { status: "error", errorCode: `box_${error.reason}`, toolCalls: [], timings: {} };
   }
   if (!target) return { status: "error", errorCode: "no_plan", toolCalls: [], timings: {} };
+  if (turn.ownPlanOnly && target.account !== userId) {
+    await c.boxes.release(target.endpoint).catch(() => undefined);
+    return { status: "error", errorCode: "not_own_plan", toolCalls: [], timings: {} };
+  }
   const folder =
     turn.scope.kind === "group" ? join("groups", turn.scope.groupId) : join("members", userId);
   const scope = sessionScope(turn.scopeKey, target.endpoint.boxId, target.account);
@@ -335,7 +346,7 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       cwd: join(target.endpoint.workspaceRoot, folder),
       ...(resumeId ? { resumeId } : {}),
       mcp: { url: c.toolhostUrl, turnToken },
-      allowedTools: MCP_TOOLS,
+      allowedTools: [...(turn.allowedTools ?? MCP_TOOLS)],
       maxTurns: c.maxTurns,
       wallClockMs: c.wallClockMs,
       ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
