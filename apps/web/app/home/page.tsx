@@ -12,6 +12,7 @@ import {
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { portalActionsEnabled } from "@/lib/portal-actions";
+import { profileReady } from "@/lib/profile";
 import { formatWhen } from "@/lib/when";
 import { AppNav } from "../_components/app-nav";
 import { Eyebrow, Group, Loading, Notice, Screen, StatusChip, Title } from "../_components/ui";
@@ -49,10 +50,11 @@ async function Home() {
   const p = await requireMember();
   const now = new Date();
   const timeZone = await userTimeZone(db(), p.userId);
-  const [today, { pending }, actions] = await Promise.all([
+  const [today, { pending }, actions, profile] = await Promise.all([
     todayItems(db(), p.userId, timeZone, now),
     listApprovals(db(), p.userId, now),
     recentActions(db(), p.userId, now),
+    profileReady(db(), p.userId),
   ]);
   const first = p.displayName?.split(" ")[0];
   const date = new Intl.DateTimeFormat("en-GB", {
@@ -71,6 +73,21 @@ async function Home() {
         {greeting(now, timeZone)}
         {first ? `, ${first}` : ""}
       </Title>
+
+      {profile && (
+        <Link
+          href="/profile"
+          className="mt-6 flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4 hover:bg-subtle"
+        >
+          <span>
+            <span className="block text-base font-medium">Your profile is ready</span>
+            <span className="block text-[14px] text-muted">
+              See what Otie learned from your mail, and say yes to what&rsquo;s right.
+            </span>
+          </span>
+          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />
+        </Link>
+      )}
 
       <section aria-labelledby="today" className="mt-8">
         <h2 id="today" className="text-[17px] font-semibold">

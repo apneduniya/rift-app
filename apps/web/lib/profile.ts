@@ -29,6 +29,7 @@ import {
 } from "@rift/db";
 import { PROFILE_SUGGESTIONS, template } from "@rift/templates";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { z } from "zod";
 import { addAutomation, setAutomationOn } from "./automations";
 
 /**
@@ -302,6 +303,14 @@ async function saveFact(
       .values({ factId, sourceId: evidenceId, evidenceQuote: evidence.quote });
   }
   return factId;
+}
+
+/** The automation switches a page sent, limited to the suggestions it shows. */
+export function parseSwitches(raw: unknown): Record<string, boolean> {
+  const parsed = z.record(z.string(), z.boolean()).safeParse(raw);
+  if (!parsed.success) return {};
+  const known = new Set(PROFILE_SUGGESTIONS.map((s) => s.slug));
+  return Object.fromEntries(Object.entries(parsed.data).filter(([k]) => known.has(k)));
 }
 
 export interface SaveResult {

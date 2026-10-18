@@ -56,11 +56,14 @@ export function FamilyManager({
   invites,
   myRole,
   canManage,
+  suggestedPartner = null,
 }: {
   members: ManagerMember[];
   invites: ManagerInvite[];
   myRole: "admin" | "co_admin" | "child" | "child_profile";
   canManage: boolean;
+  /** A partner the person confirmed on "What I learned" (ADR-0023): the co-admin row, filled in. */
+  suggestedPartner?: string | null;
 }) {
   const router = useRouter();
   const [shown, setShown] = useState<Extract<InviteState, { ok: true }> | null>(null);
@@ -199,8 +202,16 @@ export function FamilyManager({
           {myRole === "admin" && !hasCoAdmin && (
             <InviteForm
               role="co_admin"
-              title="Your partner · co-admin"
-              hint="Their own chat with Otie. They help run the family."
+              title={
+                suggestedPartner ? `${suggestedPartner} · co-admin` : "Your partner · co-admin"
+              }
+              hint={
+                suggestedPartner
+                  ? "From what Otie learned. Their own chat with Otie. They help run the family."
+                  : "Their own chat with Otie. They help run the family."
+              }
+              defaultName={suggestedPartner ?? ""}
+              open={Boolean(suggestedPartner)}
               onDone={(r) => setShown(r)}
             />
           )}
@@ -234,9 +245,17 @@ function inviteForm(role: "co_admin" | "child", m?: ManagerMember): FormData {
   return f;
 }
 
-function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+function Disclosure({
+  label,
+  children,
+  open = false,
+}: {
+  label: string;
+  children: ReactNode;
+  open?: boolean;
+}) {
   return (
-    <details className="group mt-2 rounded-2xl border border-line bg-white">
+    <details open={open} className="group mt-2 rounded-2xl border border-line bg-white">
       <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2 px-4 text-[15px] font-medium">
         {label}
         <ChevronDown
@@ -254,11 +273,15 @@ function InviteForm({
   title,
   hint,
   onDone,
+  defaultName = "",
+  open = false,
 }: {
   role: "co_admin" | "child";
   title: string;
   hint: string;
   onDone: (r: Extract<InviteState, { ok: true }>) => void;
+  defaultName?: string;
+  open?: boolean;
 }) {
   const router = useRouter();
   const [state, action, pending] = useActionState<InviteState, FormData>(
@@ -274,7 +297,7 @@ function InviteForm({
   );
   const id = `invite-${role}`;
   return (
-    <Disclosure label={title}>
+    <Disclosure label={title} open={open}>
       <p className="mb-3 text-[14px] text-muted">{hint}</p>
       <form action={action}>
         <input type="hidden" name="role" value={role} />
@@ -288,6 +311,7 @@ function InviteForm({
             required
             maxLength={40}
             autoComplete="off"
+            defaultValue={defaultName}
             className={inputClass}
             placeholder={role === "co_admin" ? "e.g. Arjun" : "e.g. Aarav"}
           />

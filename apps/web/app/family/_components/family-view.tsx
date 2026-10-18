@@ -5,12 +5,19 @@ import { FamilyManager } from "./family-manager";
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
 /** The family as plain props for the client manager (no tokens: links are shown only once). */
-export function FamilyView({ family }: { family: Family }) {
+export function FamilyView({
+  family,
+  suggestedPartner = null,
+}: {
+  family: Family;
+  suggestedPartner?: string | null;
+}) {
   const canManage = family.myRole === "admin" || family.myRole === "co_admin";
   return (
     <FamilyManager
       myRole={family.myRole}
       canManage={canManage}
+      suggestedPartner={suggestedPartner}
       members={family.members.map((m) => ({
         id: m.id,
         name: m.name,
