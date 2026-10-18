@@ -303,3 +303,272 @@ REVOKE ALL ON FUNCTION app_private.leave_family_preview() FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app_private.leave_family_preview() TO rift_app;
 --> statement-breakpoint
+
+-- 4. A closed family (households.closed_at) is inert. Closing ends every membership, so member-
+--    driven paths already find nothing; these gates make it explicit for what is keyed on the
+--    household: turns' box (every DM, group, routine, profile scan and school mail turn gets it
+--    from box_for_turn), the Family Week and School sweeps, calendar colours, accepted handovers
+--    still to move, and stale box wake-ups. Removing a sign-in from a box that is already running
+--    (boxes_with_removals) stays: it isn't a wake-up. Whoever leaves, is removed or closes also
+--    has their daily summary paused (it's about the family they were in).
+CREATE FUNCTION app_private.household_open(p_household uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+    SELECT NOT EXISTS (SELECT 1 FROM app.households h
+                       WHERE h.id = p_household AND h.closed_at IS NOT NULL)
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.household_open(uuid) FROM PUBLIC;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.box_for_turn(p_provider app.ai_provider)
+  RETURNS TABLE (account_user_id uuid, box_id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE
+    v_user uuid := app_private.current_user_id();
+    v_owner uuid;
+    v_household uuid;
+  BEGIN
+    IF v_user IS NULL THEN
+      RAISE EXCEPTION 'box_for_turn: no current user';
+    END IF;
+    SELECT p.owner_user_id,
+           CASE WHEN p.owner_user_id = v_user THEN NULL ELSE p.household_id END
+      INTO v_owner, v_household
+      FROM app.ai_plans p
+      WHERE p.status = 'connected' AND p.provider = p_provider
+        AND (p.owner_user_id = v_user
+             OR (p.shared_with_household
+                 AND p.household_id IN (SELECT app_private.my_household_ids())))
+      ORDER BY (p.owner_user_id = v_user) DESC, p.signed_in_at DESC NULLS LAST
+      LIMIT 1;
+    IF v_owner IS NULL THEN
+      RETURN;
+    END IF;
+    IF v_household IS NULL THEN
+      v_household := app_private.ensure_my_household();
+    END IF;
+    IF NOT app_private.household_open(v_household) THEN
+      RETURN;
+    END IF;
+    RETURN QUERY SELECT v_owner, (SELECT b.id FROM app.boxes b
+      WHERE b.household_id = v_household AND b.status <> 'destroyed');
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.week_due_refreshes(p_limit integer)
+  RETURNS TABLE (household_id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  BEGIN
+    INSERT INTO app.live_pages (household_id, kind)
+    SELECT DISTINCT m.household_id, 'week'::app.live_page_kind
+    FROM app.household_members m
+    JOIN app.conversations c ON c.user_id = m.user_id AND c.group_id IS NULL
+    WHERE c.last_message_at > now() - interval '24 hours'
+    ON CONFLICT DO NOTHING;
+    RETURN QUERY
+      WITH due AS (
+        SELECT p.household_id FROM app.live_pages p
+        WHERE p.kind = 'week' AND app_private.household_open(p.household_id)
+          AND (p.refresh_claimed_at IS NULL OR p.refresh_claimed_at < now() - interval '5 minutes')
+          AND (p.refresh_requested_at IS NOT NULL
+               OR ((p.refreshed_at IS NULL OR p.refreshed_at < now() - interval '15 minutes')
+                   AND (EXISTS (
+                          SELECT 1 FROM app.household_members m
+                          JOIN app.conversations c ON c.user_id = m.user_id AND c.group_id IS NULL
+                          WHERE m.household_id = p.household_id
+                            AND c.last_message_at > now() - interval '24 hours')
+                        OR EXISTS (
+                          SELECT 1 FROM app.week_views w
+                          WHERE w.household_id = p.household_id
+                            AND w.seen_at > now() - interval '24 hours'))))
+        ORDER BY p.refresh_requested_at NULLS LAST, p.refreshed_at NULLS FIRST
+        LIMIT p_limit
+        FOR UPDATE SKIP LOCKED)
+      UPDATE app.live_pages p SET refresh_claimed_at = now()
+      FROM due WHERE p.household_id = due.household_id AND p.kind = 'week'
+      RETURNING p.household_id;
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.school_due_refreshes(p_limit integer)
+  RETURNS TABLE (household_id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  BEGIN
+    INSERT INTO app.live_pages (household_id, kind)
+    SELECT DISTINCT f.household_id, 'school'::app.live_page_kind FROM app.school_feeds f
+    UNION
+    SELECT DISTINCT m.household_id, 'school'::app.live_page_kind
+    FROM app.household_members m
+    JOIN app.connected_accounts a ON a.user_id = m.user_id
+    WHERE m.role IN ('admin', 'co_admin') AND a.provider = 'composio' AND a.status = 'ok'
+      AND a.toolkit IN ('gmail', 'outlook')
+      AND EXISTS (SELECT 1 FROM app.household_members c
+                  WHERE c.household_id = m.household_id AND c.role IN ('child', 'child_profile'))
+    ON CONFLICT DO NOTHING;
+    RETURN QUERY
+      WITH due AS (
+        SELECT p.household_id FROM app.live_pages p
+        WHERE p.kind = 'school'::app.live_page_kind AND app_private.household_open(p.household_id)
+          AND (p.refresh_claimed_at IS NULL OR p.refresh_claimed_at < now() - interval '10 minutes')
+          AND (p.refresh_requested_at IS NOT NULL
+               OR p.refreshed_at IS NULL OR p.refreshed_at < now() - interval '24 hours')
+        ORDER BY p.refresh_requested_at NULLS LAST, p.refreshed_at NULLS FIRST
+        LIMIT p_limit
+        FOR UPDATE SKIP LOCKED)
+      UPDATE app.live_pages p SET refresh_claimed_at = now()
+      FROM due WHERE p.household_id = due.household_id AND p.kind = 'school'::app.live_page_kind
+      RETURNING p.household_id;
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.week_colours_due(p_household uuid, p_limit integer)
+  RETURNS TABLE (item_id uuid, user_id uuid, toolkit text, account text, external_id text,
+                 colour text, owner_name text, conversation_id uuid)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  BEGIN
+    RETURN QUERY
+      SELECT i.id, i.source_user_id, i.toolkit, i.account, i.external_id, o.colour::text,
+             split_part(btrim(coalesce(o.display_name, ou.display_name, '')), ' ', 1),
+             (SELECT c.id FROM app.conversations c
+              WHERE c.user_id = i.source_user_id AND c.group_id IS NULL AND c.channel = 'whatsapp'
+              ORDER BY c.last_message_at DESC NULLS LAST LIMIT 1)
+      FROM app.week_items i
+      JOIN app.household_members o
+        ON o.id = i.owner_member_id AND o.household_id = i.household_id
+      LEFT JOIN app.users ou ON ou.id = o.user_id
+      WHERE i.household_id = p_household AND i.removed_at IS NULL AND i.ends_at > now()
+        AND app_private.household_open(p_household)
+        AND o.colour IS NOT NULL
+        AND i.calendar_colour IS DISTINCT FROM o.colour::text
+        AND app_private.week_account_shares(i.source_user_id, i.toolkit, i.account)
+      ORDER BY i.owner_changed_at DESC NULLS LAST, i.starts_at
+      LIMIT p_limit;
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.week_due_handover_syncs(p_limit integer)
+  RETURNS TABLE (id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  BEGIN
+    UPDATE app.week_handovers h SET sync = 'failed', sync_claimed_at = NULL
+    WHERE h.sync = 'moving' AND h.sync_claimed_at < now() - interval '10 minutes';
+    RETURN QUERY
+      WITH due AS (
+        SELECT h.id FROM app.week_handovers h
+        WHERE h.status = 'accepted' AND h.sync = 'pending'
+          AND app_private.household_open(h.household_id)
+          AND h.answered_at > now() - interval '1 day'
+          AND (h.sync_claimed_at IS NULL OR h.sync_claimed_at < now() - interval '10 minutes')
+        ORDER BY h.answered_at LIMIT p_limit FOR UPDATE SKIP LOCKED)
+      UPDATE app.week_handovers h SET sync_claimed_at = now()
+      FROM due WHERE h.id = due.id
+      RETURNING h.id;
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.boxes_stale(p_before timestamptz) RETURNS SETOF app.boxes
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    RETURN QUERY SELECT * FROM app.boxes b
+      WHERE b.status = 'stopped' AND b.last_used_at < p_before
+        AND app_private.box_signed_in(b.id) AND app_private.household_open(b.household_id)
+      ORDER BY b.last_used_at LIMIT 20;
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app_private.end_household_membership(p_member uuid, p_by uuid, p_how text)
+  RETURNS uuid
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE
+    v_m app.household_members%ROWTYPE;
+    v_box uuid;
+    v_family text;
+    v_name text;
+    v_relying uuid;
+  BEGIN
+    IF p_how NOT IN ('left', 'removed', 'closed') THEN
+      RAISE EXCEPTION 'end_household_membership: bad reason';
+    END IF;
+    SELECT * INTO v_m FROM app.household_members WHERE id = p_member FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN NULL;
+    END IF;
+    UPDATE app.week_items
+    SET owner_member_id = NULL, previous_owner_member_id = NULL, owner_changed_at = now(),
+        changed_at = now()
+    WHERE household_id = v_m.household_id AND owner_member_id = v_m.id;
+    UPDATE app.week_items SET previous_owner_member_id = NULL
+    WHERE household_id = v_m.household_id AND previous_owner_member_id = v_m.id;
+    IF v_m.user_id IS NOT NULL THEN
+      -- Members who relied on their shared plan are told in their own chat, whoever did this
+      -- (a parent removing the person whose plan they used loses it too).
+      FOR v_relying IN SELECT app_private.plan_relying_users(v_m.id) LOOP
+        IF v_family IS NULL THEN
+          SELECT coalesce(nullif(btrim(h.name), ''), 'your family') INTO v_family
+          FROM app.households h WHERE h.id = v_m.household_id;
+          v_name := app_private.member_name(v_m.id);
+        END IF;
+        PERFORM app_private.family_tell(v_relying,
+          'family-plan-unshared:' || v_m.id::text || ':' || v_relying::text,
+          v_name || ' is no longer in ' || v_family || ', so their AI plan isn''t shared with '
+          || 'you any more. Connect a plan of your own in Otie''s settings to keep using Otie.');
+      END LOOP;
+      UPDATE app.ai_plans
+      SET shared_with_household = false, household_id = NULL,
+          status = CASE WHEN status IN ('connected', 'connecting')
+                        THEN 'signed_out'::app.ai_plan_status ELSE status END
+      WHERE owner_user_id = v_m.user_id AND status <> 'removed';
+      DELETE FROM app.week_items
+      WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id;
+      DELETE FROM app.week_sources
+      WHERE household_id = v_m.household_id AND user_id = v_m.user_id;
+      DELETE FROM app.week_suppressed
+      WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id;
+      DELETE FROM app.week_views WHERE user_id = v_m.user_id;
+      -- School items read from their mailbox leave the School page too (ADR-0024); items
+      -- they filed from chat, and calendar links, stay the family's.
+      DELETE FROM app.school_items
+      WHERE household_id = v_m.household_id AND source_user_id = v_m.user_id
+        AND source_kind = 'mail';
+      IF FOUND THEN
+        PERFORM app_private.school_bump(v_m.household_id);
+      END IF;
+      DELETE FROM app.school_mail_seen
+      WHERE household_id = v_m.household_id AND user_id = v_m.user_id;
+      UPDATE app.web_sessions SET revoked_at = now()
+      WHERE user_id = v_m.user_id AND revoked_at IS NULL;
+      -- Their daily summary is the family's: it pauses until they're in a family again (the
+      -- summary sync turns it back on there from their new membership's setting).
+      UPDATE app.routines SET status = 'paused', next_run_at = NULL
+      WHERE user_id = v_m.user_id AND template_slug = 'daily-summary' AND status = 'active';
+      SELECT b.id INTO v_box FROM app.boxes b
+      WHERE b.household_id = v_m.household_id AND b.status <> 'destroyed';
+      IF v_box IS NOT NULL THEN
+        INSERT INTO app.box_account_removals (id, box_id, user_id)
+        VALUES (uuidv7(), v_box, v_m.user_id)
+        ON CONFLICT (box_id, user_id) WHERE done_at IS NULL DO NOTHING;
+      END IF;
+    END IF;
+    DELETE FROM app.household_members WHERE id = v_m.id;
+    PERFORM app_private.week_bump(v_m.household_id);
+    INSERT INTO app.audit_events (id, user_id, actor, type, data)
+    VALUES (uuidv7(), p_by, 'user',
+            CASE p_how WHEN 'removed' THEN 'family.member_removed' ELSE 'family.left' END,
+            jsonb_build_object('role', v_m.role, 'member', v_m.id, 'household', v_m.household_id,
+                               'self', v_m.user_id IS NOT DISTINCT FROM p_by,
+                               'box_queued', v_box IS NOT NULL));
+    RETURN v_box;
+  END
+  $$;
+--> statement-breakpoint

@@ -8,9 +8,10 @@ import {
   boxesWithRemovals,
   boxForTurn,
   ensureMyBox,
+  staleBoxes,
 } from "./boxes.js";
 import { createDatabase } from "./client.js";
-import { withSystem, withUser } from "./dal.js";
+import { type Tx, withSystem, withUser } from "./dal.js";
 import {
   leaveFamilyPreview,
   leaveMyFamily,
@@ -19,7 +20,14 @@ import {
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
-import { storeWeekAccount, weekItems } from "./week.js";
+import { dueSchoolRefreshes } from "./school.js";
+import {
+  dueHandoverSyncs,
+  dueWeekRefreshes,
+  storeWeekAccount,
+  weekColoursDue,
+  weekItems,
+} from "./week.js";
 
 /**
  * Leaving a family and removing a member (ADR-0021 as built 2026-10-18): one path in the
@@ -504,5 +512,146 @@ describe("box sign-in removals (system)", () => {
         withUser(db, f.maya, (tx) => tx.execute(sql`select * from app.box_account_removals`)),
       ),
     ).toMatch(/permission denied/);
+  });
+});
+
+/** Runs a claiming sweep and rolls it back, so other test files' families stay unclaimed. */
+class Peeked extends Error {
+  constructor(readonly value: unknown) {
+    super("peeked");
+  }
+}
+async function peek<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  try {
+    await withSystem(db, async (tx) => {
+      throw new Peeked(await fn(tx));
+    });
+  } catch (e) {
+    if (e instanceof Peeked) return e.value as T;
+    throw e;
+  }
+  throw new Error("peek: no result");
+}
+
+const summaryRoutine = (userId: string): [string, unknown[]] => [
+  "insert into app.routines (id, user_id, template_slug, template_version, name, time_zone, manifest, status, next_run_at) values ($1, $2, 'daily-summary', 1, 'Daily summary', 'Asia/Kolkata', '{}', 'active', now() + interval '1 hour')",
+  [uuidv7(), userId],
+];
+const routineStatus = async (userId: string) =>
+  (
+    await q<{ status: string; next_run_at: Date | null }>(
+      "select status, next_run_at from app.routines where user_id = $1 and template_slug = 'daily-summary'",
+      [userId],
+    )
+  )[0];
+
+describe("a closed family is inert", () => {
+  it("the lone admin closes: no sweeps, stale wakes or turns reach it, and their summary pauses", async () => {
+    const priya = await person("Priya");
+    const household = await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const kabir = await join(household, null, "child_profile", "Kabir");
+    await plan(priya, household, true);
+    const b = await box(priya);
+    await seed(adminUrl, [
+      [
+        "insert into app.school_feeds (id, household_id, child_member_id, url_envelope, url_hash, host, added_by) values ($1, $2, $3, 'sealed', $4, 'school.example.com', $5)",
+        [uuidv7(), household, kabir, `h-${uuidv7()}`, priya],
+      ],
+      ["update app.conversations set last_message_at = now() where user_id = $1", [priya]],
+      [
+        "update app.boxes set status = 'stopped', last_used_at = now() - interval '30 days' where id = $1",
+        [b.id],
+      ],
+      summaryRoutine(priya),
+    ]);
+    expect(await peek((tx) => dueWeekRefreshes(tx, 1000))).toContain(household);
+    expect(await peek((tx) => dueSchoolRefreshes(tx, 1000))).toContain(household);
+
+    expect((await withUser(db, priya, (tx) => leaveMyFamily(tx, null))).outcome).toBe("closed");
+    expect(await peek((tx) => dueWeekRefreshes(tx, 1000))).not.toContain(household);
+    expect(await peek((tx) => dueSchoolRefreshes(tx, 1000))).not.toContain(household);
+    expect(
+      (await withSystem(db, (tx) => staleBoxes(tx, new Date()))).map((x) => x.id),
+    ).not.toContain(b.id);
+    expect(await routineStatus(priya)).toEqual({ status: "paused", next_run_at: null });
+    // Her next turn starts a family of her own (once she connects her plan again): never the old box.
+    await seed(adminUrl, [
+      ["update app.ai_plans set status = 'connected' where owner_user_id = $1", [priya]],
+    ]);
+    const next = await withUser(db, priya, (tx) => boxForTurn(tx, "claude"));
+    expect(next?.boxId ?? null).not.toBe(b.id);
+  });
+
+  it("each household-keyed path checks closed_at, even with members left (defence in depth)", async () => {
+    const f = await family();
+    await plan(f.ravi, f.household, true);
+    await withUser(db, f.maya, (tx) =>
+      storeWeekAccount(tx, {
+        toolkit: "googlecalendar",
+        account: "maya@example.com",
+        from: FROM,
+        to: TO,
+        ok: true,
+        events: [
+          {
+            id: "m1",
+            title: "Swim",
+            location: null,
+            startsAt: at(1),
+            endsAt: at(2),
+            allDay: false,
+          },
+        ],
+      }),
+    );
+    const [item] = await q<{ id: string }>(
+      "select id from app.week_items where household_id = $1",
+      [f.household],
+    );
+    const handover = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.week_handovers (id, household_id, item_id, to_member_id, status, sync, answered_at) values ($1, $2, $3, $4, 'accepted', 'pending', now())",
+        [handover, f.household, item?.id, f.raviMember],
+      ],
+      [
+        "insert into app.live_pages (household_id, kind, refresh_requested_at) values ($1, 'week', now()), ($1, 'school', now()) on conflict (household_id, kind) do update set refresh_requested_at = now(), refresh_claimed_at = null",
+        [f.household],
+      ],
+      [
+        "update app.boxes set status = 'stopped', last_used_at = now() - interval '30 days' where id = $1",
+        [f.boxId],
+      ],
+    ]);
+    const stale = async () =>
+      (await withSystem(db, (tx) => staleBoxes(tx, new Date()))).map((x) => x.id);
+    expect(await peek((tx) => dueWeekRefreshes(tx, 1000))).toContain(f.household);
+    expect(await peek((tx) => dueSchoolRefreshes(tx, 1000))).toContain(f.household);
+    expect(await peek((tx) => dueHandoverSyncs(tx, 1000))).toContain(handover);
+    expect(await stale()).toContain(f.boxId);
+    expect(await withUser(db, f.aarav, (tx) => boxForTurn(tx, "claude"))).toMatchObject({
+      boxId: f.boxId,
+    });
+
+    await seed(adminUrl, [
+      ["update app.households set closed_at = now() where id = $1", [f.household]],
+    ]);
+    expect(await peek((tx) => dueWeekRefreshes(tx, 1000))).not.toContain(f.household);
+    expect(await peek((tx) => dueSchoolRefreshes(tx, 1000))).not.toContain(f.household);
+    expect(await peek((tx) => dueHandoverSyncs(tx, 1000))).not.toContain(handover);
+    expect(await withSystem(db, (tx) => weekColoursDue(tx, f.household, 10))).toEqual([]);
+    expect(await stale()).not.toContain(f.boxId);
+    expect(await withUser(db, f.aarav, (tx) => boxForTurn(tx, "claude"))).toBeNull();
+  });
+});
+
+describe("leaving pauses the family daily summary", () => {
+  it("a removed member's summary pauses; the summary sync turns it on in their next family", async () => {
+    const f = await family();
+    await seed(adminUrl, [summaryRoutine(f.ravi)]);
+    expect((await withUser(db, f.maya, (tx) => removeHouseholdMember(tx, f.raviMember))).ok).toBe(
+      true,
+    );
+    expect(await routineStatus(f.ravi)).toEqual({ status: "paused", next_run_at: null });
   });
 });
