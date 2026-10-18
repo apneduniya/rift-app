@@ -34,7 +34,13 @@ const PASSWORD_CONTEXT =
  * area, promo or course code: "postal code 048622" is an address, not a secret.
  */
 const CODE_CONTEXT =
-  /(?<!\b(?:postal|post|zip|pin|area|country|promo|discount|class|course|subject|school)[\s-]?)\b(?:otp|code|token|tac)\b\s*(?:is|=|:|-)?\s*(?:is\s+)?(\d{4,8})\b/giu;
+  /(?<!\b(?:postal|post|zip|pin|area|country|promo|discount|class|course|subject|school)[\s-]?)\b(?:otp|code|token|tac)\b(?:\s+(?:[\p{L}']+)){0,4}?\s*(?:is|=|:|-)?\s*(?:is\s+)?(\d{4,8})\b/giu;
+/**
+ * The number first: "482913 is my OTP", "482913, it says OTP valid for 5 minutes" (live run 2:
+ * "the code they sent me is 482913" went to the model, the words between were not allowed).
+ */
+const CODE_BEFORE =
+  /\b(\d{4,8})\b(?=[^\d\n]{0,40}?\b(?:otp|one[- ]time (?:password|passcode|code|pin)|verification code|login code)\b)/giu;
 /** Known API key and token prefixes. */
 const KEY_PREFIX =
   /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/gu;
@@ -110,6 +116,7 @@ export function detectSecrets(text: string): Detection {
       (m) => /[=:→-]|\bis\b/.test(m[1] ?? "") || /[^\p{L}]/u.test(m[2] ?? ""),
     ),
     ...collect(CODE_CONTEXT, text, "code", 1),
+    ...collect(CODE_BEFORE, text, "code", 1),
     ...collect(KEY_PREFIX, text, "key"),
     ...collect(CARD, text, "card").filter((h) =>
       luhn(text.slice(h.start, h.end).replace(/\D/g, "")),

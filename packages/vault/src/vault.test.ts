@@ -27,6 +27,12 @@ describe("pasted secrets (ADR-0017)", () => {
     ],
     ["login: aarav.k, pw: Sunflower99", "password", "login: aarav.k, pw: [hidden: password]"],
     ["the OTP is 482913", "code", "the OTP is [hidden: code]"],
+    [
+      "The code they sent me is 482913, it says OTP valid for 5 minutes",
+      "code",
+      "The code they sent me is [hidden: code], it says OTP valid for 5 minutes",
+    ],
+    ["482913 is my OTP", "code", "[hidden: code] is my OTP"],
     ["card 4242 4242 4242 4242 exp 12/28", "card", "card [hidden: card number] exp 12/28"],
     ["my NRIC S1234567D", "nric", "my NRIC [hidden: ID number]"],
     ["key sk-proj-abcdefghijklmnopqrstuvwx", "key", "key [hidden: key]"],
@@ -48,6 +54,8 @@ describe("pasted secrets (ADR-0017)", () => {
     "Our postal code 048622",
     "PIN code 560001, Bengaluru",
     "zip code 94107",
+    "Our postal code is 310145 and the class PIN on the letter is 2468.",
+    "The class code for Friday's lesson is P5K",
   ])("leaves %j alone", (text) => {
     expect(detectSecrets(text)).toEqual({ hits: [], redacted: text });
   });
