@@ -102,5 +102,5 @@ We will not: let a shared-plan run read the owner's sign-in or transcripts; hand
 ## Validation
 
 - `apps/box/src/isolation.linux.test.ts`: real helper, fake CLIs, Debian container, 77 checks. It covers identities, shared-plan reads both ways, token handoff (env, copy, no refresh token), staleness, symlink attacks on both homes, group turns, argument files, refusals, migration from a pre-isolation box, the parent-death signal and leaving the family.
-- Live on Boat (2026-10-18): a box from `otie-box-v3` (Ubuntu 24.04, kernel 6.8) ran 36 checks with the real agent, helper, Claude 2.1.296 and Codex 0.162.1. Claude reported itself signed in on the handed-over token. The same box then ran the 77-check scenario.
+- Live on Boat (2026-10-18): a box from `otie-box-v3` (Ubuntu 24.04, kernel 6.8) ran 37 checks with the real agent, helper, Claude 2.1.296 and Codex 0.162.1. Claude reported itself signed in on the handed-over token. The same box then ran the 77-check scenario.
 - Not covered: a real model turn on a shared plan, and a real token refresh by either CLI. Both need a real sign-in.
