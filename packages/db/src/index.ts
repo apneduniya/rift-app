@@ -147,3 +147,20 @@ export {
   staleBoxes,
   touchBox,
 } from "./boxes.js";
+export {
+  candidateEvidence,
+  claimProfileScans,
+  forgetProfileAccount,
+  latestProfileScan,
+  OPEN_SCAN,
+  profileAccountItemCount,
+  type ProfileCandidateRow,
+  type ProfileCandidateView,
+  profileCandidateViews,
+  type ProfileItemInput,
+  type ProfileRef,
+  type ProfileScanRow,
+  queueProfileScan,
+  storeProfileItems,
+  updateProfileCandidate,
+} from "./profile.js";
