@@ -51,6 +51,11 @@ export interface ClaudeCliDriverOptions {
   extraDenyPaths?: readonly string[] | undefined;
   /** Where per-turn arg files go. Defaults to the OS temp dir. */
   tempDir?: string | undefined;
+  /**
+   * Per-turn arg files readable by the agent's group (0750/0640) instead of 0600, for a box where
+   * the CLI runs as another user and a root helper hands the files to it (ADR-0016).
+   */
+  groupReadableArgFiles?: boolean | undefined;
   /** How long an interrupt gets before the process group is killed. */
   interruptGraceMs?: number | undefined;
   /** How long the CLI gets to exit on its own after its result. */
@@ -150,7 +155,7 @@ export class ClaudeCliDriver implements AgentDriver {
       return { stop: () => undefined, done: Promise.resolve() };
     }
 
-    const files = new ClaudeArgFiles(this.options.tempDir);
+    const files = new ClaudeArgFiles(this.options.tempDir, this.options.groupReadableArgFiles);
     let transport: ClaudeCliTransport;
     try {
       const args = buildClaudeTurnArgs(request, files, {
