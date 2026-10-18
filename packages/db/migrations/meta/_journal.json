@@ -400,6 +400,20 @@
       "when": 1792293486211,
       "tag": "0056_box_sizing_security",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1792299171488,
+      "tag": "0057_vault",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1792299174516,
+      "tag": "0058_vault_security",
+      "breakpoints": true
     }
   ]
 }

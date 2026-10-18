@@ -1,0 +1,485 @@
+import { uuidv7 } from "@rift/core";
+import { sql } from "drizzle-orm";
+import { afterAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "./client.js";
+import { withSystem, withUser } from "./dal.js";
+import { ensureMyHousehold } from "./identity.js";
+import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
+import {
+  browserCheckPassed,
+  browserTaskView,
+  claimBrowserTasks,
+  finishBrowserTask,
+  leaseBrowserTask,
+  lostBrowserTasks,
+  openBrowserCheck,
+  schoolPortalItemsFor,
+  schoolPortalState,
+  type StoreVaultItem,
+  vaultActivityMine,
+  vaultCheckView,
+  VaultError,
+  vaultFill,
+  vaultItemsMine,
+  vaultLoginsForModel,
+  vaultReadTarget,
+  vaultRemoveItem,
+  vaultRequestRead,
+  vaultSetPaused,
+  vaultSetUseBy,
+  vaultStateMine,
+  vaultStoreItem,
+} from "./vault.js";
+
+const adminUrl = inject("adminUrl");
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+
+const MIMS = "https://vle.learning.moe.edu.sg";
+/** Stands in for an envelope: the database never sees anything but what the vault service made. */
+const ENVELOPE = '{"v":1,"k":"dev-local","w":"x","i":"y","c":"z","t":"t"}';
+
+/** Maya (admin) with Ravi (co-admin), Aarav (child with a phone) and Mira (child profile). */
+async function family() {
+  const maya = await seedUser(adminUrl, "Maya");
+  const household = await withUser(db, maya, (tx) => ensureMyHousehold(tx));
+  const ravi = await seedUser(adminUrl, "Ravi");
+  const aaravUser = await seedUser(adminUrl, "Aarav");
+  const [raviMember, aarav, mira] = [uuidv7(), uuidv7(), uuidv7()];
+  const chat = uuidv7();
+  await seed(adminUrl, [
+    [
+      `insert into app.household_members (id, household_id, user_id, role, display_name)
+       values ($1, $2, $3, 'co_admin', null), ($4, $2, $5, 'child', null),
+              ($6, $2, null, 'child_profile', 'Mira')`,
+      [raviMember, household, ravi, aarav, aaravUser, mira],
+    ],
+    [
+      "insert into app.conversations (id, channel, external_chat_id, user_id) values ($1, 'whatsapp', $2, $3)",
+      [chat, `+9991${Math.floor(Math.random() * 1e8)}`, maya],
+    ],
+  ]);
+  const [mayaMember] = (
+    await withUser(db, maya, (tx) =>
+      tx.execute(sql`select id from app.household_members where user_id = ${maya}`),
+    )
+  ).rows as Array<{ id: string }>;
+  return {
+    maya,
+    ravi,
+    aaravUser,
+    household,
+    aarav,
+    mira,
+    raviMember,
+    mayaMember: mayaMember!.id,
+    chat,
+  };
+}
+
+type Family = Awaited<ReturnType<typeof family>>;
+
+const item = (f: Family, over: Partial<StoreVaultItem> = {}): StoreVaultItem => ({
+  id: uuidv7(),
+  nonce: uuidv7(),
+  householdId: f.household,
+  memberId: f.aarav,
+  platform: "mims",
+  origin: MIMS,
+  label: "MIMS",
+  usernameHint: "aa•••",
+  envelope: ENVELOPE,
+  useBy: "parents",
+  ...over,
+});
+
+async function reason(run: Promise<unknown>): Promise<string> {
+  try {
+    await run;
+  } catch (e) {
+    if (e instanceof VaultError) return e.reason;
+    throw e;
+  }
+  throw new Error("expected a VaultError");
+}
+
+async function startTask(f: Family, itemId: string) {
+  const taskId = await withUser(db, f.maya, (tx) => vaultRequestRead(tx, itemId, uuidv7()));
+  const claimed = await withSystem(db, (tx) => claimBrowserTasks(tx, 20, 300));
+  return { taskId, claimed: claimed.find((c) => c.taskId === taskId) };
+}
+
+describe("vault items (ADR-0017)", () => {
+  it("lets a parent add a child's school login; children and other families see nothing", async () => {
+    const f = await family();
+    const i = item(f);
+    expect(await withUser(db, f.maya, (tx) => vaultStoreItem(tx, i))).toBe("added");
+    const mine = await withUser(db, f.ravi, (tx) => vaultItemsMine(tx));
+    expect(mine).toEqual([
+      expect.objectContaining({
+        id: i.id,
+        memberId: f.aarav,
+        memberName: "Aarav",
+        platform: "mims",
+        hasSecret: true,
+        useBy: "parents",
+        mayDo: ["read"],
+        addedByMe: false,
+      }),
+    ]);
+    expect(await reason(withUser(db, f.aaravUser, (tx) => vaultItemsMine(tx)))).toBe("not_allowed");
+    expect(await reason(withUser(db, f.aaravUser, (tx) => vaultStoreItem(tx, item(f))))).toBe(
+      "not_allowed",
+    );
+    const other = await family();
+    expect(await withUser(db, other.maya, (tx) => vaultItemsMine(tx))).toEqual([]);
+    // Not even the table is reachable directly.
+    expect(
+      await pgErrorOf(withUser(db, f.maya, (tx) => tx.execute(sql`select * from app.vault_items`))),
+    ).toMatch(/permission denied/);
+  });
+
+  it("enforces single-use tokens, whose login it is, and Singpass-only Parents Gateway", async () => {
+    const f = await family();
+    const i = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, i));
+    expect(await reason(withUser(db, f.maya, (tx) => vaultStoreItem(tx, { ...i })))).toBe(
+      "token_used",
+    );
+    expect(
+      await reason(withUser(db, f.maya, (tx) => vaultStoreItem(tx, item(f, { id: uuidv7() })))),
+    ).toBe("duplicate");
+    expect(
+      await reason(
+        withUser(db, f.maya, (tx) => vaultStoreItem(tx, item(f, { memberId: f.mayaMember }))),
+      ),
+    ).toBe("bad_member");
+    expect(
+      await reason(
+        withUser(db, f.maya, (tx) =>
+          vaultStoreItem(tx, item(f, { platform: "parents_gateway", envelope: null })),
+        ),
+      ),
+    ).toBe("bad_member");
+    expect(
+      await reason(
+        withUser(db, f.maya, (tx) =>
+          vaultStoreItem(
+            tx,
+            item(f, {
+              memberId: f.mayaMember,
+              platform: "parents_gateway",
+              origin: "https://pg.moe.edu.sg",
+            }),
+          ),
+        ),
+      ),
+    ).toBe("bad_secret");
+    expect(
+      await withUser(db, f.maya, (tx) =>
+        vaultStoreItem(
+          tx,
+          item(f, {
+            memberId: f.mayaMember,
+            platform: "parents_gateway",
+            origin: "https://pg.moe.edu.sg",
+            envelope: null,
+            usernameHint: null,
+            useBy: "me",
+          }),
+        ),
+      ),
+    ).toBe("added");
+    // A child profile's login, and a household id that isn't the parent's.
+    expect(
+      await withUser(db, f.maya, (tx) => vaultStoreItem(tx, item(f, { memberId: f.mira }))),
+    ).toBe("added");
+    const other = await family();
+    expect(await reason(withUser(db, other.maya, (tx) => vaultStoreItem(tx, item(f))))).toBe(
+      "not_allowed",
+    );
+    // Replacing keeps the id (the envelope is bound to it) and clears a pending check.
+    expect(
+      await withUser(db, f.ravi, (tx) =>
+        vaultStoreItem(tx, { ...i, nonce: uuidv7(), usernameHint: "ab•••" }),
+      ),
+    ).toBe("replaced");
+  });
+
+  it("keeps a login only its adder may use away from the other parent, activity included", async () => {
+    const f = await family();
+    const pg = item(f, {
+      memberId: f.mayaMember,
+      platform: "parents_gateway",
+      origin: "https://pg.moe.edu.sg",
+      envelope: null,
+      useBy: "me",
+    });
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, pg));
+    expect(await withUser(db, f.ravi, (tx) => vaultItemsMine(tx))).toEqual([]);
+    expect(await withUser(db, f.ravi, (tx) => vaultActivityMine(tx))).toEqual([]);
+    expect(await withUser(db, f.ravi, (tx) => vaultRemoveItem(tx, pg.id))).toBe(false);
+    expect(await withUser(db, f.ravi, (tx) => vaultSetUseBy(tx, pg.id, "parents"))).toBe(false);
+    expect(await withUser(db, f.maya, (tx) => vaultSetUseBy(tx, pg.id, "parents"))).toBe(true);
+    expect(await withUser(db, f.ravi, (tx) => vaultItemsMine(tx))).toHaveLength(1);
+    const log = await withUser(db, f.maya, (tx) => vaultActivityMine(tx));
+    expect(log.map((a) => a.action)).toEqual(["use_by_changed", "added"]);
+    expect(await withUser(db, f.ravi, (tx) => vaultRemoveItem(tx, pg.id))).toBe(true);
+    expect(await withUser(db, f.maya, (tx) => vaultItemsMine(tx))).toEqual([]);
+    expect((await withUser(db, f.maya, (tx) => vaultActivityMine(tx)))[0]).toMatchObject({
+      action: "removed",
+      actorIsMe: false,
+      actorName: "Ravi",
+    });
+  });
+
+  it("gives the model names only", async () => {
+    const f = await family();
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, item(f)));
+    const logins = await withUser(db, f.maya, (tx) => vaultLoginsForModel(tx));
+    expect(logins).toEqual([
+      {
+        memberName: "Aarav",
+        platform: "mims",
+        label: "MIMS",
+        needsCheck: false,
+        lastReadOkAt: null,
+      },
+    ]);
+    expect(JSON.stringify(logins)).not.toContain("aa•••");
+    expect(await withUser(db, f.maya, (tx) => vaultReadTarget(tx, " aarav ", "mims"))).toHaveLength(
+      1,
+    );
+    expect(await withUser(db, f.maya, (tx) => vaultReadTarget(tx, "Mira", "mims"))).toEqual([]);
+  });
+});
+
+describe("pause and fills", () => {
+  it("fails closed while paused, on another origin, without a live task", async () => {
+    const f = await family();
+    const i = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, i));
+    const { taskId, claimed } = await startTask(f, i.id);
+    expect(claimed).toMatchObject({
+      itemId: i.id,
+      origin: MIMS,
+      memberName: "Aarav",
+      requestedBy: f.maya,
+    });
+    const fill = (origin = MIMS, task = taskId) =>
+      withSystem(db, (tx) => vaultFill(tx, { taskId: task, itemId: i.id, origin }));
+    expect(await fill("https://evil.example.com")).toEqual({ ok: false, refusal: "origin" });
+    expect(await fill(MIMS, uuidv7())).toEqual({ ok: false, refusal: "task" });
+    expect(await fill()).toEqual({ ok: true, householdId: f.household, envelope: ENVELOPE });
+
+    await withUser(db, f.ravi, (tx) => vaultSetPaused(tx, true));
+    expect((await withUser(db, f.maya, (tx) => vaultStateMine(tx))).pausedAt).toBeInstanceOf(Date);
+    expect(await fill()).toEqual({ ok: false, refusal: "paused" });
+    expect(await reason(withUser(db, f.maya, (tx) => vaultRequestRead(tx, i.id, uuidv7())))).toBe(
+      "paused",
+    );
+    await withUser(db, f.maya, (tx) => vaultSetPaused(tx, false));
+    expect((await withUser(db, f.maya, (tx) => vaultStateMine(tx))).pausedAt).toBeNull();
+    expect(await reason(withUser(db, f.aaravUser, (tx) => vaultSetPaused(tx, true)))).toBe(
+      "not_allowed",
+    );
+
+    // A finished task can't fill any more.
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, { taskId, state: "failed", result: "error", items: [], message: null }),
+    );
+    expect(await fill()).toEqual({ ok: false, refusal: "task" });
+    const log = await withUser(db, f.maya, (tx) => vaultActivityMine(tx));
+    expect(log.filter((a) => a.action === "used").map((a) => a.result)).toEqual(["failed"]);
+  });
+
+  it("refuses a read the parent may not use, and one with no password", async () => {
+    const f = await family();
+    const pg = item(f, {
+      memberId: f.mayaMember,
+      platform: "parents_gateway",
+      origin: "https://pg.moe.edu.sg",
+      envelope: null,
+      useBy: "me",
+    });
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, pg));
+    expect(await reason(withUser(db, f.ravi, (tx) => vaultRequestRead(tx, pg.id, uuidv7())))).toBe(
+      "not_allowed",
+    );
+    expect(await reason(withUser(db, f.maya, (tx) => vaultRequestRead(tx, pg.id, uuidv7())))).toBe(
+      "no_secret",
+    );
+  });
+});
+
+describe("login checks and the School page (Flow E1)", () => {
+  it("asks the parent who saved the login, then stores the read", async () => {
+    const f = await family();
+    const i = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, i));
+    const { taskId } = await startTask(f, i.id);
+    // Asking again while it runs reuses the task.
+    expect(await withUser(db, f.ravi, (tx) => vaultRequestRead(tx, i.id, uuidv7()))).toBe(taskId);
+    const checkId = uuidv7();
+    expect(
+      await withSystem(db, (tx) =>
+        openBrowserCheck(tx, {
+          taskId,
+          checkId,
+          kind: "singpass",
+          ttlSeconds: 600,
+          message: { outboxId: uuidv7(), payload: { text: "SLS wants a Singpass check" } },
+        }),
+      ),
+    ).toBe(checkId);
+    const outbox = await withUser(db, f.maya, (tx) =>
+      tx.execute(sql`select user_id, conversation_id from app.outbox_messages
+                     where idempotency_key = ${`vault-check:${taskId}`}`),
+    );
+    expect(outbox.rows).toEqual([{ user_id: f.maya, conversation_id: f.chat }]);
+    expect(await withUser(db, f.maya, (tx) => vaultCheckView(tx, checkId))).toMatchObject({
+      kind: "singpass",
+      state: "waiting",
+      origin: MIMS,
+      memberName: "Aarav",
+      taskState: "waiting_check",
+    });
+    // Only Maya, who saved it, sees the check.
+    expect(await withUser(db, f.ravi, (tx) => vaultCheckView(tx, checkId))).toBeNull();
+    const state = await withUser(db, f.maya, (tx) => schoolPortalState(tx, f.aarav));
+    expect(state).toEqual([expect.objectContaining({ needsCheck: true, openCheckId: checkId })]);
+    expect(
+      (await withUser(db, f.ravi, (tx) => schoolPortalState(tx, f.aarav)))[0]?.openCheckId,
+    ).toBeNull();
+
+    expect(await withSystem(db, (tx) => browserCheckPassed(tx, taskId))).toBe(true);
+    expect(await withSystem(db, (tx) => leaseBrowserTask(tx, taskId, 300, "local-browser-1"))).toBe(
+      true,
+    );
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId,
+        state: "done",
+        result: "ok",
+        items: [
+          {
+            kind: "assignment",
+            title: "Science worksheet",
+            subject: "Science",
+            dueAt: "2026-11-02T15:59:00.000Z",
+            status: "late",
+            grade: null,
+            sourceLabel: "SLS",
+            externalId: "sls:1",
+          },
+        ],
+        message: { outboxId: uuidv7(), payload: { text: "Done." } },
+      }),
+    );
+    expect(await withUser(db, f.maya, (tx) => browserTaskView(tx, taskId))).toMatchObject({
+      state: "done",
+      result: "ok",
+      checkId,
+    });
+    expect(await withUser(db, f.maya, (tx) => vaultCheckView(tx, checkId))).toMatchObject({
+      state: "done",
+    });
+    // The child sees their own page; a parent sees it; the other child doesn't.
+    for (const who of [f.maya, f.aaravUser]) {
+      const items = await withUser(db, who, (tx) => schoolPortalItemsFor(tx, f.aarav));
+      expect(items).toEqual([
+        expect.objectContaining({ title: "Science worksheet", status: "late", sourceLabel: "SLS" }),
+      ]);
+    }
+    expect(await withUser(db, f.aaravUser, (tx) => schoolPortalItemsFor(tx, f.mira))).toEqual([]);
+    expect((await withUser(db, f.maya, (tx) => schoolPortalState(tx, f.aarav)))[0]).toMatchObject({
+      needsCheck: false,
+    });
+    await seed(adminUrl, [
+      [
+        "update app.browser_tasks set finished_at = now() - interval '5 minutes' where id = $1",
+        [taskId],
+      ],
+    ]);
+    expect(await withSystem(db, (tx) => lostBrowserTasks(tx, 10))).toContainEqual({
+      taskId,
+      boxRef: "local-browser-1",
+    });
+  });
+
+  it("keeps the last data and the check state when the check times out", async () => {
+    const f = await family();
+    const i = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, i));
+    const first = await startTask(f, i.id);
+    const read = {
+      kind: "assignment" as const,
+      title: "English essay",
+      subject: null,
+      dueAt: null,
+      status: "due" as const,
+      grade: null,
+      sourceLabel: "SLS",
+      externalId: "sls:2",
+    };
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: first.taskId,
+        state: "done",
+        result: "ok",
+        items: [read],
+        message: null,
+      }),
+    );
+    const second = await startTask(f, i.id);
+    await withSystem(db, (tx) =>
+      openBrowserCheck(tx, {
+        taskId: second.taskId,
+        checkId: uuidv7(),
+        kind: "singpass",
+        ttlSeconds: 600,
+        message: { outboxId: uuidv7(), payload: { text: "check" } },
+      }),
+    );
+    await withSystem(db, (tx) =>
+      finishBrowserTask(tx, {
+        taskId: second.taskId,
+        state: "needs_check",
+        result: "check_timeout",
+        items: [],
+        message: null,
+      }),
+    );
+    expect(await withUser(db, f.maya, (tx) => schoolPortalItemsFor(tx, f.aarav))).toEqual([
+      expect.objectContaining({ title: "English essay" }),
+    ]);
+    expect((await withUser(db, f.maya, (tx) => schoolPortalState(tx, f.aarav)))[0]).toMatchObject({
+      needsCheck: true,
+      openCheckId: null,
+    });
+    const used = (await withUser(db, f.maya, (tx) => vaultActivityMine(tx))).filter(
+      (a) => a.action === "used",
+    );
+    expect(used.map((a) => a.result)).toEqual([]); // no fill happened in this test
+  });
+
+  it("fails a task whose lease ran out", async () => {
+    const f = await family();
+    const i = item(f);
+    await withUser(db, f.maya, (tx) => vaultStoreItem(tx, i));
+    const { taskId } = await startTask(f, i.id);
+    await withSystem(db, (tx) => leaseBrowserTask(tx, taskId, 300, "local-browser-2"));
+    await seed(adminUrl, [
+      [
+        "update app.browser_tasks set lease_until = now() - interval '1 second' where id = $1",
+        [taskId],
+      ],
+    ]);
+    await withSystem(db, (tx) => lostBrowserTasks(tx, 10));
+    expect(await withUser(db, f.maya, (tx) => browserTaskView(tx, taskId))).toMatchObject({
+      state: "failed",
+      result: "lost",
+    });
+    expect(await withSystem(db, (tx) => leaseBrowserTask(tx, taskId, 300))).toBe(false);
+  });
+});
