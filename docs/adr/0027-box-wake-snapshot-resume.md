@@ -46,7 +46,8 @@
 5. **Not done, follow-ups:**
    - **Boat's hydration playbook** (`~/.ascii/playbook.json`: files opened first are fetched first on the next start) and a `.boatignore` belong in the template. Templates are owned by the v3 work and were not touched here. Bake the playbook into `otie-box-v3` and measure: the ~6 s guest boot is now the largest part of a cold start.
    - **Pinning `machineProvider: baremetal`** (by asking Boat support) may remove the slow outliers (one resume took 25 s). Not verified.
-   - **Count browser-VM starts** (ADR-0025 school-portal reads, a second provider instance) in the start-limit rule. Until then, set `BOAT_STARTS_PER_DAY` to the plan's limit minus the expected daily reads. Batch each family's reads into one VM per sweep.
+   - **Count browser-VM starts** (ADR-0025 school-portal reads, a second provider instance) in the start-limit rule; today the rule sees household boxes only.
+   - **Batch each family's reads into one VM per sweep.**
 6. **Billing:**
    - Boat bills **per second with no minimum per start**: the pricing page, the spike's usage readings, and the account counter (cost-model.md). Short-lived VMs (wakes, portal reads) cost what they run.
    - **The plan's daily start limit binds before dollars do.** Plan for a second Boat seat ($20 more, 200 more starts a day) before about 60 users.

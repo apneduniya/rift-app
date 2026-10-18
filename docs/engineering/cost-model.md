@@ -74,6 +74,17 @@ These are the fixed lines plus Boat (household boxes and school-portal reads), w
 
 **Budget left for box compute after the fixed lines:** $70 − $52.45 = **$17.55**. That is less than Boat's $20 floor. So any month on one $20 seat costs **$72.45**. Box compute and browser reads are free up to $20 (it comes back as sandbox time) and cost extra above that. The fleet cost cap (`BOX_MONTHLY_BUDGET_USD`, default 20) aims at that $20 of credit, less what browser reads use.
 
+**Verdict: the $60–70 target is not met at list price.**
+- **50 users:** ≈ $72.45. The fixed lines alone ($52.45) plus Boat's $20 floor already pass $70, before any box compute.
+- **100 users:** ≈ $92.45. One $20 seat runs out of starts, so the cheapest workable setup is two seats.
+
+No warm-window setting changes either figure. The levers are listed below:
+- AWS Activate credits or a savings plan;
+- a second Boat seat only when needed;
+- batching portal reads;
+- the Composio Pro decision;
+- the unbuilt `fast` role.
+
 **What this says:**
 
 1. **At 50 users the stack lands at ≈ $72.45 at list price, about $2.50 over the soft ceiling.** All of the overshoot is fixed lines: Boat compute ($17.40–18.70, browser reads included) fits inside the plan's returned credit. Ways to get under $70:
@@ -88,7 +99,10 @@ These are the fixed lines plus Boat (household boxes and school-portal reads), w
    - The cost cap holds compute near the credit (compute is $11–12 at the 1-minute floor), but once the starts run out Boat answers 429 and messages wait.
    - **Needs a decision before about 60 users.** Measure starts per household in the first weeks: at 1.5 conversations per user a day and batched reads, 40 households fit in about 230 starts.
 3. **Composio Pro (+$29) is the largest discretionary line.** With it, the 50-user total is ≈ $101.
-4. **The start-limit rule sees household boxes only.** Browser VMs are created by a second provider instance and are not in `app.box_starts`. Until they are counted, set `BOAT_STARTS_PER_DAY` to the plan's limit minus the expected daily reads, for example 150 at 50 users.
+4. **The start-limit rule sees household boxes only.** Browser VMs are created by a second provider instance and are not in `app.box_starts`.
+   - With the defaults, at 50 users, household boxes make 137–146 starts a day. That is under the rule's 80% threshold (160), so the rule stays off and the table above is what the defaults do.
+   - Don't lower `BOAT_STARTS_PER_DAY` to make room for reads. Below the household's own start rate the rule would hold every window, night included, at 10 minutes. That is the fixed-10 column ($74–76, over the $20 credit) and saves only about 1% of starts, because longer windows barely change starts at this usage.
+   - Count browser starts properly instead (follow-up), and alert on Boat `429` (below).
 
 ### Boat's billing increment
 
@@ -96,8 +110,8 @@ These are the fixed lines plus Boat (household boxes and school-portal reads), w
 
 - [pricing.md](https://docs.boat.dev/pricing.md): "You pay per second, only while a sandbox runs. A stopped sandbox costs no machine time." The page header says "billed per second". The page lists no minimum per start. "There is no fee per start", but starts count against the start limits.
 - The spike's usage readings (box-manager.md, 2026-10-18) were not multiples of a minute: "34 billable seconds" for the e2e box, and 257 s and 2,549 s for others.
-- The account's own counter. `GET /limits` reported `creditUsedSeconds` = 14,782 `default`-equivalent seconds for the whole day, across about 46 starts by two sessions (all `small`, which bills 0.5 s per second). Billing per started hour would have charged at least 46 × 1,800 = 82,800, and per started minute at least 1,380. The counter rules out per-hour.
-- **Not done:** a clean before-and-after delta on a single sandbox (`GET /sandboxes/{id}/usage` before deleting it). The trial's 25 starts an hour were used up when this was written.
+- Weaker evidence: the account's own counter. `GET /limits` reported `creditUsedSeconds` = 14,782 `default`-equivalent seconds for the day, across about 46 starts by two sessions. Per started hour that would have been at least 46 × 1,800 = 82,800. But the counter did not move after a known 27-second test box, so it may be cached or lagging. Treat it as consistent with the evidence above, not as proof.
+- **Not done:** a clean before-and-after reading of one sandbox's bill (`GET /sandboxes/{id}/usage`, read before deleting it). The trial's 25 starts an hour were used up when this was written.
 
 So a 3-minute portal read costs ≈ $0.0009, and ADR-0025's volume (≈ 3,600 reads a month at 100 users) costs ≈ $3, as ADR-0025 §5 estimated. No redesign is needed for billing. Batching reads is still worth doing, for the start limit. If Boat ever billed per started hour, the same reads would cost ≈ $65 a month (`--set boat.minBilledMinPerStart=60`). The cheapest design that still works would then be one VM per family per sweep. Running the browser inside the household box under a separate Unix user would break ADR-0018/0025 ("never in the agent box").
 

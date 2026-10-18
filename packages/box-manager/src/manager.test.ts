@@ -456,6 +456,21 @@ describe("BoxManager adaptive warm window", () => {
     expect((await t.manager.sweep()).stopped).toBe(1);
   });
 
+  it("re-reads the household after a new turn, so a conversation in a quiet hour keeps its box", async () => {
+    const { manager, store, box, advance, status } = await warmBox(afternoon);
+    let t = afternoon;
+    box.lastUsedAt = new Date(t - 1.5 * MIN);
+    expect((await manager.sweep()).stopped).toBe(0); // quiet window (2 min) not over; read cached
+    t += 10_000;
+    advance(10_000);
+    box.lastUsedAt = new Date(t); // a second message: a conversation is going on
+    store.activityFor.set(box.id, { ...eveningFamily(), recentTurns: 2 });
+    t += 3 * MIN;
+    advance(3 * MIN);
+    expect((await manager.sweep()).stopped).toBe(0);
+    expect(status()).toBe("running");
+  });
+
   it("asks the provider for a size only when the class changes", async () => {
     const { manager, provider, store, idleFor } = await warmBox(evening);
     idleFor(30 * MIN);

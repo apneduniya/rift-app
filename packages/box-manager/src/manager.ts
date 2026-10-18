@@ -220,7 +220,7 @@ export class BoxManager implements Boxes {
       if (box.driver !== this.opts.provider.driver || !box.externalId) continue;
       const idleMs = now - box.lastUsedAt.getTime();
       const window: WarmDecision = warm
-        ? warmWindow(new Date(now), await this.activity(box.id, warm), fleet, warm)
+        ? warmWindow(new Date(now), await this.activity(box, warm), fleet, warm)
         : { ms: this.idleMs, reason: "quiet" };
       if (idleMs < window.ms) continue;
       const h = handle(box, box.externalId);
@@ -491,15 +491,21 @@ export class BoxManager implements Boxes {
   }
 
   /** The household's turn history for its warm window, cached for a few minutes. */
-  private async activity(boxId: string, p: WarmPolicy): Promise<HouseholdActivity | null> {
+  private async activity(box: BoxRecord, p: WarmPolicy): Promise<HouseholdActivity | null> {
     const now = this.now().getTime();
-    const hit = this.activityCache.get(boxId);
-    // Never older than the burst window, or a conversation that just started would be missed.
-    if (hit && now - hit.at < Math.min(ACTIVITY_CACHE_MS, p.burstMs / 4)) return hit.activity;
+    const hit = this.activityCache.get(box.id);
+    // Reused only while nothing has used the box since it was read: a turn since then may be
+    // the second of a conversation, which must keep the box awake.
+    if (
+      hit &&
+      hit.at >= box.lastUsedAt.getTime() &&
+      now - hit.at < Math.min(ACTIVITY_CACHE_MS, p.burstMs / 4)
+    )
+      return hit.activity;
     const activity = await this.opts.store
-      .activity(boxId, new Date(now - p.lookbackDays * 86_400_000), new Date(now - p.burstMs))
+      .activity(box.id, new Date(now - p.lookbackDays * 86_400_000), new Date(now - p.burstMs))
       .catch(() => null);
-    this.activityCache.set(boxId, { at: now, activity });
+    this.activityCache.set(box.id, { at: now, activity });
     return activity;
   }
 
