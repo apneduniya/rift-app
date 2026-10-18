@@ -232,6 +232,20 @@ describe("runner HTTP API", () => {
         ).json()) as TaskStatus;
       }
       expect(status.state).toBe("done");
+      // A family's next read runs in the same VM once the last one has ended.
+      const next = task();
+      expect(
+        (await fetch(`${base}/tasks`, { method: "POST", headers, body: JSON.stringify(next) }))
+          .status,
+      ).toBe(202);
+      for (let i = 0; i < 100 && status.taskId !== next.taskId; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        status = (await (
+          await fetch(`${base}/tasks/${next.taskId}`, { headers })
+        ).json()) as TaskStatus;
+        if (status.state === "running") status = { ...status, taskId: "" };
+      }
+      expect(status).toMatchObject({ taskId: next.taskId, state: "done" });
     } finally {
       server.close();
     }

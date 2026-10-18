@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { BoxHandle, BoxProvider, BoxSpec } from "@rift/box-manager";
 import { uuidv7 } from "@rift/core";
 import {
+  boxFleetUsage,
   claimBrowserTasks,
   createDatabase,
   ensureMyHousehold,
@@ -21,7 +22,7 @@ import { seed, seedUser } from "@rift/db/testing";
 import { type TaskStatus, verifyTaskToken } from "@rift/vault";
 import { like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { type BrowserTaskDeps, runBrowserTask } from "./browser-tasks.js";
+import { type BrowserTaskDeps, runBrowserBatch, runBrowserTask } from "./browser-tasks.js";
 
 /**
  * The worker's side of a browser read (ADR-0025) with a fake provider whose "VM" is a scripted
@@ -70,7 +71,9 @@ class ScriptedProvider implements BoxProvider {
           return res.writeHead(202).end("{}");
         }
         const next = steps.length > 1 ? steps.shift() : steps[0];
-        res.end(JSON.stringify(next));
+        // An empty script: every read the VM is given ends done (a family's batch).
+        const taskId = /^\/tasks\/(.+)$/.exec(req.url ?? "")?.[1] ?? "";
+        res.end(JSON.stringify(next ?? { taskId, state: "done", items: [] }));
       });
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -266,5 +269,50 @@ describe("browser tasks in the worker", () => {
     );
     const [row] = await withUser(db, maya, (tx) => vaultItemsMine(tx));
     expect(row?.verifyState).toBe("login_failed");
+  });
+
+  it("runs a family's queued reads in one VM, counted once against the start limit", async () => {
+    const mira = uuidv7();
+    const miraLogin = uuidv7();
+    const [aaravLogin] = await withUser(db, maya, (tx) => vaultItemsMine(tx));
+    const household = await withUser(db, maya, (tx) => ensureMyHousehold(tx));
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', 'Mira')",
+        [mira, household],
+      ],
+    ]);
+    await withUser(db, maya, (tx) =>
+      vaultStoreItem(tx, {
+        id: miraLogin,
+        nonce: uuidv7(),
+        householdId: household,
+        memberId: mira,
+        platform: "mims",
+        origin: MIMS,
+        label: "MIMS",
+        usernameHint: null,
+        envelope: ENVELOPE,
+        useBy: "parents",
+      }),
+    );
+    for (const id of [aaravLogin?.id ?? "", miraLogin])
+      await withUser(db, maya, (tx) => vaultRequestRead(tx, id, uuidv7()));
+    const day = new Date(Date.now() - 864e5);
+    const before = await withSystem(db, (tx) => boxFleetUsage(tx, day, day, 3_600_000));
+    const batch = await withSystem(db, (tx) => claimBrowserTasks(tx, 1, 120));
+    expect(batch.map((t) => t.memberName).toSorted()).toEqual(["Aarav", "Mira"]);
+    const provider = new ScriptedProvider(() => []);
+    await runBrowserBatch(deps(provider), batch);
+    expect(provider.created).toHaveLength(1);
+    expect(provider.started).toHaveLength(2);
+    expect(provider.destroyed).toHaveLength(1);
+    for (const t of batch) {
+      const [msg] = await outbox(`browser-task:${t.taskId}`);
+      expect((msg?.payload as { text: string } | undefined)?.text).toMatch(/^Read /);
+    }
+    const after = await withSystem(db, (tx) => boxFleetUsage(tx, day, day, 3_600_000));
+    expect(after.starts).toBe(before.starts + 1);
+    expect(after.hoursByClass.small).toBeGreaterThan(before.hoursByClass.small);
   });
 });

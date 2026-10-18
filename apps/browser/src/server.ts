@@ -6,7 +6,8 @@ import { type RunnerDeps, runRead } from "./runner.js";
 /**
  * The browser runner's HTTP API inside its VM (ADR-0025), reached by the worker through the box
  * provider's endpoint with the VM's own token (`Authorization` or `X-Rift-Box-Token`, as the box
- * agent). One VM runs one task and is destroyed after it, so the runner holds one task at a time:
+ * agent). One VM runs a family's queued reads one after another and is destroyed after them, so
+ * the runner holds one task at a time (a new one only once the last has ended):
  * - `POST /tasks` starts a read (`StartTask`); there is no route that takes a script, a selector
  *   or a URL to visit.
  * - `GET /tasks/:id` is its status: running, waiting for a login check, done with items, or failed
@@ -66,8 +67,11 @@ export function createRunnerServer(opts: RunnerServerOptions): Server {
           return send(res, 400, { error: "invalid" });
         }
         const current = state.current;
-        if (current && current.id !== task.taskId) return send(res, 409, { error: "busy" });
-        if (current) return send(res, 202, current.status);
+        // One read at a time; a family's next read starts once the last one ended (ADR-0025).
+        const ended = current?.status.state === "done" || current?.status.state === "failed";
+        if (current && current.id !== task.taskId && !ended)
+          return send(res, 409, { error: "busy" });
+        if (current && current.id === task.taskId) return send(res, 202, current.status);
         const abort = new AbortController();
         const run: Run = {
           id: task.taskId,

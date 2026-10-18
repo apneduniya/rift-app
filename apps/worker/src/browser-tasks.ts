@@ -11,6 +11,8 @@ import {
 import {
   browserCheckPassed,
   browserTaskBoxGone,
+  browserVmStarted,
+  browserVmStopped,
   type ClaimedBrowserTask,
   claimBrowserTasks,
   type Database,
@@ -116,18 +118,14 @@ const message = (text: string): RenderedMessage => ({ outboxId: uuidv7(), payloa
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Runs one claimed task to its end. Never throws; always destroys the VM it made. */
-export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTask): Promise<void> {
-  const log = d.log ?? (() => undefined);
-  const f = d.fetch ?? fetch;
-  const pollMs = d.pollMs ?? 2_000;
-  const checkTimeoutMs = d.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
+/** What one read needs from its batch: the messages and the finish, by code. */
+function taskOps(d: BrowserTaskDeps, task: ClaimedBrowserTask) {
   // The child's School page by member id (the page also takes its name key).
   const schoolLink = new URL(`/p/school/${task.memberId}`, d.publicUrl).toString();
   const vaultLink = new URL("/vault", d.publicUrl).toString();
   const verify = task.purpose === "verify";
-  const failedText = (error: TaskError | "vm") =>
-    verify
+  const failedText = (error: TaskError | "vm" | "no_reader") =>
+    verify && error !== "no_reader"
       ? browserMessages.verifyFailed(task, error, vaultLink)
       : browserMessages.failed(task, error);
   const finish = (
@@ -145,120 +143,161 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
         message: message(text),
       }),
     );
+  return { schoolLink, verify, failedText, finish };
+}
 
-  const platform = isPlatformId(task.platform) ? PLATFORMS[task.platform] : null;
-  if (!platform?.reader) {
-    await finish("failed", "no_reader", [], browserMessages.failed(task, "no_reader"));
-    return;
+/** Runs one claimed read on its own (a batch of one). */
+export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTask): Promise<void> {
+  await runBrowserBatch(d, [task]);
+}
+
+/**
+ * Runs a family's claimed reads in one browser VM, one after another (ADR-0025): one VM start
+ * for all of them, which is what Boat's daily start limit counts. Each read has its own task
+ * token, browser and redactor in the runner. Never throws; always destroys the VM it made, and
+ * records its start and stop for the fleet's start limit and cost cap.
+ */
+export async function runBrowserBatch(
+  d: BrowserTaskDeps,
+  tasks: readonly ClaimedBrowserTask[],
+): Promise<void> {
+  const log = d.log ?? (() => undefined);
+  const f = d.fetch ?? fetch;
+  const pollMs = d.pollMs ?? 2_000;
+  const checkTimeoutMs = d.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
+  const readable: ClaimedBrowserTask[] = [];
+  for (const task of tasks) {
+    const platform = isPlatformId(task.platform) ? PLATFORMS[task.platform] : null;
+    if (platform?.reader) readable.push(task);
+    else {
+      const ops = taskOps(d, task);
+      await ops.finish("failed", "no_reader", [], ops.failedText("no_reader"));
+    }
   }
+  const lead = readable[0];
+  if (!lead) return;
+  const pending = new Set(readable.map((t) => t.taskId));
+  const renewAll = (boxRef: string | null = null) =>
+    withSystem(d.db, async (tx) => {
+      for (const id of pending) await leaseBrowserTask(tx, id, LEASE_SECONDS, boxRef);
+    });
 
   let handle: BoxHandle | null = null;
+  let vmStart: string | null = null;
   try {
     const agentToken = randomBytes(32).toString("hex");
-    const created = await d.provider.create({ boxId: task.taskId, agentToken, size: "small" });
-    handle = { boxId: task.taskId, externalId: created.externalId };
-    await withSystem(d.db, (tx) =>
-      leaseBrowserTask(tx, task.taskId, LEASE_SECONDS, created.externalId),
+    const created = await d.provider.create({ boxId: lead.taskId, agentToken, size: "small" });
+    handle = { boxId: lead.taskId, externalId: created.externalId };
+    vmStart = await withSystem(d.db, (tx) =>
+      browserVmStarted(tx, lead.householdId, readable.length),
     );
+    await renewAll(created.externalId);
     const access = await d.provider.endpoint(handle);
-    const endpoint: BoxEndpoint = { boxId: task.taskId, token: agentToken, ...access };
+    const endpoint: BoxEndpoint = { boxId: lead.taskId, token: agentToken, ...access };
     const bootUntil = Date.now() + (d.bootTimeoutMs ?? 90_000);
     let bootLease = Date.now();
     while (!(await boxHealthy(endpoint, 3_000, f))) {
       if (Date.now() > bootUntil) throw new Error("vm");
-      // A slow boot must not outlive the lease (the sweep would call the task lost).
+      // A slow boot must not outlive the leases (the sweep would call the reads lost).
       if (Date.now() - bootLease > 30_000) {
         bootLease = Date.now();
-        await withSystem(d.db, (tx) => leaseBrowserTask(tx, task.taskId, LEASE_SECONDS));
+        await renewAll();
       }
       await sleep(500);
     }
-
-    const start: StartTask = {
-      taskId: task.taskId,
-      itemId: task.itemId,
-      reader: platform.reader.id,
-      origin: task.origin,
-      allowedOrigins: [...platform.allowedOrigins],
-      ...(d.devOrigins && Object.keys(d.devOrigins).length > 0
-        ? { originMap: { ...d.devOrigins } }
-        : {}),
-      vaultUrl: d.vaultUrl,
-      taskToken: await signTaskToken(
-        { taskId: task.taskId, itemId: task.itemId, origin: task.origin },
-        d.taskKey,
-      ),
-      checkTimeoutMs,
-    };
     const headers = { ...boxHeaders(endpoint), "content-type": "application/json" };
-    const started = await f(boxUrl(endpoint, "/tasks"), {
-      method: "POST",
-      headers,
-      body: JSON.stringify(start),
-      signal: AbortSignal.timeout(15_000),
-    });
-    await started.body?.cancel();
-    if (!started.ok) throw new Error("vm");
 
-    const deadline = Date.now() + checkTimeoutMs + 5 * 60_000;
-    let checked = false;
-    let lastLease = 0; // renewed on the first poll
-    for (;;) {
-      if (Date.now() > deadline) throw new Error("vm");
-      await sleep(pollMs);
-      if (Date.now() - lastLease > 30_000) {
-        lastLease = Date.now();
-        const live = await withSystem(d.db, (tx) =>
-          leaseBrowserTask(tx, task.taskId, LEASE_SECONDS),
-        );
-        if (!live) return; // ended elsewhere (lost lease): the VM still goes below
-      }
-      const r = await f(boxUrl(endpoint, `/tasks/${task.taskId}`), {
+    for (const task of readable) {
+      const ops = taskOps(d, task);
+      const platform = PLATFORMS[task.platform as keyof typeof PLATFORMS];
+      const start: StartTask = {
+        taskId: task.taskId,
+        itemId: task.itemId,
+        reader: platform.reader?.id ?? "mims_sls",
+        origin: task.origin,
+        allowedOrigins: [...platform.allowedOrigins],
+        ...(d.devOrigins && Object.keys(d.devOrigins).length > 0
+          ? { originMap: { ...d.devOrigins } }
+          : {}),
+        vaultUrl: d.vaultUrl,
+        taskToken: await signTaskToken(
+          { taskId: task.taskId, itemId: task.itemId, origin: task.origin },
+          d.taskKey,
+        ),
+        checkTimeoutMs,
+      };
+      const started = await f(boxUrl(endpoint, "/tasks"), {
+        method: "POST",
         headers,
-        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify(start),
+        signal: AbortSignal.timeout(15_000),
       });
-      if (!r.ok) {
-        await r.body?.cancel();
-        continue;
+      await started.body?.cancel();
+      if (!started.ok) throw new Error("vm");
+
+      const deadline = Date.now() + checkTimeoutMs + 5 * 60_000;
+      let checked = false;
+      let lastLease = 0; // renewed on the first poll
+      for (;;) {
+        if (Date.now() > deadline) throw new Error("vm");
+        await sleep(pollMs);
+        if (Date.now() - lastLease > 30_000) {
+          lastLease = Date.now();
+          const live = await withSystem(d.db, (tx) =>
+            leaseBrowserTask(tx, task.taskId, LEASE_SECONDS),
+          );
+          await renewAll();
+          if (!live) break; // ended elsewhere (lost lease): on to the next read
+        }
+        const r = await f(boxUrl(endpoint, `/tasks/${task.taskId}`), {
+          headers,
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!r.ok) {
+          await r.body?.cancel();
+          continue;
+        }
+        // Validated again here: it comes from a VM that loaded untrusted pages.
+        const status: TaskStatus = TaskStatusSchema.parse(await r.json());
+        if (status.state === "waiting_check" && !checked && status.check) {
+          checked = true;
+          const checkId = uuidv7();
+          const link = new URL(`/vault/check/${checkId}`, d.publicUrl).toString();
+          const kind = status.check.kind;
+          await withSystem(d.db, (tx) =>
+            openBrowserCheck(tx, {
+              taskId: task.taskId,
+              checkId,
+              kind,
+              ttlSeconds: Math.ceil(checkTimeoutMs / 1000),
+              message: message(browserMessages.check(task, kind, link)),
+            }),
+          );
+          log(JSON.stringify({ event: "browser_check_opened", kind }));
+        } else if (status.state === "running" && checked) {
+          checked = false;
+          await withSystem(d.db, (tx) => browserCheckPassed(tx, task.taskId));
+        } else if (status.state === "done") {
+          await ops.finish(
+            "done",
+            "ok",
+            status.items ?? [],
+            ops.verify
+              ? browserMessages.verified(task, ops.schoolLink)
+              : browserMessages.done(task, status.items ?? [], ops.schoolLink),
+          );
+          log(JSON.stringify({ event: "browser_done", items: status.items?.length ?? 0 }));
+          break;
+        } else if (status.state === "failed") {
+          const error = status.error ?? "error";
+          if (error === "check_timeout")
+            await ops.finish("needs_check", error, [], browserMessages.needsCheck(task));
+          else await ops.finish("failed", error, [], ops.failedText(error));
+          log(JSON.stringify({ event: "browser_failed", error }));
+          break;
+        }
       }
-      // Validated again here: it comes from a VM that loaded untrusted pages.
-      const status: TaskStatus = TaskStatusSchema.parse(await r.json());
-      if (status.state === "waiting_check" && !checked && status.check) {
-        checked = true;
-        const checkId = uuidv7();
-        const link = new URL(`/vault/check/${checkId}`, d.publicUrl).toString();
-        await withSystem(d.db, (tx) =>
-          openBrowserCheck(tx, {
-            taskId: task.taskId,
-            checkId,
-            kind: status.check?.kind ?? "singpass",
-            ttlSeconds: Math.ceil(checkTimeoutMs / 1000),
-            message: message(browserMessages.check(task, status.check?.kind ?? "singpass", link)),
-          }),
-        );
-        log(JSON.stringify({ event: "browser_check_opened", kind: status.check.kind }));
-      } else if (status.state === "running" && checked) {
-        checked = false;
-        await withSystem(d.db, (tx) => browserCheckPassed(tx, task.taskId));
-      } else if (status.state === "done") {
-        await finish(
-          "done",
-          "ok",
-          status.items ?? [],
-          verify
-            ? browserMessages.verified(task, schoolLink)
-            : browserMessages.done(task, status.items ?? [], schoolLink),
-        );
-        log(JSON.stringify({ event: "browser_done", items: status.items?.length ?? 0 }));
-        return;
-      } else if (status.state === "failed") {
-        const error = status.error ?? "error";
-        if (error === "check_timeout")
-          await finish("needs_check", error, [], browserMessages.needsCheck(task));
-        else await finish("failed", error, [], failedText(error));
-        log(JSON.stringify({ event: "browser_failed", error }));
-        return;
-      }
+      pending.delete(task.taskId);
     }
   } catch (error) {
     log(
@@ -267,21 +306,32 @@ export async function runBrowserTask(d: BrowserTaskDeps, task: ClaimedBrowserTas
         error: error instanceof Error ? error.message.slice(0, 40) : "unknown",
       }),
     );
-    await finish("failed", "vm", [], failedText("vm")).catch(() => undefined);
+    for (const task of readable.filter((t) => pending.has(t.taskId))) {
+      const ops = taskOps(d, task);
+      await ops.finish("failed", "vm", [], ops.failedText("vm")).catch(() => undefined);
+    }
   } finally {
     if (handle) {
       const h = handle;
       await d.provider
         .destroy(h)
-        .then(() => withSystem(d.db, (tx) => browserTaskBoxGone(tx, task.taskId)))
-        .catch(() => log(JSON.stringify({ event: "browser_vm_left", task: task.taskId })));
+        .then(() =>
+          withSystem(d.db, async (tx) => {
+            for (const t of readable) await browserTaskBoxGone(tx, t.taskId);
+          }),
+        )
+        .catch(() => log(JSON.stringify({ event: "browser_vm_left", task: lead.taskId })));
     }
+    const started = vmStart;
+    if (started)
+      await withSystem(d.db, (tx) => browserVmStopped(tx, started)).catch(() => undefined);
   }
 }
 
 /**
- * The worker's browser loop: claims up to `concurrency` reads at a time and runs each detached,
- * and destroys VMs left by tasks that ended or lost their lease (a worker restart).
+ * The worker's browser loop: claims the queued reads of up to `concurrency` families at a time
+ * and runs each family's reads detached in one VM, and destroys VMs left by tasks that ended or
+ * lost their lease (a worker restart).
  */
 export function startBrowserTasks(
   d: BrowserTaskDeps,
@@ -294,8 +344,11 @@ export function startBrowserTasks(
     const free = limit - running.size;
     if (free > 0) {
       const claimed = await withSystem(d.db, (tx) => claimBrowserTasks(tx, free, LEASE_SECONDS));
-      for (const task of claimed) {
-        const p = runBrowserTask(d, task).finally(() => running.delete(p));
+      const families = new Map<string, ClaimedBrowserTask[]>();
+      for (const task of claimed)
+        families.set(task.householdId, [...(families.get(task.householdId) ?? []), task]);
+      for (const batch of families.values()) {
+        const p = runBrowserBatch(d, batch).finally(() => running.delete(p));
         running.add(p);
       }
     }
