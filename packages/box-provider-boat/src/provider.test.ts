@@ -1,4 +1,4 @@
-import { BoxUnavailable } from "@rift/box-manager";
+import { boxHeaders, boxHealthy, BoxUnavailable } from "@rift/box-manager";
 import { describe, expect, it } from "vitest";
 import { BoatBoxProvider, type BoatBoxProviderOptions } from "./provider.js";
 
@@ -138,18 +138,40 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(calls.at(-1)?.headers.get("x-ascii-confirm-delete")).toBe(ID);
   });
 
-  it("returns the hosted route with its token as a query secret, relayed to localhost", async () => {
+  it("sends the route token as Boat's _port_auth cookie, never as ?_token (spike 2026-10-18)", async () => {
     const { p, calls } = provider({
       [`POST /sandboxes/${ID}/host`]: [
         [200, { ok: true, url: "https://swift-otter-9021-4900.on.boat.dev?_token=route-secret" }],
       ],
     });
-    expect(await p.endpoint({ boxId: "b", externalId: ID })).toEqual({
+    const access = await p.endpoint({ boxId: "b", externalId: ID });
+    expect(access).toEqual({
       url: "https://swift-otter-9021-4900.on.boat.dev",
-      query: { _token: "route-secret" },
+      headers: { cookie: "_port_auth=route-secret" },
       workspaceRoot: "/home/user/workspace",
     });
     expect(calls[0]?.body).toEqual({ port: 4900, localhost: true });
+
+    // Boat's route as measured: the cookie passes; `?_token=` redirects and fetch, following
+    // without the cookie, ends at 403; nothing at all is 403.
+    const seen: Array<{ url: string; cookie: string | null; auth: string | null }> = [];
+    const route = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const h = new Headers(init?.headers);
+      seen.push({ url: url.toString(), cookie: h.get("cookie"), auth: h.get("authorization") });
+      if (url.searchParams.has("_token")) return new Response(null, { status: 302 });
+      return new Response("{}", {
+        status: h.get("cookie") === "_port_auth=route-secret" ? 200 : 403,
+      });
+    }) as typeof fetch;
+    const endpoint = { ...access, boxId: "b", token: TOKEN };
+    expect(await boxHealthy(endpoint, 1_000, route)).toBe(true);
+    expect(seen[0]).toEqual({
+      url: "https://swift-otter-9021-4900.on.boat.dev/health",
+      cookie: "_port_auth=route-secret",
+      auth: `Bearer ${TOKEN}`,
+    });
+    expect(boxHeaders(endpoint)).toMatchObject({ "x-rift-box-token": TOKEN });
   });
 
   it("reports start limits and billing as capacity, without leaking bodies", async () => {

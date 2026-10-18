@@ -32,6 +32,8 @@ import { z } from "zod";
 const Secrets = z.object({
   agentToken: z.string().min(24),
   query: z.record(z.string(), z.string()).optional(),
+  /** Route headers, e.g. Boat's `Cookie: _port_auth=<route token>`. */
+  headers: z.record(z.string(), z.string()).optional(),
 });
 
 /**

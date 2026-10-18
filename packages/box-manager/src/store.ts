@@ -8,6 +8,8 @@ export type BoxRecordStatus = "new" | "running" | "stopped" | "error" | "destroy
 export interface BoxSecrets {
   agentToken: string;
   query?: Readonly<Record<string, string>> | undefined;
+  /** Route headers (Boat's `Cookie: _port_auth=…`). */
+  headers?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface BoxRecord {

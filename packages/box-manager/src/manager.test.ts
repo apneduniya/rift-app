@@ -351,6 +351,29 @@ describe("BoxManager dynamic sizing (ADR-0016, 2026-10-18)", () => {
     expect(events.at(-1)).toMatchObject({ event: "box_stop_skipped", why: "busy" });
   });
 
+  it("moves a route secret from the query to a header on the next start, kept with the secrets", async () => {
+    const { provider, store, manager, idle, boxId } = await running();
+    // A box saved before the fix: Boat's route token as `?_token=`.
+    const box = store.boxes.get(boxId);
+    if (box)
+      store.boxes.set(boxId, { ...box, secrets: { ...box.secrets, query: { _token: "r" } } });
+    idle();
+    await manager.sweep();
+    provider.route = { headers: { cookie: "_port_auth=r" } };
+    const turn = await manager.forTurn("asha", "claude");
+    expect(turn?.endpoint).toMatchObject({ headers: { cookie: "_port_auth=r" }, query: undefined });
+    expect(boxUrl(turn?.endpoint ?? { url: "http://x" }, "/health")).not.toContain("_token");
+    expect(boxHeaders(turn?.endpoint ?? { token: "" })).toMatchObject({ cookie: "_port_auth=r" });
+    expect(store.boxes.get(boxId)?.secrets).toEqual({
+      agentToken: box?.secrets.agentToken,
+      query: undefined,
+      headers: { cookie: "_port_auth=r" },
+    });
+    // The warm path uses the stored header too.
+    const warm = await manager.forTurn("asha", "claude");
+    expect(warm?.endpoint.headers).toEqual({ cookie: "_port_auth=r" });
+  });
+
   it("parses the agent's metrics defensively", () => {
     expect(parseMetrics(metricsOf())).toEqual(metricsOf());
     expect(parseMetrics({ memory: {}, busy: {} })).toBeNull();

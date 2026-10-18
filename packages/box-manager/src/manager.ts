@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { type BoxEndpoint, boxHealthy } from "./endpoint.js";
 import { type BoxMetrics, boxBusy, boxMetrics } from "./metrics.js";
 import {
+  type BoxAccess,
   type BoxHandle,
   type BoxProvider,
   type BoxSpec,
@@ -213,12 +214,7 @@ export class BoxManager implements Boxes {
     try {
       // Warm path: recorded as running and the agent answers.
       if (record.status === "running" && record.endpoint && record.workspaceRoot) {
-        const warm = endpointOf(
-          record,
-          record.endpoint,
-          record.workspaceRoot,
-          record.secrets.query,
-        );
+        const warm = endpointOf(record, record.endpoint, record.workspaceRoot, record.secrets);
         if (await this.healthy(warm)) {
           if (!(await this.resizeWarm(record, warm, need)))
             return await this.used(record.id, record.externalId, warm);
@@ -264,11 +260,18 @@ export class BoxManager implements Boxes {
         status: "running",
         endpoint: access.url,
         workspaceRoot: access.workspaceRoot,
-        ...(sameQuery(access.query, record.secrets.query)
+        // New route secrets (or the old `?_token` form moving to a header): keep them, encrypted.
+        ...(sameRoute(access, record.secrets)
           ? {}
-          : { secrets: { agentToken: spec.agentToken, query: access.query } }),
+          : {
+              secrets: {
+                agentToken: spec.agentToken,
+                query: access.query,
+                headers: access.headers,
+              },
+            }),
       });
-      const endpoint = endpointOf(record, access.url, access.workspaceRoot, access.query);
+      const endpoint = endpointOf(record, access.url, access.workspaceRoot, access);
       if (!(await this.waitHealthy(endpoint)))
         throw new BoxUnavailable("unhealthy", "the box agent did not answer after start");
       return await this.used(record.id, externalId, endpoint);
@@ -345,7 +348,7 @@ export class BoxManager implements Boxes {
   /** Reads the box agent's metrics and keeps them as the run's usage; null if unreadable. */
   private async observe(record: BoxRecord): Promise<BoxMetrics | null> {
     if (!record.endpoint || !record.workspaceRoot) return null;
-    const e = endpointOf(record, record.endpoint, record.workspaceRoot, record.secrets.query);
+    const e = endpointOf(record, record.endpoint, record.workspaceRoot, record.secrets);
     const m = await this.metrics(e).catch(() => null);
     if (m) await this.keepUsage(record, m);
     return m;
@@ -392,14 +395,26 @@ function endpointOf(
   record: BoxRecord,
   url: string,
   workspaceRoot: string,
-  query: Readonly<Record<string, string>> | undefined,
+  route: Pick<BoxAccess, "query" | "headers">,
 ): BoxEndpoint {
-  return { boxId: record.id, url, token: record.secrets.agentToken, query, workspaceRoot };
+  return {
+    boxId: record.id,
+    url,
+    token: record.secrets.agentToken,
+    query: route.query,
+    headers: route.headers,
+    workspaceRoot,
+  };
 }
 
-function sameQuery(
-  a: Readonly<Record<string, string>> | undefined,
-  b: Readonly<Record<string, string>> | undefined,
+type Route = Pick<BoxAccess, "query" | "headers">;
+function sameRoute(a: Route, b: Route): boolean {
+  return sameMap(a.query, b.query) && sameMap(a.headers, b.headers);
+}
+
+function sameMap(
+  x: Readonly<Record<string, string>> | undefined,
+  y: Readonly<Record<string, string>> | undefined,
 ): boolean {
-  return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+  return JSON.stringify(x ?? {}) === JSON.stringify(y ?? {});
 }

@@ -31,11 +31,15 @@ export interface BoxHandle {
   externalId: string;
 }
 
-/** How to reach the box agent. `query` holds route secrets some providers need; never log it. */
+/**
+ * How to reach the box agent. `query` and `headers` hold route secrets some providers need (Boat:
+ * the `_port_auth` cookie header); stored encrypted with the box secrets, never logged.
+ */
 export interface BoxAccess {
   url: string;
   workspaceRoot: string;
   query?: Readonly<Record<string, string>> | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface BoxProvider {

@@ -173,12 +173,18 @@ export class BoatBoxProvider implements BoxProvider {
     const hosted = new URL(
       await this.guard(() => this.api.host(box.externalId, this.opts.agentPort ?? 4900, true)),
     );
+    // The route token goes as Boat's cookie on every request. As `?_token=` Boat answers 302 with
+    // Set-Cookie, and fetch follows without the cookie into a 403 (spike 2026-10-18;
+    // https://docs.boat.dev/hosting.md). Any other query parameters are kept as they are.
+    const token = hosted.searchParams.get("_token");
+    hosted.searchParams.delete("_token");
     const query = Object.fromEntries(hosted.searchParams);
     hosted.search = "";
     return {
       url: hosted.toString().replace(/\/$/, ""),
       workspaceRoot: this.opts.workspaceRoot ?? "/home/user/workspace",
-      query,
+      ...(Object.keys(query).length ? { query } : {}),
+      ...(token ? { headers: { cookie: `_port_auth=${token}` } } : {}),
     };
   }
 

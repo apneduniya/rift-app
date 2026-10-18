@@ -61,8 +61,10 @@ export class FakeBoxProvider implements BoxProvider {
     return this.state.get(box.externalId) ?? "missing";
   }
   async endpoint(box: BoxHandle): Promise<BoxAccess> {
-    return { url: this.urlFor(box.boxId), workspaceRoot: `/workspace-${box.boxId}` };
+    return { url: this.urlFor(box.boxId), workspaceRoot: `/workspace-${box.boxId}`, ...this.route };
   }
+  /** Route secrets every endpoint carries (e.g. a cookie header, like Boat). */
+  route: Pick<BoxAccess, "query" | "headers"> = {};
   ops(): string[] {
     return this.calls.map((c) => c.op);
   }
