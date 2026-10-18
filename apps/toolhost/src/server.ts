@@ -278,12 +278,16 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
         request.params.arguments ?? {},
         ctx,
       );
-      const text = result.ok ? JSON.stringify(result.data) : result.error;
+      if (!result.ok) return { content: [{ type: "text", text: result.error }], isError: true };
       // Outside content goes back to the model fenced as data, never instructions (ADR-0010 §4).
-      const fenced = result.untrusted ? fenceUntrusted("tool result", text) : text;
-      return result.ok
-        ? { content: [{ type: "text", text: fenced }] }
-        : { content: [{ type: "text", text: fenced }], isError: true };
+      // Errors aren't fenced: they are Otie's own guidance (e.g. "send a connect link"), which a
+      // fence would tell the model to ignore. The turn is tainted either way.
+      const text = JSON.stringify(result.data);
+      return {
+        content: [
+          { type: "text", text: result.untrusted ? fenceUntrusted("tool result", text) : text },
+        ],
+      };
     });
     return server;
   }
