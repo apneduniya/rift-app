@@ -326,7 +326,15 @@ describe("household boxes (ADR-0016 §1a)", () => {
     );
     expect(a?.timeZone).toBe("Asia/Kolkata");
     expect(a?.turnsByHour).toHaveLength(24);
-    expect(a?.turnsByHour[19]).toBe(3);
+    // The running turn is from now: it adds to 19:00 too when the test runs at 19:xx in India.
+    const nowHour = Number(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        hourCycle: "h23",
+      }).format(new Date()),
+    );
+    expect(a?.turnsByHour[19]).toBe(nowHour === 19 ? 4 : 3);
     expect(a?.turnsByHour.reduce((s, n) => s + n, 0)).toBe(5);
     expect(a?.recentTurns).toBe(1);
   });

@@ -48,6 +48,20 @@ export async function recordInbound(tx: Tx, m: InboundRecord): Promise<RecordedI
   };
 }
 
+/**
+ * Opens a verified sender's own chat without storing a message (right after their number is
+ * linked), so turns that start before they write again have a conversation. Returns its id, or
+ * null for a sender who isn't a verified identity.
+ */
+export async function openChat(
+  tx: Tx,
+  c: { channel: Channel; shard: number; sender: string },
+): Promise<string | null> {
+  const r = await tx.execute(sql`select app_private.gw_open_chat(
+    ${c.channel}::app.channel, ${c.shard}, ${c.sender}, ${uuidv7()}::uuid) as id`);
+  return (r.rows[0]?.["id"] as string | null | undefined) ?? null;
+}
+
 /** Where an edit or delete happened: the sender, and the group if it was in one. */
 export interface ChangeTarget {
   channel: Channel;

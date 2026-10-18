@@ -1,16 +1,22 @@
 import { accountLabel, APP_TOOLKITS } from "@rift/core";
 import { appAccounts, type Database, withUser } from "@rift/db";
 import type { AppAccount, AppResult, AppsClient } from "@rift/tools";
+import { fixtureEvents, fixtureMail } from "./dev-fixtures.js";
 
 /**
  * Development only (TOOLHOST_DEV_FAKE_APPS=1, never with RIFT_ENV=production): the portal's
  * fake-connected accounts, with every action "succeeding" and nothing sent anywhere. Pairs with
- * the portal's RIFT_DEV_FAKE_APPS so approvals and undo can be tried end to end locally.
+ * the portal's RIFT_DEV_FAKE_APPS so approvals and undo can be tried end to end locally. Gmail and
+ * Google Calendar reads answer with a fictional family's mail and events (dev-fixtures.ts), so the
+ * profile scan, Family Week and School mail have something to show.
  */
 export class DevFakeApps implements AppsClient {
   private n = 0;
 
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   async accounts(userId: string, toolkits: readonly string[]): Promise<AppAccount[]> {
     const rows = await withUser(this.db, userId, (tx) => appAccounts(tx, toolkits));
@@ -25,7 +31,14 @@ export class DevFakeApps implements AppsClient {
       }));
   }
 
-  async execute(): Promise<AppResult> {
+  async execute(
+    _userId: string,
+    action: string,
+    args: Record<string, unknown>,
+  ): Promise<AppResult> {
+    if (action === "GMAIL_FETCH_EMAILS") return { ok: true, data: fixtureMail(args, this.now()) };
+    if (action === "GOOGLECALENDAR_EVENTS_LIST")
+      return { ok: true, data: fixtureEvents(args, this.now()) };
     this.n += 1;
     return { ok: true, data: { id: `dev-${this.n}` } };
   }

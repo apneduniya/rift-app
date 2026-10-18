@@ -73,6 +73,7 @@ export {
   redactInbound,
   failStaleMedia,
   type MessageMedia,
+  openChat,
   setMessageMedia,
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
