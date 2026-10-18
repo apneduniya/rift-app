@@ -9,7 +9,9 @@ export type UntrustedSource =
   | "group member"
   | "quoted message"
   /** A tool result carrying outside content (mail, calendars, Teams, School, a school portal). */
-  | "tool result";
+  | "tool result"
+  /** Otie's own message built from a school portal read's items (their titles are the portal's). */
+  | "school portal";
 
 export const escapeUntrusted = (text: string): string =>
   text.replace(/<\s*\/\s*untrusted\s*>/gi, "<\\/untrusted>");

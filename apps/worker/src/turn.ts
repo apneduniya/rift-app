@@ -264,6 +264,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
     const outsideWords = history.some(
       (x) =>
         x.forwarded ||
+        x.untrustedSource !== null ||
         (x.direction === "inbound" && x.senderUserId !== userId) ||
         mediaOf(x.media, x.sentAt).media?.some((a) => a.state === "saved" && a.kind !== "audio"),
     );
@@ -323,7 +324,8 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
           {
             who: q.direction === "outbound" ? "Otie" : mine ? "User" : "Group member",
             text: q.text,
-            untrusted: q.direction === "inbound" && (!mine || q.forwarded),
+            untrusted:
+              q.untrustedSource !== null || (q.direction === "inbound" && (!mine || q.forwarded)),
             ...(q.deletedAt ? { deleted: true } : {}),
           },
         ];
@@ -342,6 +344,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       ...(x.reaction ? { reaction: x.reaction } : {}),
       ...(x.revisionOf ? { edited: true } : {}),
       ...(x.deletedAt ? { deleted: true } : {}),
+      ...(x.untrustedSource ? { outside: "school portal" as const } : {}),
       ...(conv.groupId && x.senderUserId !== userId && x.direction === "inbound"
         ? { sender: "Group member" }
         : {}),

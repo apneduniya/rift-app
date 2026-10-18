@@ -33,6 +33,8 @@ export interface PromptMessage {
   edited?: boolean;
   /** Deleted for everyone by its sender; the text is gone. */
   deleted?: boolean;
+  /** Otie's message built from outside content (a portal read's summary): fenced as data. */
+  outside?: "school portal";
 }
 
 export interface PromptQuote {
@@ -130,9 +132,9 @@ function line(m: PromptMessage, timeZone: string): string {
 function content(m: PromptMessage): string {
   if (m.deleted) return "[deleted]";
   if (m.reaction) return `[reacted ${m.reaction}]`;
-  const untrusted = m.forwarded || (m.sender !== undefined && m.sender !== "User");
+  const untrusted = m.forwarded || m.outside || (m.sender !== undefined && m.sender !== "User");
   const text = untrusted
-    ? fenceUntrusted(m.forwarded ? "forward" : "group member", m.text)
+    ? fenceUntrusted(m.outside ?? (m.forwarded ? "forward" : "group member"), m.text)
     : m.text;
   if (m.edited) return `[edited: ${untrusted ? text : `"${text}"`}]`;
   return `${attachments(m.media)}${text}`;

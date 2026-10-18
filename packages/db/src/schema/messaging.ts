@@ -79,11 +79,21 @@ export const messages = app
       /** Deleted for everyone by its sender: text and media are wiped, this marker stays. */
       deletedAt: timestamp("deleted_at", { withTimezone: true }),
       turnId: uuid("turn_id"),
+      /**
+       * Set on an outbound message Otie built from outside content (a school portal read's
+       * summary, from its checked items): later turns see it fenced as untrusted, and it taints
+       * the history like a forward. Null for everything else.
+       */
+      untrustedSource: text("untrusted_source"),
       sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [
       uniqueIndex("messages_channel_id_uq").on(t.conversationId, t.channelMessageId),
+      check(
+        "messages_untrusted_source",
+        sql`${t.untrustedSource} is null or (${t.direction} = 'outbound' and ${t.untrustedSource} in ('school portal'))`,
+      ),
       index("messages_conversation_time_idx").on(t.conversationId, t.sentAt),
       pgPolicy("messages_read", {
         for: "select",

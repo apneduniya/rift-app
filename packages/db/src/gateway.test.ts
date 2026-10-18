@@ -81,7 +81,8 @@ describe("gateway entry points (ADR-0002)", () => {
           userId: priya,
           conversationId,
           idempotencyKey: `${conversationId}:${key}`,
-          payload: { text },
+          // The second is built from a portal read: stored marked as outside content.
+          payload: key === "k2" ? { text, untrusted: "school portal" } : { text },
         }),
       );
     }
@@ -107,6 +108,10 @@ describe("gateway entry points (ADR-0002)", () => {
         .map((m) => m.text)
         .toSorted(),
     ).toEqual(["first", "second"]);
+    const marks = Object.fromEntries(
+      out.filter((m) => m.direction === "outbound").map((m) => [m.text, m.untrustedSource]),
+    );
+    expect(marks).toMatchObject({ first: null, second: "school portal" });
   });
 
   it("enqueues a reply only once per idempotency key", async () => {

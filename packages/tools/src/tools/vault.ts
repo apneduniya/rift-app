@@ -198,7 +198,10 @@ export const schoolPortalRead = riftTool({
       if (task?.state === "waiting_check" || task?.state === "needs_check")
         return ok({
           state: "needs_login_check",
-          tell_user: `${a.label} wants a login check before Otie can read ${a.child}'s work. The parent who saved the login has a link in their chat; Otie continues once it's done. The School page keeps the last data meanwhile.`,
+          // Whoever got the check link: the asker is told plainly when it is them (live run 2).
+          tell_user: task.checkToMe
+            ? `${a.label} wants a login check before Otie can read ${a.child}'s work. Otie has sent you the link in this chat; once it's done, Otie reads it and messages you what it found. If you've done it already, there's nothing more to do.`
+            : `${a.label} wants a login check before Otie can read ${a.child}'s work. The other parent, who saved the login, has the link in their chat; Otie messages you what it found once it's done. The School page keeps the last data meanwhile.`,
         });
       if (task?.state === "failed")
         return ok({
@@ -209,7 +212,7 @@ export const schoolPortalRead = riftTool({
       if (Date.now() >= until)
         return ok({
           state: "reading",
-          tell_user: `Otie is reading ${a.label} for ${a.child} now and will message when it's done.`,
+          tell_user: `Otie is reading ${a.label} for ${a.child} now and will message you what it found.`,
         });
       await sleep(1_000);
     }

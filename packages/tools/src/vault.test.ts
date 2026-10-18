@@ -511,5 +511,21 @@ describe("school_portal_read through the toolhost", () => {
         due_this_week: [expect.objectContaining({ title: "Science worksheet: Magnets" })],
       },
     });
+    // Maya saved the login and asked: the check link went to her, and she's told so plainly
+    // (live run 2: never "the parent who saved the login has a link" to that very parent).
+    const again = await callTool(
+      tools,
+      "school_portal_read",
+      { child: "Aarav", platform: "mims" },
+      ctx(),
+    );
+    expect(again).toMatchObject({
+      ok: true,
+      data: {
+        state: "needs_login_check",
+        tell_user: expect.stringContaining("Otie has sent you the link in this chat"),
+      },
+    });
+    expect(JSON.stringify(again)).not.toContain("saved the login");
   });
 });

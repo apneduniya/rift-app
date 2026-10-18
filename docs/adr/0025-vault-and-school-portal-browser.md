@@ -85,6 +85,15 @@ When the portal asks for Singpass or a one-time code, the runner reports `waitin
 - **Code**: the parent types it on the check page. That form posts **straight to the vault service** with a check token the portal signed. The portal signs it only after the database confirms the check is that parent's and still waiting. The service holds the code **in memory only**, for at most 5 minutes, and hands it once to that task's runner.
 - If nobody does the check within 10 minutes, the read ends as `needs_check`: the last data stays, flagged, and the asker gets a message.
 - CAPTCHA isn't handed off. The read fails and says so.
+- **What the asker gets after a read** (fix/run2-findings, live run 2 scenario 10). Run 2 sent only "Read Mira's MIMS: 1 due" and a link. Now the asker gets a summary (`browserMessages.done`), built in code from the schema-checked items' fields and never from page text:
+  - counts of due, late and tests, and how many items are new since the last read (no "new" on a first read);
+  - up to 8 lines (late, due, tests, new grades), each with its subject, due date in the asker's time zone, and "(new)";
+  - then the School page link.
+  - **Title handling:** each title is cut to one line of at most 80 characters, with links replaced by `[link]`.
+  - **What counts as new:** the worker reads the last snapshot's item ids and the asker's time zone first (`browser_task_known`, system only, migration 0085).
+  - **Fencing:** the outbox payload carries `untrusted: "school portal"`. `gw_finish_outbox` stores that on the sent message (`messages.untrusted_source`, migration 0084). Later turns therefore treat the message like a forward: it taints the history, so a clean turn sees only the person's own words. A tainted turn sees the message fenced as `<untrusted source="school portal">`, and a quote of it is untrusted.
+  - **Check-link wording:** the tool's "needs a login check" answer now says "Otie has sent you the link in this chat" when the check went to the asker (`browser_task_view.check_to_me`). Before, it said "the parent who saved the login has a link" even to that parent.
+
 
 ### 5. Cost per read
 

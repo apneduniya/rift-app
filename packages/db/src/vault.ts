@@ -360,6 +360,8 @@ export async function browserTaskView(
   result: string | null;
   checkId: string | null;
   memberId: string;
+  /** The login check's link went to this user's own chat (they asked and must do it). */
+  checkToMe: boolean;
 } | null> {
   const r = await tx.execute(sql`select * from app_private.browser_task_view(${taskId})`);
   const x = rows(r)[0];
@@ -369,6 +371,25 @@ export async function browserTaskView(
     result: str(x["result"]),
     checkId: str(x["check_id"]),
     memberId: x["member_id"] as string,
+    checkToMe: x["check_to_me"] === true,
+  };
+}
+
+/**
+ * Worker (system), before finishing a read: whether the login was read before, the external ids
+ * of its last snapshot (to mark what's new) and the asker's time zone.
+ */
+export async function browserTaskKnown(
+  tx: Tx,
+  taskId: string,
+): Promise<{ readBefore: boolean; externalIds: string[]; timeZone: string } | null> {
+  const r = await tx.execute(sql`select * from app_private.browser_task_known(${taskId})`);
+  const x = rows(r)[0];
+  if (!x) return null;
+  return {
+    readBefore: x["read_before"] === true,
+    externalIds: (x["external_ids"] as string[] | null) ?? [],
+    timeZone: (x["time_zone"] as string | null) ?? "Asia/Singapore",
   };
 }
 
@@ -425,7 +446,11 @@ export async function leaseBrowserTask(
 /** An outbox message the worker rendered by code (never by a model). */
 export interface RenderedMessage {
   outboxId: string;
-  payload: { text: string };
+  /**
+   * `untrusted`: built from outside content (a portal read's checked items). Stored on the sent
+   * message, so later turns see it fenced and tainted (migration 0085).
+   */
+  payload: { text: string; untrusted?: "school portal" };
 }
 
 /** Worker (system), Flow E1: open a login check and message the parent who saved the login. */

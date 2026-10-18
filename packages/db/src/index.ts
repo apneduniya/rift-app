@@ -213,6 +213,7 @@ export {
   type BrowserTaskState,
   browserCheckPassed,
   browserTaskBoxGone,
+  browserTaskKnown,
   browserTaskView,
   browserVmStarted,
   browserVmStopped,

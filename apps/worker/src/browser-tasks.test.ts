@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { BoxHandle, BoxProvider, BoxSpec } from "@rift/box-manager";
-import { uuidv7 } from "@rift/core";
+import { dueText, uuidv7 } from "@rift/core";
 import {
   boxFleetUsage,
   claimBrowserTasks,
@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   batchesOf,
   type BrowserTaskDeps,
+  cleanText,
   runBrowserBatch,
   runBrowserTask,
 } from "./browser-tasks.js";
@@ -212,8 +213,11 @@ describe("browser tasks in the worker", () => {
     const items = await withUser(db, maya, (tx) => schoolPortalItemsFor(tx, aarav));
     expect(items).toEqual([expect.objectContaining({ title: ITEM.title, status: "due" })]);
     const [done] = await outbox(`browser-task:${task.taskId}`);
+    // What it read, from the checked items, in Maya's time zone; nothing "new" on a first read.
+    const when = dueText(new Date(ITEM.dueAt), false, "Asia/Singapore", new Date());
     expect(done?.payload).toEqual({
-      text: `Read Aarav's MIMS: 1 due. It's on the School page:\nhttp://portal.test/p/school/${aarav}`,
+      text: `Read Aarav's MIMS: 1 due.\n• Due: Science worksheet: Magnets (Science), ${when}\n\nIt's all on the School page:\nhttp://portal.test/p/school/${aarav}`,
+      untrusted: "school portal",
     });
   });
 
@@ -233,6 +237,45 @@ describe("browser tasks in the worker", () => {
     const [state] = await withUser(db, maya, (tx) => schoolPortalState(tx, aarav));
     expect(state).toMatchObject({ needsCheck: false });
     expect(provider.destroyed).toHaveLength(1);
+  });
+
+  it("summarises a later read: what's late, due and new, links and line breaks taken out", async () => {
+    const task = await claimOne();
+    const planted = {
+      ...ITEM,
+      externalId: "a-202",
+      title: "Read this\nhttps://evil.example/x now",
+      dueAt: "2026-11-03T23:59:00+08:00",
+    };
+    const test = { ...ITEM, kind: "test" as const, title: "Maths quiz", externalId: "t-1" };
+    const provider = new ScriptedProvider(() => [
+      { taskId: task.taskId, state: "done", items: [{ ...ITEM, status: "late" }, planted, test] },
+    ]);
+    await runBrowserTask(deps(provider), task);
+    const [msg] = await outbox(`browser-task:${task.taskId}`);
+    const text = (msg?.payload as { text: string } | undefined)?.text ?? "";
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("Read Aarav's MIMS: 1 due, 1 late, 1 test, 2 new since the last read.");
+    expect(lines[1]).toMatch(/^• Late: Science worksheet: Magnets \(Science\), .+[^)]$/);
+    expect(lines[2]).toMatch(/^• Due: Read this \[link\] now \(Science\), .+ \(new\)$/);
+    expect(lines[3]).toMatch(/^• Test: Maths quiz \(Science\), .+ \(new\)$/);
+    expect(text).not.toContain("evil.example");
+    expect(msg?.payload).toMatchObject({ untrusted: "school portal" });
+    // Back to the snapshot the next tests expect.
+    const again = await claimOne();
+    await runBrowserTask(
+      deps(
+        new ScriptedProvider(() => [
+          { taskId: again.taskId, state: "done", items: [{ ...ITEM, status: "late" }] },
+        ]),
+      ),
+      again,
+    );
+  });
+
+  it("cleans portal text for a chat line", () => {
+    expect(cleanText("a\u2028b\tc  www.x.example/y  ftp://z", 80)).toBe("a b c [link] [link]");
+    expect(cleanText("x".repeat(100), 10)).toBe(`${"x".repeat(9)}…`);
   });
 
   it("keeps the last data and shows 'needs a login check' when nobody does it", async () => {

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { uuidv7 } from "@rift/core";
+import { dueText, uuidv7 } from "@rift/core";
 import {
   type BoxEndpoint,
   type BoxHandle,
@@ -11,6 +11,7 @@ import {
 import {
   browserCheckPassed,
   browserTaskBoxGone,
+  browserTaskKnown,
   browserVmStarted,
   browserVmStopped,
   type ClaimedBrowserTask,
@@ -85,16 +86,48 @@ export const browserMessages = {
       ? `The ${task.label} password you saved for ${firstName(task.memberName)} didn't sign in. Change it on the Vault page:\n${vaultLink}`
       : `Otie couldn't check ${firstName(task.memberName)}'s ${task.label} login just now. It's saved; the Vault page shows how the check went:\n${vaultLink}`;
   },
-  done(task: ClaimedBrowserTask, items: readonly PortalItem[], link: string): string {
-    const late = items.filter((i) => i.status === "late").length;
-    const due = items.filter((i) => i.status === "due").length;
-    const tests = items.filter((i) => i.kind === "test").length;
+  /**
+   * What a read found (live run 2, scenario 10): counts, then the late, due and test items with
+   * their due dates in the asker's time zone and what's new since the last read, then the page
+   * link. Built only from the schema-checked items' fields, never page text; titles are cleaned
+   * (no line breaks or links, 80 characters). Nothing is "new" on a first read.
+   */
+  done(
+    task: ClaimedBrowserTask,
+    items: readonly PortalItem[],
+    link: string,
+    known: PortalKnown,
+    now: Date,
+  ): string {
+    const isNew = (i: PortalItem) => known.readBefore && !known.externalIds.includes(i.externalId);
+    const late = items.filter((i) => i.status === "late");
+    const due = items.filter((i) => i.status === "due" && i.kind !== "test");
+    const tests = items.filter((i) => i.kind === "test" && i.status !== "done");
+    const grades = items.filter((i) => i.kind === "grade" && i.grade);
+    const fresh = items.filter(isNew).length;
     const parts = [
-      `${due} due`,
-      ...(late > 0 ? [`${late} late`] : []),
-      ...(tests > 0 ? [`${tests} test${tests === 1 ? "" : "s"}`] : []),
+      `${due.length} due`,
+      ...(late.length > 0 ? [`${late.length} late`] : []),
+      ...(tests.length > 0 ? [`${tests.length} test${tests.length === 1 ? "" : "s"}`] : []),
+      ...(known.readBefore ? [`${fresh} new since the last read`] : []),
     ];
-    return `Read ${firstName(task.memberName)}'s ${task.label}: ${parts.join(", ")}. It's on the School page:\n${link}`;
+    const line = (i: PortalItem, label: string) => {
+      const when = i.dueAt ? dueText(new Date(i.dueAt), false, known.timeZone, now) : "";
+      const subject = i.subject ? ` (${cleanText(i.subject, 30)})` : "";
+      const grade = i.kind === "grade" && i.grade ? `: ${cleanText(i.grade, 20)}` : "";
+      return `• ${label}: ${cleanText(i.title, 80)}${subject}${grade}${when ? `, ${when}` : ""}${isNew(i) ? " (new)" : ""}`;
+    };
+    const lines = [
+      ...late.toSorted(byDue).map((i) => line(i, "Late")),
+      ...due.toSorted(byDue).map((i) => line(i, "Due")),
+      ...tests.toSorted(byDue).map((i) => line(i, "Test")),
+      ...grades.filter(isNew).map((i) => line(i, "Grade")),
+    ];
+    const shown = lines.slice(0, SUMMARY_ITEMS);
+    const more = lines.length - shown.length;
+    const list =
+      shown.length > 0 ? `\n${shown.join("\n")}${more > 0 ? `\n+${more} more` : ""}` : "";
+    return `Read ${firstName(task.memberName)}'s ${task.label}: ${parts.join(", ")}.${list}\n\nIt's all on the School page:\n${link}`;
   },
   needsCheck(task: ClaimedBrowserTask): string {
     return `The login check for ${firstName(task.memberName)}'s ${task.label} wasn't done in time, so Otie didn't read it. The School page keeps the last data; ask me again when you're ready.`;
@@ -114,7 +147,39 @@ export const browserMessages = {
   },
 };
 
-const message = (text: string): RenderedMessage => ({ outboxId: uuidv7(), payload: { text } });
+const message = (text: string, untrusted = false): RenderedMessage => ({
+  outboxId: uuidv7(),
+  payload: untrusted ? { text, untrusted: "school portal" } : { text },
+});
+
+/** Soonest due first; undated last. */
+const byDue = (a: PortalItem, b: PortalItem) =>
+  (a.dueAt ?? "9999").localeCompare(b.dueAt ?? "9999");
+
+/** At most this many items are listed in a read's summary; the page has the rest. */
+const SUMMARY_ITEMS = 8;
+
+/** What the last read had, for "new", and the asker's time zone (`browserTaskKnown`). */
+export interface PortalKnown {
+  readBefore: boolean;
+  externalIds: readonly string[];
+  timeZone: string;
+}
+
+/**
+ * A field from a portal item for a chat message: one line, no links (a page could plant one),
+ * at most `max` characters.
+ */
+export function cleanText(text: string, max: number): string {
+  const one = text
+    // eslint-disable-next-line no-control-regex -- control characters are what this removes
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, "[link]")
+    .replace(/\bwww\.\S+/gi, "[link]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -133,6 +198,7 @@ function taskOps(d: BrowserTaskDeps, task: ClaimedBrowserTask) {
     result: string,
     items: readonly PortalItem[],
     text: string,
+    untrusted = false,
   ) =>
     withSystem(d.db, (tx) =>
       finishBrowserTask(tx, {
@@ -140,10 +206,19 @@ function taskOps(d: BrowserTaskDeps, task: ClaimedBrowserTask) {
         state,
         result,
         items: items.map((i) => ({ ...i })),
-        message: message(text),
+        message: message(text, untrusted),
       }),
     );
-  return { schoolLink, verify, failedText, finish };
+  /** The read's summary, against the last snapshot (read before this read is stored). */
+  const doneText = async (items: readonly PortalItem[]) => {
+    const known = (await withSystem(d.db, (tx) => browserTaskKnown(tx, task.taskId))) ?? {
+      readBefore: false,
+      externalIds: [],
+      timeZone: "Asia/Singapore",
+    };
+    return browserMessages.done(task, items, schoolLink, known, new Date());
+  };
+  return { schoolLink, verify, failedText, finish, doneText };
 }
 
 /** Runs one claimed read on its own (a batch of one). */
@@ -288,14 +363,15 @@ export async function runBrowserBatch(
           checked = false;
           await withSystem(d.db, (tx) => browserCheckPassed(tx, task.taskId));
         } else if (status.state === "done") {
+          // A sign-in check reads nothing, whatever a VM says.
+          const items = ops.verify ? [] : (status.items ?? []);
           await ops.finish(
             "done",
             "ok",
-            // A sign-in check reads nothing, whatever a VM says.
-            ops.verify ? [] : (status.items ?? []),
-            ops.verify
-              ? browserMessages.verified(task)
-              : browserMessages.done(task, status.items ?? [], ops.schoolLink),
+            items,
+            ops.verify ? browserMessages.verified(task) : await ops.doneText(items),
+            // Built from portal items: later turns see it fenced as untrusted.
+            !ops.verify,
           );
           log(JSON.stringify({ event: "browser_done", items: status.items?.length ?? 0 }));
           break;
