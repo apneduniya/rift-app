@@ -231,7 +231,7 @@ function Invites({ family }: { family: Family }) {
                 {i.status === "pending" ? (
                   <ConfirmDialog
                     trigger="Revoke"
-                    triggerClassName={`${buttonClass.quiet} min-h-9 text-[14px] text-danger hover:text-danger`}
+                    triggerClassName={`${buttonClass.quiet} min-h-9 text-[14px] text-danger! hover:text-danger!`}
                     title={`Revoke ${i.name}’s invite?`}
                     confirmLabel="Revoke"
                     danger
@@ -325,7 +325,7 @@ function FamilyDrawer({
           {mayRemove ? (
             <ConfirmDialog
               trigger="Remove from the family"
-              triggerClassName={`${buttonClass.small} min-h-11 text-danger`}
+              triggerClassName={`${buttonClass.small} min-h-11 text-danger!`}
               title={removeTitle(m)}
               confirmLabel="Remove"
               danger

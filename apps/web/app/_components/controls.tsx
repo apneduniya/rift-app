@@ -41,7 +41,7 @@ export function Switch({
         defaultChecked={defaultChecked}
         disabled={disabled}
         onChange={onChange}
-        className="peer sr-only"
+        className="peer absolute inset-0 z-10 m-0 cursor-pointer appearance-none rounded-full opacity-0 disabled:cursor-not-allowed"
       />
       <span
         aria-hidden
@@ -124,7 +124,7 @@ export function Swatches({
           <label
             key={c.id}
             title={taken ? `${c.takenBy}’s colour` : c.label}
-            className={`relative ${taken ? "cursor-not-allowed" : "cursor-pointer"}`}
+            className={`relative block ${taken ? "cursor-not-allowed" : "cursor-pointer"}`}
           >
             <input
               type="radio"
@@ -135,7 +135,7 @@ export function Swatches({
               checked={value === undefined ? undefined : value === c.id}
               defaultChecked={defaultValue === undefined ? undefined : defaultValue === c.id}
               onChange={onChange ? () => onChange(c.id) : undefined}
-              className="peer sr-only"
+              className="peer absolute inset-0 z-10 m-0 cursor-pointer appearance-none rounded-full opacity-0 disabled:cursor-not-allowed"
             />
             <span
               aria-hidden
@@ -184,7 +184,7 @@ export function OptionCard({
         checked={checked}
         defaultChecked={defaultChecked}
         onChange={onChange}
-        className="peer sr-only"
+        className="peer absolute inset-0 z-10 m-0 cursor-pointer appearance-none rounded-full opacity-0 disabled:cursor-not-allowed"
       />
       <span className="block pr-28 text-[19px] font-semibold transition-colors peer-checked:text-sky-ink max-sm:pr-0">
         {title}

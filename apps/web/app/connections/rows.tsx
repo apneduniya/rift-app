@@ -1,23 +1,27 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { Segmented, Switch } from "../_components/controls";
 import { buttonClass, StatusChip } from "../_components/ui";
 import { shareConnection, sharePlan } from "./actions";
 
 /**
- * One connected address (flow E7 step 1): its apps, status, what the family sees (saved at once),
- * Reconnect when it needs it, and Remove, which opens the confirm screen.
+ * One connected address (flow E7 step 1; prototype `.acct`): its provider, apps and status, what
+ * the family sees (saved at once), Reconnect when it needs it, and Remove, which opens the confirm
+ * page.
  */
 export function ConnectionRow({
   account,
+  provider,
   apps,
   status,
   sharing,
   reconnect,
 }: {
   account: string;
+  provider: string;
   apps: string;
   status: "ok" | "needs_reauth" | "revoked";
   sharing: "family_items" | "busy_free";
@@ -25,55 +29,77 @@ export function ConnectionRow({
 }) {
   const [value, setValue] = useState(sharing);
   const [pending, start] = useTransition();
-  const id = `sharing-${account.replace(/\W/g, "-")}`;
+  const [error, setError] = useState(false);
   return (
-    <li className="p-4">
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-base leading-snug font-medium">{account}</p>
-          <p className="text-[14px] leading-snug text-muted">{apps}</p>
-        </div>
+    <li className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 border-t border-line/70 py-4 first:border-t-0 first:pt-1">
+      <span
+        aria-hidden
+        className="row-span-2 grid size-11 place-items-center rounded-[12px] bg-[#efede8] font-bold text-ink-2"
+      >
+        {provider.slice(0, 1)}
+      </span>
+      <p className="min-w-0 truncate font-semibold">{account}</p>
+      <span className="col-start-3 row-start-1 justify-self-end">
         {status === "ok" ? (
-          <StatusChip>
+          <StatusChip tone="ok">
             <Check aria-hidden className="size-3.5" strokeWidth={2.5} />
             Connected
           </StatusChip>
         ) : (
+          <StatusChip tone={status === "revoked" ? "bad" : "warn"}>
+            <TriangleAlert aria-hidden className="size-3.5" />
+            {status === "revoked" ? "Disconnected" : "Sign in again"}
+          </StatusChip>
+        )}
+      </span>
+      <p className="col-span-2 col-start-2 text-[13px] text-muted">
+        {provider} · {apps}
+      </p>
+      <div className="col-span-2 col-start-2 mt-2 flex flex-wrap items-center gap-2.5">
+        <Segmented
+          label={`What the family sees from ${account}`}
+          name={`sharing-${account}`}
+          value={value}
+          disabled={pending}
+          onChange={(v) => {
+            const next = v === "family_items" ? "family_items" : "busy_free";
+            const before = value;
+            setValue(next);
+            setError(false);
+            start(async () => {
+              if (!(await shareConnection(account, next))) {
+                setValue(before);
+                setError(true);
+              }
+            });
+          }}
+          options={[
+            { value: "family_items", label: "Family items" },
+            { value: "busy_free", label: "Busy or free only" },
+          ]}
+        />
+        {status !== "ok" ? (
           <a
             href={`/api/apps/connect?another=1&app=${reconnect}`}
-            className={buttonClass.small}
+            className={buttonClass.smallDark}
             aria-label={`Reconnect ${account}`}
           >
             Reconnect
           </a>
-        )}
+        ) : null}
+        <Link
+          href={`/connections/remove?account=${encodeURIComponent(account)}`}
+          className={`${buttonClass.quiet} min-h-9 text-[14px]`}
+          aria-label={`Remove ${account}`}
+        >
+          Remove
+        </Link>
+        {error ? (
+          <p role="alert" className="basis-full text-[14px] text-danger">
+            That didn&rsquo;t save. Try again.
+          </p>
+        ) : null}
       </div>
-      <label htmlFor={id} className="mt-3 block text-[14px] text-muted">
-        What the family sees
-      </label>
-      <select
-        id={id}
-        value={value}
-        disabled={pending}
-        onChange={(e) => {
-          const next = e.target.value === "family_items" ? "family_items" : "busy_free";
-          setValue(next);
-          start(async () => {
-            await shareConnection(account, next);
-          });
-        }}
-        className="mt-1 block min-h-11 w-full rounded-xl border border-line-strong bg-white px-3 text-[15px]"
-      >
-        <option value="family_items">Family items (school, pickups, trips)</option>
-        <option value="busy_free">Busy or free only</option>
-      </select>
-      <Link
-        href={`/connections/remove?account=${encodeURIComponent(account)}`}
-        className="mt-2 inline-flex min-h-11 items-center text-[15px] font-medium text-danger underline-offset-4 hover:underline"
-        aria-label={`Remove ${account}`}
-      >
-        Remove
-      </Link>
     </li>
   );
 }
@@ -92,30 +118,31 @@ export function PlanShareToggle({
   const [pending, start] = useTransition();
   const [error, setError] = useState(false);
   return (
-    <div className="mt-3">
-      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
-        <span className="text-[15px]">Share {name} with my family</span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={on}
-          disabled={pending}
-          onChange={(e) => {
-            const next = e.target.checked;
-            setOn(next);
-            setError(false);
-            start(async () => {
-              if (!(await sharePlan(planId, next))) {
-                setOn(!next);
-                setError(true);
-              }
-            });
-          }}
-          className="size-5 accent-[var(--color-ink)]"
-        />
-      </label>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-3.5">
+      <span>
+        <b className="block font-semibold">Share with my family</b>
+        <span className="block text-[13px] text-muted">
+          People in your family without a plan of their own can use it.
+        </span>
+      </span>
+      <Switch
+        label={`Share ${name} with my family`}
+        checked={on}
+        disabled={pending}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setOn(next);
+          setError(false);
+          start(async () => {
+            if (!(await sharePlan(planId, next))) {
+              setOn(!next);
+              setError(true);
+            }
+          });
+        }}
+      />
       {error && (
-        <p role="alert" className="text-[14px] text-danger">
+        <p role="alert" className="basis-full text-[14px] text-danger">
           That didn&rsquo;t save. Try again.
         </p>
       )}

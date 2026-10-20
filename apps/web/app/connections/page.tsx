@@ -1,58 +1,89 @@
-import { Gauge, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, MessageCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 import { Suspense } from "react";
-import { listApprovals } from "@/lib/activity";
+import { userTimeZone } from "@/lib/activity";
 import { APP_CATALOG, CONNECTABLE_TOOLKITS } from "@/lib/apps";
-import { type Connection, listConnections, listPlans, planName } from "@/lib/connections";
+import type { Provider } from "@/lib/box";
+import {
+  type Connection,
+  listConnections,
+  listPlans,
+  myPlans,
+  planName,
+  whatsAppLink,
+} from "@/lib/connections";
 import { connector } from "@/lib/connector";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { maySharePlan, syncAppStatuses } from "@/lib/onboarding";
-import { AppNav } from "../_components/app-nav";
+import { mayConnectOwnPlan, maySharePlan, syncAppStatuses } from "@/lib/onboarding";
+import { loadShell } from "@/lib/shell";
+import { formatWhen } from "@/lib/when";
+import { AppShell } from "../_components/app-shell";
+import { say } from "../_components/otie";
+import { PageHead } from "../_components/page-head";
 import {
+  Banner,
   buttonClass,
-  Group,
-  Lead,
-  Loading,
+  Card,
   LogoTile,
   Notice,
-  Screen,
+  Skeleton,
   StatusChip,
-  Title,
 } from "../_components/ui";
-import { SignOut } from "../start/_components/signout";
+import { SettingsPlanRow } from "../settings/plan-rows";
 import { ConnectionRow, PlanShareToggle } from "./rows";
 
 export const metadata: Metadata = { title: "Connections" };
 
 const ADD = [
-  { app: "gmail", label: "Gmail", provider: "Google" },
-  { app: "google-calendar", label: "Google Calendar", provider: "Google" },
-  { app: "outlook", label: "Outlook mail and calendar", provider: "Microsoft" },
+  { app: "gmail", label: "Gmail" },
+  { app: "google-calendar", label: "Google Calendar" },
+  { app: "outlook", label: "Outlook mail and calendar" },
 ] as const;
 
+const PROVIDERS: Array<{ id: Provider; product: string; logo: [string, number, number] }> = [
+  { id: "claude", product: "Claude", logo: ["/logos/anthropic-symbol.svg", 22, 15] },
+  { id: "codex", product: "ChatGPT", logo: ["/logos/openai-blossom.svg", 40, 40] },
+];
+
+const SINCE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+
 /**
- * Connections (MVP scope Part 6 C, flow E7; reuses the demo's connections screen): the person's
- * mail and calendar accounts with status, what the family sees, reconnect and remove (with a
- * confirm screen); their WhatsApp link; and the AI plan their turns run on, own or shared, with
- * "share with my family" for the admin and co-admin. How much of the plan is left (flow E4) needs
- * the CLIs' rate-limit numbers stored first, so it isn't shown yet.
+ * Connections (MVP scope Part 6 C, flow E7; integration doc §4.5, WP4) in the approved UI: the
+ * person's mail and calendar accounts with status, what the family sees, reconnect and remove
+ * (with a confirm page); the AI plan their turns run on, own or shared, with "Sign in again" for
+ * a signed-out plan of theirs and the time a plan at its limit is back; their WhatsApp number
+ * (last 4 digits only).
+ *
+ * Not built, so not shown (§5): reading your own WhatsApp chats (C7, D5), how much of a plan is
+ * used (C8), other members' plans and "Remind" (C9).
  */
-export default function ConnectionsPage({ searchParams }: PageProps<"/connections">) {
+export default function ConnectionsPage(props: PageProps<"/connections">) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Connections searchParams={searchParams} />
+    <Suspense fallback={<ConnectionsLoading />}>
+      <Connections {...props} />
     </Suspense>
   );
 }
 
-async function Connections({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+function ConnectionsLoading() {
+  return (
+    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
+      <span className="sr-only">Checking your connections…</span>
+      <Skeleton className="h-14 w-2/3" />
+      <div className="mt-12 grid gap-6 md:grid-cols-2">
+        <Skeleton className="h-64 w-full rounded-card" />
+        <Skeleton className="h-64 w-full rounded-card" />
+      </div>
+    </div>
+  );
+}
+
+async function Connections({ searchParams }: PageProps<"/connections">) {
   const p = await requireMember();
+  const now = new Date();
   let connections: Connection[] = [];
   try {
     await syncAppStatuses(
@@ -65,11 +96,14 @@ async function Connections({
   } catch {
     // Composio unreachable: show what we last knew.
   }
-  const [plans, { pending }] = await Promise.all([
+  const [plans, mine, wa, timeZone, shell, sp] = await Promise.all([
     listPlans(db(), p.userId),
-    listApprovals(db(), p.userId, new Date()),
+    myPlans(db(), p.userId),
+    whatsAppLink(db(), p.userId),
+    userTimeZone(db(), p.userId),
+    loadShell(db(), p, now),
+    searchParams,
   ]);
-  const sp = await searchParams;
   const removed = typeof sp["removed"] === "string" ? sp["removed"] : null;
   const failedApp = APP_CATALOG.find((a) => a.id === sp["app"])?.name ?? "That account";
   const notice =
@@ -80,122 +114,208 @@ async function Connections({
         : sp["error"] === "unavailable"
           ? `We couldn't reach ${failedApp} right now. Try again in a few minutes.`
           : null;
+  const ineligible = typeof sp["ineligible"] === "string" ? sp["provider"] : null;
   const canShare = maySharePlan(p.role);
+  const canAdd = mayConnectOwnPlan(p.role);
+  const signedOut = PROVIDERS.filter((pr) =>
+    mine.some((m) => m.provider === pr.id && m.status === "signed_out"),
+  ).filter((pr) => !mine.some((m) => m.provider === pr.id && m.status === "connected"));
+  const missing = PROVIDERS.filter((pr) => !mine.some((m) => m.provider === pr.id));
+  const attention = connections.filter((c) => c.status !== "ok").length + signedOut.length;
+  const style = p.member?.style;
 
   return (
-    <Screen header={<SignOut />}>
-      <AppNav current="connections" pending={pending.length} />
-      <Title>Connections</Title>
-      <Lead>
-        Your accounts and links. Each person connects their own; nobody else can see them.
-      </Lead>
-      {removed && (
-        <Notice tone="info" className="mt-6">
-          Removed {removed}. Otie stopped reading it.
-        </Notice>
-      )}
-      {notice && <Notice className="mt-6">{notice}</Notice>}
-
-      <h2 className="mt-8 text-[17px] font-semibold">Mail and calendars</h2>
-      {connections.length === 0 ? (
-        <p className="mt-2 text-[15px] text-muted">No accounts connected.</p>
-      ) : (
-        <Group as="ul" className="mt-3">
-          {connections.map((c) => (
-            <ConnectionRow
-              key={c.account}
-              account={c.account}
-              apps={c.apps.map((a) => a.name).join(" · ")}
-              status={c.status}
-              sharing={c.sharing}
-              reconnect={
-                APP_CATALOG.find(
-                  (x) =>
-                    x.toolkit === (c.apps.find((a) => a.status !== "ok") ?? c.apps[0])?.toolkit,
-                )?.id ?? "gmail"
-              }
-            />
-          ))}
-        </Group>
-      )}
-      <Group as="ul" className="mt-3">
-        {ADD.map((a) => {
-          const app = APP_CATALOG.find((x) => x.id === a.app);
-          return (
-            <li key={a.app} className="flex items-center gap-3 p-4">
-              <LogoTile>
-                {app?.logo && <Image src={app.logo} alt="" width={24} height={24} />}
-              </LogoTile>
-              <div className="min-w-0 flex-1">
-                <p className="text-base leading-snug font-medium">{a.label}</p>
-                <p className="text-[14px] text-muted">{a.provider}</p>
-              </div>
-              <a
-                href={`/api/apps/connect?app=${a.app}&another=1`}
-                className={buttonClass.small}
-                aria-label={`Add ${a.label}`}
-              >
-                Add
-              </a>
-            </li>
-          );
-        })}
-      </Group>
-
-      <h2 className="mt-8 text-[17px] font-semibold">WhatsApp</h2>
-      <Group className="mt-3">
-        <div className="flex items-center gap-3 p-4">
-          <MessageCircle aria-hidden className="size-5 shrink-0 text-accent" />
-          <p className="min-w-0 flex-1 text-[15px]">Your chat with Otie</p>
-          {p.whatsappLinked ? (
-            <StatusChip>Linked</StatusChip>
-          ) : (
-            <StatusChip tone="warn">Not linked</StatusChip>
-          )}
-        </div>
-      </Group>
-
-      <h2 className="mt-8 text-[17px] font-semibold">AI plan</h2>
-      {plans.length === 0 ? (
-        <Notice className="mt-3">
-          No AI plan is connected, so Otie can&rsquo;t answer. Message Otie and it sends you a link
-          to reconnect.
-        </Notice>
-      ) : (
-        <Group as="ul" className="mt-3">
-          {plans.map((plan) => (
-            <li key={plan.id} className="p-4">
-              <div className="flex items-center gap-3">
-                <Sparkles aria-hidden className="size-5 shrink-0 text-accent" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-base leading-snug font-medium">{planName(plan)}</p>
-                  <p className="text-[14px] text-muted">
-                    {plan.own
-                      ? plan.shared
-                        ? "Yours, shared with your family"
-                        : "Yours"
-                      : "Shared by a parent in your family"}
-                  </p>
-                </div>
-                <StatusChip>Connected</StatusChip>
-              </div>
-              {plan.own && canShare && (
-                <PlanShareToggle planId={plan.id} shared={plan.shared} name={planName(plan)} />
+    <AppShell shell={shell} current="connections">
+      <PageHead
+        title="Connections"
+        sub="Your mail and calendars, your AI plan and your WhatsApp. Each person connects their own; nobody else can see them."
+        pose="mail"
+        line={
+          attention
+            ? say(style, {
+                direct: attention === 1 ? "One account needs you." : `${attention} need you.`,
+                warm:
+                  attention === 1
+                    ? "One of your accounts needs you to sign in again. The rest are fine."
+                    : `${attention} of your accounts need you to sign in again.`,
+                playful: "Something wants a fresh sign-in.",
+              })
+            : say(style, {
+                direct: "All connected.",
+                warm: "Everything is connected and working.",
+                playful: "All plugged in.",
+              })
+        }
+      />
+      <div className="otie-page">
+        {removed || notice ? (
+          <div className="mb-6 space-y-3">
+            {removed ? (
+              <Banner tone="sky" title={`Removed ${removed}. Otie stopped reading it.`} />
+            ) : null}
+            {notice ? <Banner title={notice} /> : null}
+          </div>
+        ) : null}
+        <div className="otie-cols otie-in">
+          <div className="otie-stack">
+            <Card
+              id="accounts"
+              title="Mail and calendars"
+              meta="Asks before sending outside the family"
+            >
+              {connections.length === 0 ? (
+                <p className="text-ink-2">No accounts connected.</p>
+              ) : (
+                <ul>
+                  {connections.map((c) => (
+                    <ConnectionRow
+                      key={c.account}
+                      account={c.account}
+                      provider={c.provider}
+                      apps={c.apps.map((a) => a.name).join(" · ")}
+                      status={c.status}
+                      sharing={c.sharing}
+                      reconnect={
+                        APP_CATALOG.find(
+                          (x) =>
+                            x.toolkit ===
+                            (c.apps.find((a) => a.status !== "ok") ?? c.apps[0])?.toolkit,
+                        )?.id ?? "gmail"
+                      }
+                    />
+                  ))}
+                </ul>
               )}
-            </li>
-          ))}
-        </Group>
-      )}
-      <p className="mt-3 flex items-start gap-2 text-[14px] leading-relaxed text-muted">
-        <Gauge aria-hidden className="mt-0.5 size-4 shrink-0" />
-        Otie picks the model for each task; you don&rsquo;t need to change anything. How much of
-        your plan is left will show here soon.
-      </p>
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                {ADD.map((a) => (
+                  <a
+                    key={a.app}
+                    href={`/api/apps/connect?app=${a.app}&another=1`}
+                    className={buttonClass.small}
+                    aria-label={`Add ${a.label}`}
+                  >
+                    <Plus aria-hidden className="size-4" />
+                    Add {a.label}
+                  </a>
+                ))}
+              </div>
+              <p className="mt-4 text-[13px] text-muted">
+                Remove anything you connected at any time. Otie stops reading it straight away.
+              </p>
+            </Card>
+          </div>
 
-      <p className="mt-8 flex items-start gap-2 text-[14px] leading-relaxed text-muted">
-        <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
-        Remove anything you connected at any time. Otie stops reading it straight away.
-      </p>
-    </Screen>
+          <div className="otie-stack">
+            <Card id="plan" title="Your AI plan">
+              {ineligible ? (
+                <Notice role="alert" className="mb-4">
+                  That account is on a free plan. Otie needs a paid{" "}
+                  {PROVIDERS.find((pr) => pr.id === ineligible)?.product ?? "Claude or ChatGPT"}{" "}
+                  plan.
+                </Notice>
+              ) : null}
+              {plans.length === 0 && signedOut.length === 0 ? (
+                <Notice>
+                  No AI plan is connected, so Otie can&rsquo;t answer. Message Otie and it sends you
+                  a link to reconnect.
+                </Notice>
+              ) : null}
+              <div className="space-y-5">
+                {plans.map((plan) => (
+                  <div key={plan.id} className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="font-serif text-[34px] leading-none">{planName(plan)}</span>
+                      {plan.limitedUntil ? (
+                        <StatusChip tone="warn">At its limit</StatusChip>
+                      ) : (
+                        <StatusChip tone="ok">
+                          <Check aria-hidden className="size-3.5" strokeWidth={2.5} />
+                          Connected
+                        </StatusChip>
+                      )}
+                    </div>
+                    <p className="text-[14px] text-ink-2">
+                      {plan.own
+                        ? plan.shared
+                          ? "Yours, shared with your family."
+                          : "Yours."
+                        : "Shared by a parent in your family."}
+                      {plan.limitedUntil
+                        ? ` It hit its limit and is back ${formatWhen(plan.limitedUntil, timeZone, now)}.`
+                        : ""}
+                    </p>
+                    {plan.own && canShare ? (
+                      <PlanShareToggle
+                        planId={plan.id}
+                        shared={plan.shared}
+                        name={planName(plan)}
+                      />
+                    ) : null}
+                  </div>
+                ))}
+                {signedOut.map((pr) => (
+                  <section key={pr.id} aria-labelledby={`signin-${pr.id}`}>
+                    <SettingsPlanRow provider={pr.id} back="/connections">
+                      <LogoTile>
+                        <Image src={pr.logo[0]} alt="" width={pr.logo[1]} height={pr.logo[2]} />
+                      </LogoTile>
+                      <div className="min-w-0 flex-1">
+                        <h3 id={`signin-${pr.id}`}>
+                          <span className="block font-semibold">{pr.product}: signed out</span>{" "}
+                          <span className="block text-[13px] text-muted">
+                            Sign in again so Otie can use it.
+                          </span>
+                        </h3>
+                      </div>
+                    </SettingsPlanRow>
+                  </section>
+                ))}
+              </div>
+              <p className="mt-5 text-[13px] text-muted">
+                Otie picks the model for each task. There is nothing to choose.
+                {canAdd && missing.length > 0 ? (
+                  <>
+                    {" "}
+                    <Link href="/settings#ai-plan" className={buttonClass.link}>
+                      Add {missing.map((m) => m.product).join(" or ")} in Settings
+                    </Link>
+                  </>
+                ) : null}
+              </p>
+            </Card>
+
+            <Card id="whatsapp" title="WhatsApp">
+              <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1">
+                <span
+                  aria-hidden
+                  className="row-span-2 grid size-11 place-items-center rounded-[12px] bg-[#efede8] text-ink-2"
+                >
+                  <MessageCircle className="size-5" strokeWidth={1.8} />
+                </span>
+                <p className="min-w-0 font-semibold">
+                  {wa ? `Your number, ending ${wa.last4}` : "Your chat with Otie"}
+                </p>
+                <span className="justify-self-end">
+                  {p.whatsappLinked ? (
+                    <StatusChip tone="ok">
+                      <Check aria-hidden className="size-3.5" strokeWidth={2.5} />
+                      Linked
+                    </StatusChip>
+                  ) : (
+                    <StatusChip tone="warn">
+                      <TriangleAlert aria-hidden className="size-3.5" />
+                      Not linked
+                    </StatusChip>
+                  )}
+                </span>
+                <p className="col-span-2 col-start-2 text-[13px] text-muted">
+                  {wa ? `Talks to Otie · since ${SINCE.format(wa.since)}` : "Talks to Otie"}
+                </p>
+              </div>
+            </Card>
+          </div>
+        </div>
+      </div>
+    </AppShell>
   );
 }

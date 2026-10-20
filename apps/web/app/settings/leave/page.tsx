@@ -5,7 +5,9 @@ import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { leavePreview } from "@/lib/family";
 import { leaveScreen } from "@/lib/leave-copy";
-import { buttonClass, Group, Lead, Loading, Notice, Screen, Title } from "../../_components/ui";
+import { loadShell } from "@/lib/shell";
+import { AppShell } from "../../_components/app-shell";
+import { buttonClass, Loading } from "../../_components/ui";
 import { LeaveForm } from "./leave-form";
 
 export const metadata: Metadata = { title: "Leave the family" };
@@ -13,7 +15,8 @@ export const metadata: Metadata = { title: "Leave the family" };
 /**
  * Leaving the family (ADR-0021 as built): a confirm screen that says exactly what happens, from
  * the database's own preview. The admin hands the admin role to the co-admin in the same step;
- * alone, they close the family; with others and no co-admin, they can't leave yet.
+ * alone, they close the family; with others and no co-admin, they can't leave yet. A page styled
+ * like the prototype's dialog (integration doc §2.1: pages stay pages).
  */
 export default function LeavePage() {
   return (
@@ -25,43 +28,49 @@ export default function LeavePage() {
 
 async function Leave() {
   const p = await requireMember();
-  const preview = await leavePreview(db(), p.userId);
-  if (!preview)
-    return (
-      <Screen>
-        <Title>Leave the family</Title>
-        <Notice className="mt-8">You&rsquo;re not in a family.</Notice>
-      </Screen>
-    );
-  const screen = leaveScreen(preview);
+  const [preview, shell] = await Promise.all([
+    leavePreview(db(), p.userId),
+    loadShell(db(), p, new Date()),
+  ]);
+  const screen = preview ? leaveScreen(preview) : null;
   return (
-    <Screen
-      actions={
-        <div className="space-y-2">
-          {screen.button ? (
-            <LeaveForm label={screen.button} newAdmin={screen.newAdmin} />
+    <AppShell shell={shell} current="settings">
+      <div className="flex min-h-[70vh] items-start justify-center pt-10 md:items-center md:pt-0">
+        <section
+          aria-labelledby="page-title"
+          className="otie-in w-full max-w-[520px] rounded-card border border-line bg-white p-6 shadow-float md:p-7"
+        >
+          <h1 id="page-title" tabIndex={-1} className="text-[22px] leading-snug font-semibold">
+            {screen ? screen.title : "Leave the family"}
+          </h1>
+          {screen ? (
+            <>
+              <p className="mt-3 text-ink-2">{screen.lead}</p>
+              {screen.points.length > 0 && (
+                <ul className="mt-3 list-disc space-y-1 pl-5 text-ink-2">
+                  {screen.points.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              )}
+            </>
           ) : (
-            <Link href="/family" className={buttonClass.primary}>
-              Family and access
-            </Link>
+            <p className="mt-3 text-ink-2">You&rsquo;re not in a family.</p>
           )}
-          <Link href="/settings" className={`${buttonClass.quiet} w-full`}>
-            {screen.button ? "Stay in the family" : "Back to settings"}
-          </Link>
-        </div>
-      }
-    >
-      <Title>{screen.title}</Title>
-      <Lead>{screen.lead}</Lead>
-      {screen.points.length > 0 && (
-        <Group as="ul" className="mt-8">
-          {screen.points.map((line) => (
-            <li key={line} className="p-4 text-[15px] leading-relaxed">
-              {line}
-            </li>
-          ))}
-        </Group>
-      )}
-    </Screen>
+          <div className="mt-6 flex flex-wrap items-start justify-end gap-2.5">
+            <Link href="/settings" className={`${buttonClass.small} min-h-11 px-4`}>
+              {screen?.button ? "Stay in the family" : "Back to settings"}
+            </Link>
+            {screen?.button ? (
+              <LeaveForm label={screen.button} newAdmin={screen.newAdmin} />
+            ) : screen ? (
+              <Link href="/family" className={`${buttonClass.smallDark} min-h-11 px-4`}>
+                Family and access
+              </Link>
+            ) : null}
+          </div>
+        </section>
+      </div>
+    </AppShell>
   );
 }

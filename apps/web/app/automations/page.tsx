@@ -225,7 +225,7 @@ function AutomationDrawer({
           {a.managed ? null : (
             <ConfirmDialog
               trigger="Remove"
-              triggerClassName={`${buttonClass.small} min-h-11 text-danger`}
+              triggerClassName={`${buttonClass.small} min-h-11 text-danger!`}
               title={`Remove “${a.name}”?`}
               confirmLabel="Remove"
               danger
