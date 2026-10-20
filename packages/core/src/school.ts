@@ -224,7 +224,13 @@ export interface SchoolEntry {
 /** One thing on the page, with every source that reported it. */
 export interface SchoolMerged extends SchoolEntry {
   ids: string[];
-  sources: Array<{ label: string; link: string | null; seenAt: Date; stale: boolean }>;
+  sources: Array<{
+    label: string;
+    link: string | null;
+    seenAt: Date;
+    stale: boolean;
+    kind: SchoolSourceKind;
+  }>;
 }
 
 const STATUS_RANK: Record<SchoolStatus, number> = { done: 3, late: 2, due: 1 };
@@ -253,7 +259,13 @@ export function mergeSchoolItems(items: readonly SchoolEntry[], timeZone: string
   const groups = new Map<string, SchoolMerged>();
   for (const i of items) {
     const key = `${i.childMemberId}|${titleKey(i.title)}|${i.dueAt ? localDate(i.dueAt, timeZone) : "-"}`;
-    const source = { label: i.sourceLabel, link: i.sourceLink, seenAt: i.seenAt, stale: i.stale };
+    const source = {
+      label: i.sourceLabel,
+      link: i.sourceLink,
+      seenAt: i.seenAt,
+      stale: i.stale,
+      kind: i.sourceKind,
+    };
     const g = groups.get(key);
     if (!g) {
       groups.set(key, { ...i, ids: [i.id], sources: [source] });

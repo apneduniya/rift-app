@@ -98,6 +98,13 @@ beforeAll(async () => {
       dueAt: inDays(-1),
       status: "late",
     },
+    {
+      externalId: "g",
+      kind: "assignment",
+      title: "Chinese composition",
+      dueAt: inDays(-2),
+      status: "done",
+    },
   ]);
   await file(aarav, "chat", "Photo sent to Otie, 1 Nov", null, [
     {
@@ -118,31 +125,62 @@ describe("loadSchoolPage", () => {
     const page = await loadSchoolPage(db, maya, "aarav", new Date());
     if (page.kind !== "page") throw new Error("expected a page");
     const v = page.view;
-    expect(v.child).toEqual({ name: "Aarav", colour: "sage", schoolLevel: "Sec 2" });
+    expect(v.child).toEqual({ key: "aarav", name: "Aarav", colour: "sage", schoolLevel: "Sec 2" });
+    expect(v.me).toBe(false);
     expect(v.tabs.map((t) => [t.key, t.current])).toEqual([
       ["aarav", true],
       ["ethan", false],
     ]);
     expect(v.sections.dueThisWeek).toHaveLength(1);
     expect(v.sections.dueThisWeek[0]?.sources).toEqual([
-      { label: "Google Classroom email", link: "https://mail.google.com/mail/u/0/#all/1" },
-      { label: "Photo sent to Otie, 1 Nov", link: null },
+      {
+        label: "Google Classroom email",
+        link: "https://mail.google.com/mail/u/0/#all/1",
+        kind: "mail",
+      },
+      { label: "Photo sent to Otie, 1 Nov", link: null, kind: "chat" },
     ]);
     expect(v.sections.late.map((c) => [c.title, c.badge])).toEqual([["Science worksheet", "Late"]]);
     expect(v.sections.forms[0]?.sign).toBe("Parents Gateway · only you can sign");
     expect(v.sections.tests[0]?.title).toBe("Maths WA2");
     expect(v.sections.grades[0]?.grade).toBe("18 / 25");
+    expect(v.sections.done.map((c) => [c.title, c.badge])).toEqual([
+      ["Chinese composition", "Done"],
+    ]);
     expect(v.refreshing).toBe(true);
+    // Sources: what Otie filed from mail and chat (no calendar link or portal here).
+    expect(v.sources.map((x) => [x.name, x.state])).toEqual([
+      ["Google Classroom email", "ok"],
+      ["Photo sent to Otie, 1 Nov", "ok"],
+    ]);
+    expect(v.sources[0]?.when).toMatch(/^Last item /);
+    // Everything arrived in the page's first read: nothing is New.
+    const all = Object.values(v.sections).flat();
+    expect(all.some((c) => c.isNew)).toBe(false);
   });
 
   it("gives a child only their own page, without the parent's mail link", async () => {
     const own = await loadSchoolPage(db, aaravUser, "aarav", new Date());
     if (own.kind !== "page") throw new Error("expected a page");
+    expect(own.view.me).toBe(true);
     expect(own.view.tabs).toEqual([]);
     expect(own.view.sections.dueThisWeek[0]?.sources[0]?.link).toBeNull();
     expect(own.view.sections.forms[0]?.sign).toBe("Parents Gateway · a parent signs");
     expect(await loadSchoolPage(db, aaravUser, "ethan", new Date())).toEqual({ kind: "private" });
     expect(await loadSchoolPage(db, aaravUser, ethan, new Date())).toEqual({ kind: "private" });
+  });
+
+  it("marks New what arrived in the last day, after the page's first read", async () => {
+    await seed(adminUrl, [
+      [
+        "update app.school_items set first_seen_at = now() - interval '3 days' where child_member_id = $1 and title <> 'Maths WA2'",
+        [aarav],
+      ],
+    ]);
+    const page = await loadSchoolPage(db, maya, "aarav", new Date());
+    if (page.kind !== "page") throw new Error("expected a page");
+    const all = Object.values(page.view.sections).flat();
+    expect(all.filter((c) => c.isNew).map((c) => c.title)).toEqual(["Maths WA2"]);
   });
 
   it("is private to anyone outside the family, and for unknown keys", async () => {
