@@ -523,6 +523,12 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Screen | Prototype line (§6 #) | Ported wording | Package |
 |---|---|---|---|
 | Home, "What Otie did" | "You can undo anything for 24 hours." (#1) | "Calendar changes Otie made for you can be undone for 24 hours. Sent mail can't be." | WP0 (Home as the proof page) |
+| Family Week, head | "Updated 5 min ago, from every connected calendar, school portal and chat." (#27) | "Updated 5 min ago, from every connected calendar." (plus "Refreshing now." while a refresh is due) | WP5 |
+| Family Week, empty | "When school mail, calendars or chats add something, it shows here…" (#27) | "When a connected calendar has something on, it shows here in its owner's colour." | WP5 |
+| Family Week, item drawer "Shows on" | "Family Week and the shared family calendar, in the owner's colour" (#16) | "Family Week, in the owner's colour", with "After a handover, Otie also sets the new owner's colour on the calendar event, unless it has guests." | WP5 |
+| Family Week, waiting ask | "Otie asked in Arjun's chat. Both of you hear when it's settled." + "Cancel the ask" (C14) | "Otie asked in Arjun's own chat. If they say yes, it changes to their colour." No cancel (only the asker hears the answer, in their chat) | WP5 |
+| Family Week, changes strip | "Mark as seen" (C14) | Not shown: opening the page marks it as seen | WP5 |
+| Family Week, a calendar failed | "Otie tries again in 15 minutes." (#25 style) | "Those items are as they were at the last good read." with "Try now" (asks for a refresh) | WP5 |
 
 ---
 

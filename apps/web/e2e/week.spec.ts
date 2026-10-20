@@ -108,7 +108,7 @@ test("Family Week: sign in back to the page, owners, busy blocks, handover to a 
   await page.getByRole("link", { name: "Continue with Google" }).click();
   await fakeSignIn(page, { name: "Maya Chauhan", email });
   await expect(page).toHaveURL(/\/p\/week$/);
-  await expect(page.getByRole("heading", { name: "Who does what this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
 
   const family = await seedFamily(email);
   // The last look was an hour ago: everything seeded since is in the strip.
@@ -118,28 +118,30 @@ test("Family Week: sign in back to the page, owners, busy blocks, handover to a 
       [family.user_id],
     ],
   ]);
+  // Desktop: the seven days as columns (phones show one day at a time).
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();
   await expect(page.getByRole("heading", { name: "Changed since you last looked" })).toBeVisible();
-  const swim = page.getByRole("article", { name: /^Swim pickup, Ethan/ }).locator("visible=true");
-  await expect(swim).toContainText("Maya");
-  await expect(swim).toContainText("Maya's Google Calendar");
-  await expect(
-    page.getByRole("article", { name: /^Busy, .*, Arjun$/ }).locator("visible=true"),
-  ).toBeVisible();
+  await expect(page.getByRole("list", { name: "This week" })).toBeVisible();
+  const swim = page.getByRole("link", { name: /^Swim pickup, Ethan, .*, Maya\./ });
+  await expect(swim).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Busy, .*, Arjun$/ })).toBeVisible();
   await expect(page.locator("body")).not.toContainText("Acme");
   await expect(
     visible(page, /Swim pickup, Ethan clashes with Maya's other plans\. Arjun is free\./),
   ).toBeVisible();
-  await expect(page.getByRole("list", { name: "Family" })).toContainText("Ethan");
+  await expect(page.getByRole("group", { name: "Show items for" })).toContainText("Maya");
   await shot(page, "week-1");
 
-  // Give the pickup to Ethan (a child profile): owner, colour and "was Maya's".
-  await swim.getByText("Give to someone else").click();
-  await swim.getByLabel(/Who takes/).selectOption({ label: "Ethan" });
-  await swim.getByRole("button", { name: "Give it" }).click();
-  const given = page
-    .getByRole("article", { name: /^Swim pickup, Ethan, .*, Ethan$/ })
-    .locator("visible=true");
+  // Give the pickup to Ethan (a child profile) from its drawer: owner, colour and "was Maya's".
+  await swim.click();
+  const drawer = page.getByRole("dialog", { name: "Swim pickup, Ethan" });
+  await expect(drawer).toContainText("Maya's Google Calendar");
+  await drawer.getByRole("radio", { name: /Ethan/ }).check();
+  await drawer.getByRole("button", { name: "Give it to Ethan" }).click();
+  await expect(drawer.getByRole("status").last()).toContainText(/Done/);
+  await page.goto("/p/week");
+  const given = page.getByRole("link", { name: /^Swim pickup, Ethan, .*, Ethan\./ });
   await expect(given).toContainText(/was Maya.s/);
   await expect(visible(page, /needs a grown-up to do it/)).toBeVisible();
 
@@ -149,15 +151,8 @@ test("Family Week: sign in back to the page, owners, busy blocks, handover to a 
   ]);
   await page.reload();
   await expect(page.getByText(/Couldn.t update Arjun's Outlook just now/)).toBeVisible();
-  await expect(
-    page.getByRole("article", { name: /^Busy, / }).locator("visible=true"),
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Busy, / })).toBeVisible();
   await shot(page, "week-2");
-
-  // Desktop: the seven-day grid by person.
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(page.getByRole("table", { name: "The week by person" })).toBeVisible();
-  await shot(page, "week-desktop");
   expect(csp).toEqual([]);
 });
 

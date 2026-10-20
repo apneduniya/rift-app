@@ -1,125 +1,182 @@
-import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
-import type { WeekCard, WeekPerson, WeekView } from "@/lib/week";
-import { buttonClass, memberColourClass, Notice } from "../../../_components/ui";
+import { Sparkles } from "lucide-react";
+import Link from "next/link";
+import type { WeekCard, WeekDay, WeekView } from "@/lib/week";
+import { Banner, buttonClass, Card, EmptyState } from "../../../_components/ui";
 import { refreshWeek } from "../actions";
-import { Handover } from "./handover";
+import { dimFor, tone } from "./colour";
+import { WeekFilter } from "./week-filter";
 
 /**
- * The page body: the "updated" line and Refresh, what changed since you last looked, what needs
- * a hand (clashes, pickups), then the week. Phones get one day after another; wider screens get
- * the seven-day grid by person (the demo's Week screen). Every item shows its one owner in their
- * colour. Server-rendered; Refresh works without JavaScript, handovers need it (they show the answer).
+ * Family Week's body in the approved UI (prototype `#/p/week`): what changed since you last
+ * looked, a calendar that couldn't be read, the people filter, then the seven days as columns
+ * (wider screens) or one day at a time with day tabs (phones), and "Needs a look". Every item is
+ * a link to its drawer (`?item=`), where the handover is. Server-rendered; works without
+ * JavaScript except the people filter.
  */
-const BAR: Record<string, string> = {
-  cinnamon: "before:bg-member-cinnamon",
-  sage: "before:bg-member-sage",
-  coral: "before:bg-member-coral",
-  plum: "before:bg-member-plum",
-  sky: "before:bg-member-sky",
-  teal: "before:bg-member-teal",
-  gold: "before:bg-member-gold",
-  rose: "before:bg-member-rose",
-};
+export const itemHref = (id: string, day: string | null) =>
+  `/p/week?item=${id}${day ? `&day=${day}` : ""}`;
 
-const text = (p: WeekPerson) => (p.colour ? memberColourClass[p.colour]?.text : "") ?? "";
-const dot = (p: WeekPerson) =>
-  (p.colour ? memberColourClass[p.colour]?.bg : "bg-member-none") ?? "";
-
-export function WeekBoard({
-  week,
-  handovers = false,
-}: {
-  week: WeekView;
-  /** "Give to …" / "I'll take it" can be done here (the portal can ask the toolhost). */
-  handovers?: boolean;
-}) {
+export function WeekBoard({ week, day }: { week: WeekView; day: string | null }) {
+  const owners = new Set(week.days.flatMap((d) => d.cards.map((c) => c.owner.id)));
+  const index = new Map(week.people.map((p, n) => [p.id, n]));
+  const empty = week.days.every((d) => d.cards.length === 0);
+  const shown = week.days.find((d) => d.date === day) ?? week.days[0];
+  const item = (c: WeekCard, big = false) => (
+    <Item
+      key={c.id}
+      card={c}
+      big={big}
+      href={itemHref(c.id, day)}
+      dim={dimFor(index.get(c.owner.id) ?? -1)}
+    />
+  );
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[15px] text-muted">
-        <span role="status">
-          {week.updated[0]?.toUpperCase()}
-          {week.updated.slice(1)}
-          {week.refreshing ? " · refreshing" : ""}
-        </span>
-        <form action={refreshWeek}>
-          <button type="submit" className={buttonClass.small}>
-            <RefreshCw aria-hidden className="size-4" />
-            Refresh
-          </button>
-        </form>
-      </div>
-
-      {week.notUpdated.length > 0 && (
-        <Notice className="mt-5">
-          Couldn&rsquo;t update {week.notUpdated.join(", ")} just now. Those items are as they were
-          at the last good read.
-        </Notice>
-      )}
-
       {week.changes.length > 0 && (
-        <section aria-labelledby="changed" className="mt-6 rounded-2xl bg-brand-tint/50 px-4 py-3">
-          <h2
-            id="changed"
-            className="text-[13px] font-semibold tracking-wide text-accent uppercase"
-          >
+        <section
+          aria-labelledby="changed"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white px-3.5 py-3 shadow-card"
+        >
+          <h2 id="changed" className="mr-1 text-[13px] font-semibold text-ink-2">
             Changed since you last looked
           </h2>
-          <ul className="mt-2 space-y-1 text-[15px]">
-            {week.changes.map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {week.flags.length > 0 && (
-        <section aria-labelledby="flags" className="mt-6">
-          <h2 id="flags" className="text-[13px] font-semibold tracking-wide text-muted uppercase">
-            Needs a hand
-          </h2>
-          <ul className="mt-2 space-y-2">
-            {week.flags.map((f) => (
-              <li key={f.text} className="flex gap-2.5 rounded-xl bg-warn-bg px-4 py-3 text-warn">
-                <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>
-                  {f.text}
-                  {f.free.length > 0 &&
-                    ` ${f.free.join(" and ")} ${f.free.length > 1 ? "are" : "is"} free.`}
-                </span>
+          <ul className="contents">
+            {week.changes.slice(0, 4).map((c) => (
+              <li key={c.text} className="max-w-full">
+                {c.itemId ? (
+                  <Link
+                    href={itemHref(c.itemId, day)}
+                    scroll={false}
+                    className="inline-flex min-h-[26px] max-w-full items-center rounded-[13px] bg-[#efede8] px-2.5 py-[3px] text-[13px] font-semibold text-ink-2 hover:bg-sky-bg hover:text-sky-ink"
+                  >
+                    {c.text}
+                  </Link>
+                ) : (
+                  <span className="inline-flex min-h-[26px] max-w-full items-center rounded-[13px] bg-[#efede8] px-2.5 py-[3px] text-[13px] font-semibold text-ink-2">
+                    {c.text}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
         </section>
       )}
 
-      <People people={week.people} />
+      {week.notUpdated.length > 0 && (
+        <div className="mt-3.5">
+          <Banner
+            tone="bad"
+            title={`Couldn’t update ${week.notUpdated.join(", ")} just now`}
+            action={
+              <form action={refreshWeek}>
+                <button type="submit" className={buttonClass.small}>
+                  Try now
+                </button>
+              </form>
+            }
+          >
+            Those items are as they were at the last good read.
+          </Banner>
+        </div>
+      )}
 
-      <div className="mt-6 space-y-7 md:hidden">
-        {week.days.map((d) => (
-          <section key={d.date} aria-label={d.label}>
-            <h2
-              className={`text-[13px] font-semibold tracking-wide uppercase ${d.today ? "text-accent" : "text-muted"}`}
+      {empty ? (
+        <div className="mt-6">
+          <Card>
+            <EmptyState title="Nothing on the calendar this week.">
+              When a connected calendar has something on, it shows here in its owner&rsquo;s colour.
+            </EmptyState>
+          </Card>
+        </div>
+      ) : (
+        <WeekFilter people={week.people.map((p) => ({ ...p, owns: owners.has(p.id) }))}>
+          <div className="hidden overflow-x-auto overscroll-x-contain pb-1.5 tab:block">
+            <ol
+              aria-label="This week"
+              className="grid min-w-[930px] grid-cols-[repeat(7,minmax(128px,1fr))] gap-2.5"
             >
-              {d.today ? `Today · ${d.label}` : d.label}
-            </h2>
-            {d.cards.length === 0 ? (
-              <p className="mt-2 text-[15px] text-muted">Nothing on.</p>
+              {week.days.map((d) => (
+                <DayColumn key={d.date} day={d}>
+                  {d.cards.map((c) => item(c))}
+                </DayColumn>
+              ))}
+            </ol>
+          </div>
+
+          {shown ? (
+            <div className="tab:hidden">
+              <nav
+                aria-label="Day"
+                className="mb-3 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]"
+              >
+                {week.days.map((d) => (
+                  <Link
+                    key={d.date}
+                    href={`/p/week?day=${d.date}`}
+                    scroll={false}
+                    aria-current={d.date === shown.date ? "page" : undefined}
+                    className="flex min-h-10 flex-none items-center rounded-control border border-line bg-white px-3 text-[14px] font-semibold text-ink-2 aria-[current=page]:border-brand aria-[current=page]:bg-brand aria-[current=page]:text-white"
+                  >
+                    {d.today ? "Today" : `${d.weekday} ${d.dayOfMonth}`}
+                  </Link>
+                ))}
+              </nav>
+              <section aria-label={shown.today ? `Today, ${shown.label}` : shown.label}>
+                {shown.cards.length === 0 ? (
+                  <p className="text-ink-2">Nothing on this day.</p>
+                ) : (
+                  <ul className="grid gap-2.5">
+                    {shown.cards.map((c) => (
+                      <li key={c.id}>{item(c, true)}</li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          ) : null}
+        </WeekFilter>
+      )}
+
+      {!empty && (
+        <div className="mt-6">
+          <Card title="Needs a look" id="flags">
+            {week.flags.length === 0 ? (
+              <p className="text-ink-2">Nothing. Every item has an owner and nothing clashes.</p>
             ) : (
-              <ul className="mt-2 space-y-2">
-                {d.cards.map((c) => (
-                  <li key={c.id}>
-                    <Item card={c} people={week.people} handovers={handovers} />
+              <ul className="grid gap-2.5">
+                {week.flags.map((f) => (
+                  <li
+                    key={f.text}
+                    className="flex flex-wrap items-center gap-3 rounded-[14px] border border-line bg-white px-3.5 py-3"
+                  >
+                    <span className="min-w-[200px] flex-1 text-[14px]">
+                      <b className="block">
+                        {f.kind === "clash" ? "Clash" : "Pickup gap"} · {f.when}
+                      </b>
+                      {f.detail}
+                      {f.free.length > 0 &&
+                        ` ${f.free.join(" and ")} ${f.free.length > 1 ? "are" : "is"} free.`}
+                    </span>
+                    {f.itemId ? (
+                      <Link
+                        href={itemHref(f.itemId, day)}
+                        scroll={false}
+                        className={
+                          f.kind === "pickup_gap" ? buttonClass.smallDark : buttonClass.small
+                        }
+                      >
+                        {f.kind === "pickup_gap" ? "Find someone" : "Ask someone"}
+                      </Link>
+                    ) : null}
                   </li>
                 ))}
               </ul>
             )}
-          </section>
-        ))}
-      </div>
+          </Card>
+        </div>
+      )}
 
-      <Grid week={week} />
-
-      <p className="mt-10 flex items-center gap-2 text-[14px] text-muted">
+      <p className="mt-8 text-[14px] text-muted">
         Only your family can open this page. Busy-only calendars show &ldquo;Busy&rdquo;, never what
         it is.
       </p>
@@ -127,125 +184,87 @@ export function WeekBoard({
   );
 }
 
-function People({ people }: { people: WeekPerson[] }) {
+function DayColumn({ day, children }: { day: WeekDay; children: React.ReactNode }) {
   return (
-    <ul aria-label="Family" className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-[14px]">
-      {people.map((p) => (
-        <li key={p.id} className="flex items-center gap-1.5">
-          <span aria-hidden className={`size-2.5 rounded-full ${dot(p)}`} />
-          <span className={`font-medium ${text(p)}`}>{p.name}</span>
-          {p.me && <span className="text-muted">(you)</span>}
-        </li>
-      ))}
-    </ul>
+    <li
+      aria-label={day.today ? `${day.label}, today` : day.label}
+      className={`flex min-h-[440px] flex-col gap-2 rounded-2xl px-2 py-2.5 ${day.today ? "bg-white shadow-[inset_0_0_0_1px_var(--color-line)]" : "bg-[#f7f5f1]"}`}
+    >
+      <div
+        className={`flex items-baseline justify-between px-1 pt-0.5 pb-1 text-[13px] font-semibold ${day.today ? "text-sky-ink" : "text-muted"}`}
+      >
+        <span>{day.weekday}</span>
+        <span>{day.today ? "Today" : day.dayOfMonth}</span>
+      </div>
+      {day.cards.length === 0 ? <span className="p-1 text-[13px] text-muted">Free</span> : children}
+    </li>
   );
 }
 
+/** One item (prototype `.wk-it`): time and owner, title, where, and its tags. */
 function Item({
-  card,
-  people,
-  compact = false,
-  handovers = false,
+  card: c,
+  href,
+  big,
+  dim,
 }: {
   card: WeekCard;
-  people: WeekPerson[];
-  compact?: boolean;
-  handovers?: boolean;
+  href: string;
+  big: boolean;
+  dim: string;
 }) {
-  const bar = card.owner.colour ? BAR[card.owner.colour] : "before:bg-member-none";
+  const t = tone(c.busy ? null : c.owner.colour);
+  const ring = c.ask
+    ? tone(c.ask.to.colour).ring
+    : c.flag
+      ? "shadow-[inset_0_0_0_2px_#d9480f]"
+      : "";
+  const label = `${c.title}, ${c.time}, ${c.owner.name}${c.ask ? `. Asked ${c.ask.to.name}` : ""}${c.flag ? `. ${c.flag.kind === "clash" ? "Clash" : "Pickup gap"}` : ""}`;
+  const sub = c.location ?? (c.busy ? c.source : null);
   return (
-    <article
-      aria-label={`${card.title}, ${card.time}, ${card.owner.name}`}
-      className={`relative overflow-hidden rounded-xl border border-line bg-white pl-4 before:absolute before:inset-y-0 before:left-0 before:w-1.5 ${bar} ${compact ? "py-2 pr-2 text-[13px]" : "py-3 pr-3 text-[15px]"} ${card.busy ? "bg-subtle" : ""}`}
+    <Link
+      href={href}
+      scroll={false}
+      aria-label={label}
+      className={`relative block w-full rounded-[11px] text-left transition-[transform,box-shadow,opacity] duration-150 ease-(--ease-quint) before:absolute before:top-[7px] before:bottom-[7px] before:left-0 before:w-1 before:rounded-sm hover:-translate-y-px hover:shadow-card ${t.tint} ${t.bar} ${ring} ${dim} ${big ? "py-3 pr-3.5 pl-4.5" : "py-2 pr-2.5 pl-3.5"}`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className={`font-semibold text-ink ${card.busy ? "text-muted" : ""}`}>{card.title}</p>
-          <p className="text-muted">{card.time}</p>
-          {compact && card.was && <p className="text-muted">was {card.was.name}&rsquo;s</p>}
-        </div>
-        {/* In the grid the row names the owner; the colour bar still shows it. */}
-        {!compact && (
-          <p className={`shrink-0 text-right font-semibold ${text(card.owner)}`}>
-            {card.owner.name}
-            {card.was && (
-              <span className="block text-[13px] font-normal text-muted">
-                was {card.was.name}&rsquo;s
-              </span>
-            )}
-          </p>
-        )}
-      </div>
-      {!compact && (
-        <p className="mt-1 text-[13px] text-muted">
-          {card.otie && (
-            <span className="mr-1.5 inline-flex items-center gap-1 font-medium text-accent">
-              <Sparkles aria-hidden className="size-3.5" />
-              Added by Otie, from {card.otie} ·
-            </span>
-          )}
-          {card.source} · {card.stale ? "not updated" : card.checked}
-        </p>
-      )}
-      {!compact && handovers && (card.canGive || card.canTake) && (
-        <Handover card={card} people={people} />
-      )}
-    </article>
+      <span className="block text-[12px] font-semibold text-ink-2 tabular-nums">
+        {c.start} · {c.owner.name}
+      </span>
+      <span
+        className={`mt-0.5 block leading-tight font-semibold ${big ? "text-[15px]" : "text-[14px]"} ${c.busy ? "text-ink-2" : ""}`}
+      >
+        {c.title}
+      </span>
+      {sub ? <span className="mt-0.5 block text-[12px] text-ink-2">{sub}</span> : null}
+      {c.otie || c.was || c.ask || c.flag || c.stale ? (
+        <span className="mt-1.5 flex flex-wrap gap-1">
+          {c.otie ? (
+            <Tag className="bg-sky-bg text-sky-ink">
+              <Sparkles aria-hidden className="size-3" />
+              Otie added
+            </Tag>
+          ) : null}
+          {c.was ? <Tag className="bg-white/75 text-ink-2">was {c.was.name}&rsquo;s</Tag> : null}
+          {c.ask ? <Tag className="bg-white/75 text-ink-2">asked {c.ask.to.name}</Tag> : null}
+          {c.flag ? (
+            <Tag className="bg-bad-bg text-danger">
+              {c.flag.kind === "clash" ? "Clash" : "Pickup gap"}
+            </Tag>
+          ) : null}
+          {c.stale ? <Tag className="bg-warn-bg text-warn">Not updated</Tag> : null}
+        </span>
+      ) : null}
+    </Link>
   );
 }
 
-/** Seven days by person, on wider screens. */
-function Grid({ week }: { week: WeekView }) {
+function Tag({ className, children }: { className: string; children: React.ReactNode }) {
   return (
-    <div className="mt-6 hidden overflow-x-auto rounded-2xl border border-line bg-white md:block">
-      <table className="w-full table-fixed border-collapse text-left">
-        <caption className="sr-only">The week by person</caption>
-        <thead>
-          <tr>
-            <th
-              scope="col"
-              className="w-28 border-b border-line bg-subtle p-3 text-[13px] text-muted"
-            >
-              <span className="sr-only">Person</span>
-            </th>
-            {week.days.map((d) => (
-              <th
-                key={d.date}
-                scope="col"
-                className={`border-b border-l border-line p-3 text-center text-[13px] font-medium ${d.today ? "bg-brand-tint/60 text-ink" : "bg-subtle text-muted"}`}
-              >
-                {d.label.split(" ")[0]?.slice(0, 3)}
-                <span className="block text-[18px] font-semibold text-ink">
-                  {d.label.split(" ")[1]}
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {week.people.map((p) => (
-            <tr key={p.id}>
-              <th
-                scope="row"
-                className={`border-b border-line p-3 align-top text-[14px] font-semibold ${text(p)}`}
-              >
-                {p.name}
-              </th>
-              {week.days.map((d) => (
-                <td key={d.date} className="border-b border-l border-line p-1.5 align-top">
-                  <div className="space-y-1.5">
-                    {d.cards
-                      .filter((c) => c.owner.id === p.id)
-                      .map((c) => (
-                        <Item key={c.id} card={c} people={week.people} compact />
-                      ))}
-                  </div>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <span
+      className={`inline-flex min-h-5 items-center gap-1 rounded-full px-[7px] text-[11px] font-semibold whitespace-nowrap ${className}`}
+    >
+      {children}
+    </span>
   );
 }

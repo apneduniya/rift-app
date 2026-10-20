@@ -60,7 +60,14 @@ const ROUTES: Route[] = [
     path: "/approvals",
     proto: "portal.html#/approvals",
     signedIn: true,
-    ported: false,
+    ported: true,
+  },
+  {
+    name: "approvals-history",
+    path: "/approvals?tab=history",
+    proto: "portal.html#/approvals",
+    signedIn: true,
+    ported: true,
   },
   { name: "family", path: "/family", proto: "portal.html#/family", signedIn: true, ported: false },
   {
@@ -85,7 +92,15 @@ const ROUTES: Route[] = [
     signedIn: true,
     ported: false,
   },
-  { name: "week", path: "/p/week", proto: "portal.html#/p/week", signedIn: true, ported: false },
+  { name: "week", path: "/p/week", proto: "portal.html#/p/week", signedIn: true, ported: true },
+  {
+    // `:pickup` is the seeded pickup's id (WEEK_IDS), filled in once the family is seeded.
+    name: "week-item",
+    path: "/p/week?item=:pickup",
+    proto: "portal.html#/p/week/thu-pick",
+    signedIn: true,
+    ported: true,
+  },
   {
     name: "school",
     path: "/p/school/aarav",
@@ -254,7 +269,116 @@ async function seedFamily(): Promise<string> {
   } finally {
     await pool.end();
   }
+  await seedWeek({ maya, arjun, household });
   return token;
+}
+
+/** Ids the routes use (`:pickup` in a path), filled in by `seedWeek`. */
+const WEEK_IDS: Record<string, string> = {};
+
+/** A time in Singapore, `day` days from today there, as an ISO instant. */
+const sgt = (day: number, h: number, m = 0) => {
+  const local = new Date(Date.now() + 8 * 3_600_000);
+  return new Date(
+    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + day, h - 8, m),
+  ).toISOString();
+};
+
+/** One calendar event as the refresher stores it. */
+const ev = (
+  id: string,
+  title: string,
+  day: number,
+  h: number,
+  m: number,
+  mins: number,
+  location: string | null = null,
+) => ({
+  id,
+  title,
+  location,
+  starts_at: sgt(day, h, m),
+  ends_at: new Date(Date.parse(sgt(day, h, m)) + mins * 60_000).toISOString(),
+  all_day: false,
+});
+
+/**
+ * Family Week for the Tan family (WP5, WP1): Maya's and Arjun's shared calendars over the next
+ * seven days in Singapore time, a pickup that clashes with Maya's call, Arjun asking Maya to take
+ * his Saturday item (Home "Asked of you"), and a look an hour ago (the "changed" strip). Stored
+ * through the same database functions the toolhost and the page use.
+ */
+async function seedWeek({
+  maya,
+  arjun,
+  household,
+}: {
+  maya: string;
+  arjun: string;
+  household: string;
+}) {
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  try {
+    await admin.query(
+      "update app.connected_accounts set sharing = 'family_items' where user_id = $1 and toolkit = 'googlecalendar'",
+      [maya],
+    );
+    await admin.query(
+      "insert into app.connected_accounts (id, user_id, provider, provider_account_id, external_account_id, toolkit, email, sharing, scopes) values ($1, $2, 'composio', $3, $3, 'googlecalendar', 'arjun.visual@example.com', 'family_items', '{}')",
+      [uuidv7(), arjun, `fake_googlecalendar_${uuidv7()}`],
+    );
+    const store = async (user: string, account: string, events: object[]) => {
+      await admin.query("select set_config('app.user_id', $1, false)", [user]);
+      await admin.query(
+        "select app_private.week_store_account('googlecalendar', $1, now() - interval '1 day', now() + interval '8 days', true, $2::jsonb)",
+        [account, JSON.stringify(events)],
+      );
+      await admin.query("select set_config('app.user_id', '', false)");
+    };
+    await store(maya, EMAIL, [
+      ev("v-swim", "Ethan's swim", 0, 17, 30, 60, "Bishan pool"),
+      ev("v-form", "Sign the zoo trip form", 0, 20, 0, 15),
+      ev("v-call", "Client call", 1, 15, 0, 60),
+      ev("v-pick", "Ethan pickup", 1, 15, 30, 30, "Enrichment class"),
+      ev("v-ptm", "PTM with Ms Lim", 3, 16, 0, 30),
+      ev("v-dinner", "Family dinner", 5, 19, 0, 120, "At Nani's"),
+    ]);
+    await store(arjun, "arjun.visual@example.com", [
+      ev("v-drop", "School drop-off", 0, 7, 30, 30, "Aarav and Ethan"),
+      ev("v-swim2", "Swim", 2, 16, 0, 60, "Aarav"),
+      ev("v-snacks", "Class snacks", 4, 9, 0, 30),
+      ev("v-tuition", "Maths tuition", 4, 10, 0, 60, "Mr Goh"),
+    ]);
+    await admin.query("select app_private.week_refreshed($1)", [household]);
+    const ids = await admin.query<{ external_id: string; id: string }>(
+      "select external_id, id from app.week_items where household_id = $1",
+      [household],
+    );
+    for (const r of ids.rows) WEEK_IDS[r.external_id.replace(/^v-/, "")] = r.id;
+    const [mayaMember] = (
+      await admin.query<{ id: string }>("select id from app.household_members where user_id = $1", [
+        maya,
+      ])
+    ).rows;
+    // Arjun asks Maya to take his Saturday tuition run: on her Home, "asked Maya" on the week.
+    await admin.query("select set_config('app.user_id', $1, false)", [arjun]);
+    await admin.query("select app_private.week_ask_handover($1, $2, $3, $4, $5::jsonb, null)", [
+      uuidv7(),
+      WEEK_IDS["tuition"],
+      mayaMember?.id,
+      uuidv7(),
+      JSON.stringify({ text: "Arjun asks" }),
+    ]);
+    await admin.query("select set_config('app.user_id', '', false)");
+    await admin.query(
+      "insert into app.week_views (user_id, household_id, seen_at) values ($1, $2, now() - interval '1 hour') on conflict (user_id) do update set seen_at = excluded.seen_at",
+      [maya, household],
+    );
+    WEEK_IDS["pickup"] = WEEK_IDS["pick"] ?? "";
+  } finally {
+    await admin.end();
+  }
 }
 
 const TYPES: Record<string, string> = {
@@ -350,7 +474,12 @@ for (const r of ROUTES)
         await context.addCookies([{ name: "rift_session", value: token, url: baseURL ?? "" }]);
       const page = await context.newPage();
       const problems = await watch(page);
-      await page.goto(r.path, { waitUntil: "networkidle" });
+      await page.goto(
+        r.path.replace(/:(\w+)/, (_, k: string) => WEEK_IDS[k] ?? ""),
+        {
+          waitUntil: "networkidle",
+        },
+      );
       await page.waitForTimeout(600);
       const sideways = await overflow(page);
       if (sideways > 1) problems.push(`sideways overflow: ${sideways}px`);
