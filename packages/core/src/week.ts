@@ -179,8 +179,10 @@ export function handoverTakeMessage(asker: string, title: string, when: string, 
 }
 
 /**
- * The family member colours (ADR-0021), as the portal shows them (`--color-member-*` in
+ * The family member colours (ADR-0021) as the portal's text shades (`--color-member-*-text` in
  * apps/web/app/globals.css, checked by a test there). Used to pick the nearest calendar colour.
+ * The Otie UI restyled the fills (ADR-0011 amendment) but kept these, so every member keeps a
+ * distinct Google colour and Outlook preset.
  */
 export const MEMBER_COLOUR_HEX = {
   cinnamon: "#9a5f35",

@@ -1,83 +1,294 @@
 @import "tailwindcss";
 
 /*
- * Otie brand tokens (heyotie.com/brand): Espresso, Cinnamon, Cream, Sage, Paper, Coral. Text and
- * primary buttons use Espresso (white on Cinnamon is ~3.8:1, below AA for body text); Cinnamon is
- * for accents and large marks, with a darker shade for small accent text.
+ * The Otie UI (approved 2026-10-18, PR #17; ADR-0011 amendment): a warm-grey canvas, near-black
+ * ink, a sky accent, white cards and black buttons. Values come from the prototype's portal.css
+ * (docs/design/otie-ui-prototype), with two AA fixes: focus and muted text are darker than the
+ * prototype's (docs/design/otie-ui-integration.md §1.1). Semantic names (ink, muted, line, brand…)
+ * are remapped in place so pages not yet ported change with them.
  */
 @theme inline {
-  --color-espresso: #3e2b22;
-  --color-cinnamon: #b57446;
-  --color-cream: #f3dfc0;
-  --color-sage: #a2aa8c;
-  --color-paper: #fbf7ef;
-  --color-coral: #e58c75;
+  /* Surfaces and ink */
+  --color-canvas: #f1f0ec;
+  --color-paper: #f1f0ec; /* old name for the page background */
+  --color-card: #ffffff;
+  --color-ink: #1c1917; /* 15.8:1 on the canvas */
+  --color-ink-2: #57534e; /* 6.7:1 on the canvas */
+  --color-muted: #6f6964; /* 4.75:1 on the canvas, 5.4:1 on white (prototype #78716c is 4.2:1) */
+  --color-mist: #e7e5e0; /* segmented-control track, skeleton base */
+  --color-subtle: #f7f6f3; /* hover rows, quiet panels */
+  --color-line: #e4e2dd; /* card borders and dividers */
+  --color-line-strong: #d6d4cf; /* inputs, outlined buttons */
+  --color-hairline: rgb(28 25 23 / 0.1); /* the architectural lines */
+  --color-placeholder: #78716c; /* 4.8:1 on white */
 
-  --color-ink: #3e2b22; /* Espresso: 12.9:1 on Paper */
-  --color-brand: #3e2b22; /* primary buttons */
-  --color-brand-hover: #2b1d16;
-  --color-accent: #8a5530; /* small Cinnamon text: 5.6:1 on Paper */
-  --color-muted: #6b5d53; /* 5.9:1 on Paper */
-  --color-mist: #ece3d6;
-  --color-line: #e9dfd0;
-  --color-danger: #a8321c;
-  --color-warn-bg: #fbecd9;
+  /* Primary action: black buttons */
+  --color-brand: #111111;
+  --color-brand-hover: #262626;
 
-  /* Portal additions: quiet surfaces and readable status colours (all AA on their backgrounds). */
-  --color-subtle: #f5eee3; /* hover rows, skeletons, quiet panels */
-  --color-line-strong: #d8cab7; /* inputs, outlined buttons */
-  --color-placeholder: #7a6c61; /* 4.6:1 on white */
-  --color-ok: #3f5a2c; /* "Connected" text on ok-bg */
-  --color-ok-bg: #eaeee0;
-  --color-warn: #7a4210; /* notice text on warn-bg */
-  --color-brand-tint: #f3dfc0; /* Cream */
+  /* Sky accent: fills only in #38b6f0 (2.0:1 on the canvas); text and focus in sky-ink */
+  --color-sky: #38b6f0;
+  --color-sky-ink: #0e7db8; /* 4.5:1 on white, 4.0:1 on the canvas */
+  --color-sky-bg: #e3f4fd;
+  --color-sky-sel: #f3fafe;
+  --color-accent: #0e7db8; /* old name for small accent text */
+  --color-brand-tint: #e3f4fd; /* old name for quiet accent fills */
+  --color-focus: #0e7db8;
 
-  /* Member colours (family calendar and pages); each is distinct and AA as text on white. */
-  --color-member-cinnamon: #9a5f35;
-  --color-member-sage: #5d6b45;
-  --color-member-coral: #b8513a;
-  --color-member-plum: #6d4a7a;
-  --color-member-sky: #2f6690;
-  --color-member-teal: #23706b;
-  --color-member-gold: #8a6a12;
-  --color-member-rose: #a3415f;
+  /* Status (each text colour is AA on its own background) */
+  --color-ok: #1f7a4c;
+  --color-ok-bg: #e4f3ea;
+  --color-warn: #9a4a0b;
+  --color-warn-bg: #fcefe0;
+  --color-danger: #b42318;
+  --color-danger-hover: #9a1d14;
+  --color-bad-bg: #fceae8;
+
+  /*
+   * Member colours: the 8 `member_colour` names, restyled to the prototype's six plus cinnamon
+   * and rose. `-on` is the initial's colour (white where white is AA, ink where it isn't).
+   * `-text` is the darker shade for coloured text on white cards (AA on white), and it is also
+   * the basis the calendar colours are picked from (`MEMBER_COLOUR_HEX` in @rift/core, checked
+   * by lib/week.test.ts), so the Google and Outlook colours didn't change with the restyle: the
+   * new fills would map two members to the same Google colour. Colour is never the only cue: the
+   * owner's name is always shown.
+   */
+  --color-member-sky: #3a74c9;
+  --color-member-sky-on: #ffffff;
+  --color-member-sky-text: #2f6690;
+  --color-member-teal: #2e9466;
+  --color-member-teal-on: #1c1917;
+  --color-member-teal-text: #23706b;
+  --color-member-gold: #c97a26;
+  --color-member-gold-on: #1c1917;
+  --color-member-gold-text: #8a6a12;
+  --color-member-plum: #a8509a;
+  --color-member-plum-on: #ffffff;
+  --color-member-plum-text: #6d4a7a;
+  --color-member-coral: #e58c75;
+  --color-member-coral-on: #1c1917;
+  --color-member-coral-text: #b8513a;
+  --color-member-sage: #a2aa8c;
+  --color-member-sage-on: #1c1917;
+  --color-member-sage-text: #5d6b45;
+  --color-member-cinnamon: #a0612f;
+  --color-member-cinnamon-on: #ffffff;
+  --color-member-cinnamon-text: #9a5f35;
+  --color-member-rose: #b8466d;
+  --color-member-rose-on: #ffffff;
+  --color-member-rose-text: #a3415f;
+  --color-member-none: #9c9790;
 
   /* WhatsApp-style preview (illustration only). */
   --color-wa-wall: #efeae2;
   --color-wa-out: #d9fdd3;
   --color-wa-tick: #53bdeb;
 
-  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Type */
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: var(--font-instrument-serif), Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* Radii */
+  --radius-card: 18px;
+  --radius-option: 14px;
+  --radius-control: 12px;
+  --radius-small: 10px;
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px rgb(28 25 23 / 0.05), 0 8px 22px rgb(28 25 23 / 0.06);
+  --shadow-float: 0 1px 2px rgb(28 25 23 / 0.05), 0 24px 60px rgb(28 25 23 / 0.12);
+  --shadow-bubble: 0 1px 2px rgb(28 25 23 / 0.06), 0 14px 34px rgb(28 25 23 / 0.12);
+
+  /* Easing (the film's curves) */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Breakpoints: 760 phone, 1100 sidebar and two columns, 1280 head layout */
+  --breakpoint-tab: 47.5rem;
+  --breakpoint-desk: 68.75rem;
+  --breakpoint-wide: 80rem;
 }
 
+/*
+ * The prototype's springs (portal.js springTiming), precomputed as CSS linear() easings so no
+ * script drives motion. A newer browser without linear() falls back to --ease-pop below.
+ */
 :root {
   color-scheme: light;
+  --side: 252px;
+  --gut: 48px;
+  --say-w: clamp(270px, 23vw, 360px);
+  /* spring(0.55, 3 Hz): the speech bubble */
+  --spring-pop: linear(
+    0,
+    0.037,
+    0.132,
+    0.262,
+    0.409,
+    0.557,
+    0.697,
+    0.82,
+    0.922,
+    1.002,
+    1.06,
+    1.099,
+    1.119,
+    1.126,
+    1.122,
+    1.111,
+    1.095,
+    1.076,
+    1.058,
+    1.04,
+    1.024,
+    1.011,
+    1,
+    0.993,
+    0.988,
+    0.985,
+    0.984,
+    0.984,
+    0.986,
+    0.988,
+    0.99,
+    0.993,
+    0.995,
+    0.997,
+    0.999,
+    1,
+    1
+  );
+  --spring-pop-ms: 610ms;
+  /* spring(0.55, 1.8 Hz): Otie rising into the page head */
+  --spring-rise: linear(
+    0,
+    0.037,
+    0.13,
+    0.259,
+    0.405,
+    0.553,
+    0.692,
+    0.815,
+    0.917,
+    0.998,
+    1.057,
+    1.096,
+    1.118,
+    1.126,
+    1.123,
+    1.112,
+    1.097,
+    1.078,
+    1.06,
+    1.042,
+    1.026,
+    1.012,
+    1.002,
+    0.994,
+    0.989,
+    0.985,
+    0.984,
+    0.984,
+    0.986,
+    0.987,
+    0.99,
+    0.992,
+    0.994,
+    0.996,
+    0.998,
+    1,
+    1
+  );
+  --spring-rise-ms: 1010ms;
+  /* spring(0.6, 1.8 Hz): drawers sliding in */
+  --spring-slide: linear(
+    0,
+    0.027,
+    0.098,
+    0.198,
+    0.314,
+    0.437,
+    0.557,
+    0.67,
+    0.771,
+    0.858,
+    0.93,
+    0.988,
+    1.031,
+    1.062,
+    1.081,
+    1.092,
+    1.095,
+    1.092,
+    1.085,
+    1.076,
+    1.065,
+    1.053,
+    1.042,
+    1.031,
+    1.021,
+    1.013,
+    1.006,
+    1.001,
+    0.997,
+    0.994,
+    0.992,
+    0.991,
+    0.991,
+    0.992,
+    0.994,
+    0.996,
+    1
+  );
+  --spring-slide-ms: 870ms;
+}
+
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-pop: var(--ease-pop);
+    --spring-rise: var(--ease-pop);
+    --spring-slide: var(--ease-quint);
+  }
+}
+
+@media (max-width: 1099px) {
+  :root {
+    --gut: 32px;
+  }
+}
+@media (max-width: 759px) {
+  :root {
+    --gut: 20px;
+  }
 }
 
 html {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  background: var(--color-canvas);
 }
 
 body {
-  background: var(--color-paper);
+  background: var(--color-canvas);
   color: var(--color-ink);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Visible focus everywhere (WCAG 2.2 AA, 2.4.7 / 2.4.11). */
+/* Visible focus everywhere (WCAG 2.2 AA, 2.4.7 / 2.4.11 / 1.4.11): sky-ink, 3:1 or more. */
 :focus-visible {
-  outline: 2px solid var(--color-cinnamon);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-cinnamon) 25%, transparent);
+  background: color-mix(in srgb, var(--color-sky) 28%, transparent);
 }
 
 /* Native disclosure without the default marker. */
@@ -88,15 +299,7 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+/* ---------- motion (all of it is CSS; reduced motion brings each to its end state) ---------- */
 
 @keyframes rift-pulse {
   0%,
@@ -117,7 +320,7 @@ details > summary::-webkit-details-marker {
 @keyframes rift-rise {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -125,7 +328,751 @@ details > summary::-webkit-details-marker {
   }
 }
 
-/* A short, calm entrance for screen content (disabled with reduced motion above). */
+/* A short, calm entrance for screen content. */
 .rift-rise {
-  animation: rift-rise 0.4s var(--ease-out-strong) both;
+  animation: rift-rise 0.47s var(--ease-quint) both;
+}
+
+/* Cards rise in one after another (the prototype's `.fi`), the first twelve staggered. */
+.otie-in > * {
+  animation: rift-rise 0.47s var(--ease-quint) both;
+}
+.otie-in > :nth-child(1) {
+  animation-delay: 0.27s;
+}
+.otie-in > :nth-child(2) {
+  animation-delay: 0.37s;
+}
+.otie-in > :nth-child(3) {
+  animation-delay: 0.47s;
+}
+.otie-in > :nth-child(4) {
+  animation-delay: 0.57s;
+}
+.otie-in > :nth-child(n + 5) {
+  animation-delay: 0.67s;
+}
+
+/* The page title: words rise out of their own line box (the prototype's word reveal). */
+@keyframes otie-word {
+  from {
+    transform: translateY(112%);
+  }
+}
+.otie-words > .w {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding: 0 0.02em 0.14em;
+  margin-bottom: -0.14em;
+}
+.otie-words > .w > span {
+  display: inline-block;
+  animation: otie-word 0.6s var(--ease-enter) both;
+}
+.otie-words > .w:nth-child(2) > span {
+  animation-delay: 0.07s;
+}
+.otie-words > .w:nth-child(3) > span {
+  animation-delay: 0.14s;
+}
+.otie-words > .w:nth-child(4) > span {
+  animation-delay: 0.21s;
+}
+.otie-words > .w:nth-child(5) > span {
+  animation-delay: 0.28s;
+}
+.otie-words > .w:nth-child(n + 6) > span {
+  animation-delay: 0.35s;
+}
+
+/* Architectural hairlines drawing in (main's side rules and the head's base line). */
+@keyframes otie-draw-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes otie-draw-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+.otie-rule-y {
+  transform-origin: 50% 0;
+  animation: otie-draw-y 0.8s var(--ease-enter) both;
+}
+.otie-rule-x {
+  transform-origin: 0 50%;
+  animation: otie-draw-x 0.9s 0.1s var(--ease-enter) both;
+}
+
+/* Otie rises into the head on a spring; the bubble pops in after. */
+@keyframes otie-rise {
+  from {
+    transform: translateY(105%);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+}
+.otie-rise {
+  transform-origin: 50% 100%;
+  animation: otie-rise var(--spring-rise-ms) 0.27s var(--spring-rise) both;
+}
+@keyframes otie-pop {
+  from {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+}
+.otie-pop {
+  transform-origin: 100% 85%;
+  animation: otie-pop var(--spring-pop-ms) 0.9s var(--spring-pop) both;
+}
+
+/* Drawers and dialogs (native <dialog>): slide or fade in on open. */
+@keyframes otie-slide-x {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes otie-slide-y {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes otie-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes otie-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+dialog.otie-drawer[open] {
+  animation: otie-slide-x 0.5s var(--ease-quint) both;
+}
+@media (max-width: 759px) {
+  dialog.otie-drawer[open] {
+    animation-name: otie-slide-y;
+  }
+}
+dialog.otie-dialog[open] {
+  animation: otie-scale-in 0.4s var(--ease-quint) both;
+}
+dialog.otie-drawer::backdrop,
+dialog.otie-dialog::backdrop {
+  background: rgb(28 25 23 / 0.28);
+  animation: otie-fade 0.27s linear both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- the app shell (docs/design/otie-ui-integration.md §8.4; prototype portal.css) ---------- */
+
+.otie-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.otie-skip {
+  position: absolute;
+  left: -9999px;
+  top: 12px;
+  z-index: 200;
+  border-radius: 10px;
+  background: #111;
+  color: #fff;
+  padding: 10px 14px;
+  text-decoration: none;
+}
+.otie-skip:focus {
+  left: 12px;
+}
+.otie-brand {
+  display: inline-flex;
+  border-radius: 6px;
+}
+
+/* Sidebar (≥1100) and icon rail (760–1099); hidden on phones. */
+.otie-side {
+  display: none;
+}
+@media (min-width: 760px) {
+  .otie-app {
+    grid-template-columns: 92px minmax(0, 1fr);
+  }
+  .otie-side {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    height: 100dvh;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-right: 1px solid var(--color-hairline);
+    background: var(--color-canvas);
+    padding: 24px 10px 16px;
+  }
+  .otie-side > .otie-brand {
+    align-self: center;
+  }
+  .otie-side > .otie-brand img {
+    width: 52px;
+    height: auto;
+  }
+  .otie-side .otie-nav a {
+    flex-direction: column;
+    gap: 4px;
+    min-height: 54px;
+    justify-content: center;
+    padding: 6px 4px;
+    font-size: 12px;
+    text-align: center;
+  }
+  .otie-side .otie-nav .lb,
+  .otie-side .otie-nav .grp,
+  .otie-side .otie-me .who,
+  .otie-side .otie-me form {
+    display: none;
+  }
+  .otie-side .otie-nav .otie-count {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 6px);
+    min-width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  .otie-side .otie-me {
+    justify-content: center;
+    padding: 10px 0;
+  }
+}
+@media (min-width: 1100px) {
+  .otie-app {
+    grid-template-columns: var(--side) minmax(0, 1fr);
+  }
+  .otie-side {
+    padding: 30px 16px 16px;
+  }
+  .otie-side > .otie-brand {
+    align-self: flex-start;
+    padding: 0 12px;
+  }
+  .otie-side > .otie-brand img {
+    width: 79px;
+  }
+  .otie-side .otie-nav a {
+    flex-direction: row;
+    gap: 12px;
+    min-height: 40px;
+    justify-content: flex-start;
+    padding: 0 12px;
+    font-size: 15px;
+    text-align: left;
+  }
+  .otie-side .otie-nav .lb,
+  .otie-side .otie-nav .grp {
+    display: block;
+  }
+  .otie-side .otie-nav .lb-short {
+    display: none;
+  }
+  .otie-side .otie-nav .otie-count {
+    position: static;
+    min-width: 22px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .otie-side .otie-me {
+    justify-content: flex-start;
+    padding: 12px;
+  }
+  .otie-side .otie-me .who,
+  .otie-side .otie-me form {
+    display: block;
+  }
+}
+
+.otie-nav {
+  position: relative;
+  margin-top: 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.otie-nav .grp {
+  margin: 16px 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.otie-nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--color-ink-2);
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    color 0.15s,
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+.otie-nav a:hover {
+  color: var(--color-ink);
+}
+.otie-nav a[aria-current="page"] {
+  background: #fff;
+  color: var(--color-ink);
+  box-shadow: var(--shadow-card);
+}
+.otie-nav .lb-short {
+  display: none;
+}
+@media (min-width: 760px) and (max-width: 1099px) {
+  .otie-side .otie-nav .lb-short {
+    display: block;
+  }
+}
+.otie-count {
+  margin-left: auto;
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 11px;
+  background: #111;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 7px;
+}
+.otie-me {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.65);
+}
+.otie-me .who {
+  min-width: 0;
+  flex: 1;
+}
+.otie-me .who b {
+  display: block;
+  font-size: 14px;
+}
+.otie-me .who span {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.otie-signout {
+  min-height: 32px;
+  border-radius: 8px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+}
+.otie-signout:hover {
+  color: var(--color-ink);
+}
+
+/* Phone: top bar and tab bar. */
+.otie-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-hairline);
+  background: rgb(241 240 236 / 0.92);
+  padding: max(6px, env(safe-area-inset-top)) 8px 6px;
+  backdrop-filter: blur(12px);
+}
+.otie-tabbar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border-top: 1px solid var(--color-hairline);
+  background: rgb(255 255 255 / 0.94);
+  padding: 4px 4px max(6px, env(safe-area-inset-bottom));
+  backdrop-filter: blur(12px);
+}
+.otie-tabbar a,
+.otie-tab-more {
+  position: relative;
+  display: flex;
+  min-height: 52px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 10px;
+  color: var(--color-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.otie-tabbar a[aria-current="page"] {
+  color: var(--color-sky-ink);
+  font-weight: 600;
+}
+.otie-tabbar .otie-count {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 4px);
+  min-width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0 5px;
+  font-size: 11px;
+}
+@media (min-width: 760px) {
+  .otie-topbar,
+  .otie-tabbar {
+    display: none;
+  }
+}
+.otie-icon-b {
+  position: relative;
+  display: inline-grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--color-ink);
+}
+.otie-icon-b:hover {
+  background: rgb(28 25 23 / 0.06);
+}
+.otie-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 9px;
+  background: #111;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 5px;
+}
+
+/* Main column with the two architectural side rules. */
+.otie-main {
+  position: relative;
+  min-width: 0;
+  padding: 0 var(--gut) 120px;
+}
+.otie-main:focus {
+  outline: none;
+}
+.otie-rule-l,
+.otie-rule-r {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-hairline);
+}
+.otie-rule-l {
+  left: calc(var(--gut) / 2);
+}
+.otie-rule-r {
+  right: calc(var(--gut) / 2);
+}
+
+/* Drawers and the phone menu (native <dialog>). */
+dialog.otie-drawer {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: none;
+  width: min(480px, 100vw);
+  border: 0;
+  background: var(--color-canvas);
+  padding: 0;
+  box-shadow: var(--shadow-float);
+  overflow-y: auto;
+}
+@media (max-width: 759px) {
+  dialog.otie-drawer {
+    margin: auto 0 0;
+    height: auto;
+    max-height: 88dvh;
+    width: 100vw;
+    max-width: 100vw;
+    border-radius: 20px 20px 0 0;
+  }
+}
+dialog.otie-dialog {
+  margin: auto;
+  width: min(440px, calc(100vw - 32px));
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  padding: 24px;
+  box-shadow: var(--shadow-float);
+}
+
+/* ---------- page head: title, Otie's message space, Otie (prototype .head, REPORT.md) ---------- */
+
+.otie-head {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px;
+  grid-template-areas:
+    "title title"
+    "say otie";
+  align-items: end;
+  padding: 24px 0 20px;
+}
+.otie-head-rule {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--gut) / -2);
+  right: calc(var(--gut) / -2);
+  height: 1px;
+  background: var(--color-hairline);
+}
+.otie-ht {
+  position: relative;
+  z-index: 1;
+  grid-area: title;
+  min-width: 0;
+}
+.otie-eyebrow {
+  margin-bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.otie-title {
+  font-family: var(--font-serif);
+  font-size: 44px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+.otie-title:focus {
+  outline: none;
+}
+.otie-sub {
+  margin-top: 12px;
+  max-width: 680px;
+  font-size: 17px;
+  color: var(--color-ink-2);
+}
+.otie-hact {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.otie-say {
+  position: relative;
+  z-index: 3;
+  grid-area: say;
+  display: flex;
+  min-height: 96px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 16px 0 34px;
+}
+.otie-bubble {
+  position: relative;
+  max-width: 100%;
+  border-radius: 18px;
+  background: #fff;
+  padding: 13px 17px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-bubble);
+}
+.otie-bubble::after {
+  content: "";
+  position: absolute;
+  right: -7px;
+  bottom: 20px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: #fff;
+  transform: rotate(45deg);
+}
+.otie-box {
+  position: relative;
+  grid-area: otie;
+  align-self: end;
+  width: 132px;
+  height: 120px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.otie-rig {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.otie-img {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  width: 116px;
+  height: auto;
+  transform: translateX(-50%);
+}
+.otie-img.flip {
+  transform: translateX(-50%) scaleX(-1);
+}
+.otie-img.peek {
+  top: auto;
+  bottom: -2px;
+  width: 132px;
+}
+@media (min-width: 760px) {
+  .otie-head {
+    grid-template-columns: minmax(0, 1fr) 196px;
+    min-height: 188px;
+    padding: 40px 0 28px;
+  }
+  .otie-title {
+    font-size: 58px;
+  }
+  .otie-say {
+    padding-bottom: 46px;
+  }
+  .otie-box {
+    width: 200px;
+    height: 164px;
+    margin-bottom: -28px;
+  }
+  .otie-img {
+    top: 10px;
+    width: 176px;
+  }
+  .otie-img.peek {
+    width: 200px;
+  }
+}
+@media (min-width: 1280px) {
+  .otie-head {
+    grid-template-columns: minmax(0, 1fr) var(--say-w) 196px;
+    grid-template-areas: "title say otie";
+  }
+  .otie-ht {
+    padding-right: 28px;
+  }
+  .otie-say {
+    align-self: stretch;
+  }
+}
+
+/* Two-column pages: cards side by side share a grid row (prototype `.cols`, REPORT.md). */
+.otie-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: stretch;
+}
+.otie-stack {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 24px;
+}
+@media (min-width: 1100px) {
+  .otie-cols {
+    grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+    grid-auto-flow: row dense;
+  }
+  .otie-cols > .otie-stack {
+    display: contents;
+  }
+  .otie-cols > .otie-stack:first-child > * {
+    grid-column: 1;
+  }
+  .otie-cols > .otie-stack:nth-child(2) > * {
+    grid-column: 2;
+  }
+  .otie-cols .otie-rows2 {
+    grid-row: span 2;
+  }
+}
+.otie-page {
+  padding-top: 30px;
+}
+
+/* Live-page tiles on Home (prototype `.lp a`). */
+.otie-tile {
+  display: flex;
+  min-height: 132px;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: #fbfaf8;
+  padding: 16px;
+  text-decoration: none;
+  transition:
+    transform 0.18s var(--ease-quint),
+    box-shadow 0.18s,
+    background-color 0.18s;
+}
+.otie-tile:hover {
+  background: #fff;
+  box-shadow: var(--shadow-card);
+  transform: translateY(-2px);
 }

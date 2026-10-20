@@ -158,9 +158,9 @@ describe("Family Week page data", () => {
 });
 
 describe("member colours", () => {
-  it("match the portal's palette, which the calendar colours are picked from", () => {
+  it("are the portal's member text shades, which the calendar colours are picked from", () => {
     const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
     for (const [name, hex] of Object.entries(MEMBER_COLOUR_HEX))
-      expect(css).toContain(`--color-member-${name}: ${hex};`);
+      expect(css).toContain(`--color-member-${name}-text: ${hex};`);
   });
 });

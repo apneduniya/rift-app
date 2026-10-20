@@ -69,7 +69,7 @@ export function SettingsForm({
           {colours.map((c) => (
             <label
               key={c.id}
-              className={`relative flex min-h-11 items-center gap-2 rounded-full border border-line bg-white py-1.5 pr-3.5 pl-1.5 text-[14px] has-checked:border-ink has-checked:shadow-[0_0_0_1px_var(--color-ink)] has-focus-visible:outline-2 has-focus-visible:outline-cinnamon ${c.taken ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+              className={`relative flex min-h-11 items-center gap-2 rounded-full border border-line bg-white py-1.5 pr-3.5 pl-1.5 text-[14px] has-checked:border-ink has-checked:shadow-[0_0_0_1px_var(--color-ink)] has-focus-visible:outline-2 has-focus-visible:outline-focus ${c.taken ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
             >
               <input
                 type="radio"
