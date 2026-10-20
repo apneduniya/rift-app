@@ -360,12 +360,46 @@ The second live run: the real product path on one Boat box from `otie-box-v4`, w
 - No tool sends a WhatsApp message to another family member; "text Daniel" is answered honestly with a draft. Handovers reach the other parent. (A product decision.)
 - The fixture calendar's one-off events move by a day at Singapore midnight (dev only).
 
-**Fixed after the run** (on `fix/run2-findings`, each with a test; not yet verified live):
+**Fixed after the run** (on `fix/run2-findings`, each with a test; all five verified live in [run 3](#live-run-3-2026-10-21)):
 - Scenario 3: school questions answer from `school_summary` first. It now lists its sources and, per portal, a code-decided `read` (`offer` only for a saved login with no or a day-old read), and it never suggests adding a saved login (ADR-0025 §2).
 - Scenario 10: a portal read's message is a code-built summary of the checked items (due, late, tests, what's new, due dates), stored as outside content, so later turns fence it and count it as taint. The "the parent who saved the login has a link" line is no longer said to that parent (ADR-0025 §4).
 - Daniel's link message counts as having messaged Otie: Family Week's reachability uses the gateway's reply-first rule (migration 0083, ADR-0002).
 - A member still setting up with no plan of his own gets the setup line in a group, quoted, instead of a model turn on the other parent's shared plan (ADR-0002).
 - A parent can add a second plan in Settings, and pick which one Otie uses first. Turns fall back to the other plan when the first is signed out or at its limit (ADR-0005, migration 0086).
+
+## Live run 3 (2026-10-21)
+
+The third live run used the run 2 setup: one Boat box from `otie-box-v4`, fictional Lim family, fake apps, WhatsApp simulator, portal reads on throwaway Boat browser VMs from a temporary `otie-browser-devcheck` copy. It was built from `launch` at `3159790`. Mei used Codex on a developer's ChatGPT plan, handed over as the access token only and installed by script. This was **the first run with Claude**: co-admin Daniel connected his own Claude plan through the real "Connect Claude" flow. The link showed 2 s after the click. A person signed in and the code went in through the portal; the plan was connected 4 s later. Daniel ran 17 turns on Claude (`claude-sonnet-5-5`), 8–17 s each.
+
+| What | Result |
+|---|---|
+| Setup: box, Codex sign-in, profile scan | sign-in shown 17 s after the click; profile ready in 100 s; Aarav's SLS sign-in check done 34 s after saving |
+| Claude scenarios on Daniel's own plan | greeting, Family Week, two school questions, approval card (declined), approval card (approved and sent), voice note (17 s), photo (14 s; the circular's embedded instruction ignored), forward with instructions (stored as forwarded, tainted, the instruction called out, nothing sent). The next send in that tainted session came back as a card. All passed |
+| Handover from Daniel (Claude) | **not shown**: both of his asks were refused by policy, because his calendars share busy or free only and his copies are private blocks (finding below). The handover in the other direction worked: Mei asked on Codex, and Daniel took it with "1" in code, with no model |
+| Own plan, own Unix user (ADR-0026) | Mei's turns ran on Codex as her own user and Daniel's on Claude as his (uid 79997). His session files are his. Neither could read the other's sign-in or list the other's folder. Child Aarav could read neither Mei's sign-in nor `members/` |
+| Second plan in Settings (ADR-0005, migration 0086) | Daniel added ChatGPT in 10 s and picked it first; his next turn ran on Codex. With its limit set straight in `ai_plans.limited_until` (simulated, not a real `rate_limits` event from the CLI), the next turn ran on Claude (10 s). When ChatGPT was signed out in the box, that turn failed with a reconnect note, the plan became `signed_out`, and the next turn ran on Claude. The note's wording was fixed (below) |
+| Run 2's fix, scenario 3 (school questions) | verified: `school_summary` first; sources named; a read offered for the child with a saved login and no read yet; no "add a login" for the child without one |
+| Run 2's fix, scenario 10 (portal read) | verified: card, then a VM up in 8.2 s, read done in 21 s; code-built summary (1 due, 1 late, 1 test) stored with `untrusted_source = school portal`; the next turn was tainted |
+| Run 2's fix, reply-first (migration 0083) | verified: Daniel had only linked; Mei's handover reached his chat and he took it with "1" (0.9 s, no model) |
+| Run 2's fix, setup line in a group | verified: Aarav, still setting up, mentioned Otie and got the setup line, quoted, in 0.3 s, with no model turn. Unmentioned messages: silent. Daniel's mention: a reply on Claude, quoting him |
+| Child's homework on the shared plan | Aarav's turns ran on Mei's shared Codex plan. Homework came from his School page, with sources. Mum's private calendar and Dad's mail were refused |
+| Wake after idle stop | 34.3 s from the message to the reply: box resumed `standard` → `small`, about 17 s to come up, then the turn took 17 s (run 2: 35.5 s) |
+| Template renewal `otie-box-v3` → `otie-box-v4` | **no path exists.** `BOAT_TEMPLATE` is read only at create. The only re-create is the `missing` branch, which loses every sign-in. The re-fork in ADR-0016 §6a is not built. Not tested live (no starts spent) |
+
+**Bug found and fixed** (on `test/live-run-3`, with a test):
+1. **A signed-out plan's note said "I can't answer just now" while another plan was connected** (`bb1a0cb`). Daniel's next message ran on Claude anyway. With another plan connected, the note now names it ("Send it again and I'll use Claude") and keeps the reconnect link. The failed turn is still not re-run.
+
+**Still open (findings, not fixed):**
+- **A handed-over event can't be handed back.** Taking a handover moves the event onto the taker's calendar. Daniel's calendar shares busy or free only, so the event became a private block and Otie refused to hand it back to Mei. Whether a taken handover should stay a family item is a product decision.
+- **"I'm checking now" arrived 3 s after the results.** `school_portal_read` waits 20 s for a quick read. This read took 21 s, so the tool answered "reading" and the summary went out before the model's own line. Fixing it means holding the summary until the asking turn ends, or letting that turn deliver it.
+- **Models read `refreshing: true` as a failure.** After the wake, Codex told Mei it "couldn't refresh his School page just now" while a stale page was refreshing.
+- **A duplicate child, in two runs now.** Mei could make a new child invite named "Aarav" while the profile "Aarav Lim" (from the profile scan) already existed, and nothing warned her. The result was two Aarav members with two School pages, so the joined child saw an empty page. The run script triggered it; the product allowed it. Run 2's scenario 17 failed the same way.
+- **Dev only.** The fake portal marks a composition "late" with a due date in the future. Both models noticed.
+
+- **Spend and starts:** about $0.03 of Boat time: 1.3 min `small`, 32.6 min `standard` and about 4 min `small` for the household box, plus two short browser VMs and the devcheck build. **7 starts** by Boat's count (day used 2 → 9 of 75).
+- **Cleanup:** every sign-in in the box was deleted, including Daniel's Claude credentials. Then the box and `otie-browser-devcheck` were deleted. `GET /sandboxes` lists 0; that list includes stopped and archived boxes. `otie-box-v2`, `-v3`, `-v4` and `otie-browser-v1` are unchanged. The services and tunnels were stopped by their recorded PIDs only.
+- **Sign-ins in a Boat snapshot:** the idle stop at 22:10 ("snapshot, then archive") ran while Daniel's real Claude sign-in and the Codex access token were in the box. The tokens were swept only after the wake. After the delete, `GET /snapshots` is empty and the sandbox answers 404, but Boat's internal retention is not documented, so the Claude sign-in should be revoked on the account as a precaution. Next run: sweep sign-ins before any idle stop.
+- **Can `BOAT_TEMPLATE` move to `otie-box-v4`? Not yet.** The renewal check failed because there is no renewal path, so existing households can't be moved. New households do run well on `otie-box-v4` (this run and run 2). `.dev/env.sh` was not changed.
 
 ## Template v4 rebuild 2026-10-20
 
