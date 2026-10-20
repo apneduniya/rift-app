@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Tx } from "./dal.js";
+import { channelIdentities } from "./schema/identity.js";
 
 type Channel = "whatsapp" | "web" | "telegram";
 
@@ -190,4 +191,32 @@ export async function hitRateLimit(
 /** Marks the current user's account deleted and removes every way into it (call inside `withUser`). */
 export async function deleteMyAccount(tx: Tx): Promise<void> {
   await tx.execute(sql`select app_private.delete_my_account()`);
+}
+
+/** The person's own WhatsApp link, for Connections: only the last 4 digits and since when. */
+export interface WhatsAppLink {
+  last4: string;
+  since: Date;
+}
+
+/**
+ * The signed-in person's verified WhatsApp number (call inside `withUser`; RLS shows only their
+ * own). The full number never leaves this function: Connections shows "ending 4567".
+ */
+export async function myWhatsAppLink(tx: Tx, userId: string): Promise<WhatsAppLink | null> {
+  const [row] = await tx
+    .select({ number: channelIdentities.externalId, verifiedAt: channelIdentities.verifiedAt })
+    .from(channelIdentities)
+    .where(
+      and(
+        eq(channelIdentities.userId, userId),
+        eq(channelIdentities.channel, "whatsapp"),
+        isNotNull(channelIdentities.verifiedAt),
+      ),
+    )
+    .orderBy(asc(channelIdentities.verifiedAt))
+    .limit(1);
+  if (!row?.verifiedAt) return null;
+  const digits = row.number.replace(/\D/g, "");
+  return { last4: digits.slice(-4), since: row.verifiedAt };
 }

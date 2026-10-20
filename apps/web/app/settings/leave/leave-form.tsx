@@ -8,10 +8,14 @@ import { leave, type LeaveState } from "../actions";
 export function LeaveForm({ label, newAdmin }: { label: string; newAdmin: string | null }) {
   const [state, action, pending] = useActionState<LeaveState, FormData>(leave, { error: null });
   return (
-    <form action={action} className="space-y-3">
+    <form action={action} className="contents">
       <input type="hidden" name="newAdmin" value={newAdmin ?? ""} />
-      {state.error && <Notice role="alert">{state.error}</Notice>}
-      <button type="submit" className={buttonClass.danger} disabled={pending}>
+      {state.error && (
+        <Notice role="alert" className="order-first basis-full">
+          {state.error}
+        </Notice>
+      )}
+      <button type="submit" className={buttonClass.smallDanger} disabled={pending}>
         {pending ? "Leaving…" : label}
       </button>
     </form>

@@ -61,7 +61,13 @@ export async function updateSettings(
     quietEnd: formData.get("quietEnd") ?? "",
     emailBackup: formData.get("emailBackup") === "on",
   });
-  if (!input.success) return { ok: false, error: "Check the times and try again." };
+  if (!input.success)
+    return {
+      ok: false,
+      error: formData.get("colour")
+        ? "Check the times and try again."
+        : "Pick your colour first, then your other choices save.",
+    };
   const r = await saveSettings(db(), userId, input.data);
   if (!r.ok) return { ok: false, error: ERRORS[r.error] };
   refresh();

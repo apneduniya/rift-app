@@ -1,8 +1,12 @@
 "use client";
 
+import { Clock, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
-import { buttonClass, inputClass, labelClass } from "../_components/ui";
-import { deleteAutomation, type EditState, editSchedule, toggleAutomation } from "./actions";
+import { Switch } from "../_components/controls";
+import { buttonClass, inputClass, labelClass, Notice, StatusChip } from "../_components/ui";
+import { type EditState, editSchedule, toggleAutomation } from "./actions";
 
 const DAY_OPTIONS = [
   ["MO", "Monday"],
@@ -14,130 +18,131 @@ const DAY_OPTIONS = [
   ["SU", "Sunday"],
 ] as const;
 
-/** One automation: on/off (saved at once), schedule and last run, Edit and Remove. */
+/**
+ * One automation (prototype `.au`): on/off (saved at once), name, schedule, the last run and its
+ * result, and Edit (the `?edit=` drawer). A run that didn't work shows why, and "Fix it" when
+ * the fix is certain.
+ */
 export function AutomationRow({
   id,
   name,
-  description,
   on,
-  at,
-  day,
   schedule,
   lastRun,
-  managed,
+  problem,
+  fix,
 }: {
   id: string;
   name: string;
-  description: string;
   on: boolean;
-  at: string;
-  day: string | null;
   schedule: string;
+  /** "Last run Mon 8:00 am · Sent", or null before the first run. */
   lastRun: string | null;
-  managed: boolean;
+  /** Why the last run didn't work, when it didn't. */
+  problem: string | null;
+  fix: string | null;
 }) {
   const [enabled, setEnabled] = useState(on);
   const [pending, start] = useTransition();
-  const [state, edit, saving] = useActionState<EditState, FormData>(editSchedule, {
-    ok: false,
-    error: null,
-  });
-  const switchId = `on-${id}`;
   return (
-    <li className="p-4">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-base leading-snug font-medium">{name}</p>
-          <p className="text-[14px] text-muted">{description}</p>
-          <p className="mt-1 text-[14px] text-ink">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-t border-line/70 px-5.5 py-4 first:border-t-0">
+      <Switch
+        label={name}
+        checked={enabled}
+        disabled={pending}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setEnabled(next);
+          start(async () => {
+            if (!(await toggleAutomation(id, next))) setEnabled(!next);
+          });
+        }}
+      />
+      <div className="min-w-0">
+        <p className={`font-semibold ${enabled ? "" : "text-muted"}`}>{name}</p>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <Clock aria-hidden className="size-3.5" strokeWidth={1.8} />
             {schedule}
-            {lastRun ? <span className="text-muted"> · last run {lastRun}</span> : null}
-          </p>
-        </div>
-        <label htmlFor={switchId} className="flex min-h-11 items-center gap-2 text-[14px]">
-          <span className="sr-only">{name}</span>
-          <span aria-hidden>{enabled ? "On" : "Off"}</span>
-          <input
-            id={switchId}
-            type="checkbox"
-            role="switch"
-            checked={enabled}
-            disabled={pending}
-            onChange={(e) => {
-              const next = e.target.checked;
-              setEnabled(next);
-              start(async () => {
-                if (!(await toggleAutomation(id, next))) setEnabled(!next);
-              });
-            }}
-            className="size-5 accent-[var(--color-ink)]"
-          />
-        </label>
+          </span>
+          {!enabled ? (
+            <span>Paused</span>
+          ) : problem ? (
+            <>
+              <StatusChip tone="warn">
+                <TriangleAlert aria-hidden className="size-3.5" />
+                Last run: {problem}
+              </StatusChip>
+              {fix ? (
+                <Link href={fix} className={buttonClass.link}>
+                  Fix it
+                </Link>
+              ) : null}
+            </>
+          ) : lastRun ? (
+            <span>{lastRun}</span>
+          ) : (
+            <span>Not run yet</span>
+          )}
+        </p>
       </div>
-      <details className="mt-2">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center text-[15px] font-medium text-ink">
-          Edit
-        </summary>
-        <form action={edit} className="mt-2 space-y-3">
-          <input type="hidden" name="id" value={id} />
-          <div>
-            <label htmlFor={`at-${id}`} className={labelClass}>
-              Time
-            </label>
-            <input
-              id={`at-${id}`}
-              name="at"
-              type="time"
-              required
-              defaultValue={at}
-              className={`${inputClass} mt-1`}
-            />
-          </div>
-          {day && (
-            <div>
-              <label htmlFor={`day-${id}`} className={labelClass}>
-                Day
-              </label>
-              <select
-                id={`day-${id}`}
-                name="day"
-                defaultValue={day}
-                className={`${inputClass} mt-1`}
-              >
-                {DAY_OPTIONS.map(([v, label]) => (
-                  <option key={v} value={v}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <p role="status" className="min-h-5 text-[14px] text-muted">
-            {state.error ?? (state.ok ? "Saved." : "")}
-          </p>
-          <div className="flex gap-2.5">
-            <button className={buttonClass.secondary} disabled={saving}>
-              Save
-            </button>
-            {!managed && (
-              <button
-                type="button"
-                className={`${buttonClass.quiet} text-danger`}
-                disabled={pending}
-                onClick={() => start(async () => void (await deleteAutomation(id)))}
-              >
-                Remove
-              </button>
-            )}
-          </div>
-          {managed && (
-            <p className="text-[13px] text-muted">
-              The daily summary can&rsquo;t be removed; turn it off instead. You can also reply
-              &ldquo;less&rdquo; or &ldquo;stop summaries&rdquo; in your chat.
-            </p>
-          )}
-        </form>
-      </details>
+      <Link
+        href={`/automations?edit=${encodeURIComponent(id)}`}
+        scroll={false}
+        className={buttonClass.quiet}
+        aria-label={`Edit ${name}`}
+      >
+        Edit
+      </Link>
     </li>
+  );
+}
+
+/** The edit drawer's form: a new time, and the day for a weekly one. Closes once saved. */
+export function EditSchedule({ id, at, day }: { id: string; at: string; day: string | null }) {
+  const router = useRouter();
+  const [state, edit, saving] = useActionState<EditState, FormData>(
+    async (prev, form) => {
+      const r = await editSchedule(prev, form);
+      if (r.ok) router.replace("/automations", { scroll: false });
+      return r;
+    },
+    { ok: false, error: null },
+  );
+  return (
+    <form action={edit} className="space-y-4">
+      <input type="hidden" name="id" value={id} />
+      <div>
+        <label htmlFor={`at-${id}`} className={labelClass}>
+          Time
+        </label>
+        <input
+          id={`at-${id}`}
+          name="at"
+          type="time"
+          required
+          defaultValue={at}
+          className={`${inputClass} mt-1.5`}
+        />
+      </div>
+      {day && (
+        <div>
+          <label htmlFor={`day-${id}`} className={labelClass}>
+            Day
+          </label>
+          <select id={`day-${id}`} name="day" defaultValue={day} className={`${inputClass} mt-1.5`}>
+            {DAY_OPTIONS.map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {state.error ? <Notice role="alert">{state.error}</Notice> : null}
+      <button className={buttonClass.smallDark} disabled={saving}>
+        {saving ? "Saving…" : "Save"}
+      </button>
+    </form>
   );
 }
