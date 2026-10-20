@@ -14,7 +14,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0008](0008-memory-architecture.md) | Layered, sourced, bi-temporal memory on Postgres; chat review, trust/taint, group scope, nightly consolidation | Accepted 2026-10-12 | DEC-18 |
 | [0009](0009-google-integration.md) | Direct Google integration, multi-account, push + reconciliation; start verification | Proposed | DEC-9, 13, 16 |
 | [0010](0010-action-policy-and-approvals.md) | Permissions: one policy descriptor per tool, default matrix, scoped standing grants, automations never block; taint, auto-review and code-decided consent never relax | Accepted 2026-10-12 — Shaurya to log the DEC (Q22) | DEC-17 |
-| [0011](0011-portal-web-app.md) | Next.js 16.4 portal: Cache Components, DAL, Better Auth | Accepted 2026-10-12 | DEC-3 |
+| [0011](0011-portal-web-app.md) | Next.js 16.4 portal: Cache Components, DAL, Better Auth; Otie UI adopted (amendment 2026-10-20, PR #17) | Accepted 2026-10-12 | DEC-3 |
 | [0012](0012-hosting-and-environments.md) | AWS ap-southeast-1: one EC2 server for v1, ECS Fargate later; CDK | Accepted 2026-10-11 — DEC-6 pending | DEC-6 |
 | [0013](0013-observability-and-evals.md) | OpenTelemetry from day one; every bug becomes an eval | Proposed | — |
 | [0014](0014-voice-and-media-pipeline.md) | Media sub-workflow behind provider interfaces; STT by bake-off | Proposed | — |
@@ -31,6 +31,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0025](0025-vault-and-school-portal-browser.md) | Vault for children's school logins (vault service only holds the key; forms post to it directly) and school portal reads in a throwaway browser VM per task through the box provider interface; Flow E1 login checks on the parent's phone | Proposed (built 2026-10-18) — legal check of portal terms before real accounts | to be logged |
 | [0026](0026-separate-system-users-per-member.md) | Separate system users per member and chat group in the household box; a shared-plan run gets the access token from a root helper, never the owner's files; Codex kept to the asker's folder | Proposed (built 2026-10-18) | to be logged |
 | [0027](0027-box-wake-snapshot-resume.md) | Faster box wake-ups on Boat: wake on the first message, take back a stopping box, an adaptive warm window under a fleet cost cap; memory snapshots (E2B, Fly, Daytona) compared, no vendor switch | Proposed (built 2026-10-18) | to be logged |
+| [0028](0028-open-font-licence-for-self-hosted-fonts.md) | SIL OFL 1.1 allowed for font files only (Inter, Instrument Serif, Geist), unmodified and self-hosted through `next/font`; code licence policy unchanged | Accepted 2026-10-20 | to be logged |
 
 ## How the ADRs fit together
 

@@ -16,7 +16,7 @@ ADR-0003 and AGENTS.md allow MIT/Apache-2.0/BSD/ISC/PostgreSQL/MPL-2.0 code to b
 3. Keep the boundary: nothing outside `packages/channels` imports Baileys (lint rule, ADR-0002 §1), and the gateway talks to the rest of Rift only over the database/outbox and HTTP, so no other service links libsignal.
 4. `sharp`/`libvips` (LGPL-3.0, dynamically linked, unmodified) is acceptable on the same terms.
 5. CI gets a licence check that fails on any new GPL/AGPL/LGPL/SSPL/BSL dependency outside an explicit allowlist containing exactly these two.
-   - **As built (2026-10-12):** `scripts/check-licences.mjs`, run by `pnpm check:licences` (part of `pnpm check` and the CI `check` job). It reads pnpm's own licence listing (`pnpm licenses list --json`, no extra tool) and fails on GPL/AGPL/LGPL, SSPL, BUSL/BSL-1.1, Elastic and Commons Clause licences. The allowlist is `libsignal` and `sharp` / `@img/sharp-*` (the platform-specific libvips packages). Changing the allowlist needs an amendment to this ADR.
+   - **As built (2026-10-12):** `scripts/check-licences.mjs`, run by `pnpm check:licences` (part of `pnpm check` and the CI `check` job). It reads pnpm's own licence listing (`pnpm licenses list --json`, no extra tool) and fails on GPL/AGPL/LGPL, SSPL, BUSL/BSL-1.1, Elastic and Commons Clause licences. The allowlist is `libsignal` and `sharp` / `@img/sharp-*` (the platform-specific libvips packages). Changing the allowlist needs an amendment to this ADR. Fonts are not npm dependencies and the gate never sees them: font licences (SIL OFL 1.1, self-hosted through `next/font`) are governed by [ADR-0028](0028-open-font-licence-for-self-hosted-fonts.md) and the font list in conventions §7.
 
 ## Consequences
 

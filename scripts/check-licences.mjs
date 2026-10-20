@@ -3,6 +3,8 @@
 // copyleft or source-available licence, except the explicit runtime exceptions in ADR-0020:
 // libsignal (GPL-3.0) and sharp's bundled libvips (LGPL-3.0). Uses pnpm's own licence listing
 // (`pnpm licenses list --json`, read from the lockfile's installed packages), so no extra tool.
+// Fonts are not npm packages and are not checked here: see ADR-0028 and the font list in
+// conventions §7 (OFL 1.1, self-hosted through next/font, fonts only).
 import { execFileSync } from "node:child_process";
 
 /** Copyleft or source-available. `BSL-1.0` is the permissive Boost licence, so it is not matched. */

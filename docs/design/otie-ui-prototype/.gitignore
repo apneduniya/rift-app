@@ -1,0 +1,7 @@
+qa/*.png
+qa/portal/
+qa/layout-polish/before/
+qa/layout-polish/after/
+
+node_modules/
+edits.jsonl

@@ -1,0 +1,1318 @@
+{
+ "summary": {
+  "checks": 162,
+  "passed": 162,
+  "failed": [],
+  "errors": []
+ },
+ "results": [
+  {
+   "where": "1440 home · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 today. 3 need your yes.",
+   "lines": 1,
+   "headH": 191.484375
+  },
+  {
+   "where": "1440 home · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "today@300:221-739",
+     "pages@300:763-1153",
+     "waiting@965:221-739",
+     "did@965:763-1153"
+    ]
+   ]
+  },
+  {
+   "where": "1440 home · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 home · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 16.5
+  },
+  {
+   "where": "1440 approvals · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "3 things waiting.",
+   "lines": 1,
+   "headH": 188
+  },
+  {
+   "where": "1440 approvals · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "1440 approvals · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 approvals · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 20
+  },
+  {
+   "where": "1440 family · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "4 of you. No shared colours.",
+   "lines": 1,
+   "headH": 251.28125
+  },
+  {
+   "where": "1440 family · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "matrix@300:602-961",
+     "invites@965:602-961"
+    ]
+   ]
+  },
+  {
+   "where": "1440 family · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 family · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 connections · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "One account needs you.",
+   "lines": 1,
+   "headH": 188
+  },
+  {
+   "where": "1440 connections · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "accounts@300:218-613",
+     "plans@300:637-1013",
+     "plan@965:218-613",
+     "wa@965:637-1013"
+    ]
+   ]
+  },
+  {
+   "where": "1440 connections · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 connections · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 20
+  },
+  {
+   "where": "1440 vault · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "I use these. I don't look.",
+   "lines": 1,
+   "headH": 226.640625
+  },
+  {
+   "where": "1440 vault · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "School logins@300:366-747",
+     "Booking sites@300:771-902",
+     "Payment@300:926-1131",
+     "vlog@965:366-902"
+    ]
+   ]
+  },
+  {
+   "where": "1440 vault · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 vault · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 check · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "One tap in Singpass.",
+   "lines": 1,
+   "headH": 216.125
+  },
+  {
+   "where": "1440 check · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "1440 check · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 check · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 automations · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "1 job need a look.",
+   "lines": 1,
+   "headH": 251.28125
+  },
+  {
+   "where": "1440 automations · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "1440 automations · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 automations · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 settings · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "PTM Fri 4pm. Booked.",
+   "lines": 1,
+   "headH": 188
+  },
+  {
+   "where": "1440 settings · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "How Otie talks to you@300:218-695",
+     "Your colour@300:719-890",
+     "Messages@965:218-695",
+     "AI plan@965:719-890",
+     "Leave or delete@965:914-1126"
+    ]
+   ]
+  },
+  {
+   "where": "1440 settings · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 settings · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 20
+  },
+  {
+   "where": "1440 week · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 things to sort out.",
+   "lines": 1,
+   "headH": 216.125
+  },
+  {
+   "where": "1440 week · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "1440 week · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 week · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 school-aarav · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "SLS needs a login check.",
+   "lines": 1,
+   "headH": 278.421875
+  },
+  {
+   "where": "1440 school-aarav · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Due and late@300:504-791",
+     "Tests@300:815-1048",
+     "Grades@300:1072-1285",
+     "Forms to sign@300:1309-1449",
+     "Announcements@965:504-791",
+     "sources@965:815-1048"
+    ]
+   ]
+  },
+  {
+   "where": "1440 school-aarav · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 school-aarav · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 school-ethan · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 due, 0 late.",
+   "lines": 1,
+   "headH": 253.78125
+  },
+  {
+   "where": "1440 school-ethan · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Due and late@300:382-595",
+     "Forms to sign@300:619-770",
+     "Announcements@965:382-595",
+     "sources@965:619-770"
+    ]
+   ]
+  },
+  {
+   "where": "1440 school-ethan · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 school-ethan · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 trip · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "The hotel needs your yes.",
+   "lines": 1,
+   "headH": 272.125
+  },
+  {
+   "where": "1440 trip · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Flights and stay@300:302-595",
+     "Day by day@300:619-1316",
+     "Budget@965:302-595",
+     "One pick each@965:619-945",
+     "tshare@965:969-1316"
+    ]
+   ]
+  },
+  {
+   "where": "1440 trip · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "1440 trip · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 5,
+   "grew": 0
+  },
+  {
+   "where": "1440 action · settings: pick Warm",
+   "ok": true,
+   "issues": [],
+   "text": "Morning, Maya! The PTM is on Friday at 4. I've booked it for you.",
+   "lines": 2
+  },
+  {
+   "where": "1440 action · school arrival (warm)",
+   "ok": true,
+   "issues": [],
+   "text": "SLS is waiting for a Singpass check, so this page shows Monday's SLS work.",
+   "lines": 3
+  },
+  {
+   "where": "1440 action · school: Refresh",
+   "ok": true,
+   "issues": [],
+   "text": "Everything else is fresh. SLS still needs the Singpass check.",
+   "lines": 2
+  },
+  {
+   "where": "1440 action · connections: remove an account",
+   "ok": true,
+   "issues": [],
+   "text": "Done. I've stopped reading maya.work@example.com and I'm deleting what I read from it.",
+   "lines": 3
+  },
+  {
+   "where": "1440 action · vault: pause all",
+   "ok": true,
+   "issues": [],
+   "text": "Paused. I won't use any of it until you switch it back on.",
+   "lines": 2
+  },
+  {
+   "where": "1440 action · approvals: say no",
+   "ok": true,
+   "issues": [],
+   "text": "No problem, I won't do it.",
+   "lines": 1
+  },
+  {
+   "where": "820 home · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 today. 3 need your yes.",
+   "lines": 1,
+   "headH": 265.484375
+  },
+  {
+   "where": "820 home · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "today@120:756-1274",
+     "pages@120:1298-1687",
+     "waiting@120:295-732",
+     "did@120:1711-2000"
+    ]
+   ]
+  },
+  {
+   "where": "820 home · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 home · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 approvals · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "3 things waiting.",
+   "lines": 1,
+   "headH": 261.28125
+  },
+  {
+   "where": "820 approvals · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "820 approvals · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 approvals · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 family · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "4 of you. No shared colours.",
+   "lines": 1,
+   "headH": 325.28125
+  },
+  {
+   "where": "820 family · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "matrix@120:839-1198",
+     "invites@120:1222-1497"
+    ]
+   ]
+  },
+  {
+   "where": "820 family · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 family · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 connections · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "One account needs you.",
+   "lines": 1,
+   "headH": 236.640625
+  },
+  {
+   "where": "820 connections · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "accounts@120:267-661",
+     "plans@120:1321-1629",
+     "plan@120:685-951",
+     "wa@120:975-1297"
+    ]
+   ]
+  },
+  {
+   "where": "820 connections · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 connections · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 vault · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "I use these. I don't look.",
+   "lines": 1,
+   "headH": 325.28125
+  },
+  {
+   "where": "820 vault · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "School logins@120:465-846",
+     "Booking sites@120:870-1001",
+     "Payment@120:1025-1229",
+     "vlog@120:1253-1665"
+    ]
+   ]
+  },
+  {
+   "where": "820 vault · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 vault · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 check · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "One tap in Singpass.",
+   "lines": 1,
+   "headH": 290.125
+  },
+  {
+   "where": "820 check · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "820 check · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 check · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 automations · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "1 job need a look.",
+   "lines": 1,
+   "headH": 325.28125
+  },
+  {
+   "where": "820 automations · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "820 automations · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 automations · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 settings · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "PTM Fri 4pm. Booked.",
+   "lines": 1,
+   "headH": 236.640625
+  },
+  {
+   "where": "820 settings · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "How Otie talks to you@120:267-658",
+     "Your colour@120:682-852",
+     "Messages@120:876-1229",
+     "AI plan@120:1253-1391",
+     "Leave or delete@120:1415-1627"
+    ]
+   ]
+  },
+  {
+   "where": "820 settings · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 settings · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 week · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 things to sort out.",
+   "lines": 1,
+   "headH": 290.125
+  },
+  {
+   "where": "820 week · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "820 week · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 week · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 school-aarav · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "SLS needs a login check.",
+   "lines": 1,
+   "headH": 352.421875
+  },
+  {
+   "where": "820 school-aarav · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Due and late@120:578-865",
+     "Tests@120:889-1028",
+     "Grades@120:1052-1266",
+     "Forms to sign@120:1290-1430",
+     "Announcements@120:1454-1667",
+     "sources@120:1691-1924"
+    ]
+   ]
+  },
+  {
+   "where": "820 school-aarav · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 school-aarav · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 school-ethan · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 due, 0 late.",
+   "lines": 1,
+   "headH": 327.78125
+  },
+  {
+   "where": "820 school-ethan · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Due and late@120:456-669",
+     "Forms to sign@120:693-833",
+     "Announcements@120:857-996",
+     "sources@120:1020-1171"
+    ]
+   ]
+  },
+  {
+   "where": "820 school-ethan · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 school-ethan · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 trip · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "The hotel needs your yes.",
+   "lines": 1,
+   "headH": 346.125
+  },
+  {
+   "where": "820 trip · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Flights and stay@120:376-669",
+     "Day by day@120:693-1390",
+     "Budget@120:1414-1566",
+     "One pick each@120:1590-1860",
+     "tshare@120:1884-2175"
+    ]
+   ]
+  },
+  {
+   "where": "820 trip · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 2,
+   "grew": 0
+  },
+  {
+   "where": "820 trip · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 4,
+   "grew": 42.4
+  },
+  {
+   "where": "820 action · settings: pick Warm",
+   "ok": true,
+   "issues": [],
+   "text": "Morning, Maya! The PTM is on Friday at 4. I've booked it for you.",
+   "lines": 2
+  },
+  {
+   "where": "820 action · school arrival (warm)",
+   "ok": true,
+   "issues": [],
+   "text": "SLS is waiting for a Singpass check, so this page shows Monday's SLS work.",
+   "lines": 2
+  },
+  {
+   "where": "820 action · school: Refresh",
+   "ok": true,
+   "issues": [],
+   "text": "Everything else is fresh. SLS still needs the Singpass check.",
+   "lines": 2
+  },
+  {
+   "where": "820 action · connections: remove an account",
+   "ok": true,
+   "issues": [],
+   "text": "Done. I've stopped reading maya.work@example.com and I'm deleting what I read from it.",
+   "lines": 2
+  },
+  {
+   "where": "820 action · vault: pause all",
+   "ok": true,
+   "issues": [],
+   "text": "Paused. I won't use any of it until you switch it back on.",
+   "lines": 2
+  },
+  {
+   "where": "820 action · approvals: say no",
+   "ok": true,
+   "issues": [],
+   "text": "No problem, I won't do it.",
+   "lines": 1
+  },
+  {
+   "where": "390 home · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 today. 3 need your yes.",
+   "lines": 1,
+   "headH": 233.140625
+  },
+  {
+   "where": "390 home · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "today@16:784-1294",
+     "pages@16:1318-1947",
+     "waiting@16:311-760",
+     "did@16:1971-2292"
+    ]
+   ]
+  },
+  {
+   "where": "390 home · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 home · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 approvals · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "3 things waiting.",
+   "lines": 1,
+   "headH": 229.5
+  },
+  {
+   "where": "390 approvals · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "390 approvals · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 approvals · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 family · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "4 of you. No shared colours.",
+   "lines": 1,
+   "headH": 293.5
+  },
+  {
+   "where": "390 family · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "matrix@16:1242-1592",
+     "invites@16:1616-1902"
+    ]
+   ]
+  },
+  {
+   "where": "390 family · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 family · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 connections · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "One account needs you.",
+   "lines": 1,
+   "headH": 229.5
+  },
+  {
+   "where": "390 connections · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "accounts@16:308-923",
+     "plans@16:1715-2223",
+     "plan@16:947-1243",
+     "wa@16:1267-1691"
+    ]
+   ]
+  },
+  {
+   "where": "390 connections · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 connections · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 vault · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "I use these. I don't look.",
+   "lines": 1,
+   "headH": 293.5
+  },
+  {
+   "where": "390 vault · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "School logins@16:543-1169",
+     "Booking sites@16:1193-1380",
+     "Payment@16:1404-1738",
+     "vlog@16:1762-2377"
+    ]
+   ]
+  },
+  {
+   "where": "390 vault · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 vault · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 check · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "One tap in Singpass.",
+   "lines": 1,
+   "headH": 254.890625
+  },
+  {
+   "where": "390 check · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "390 check · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 check · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 automations · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "1 job need a look.",
+   "lines": 1,
+   "headH": 293.5
+  },
+  {
+   "where": "390 automations · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "390 automations · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 automations · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 settings · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "PTM Fri 4pm. Booked.",
+   "lines": 1,
+   "headH": 207.75
+  },
+  {
+   "where": "390 settings · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "How Otie talks to you@16:286-688",
+     "Your colour@16:712-951",
+     "Messages@16:975-1466",
+     "AI plan@16:1490-1621",
+     "Leave or delete@16:1645-1952"
+    ]
+   ]
+  },
+  {
+   "where": "390 settings · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 settings · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 week · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 things to sort out.",
+   "lines": 1,
+   "headH": 254.890625
+  },
+  {
+   "where": "390 week · cards",
+   "ok": true,
+   "issues": [],
+   "cards": []
+  },
+  {
+   "where": "390 week · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 week · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 school-aarav · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "SLS needs a login check.",
+   "lines": 1,
+   "headH": 317.1875
+  },
+  {
+   "where": "390 school-aarav · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Due and late@16:722-1047",
+     "Tests@16:1071-1225",
+     "Grades@16:1249-1455",
+     "Forms to sign@16:1479-1716",
+     "Announcements@16:1740-1967",
+     "sources@16:1991-2216"
+    ]
+   ]
+  },
+  {
+   "where": "390 school-aarav · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 school-aarav · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 school-ethan · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "2 due, 0 late.",
+   "lines": 1,
+   "headH": 295.4375
+  },
+  {
+   "where": "390 school-ethan · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Due and late@16:471-699",
+     "Forms to sign@16:723-878",
+     "Announcements@16:902-1057",
+     "sources@16:1081-1223"
+    ]
+   ]
+  },
+  {
+   "where": "390 school-ethan · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 school-ethan · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 trip · arrival",
+   "ok": true,
+   "issues": [],
+   "text": "The hotel needs your yes.",
+   "lines": 1,
+   "headH": 332.640625
+  },
+  {
+   "where": "390 trip · cards",
+   "ok": true,
+   "issues": [],
+   "cards": [
+    [
+     "Flights and stay@16:411-768",
+     "Day by day@16:792-1766",
+     "Budget@16:1790-1953",
+     "One pick each@16:1977-2239",
+     "tshare@16:2263-2546"
+    ]
+   ]
+  },
+  {
+   "where": "390 trip · longest real line",
+   "ok": true,
+   "issues": [],
+   "lines": 3,
+   "grew": 0
+  },
+  {
+   "where": "390 trip · extreme line",
+   "ok": true,
+   "issues": [],
+   "lines": 6,
+   "grew": 59.5
+  },
+  {
+   "where": "390 action · settings: pick Warm",
+   "ok": true,
+   "issues": [],
+   "text": "Morning, Maya! The PTM is on Friday at 4. I've booked it for you.",
+   "lines": 3
+  },
+  {
+   "where": "390 action · school arrival (warm)",
+   "ok": true,
+   "issues": [],
+   "text": "SLS is waiting for a Singpass check, so this page shows Monday's SLS work.",
+   "lines": 3
+  },
+  {
+   "where": "390 action · school: Refresh",
+   "ok": true,
+   "issues": [],
+   "text": "Everything else is fresh. SLS still needs the Singpass check.",
+   "lines": 2
+  },
+  {
+   "where": "390 action · connections: remove an account",
+   "ok": true,
+   "issues": [],
+   "text": "Done. I've stopped reading maya.work@example.com and I'm deleting what I read from it.",
+   "lines": 3
+  },
+  {
+   "where": "390 action · vault: pause all",
+   "ok": true,
+   "issues": [],
+   "text": "Paused. I won't use any of it until you switch it back on.",
+   "lines": 2
+  },
+  {
+   "where": "390 action · approvals: say no",
+   "ok": true,
+   "issues": [],
+   "text": "No problem, I won't do it.",
+   "lines": 1
+  }
+ ]
+}

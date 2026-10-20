@@ -1,0 +1,16 @@
+{
+ "overflow": [],
+ "checks": [
+  "PASS vault add: empty form is stopped",
+  "PASS vault add: saved with demo secret only",
+  "PASS invite: empty name and age are stopped",
+  "PASS invite: link made",
+  "PASS automation added from suggestion",
+  "PASS automation toggled off",
+  "PASS delete: confirm stays disabled until DELETE",
+  "PASS delete: enabled after typing",
+  "PASS delete: Escape cancels",
+  "PASS connections: account removed after confirm"
+ ],
+ "errors": []
+}
