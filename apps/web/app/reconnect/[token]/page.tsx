@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { whatsAppLink } from "@/lib/onboarding";
 import {
   buttonClass,
+  Card,
   Group,
   Lead,
   Loading,
@@ -91,14 +92,18 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
           </a>
         }
       >
-        <span
-          aria-hidden
-          className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
-        >
-          <Check className="size-6" strokeWidth={2.5} />
-        </span>
-        <Title>You&rsquo;re reconnected</Title>
-        <Lead>Otie has messaged you on WhatsApp and is answering anything you sent meanwhile.</Lead>
+        <Card className="otie-in">
+          <span
+            aria-hidden
+            className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
+          >
+            <Check className="size-6" strokeWidth={2.5} />
+          </span>
+          <Title>You&rsquo;re reconnected</Title>
+          <Lead>
+            Otie has messaged you on WhatsApp and is answering anything you sent meanwhile.
+          </Lead>
+        </Card>
       </Screen>
     );
   }
@@ -106,8 +111,10 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
   const ineligible = typeof sp["ineligible"] === "string" ? sp["ineligible"] : null;
   return (
     <Screen>
-      <Title>Reconnect your AI</Title>
-      <Lead>Otie was signed out of your AI account. Sign in again to carry on.</Lead>
+      <Card className="otie-in">
+        <Title>Reconnect your AI</Title>
+        <Lead>Otie was signed out of your AI account. Sign in again to carry on.</Lead>
+      </Card>
       {ineligible && (
         <Notice role="alert" className="mt-6">
           That account is on a free plan. Otie needs a paid Claude or ChatGPT plan.

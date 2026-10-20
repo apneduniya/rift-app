@@ -425,6 +425,6 @@ export async function settleNewConnection(
 }
 
 /** The person's WhatsApp link for Connections: the last 4 digits and since when, or null. */
-export async function whatsAppLink(db: Database, userId: string): Promise<WhatsAppLink | null> {
+export async function myWhatsApp(db: Database, userId: string): Promise<WhatsAppLink | null> {
   return withUser(db, userId, (tx) => myWhatsAppLink(tx, userId));
 }

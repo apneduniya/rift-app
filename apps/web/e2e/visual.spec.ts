@@ -124,6 +124,13 @@ const ROUTES: Route[] = [
     ported: true,
   },
   { name: "settings-leave", path: "/settings/leave", proto: null, signedIn: true, ported: true },
+  {
+    name: "connected",
+    path: "/connected?state=ok&app=gmail",
+    proto: null,
+    signedIn: false,
+    ported: true,
+  },
   { name: "signin", path: "/signin", proto: "portal.html#/signin", signedIn: false, ported: false },
   { name: "start", path: "/start", proto: "index.html", signedIn: false, ported: false },
   { name: "landing", path: "/", proto: null, signedIn: false, ported: false },

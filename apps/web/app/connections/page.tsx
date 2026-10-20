@@ -12,7 +12,7 @@ import {
   listPlans,
   myPlans,
   planName,
-  whatsAppLink,
+  myWhatsApp,
 } from "@/lib/connections";
 import { connector } from "@/lib/connector";
 import { requireMember } from "@/lib/dal";
@@ -47,8 +47,6 @@ const PROVIDERS: Array<{ id: Provider; product: string; logo: [string, number, n
   { id: "claude", product: "Claude", logo: ["/logos/anthropic-symbol.svg", 22, 15] },
   { id: "codex", product: "ChatGPT", logo: ["/logos/openai-blossom.svg", 40, 40] },
 ];
-
-const SINCE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
 /**
  * Connections (MVP scope Part 6 C, flow E7; integration doc §4.5, WP4) in the approved UI: the
@@ -99,7 +97,7 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
   const [plans, mine, wa, timeZone, shell, sp] = await Promise.all([
     listPlans(db(), p.userId),
     myPlans(db(), p.userId),
-    whatsAppLink(db(), p.userId),
+    myWhatsApp(db(), p.userId),
     userTimeZone(db(), p.userId),
     loadShell(db(), p, now),
     searchParams,
@@ -309,7 +307,7 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
                   )}
                 </span>
                 <p className="col-span-2 col-start-2 text-[13px] text-muted">
-                  {wa ? `Talks to Otie · since ${SINCE.format(wa.since)}` : "Talks to Otie"}
+                  {wa ? `Talks to Otie · since ${sinceDate(wa.since, timeZone)}` : "Talks to Otie"}
                 </p>
               </div>
             </Card>
@@ -318,4 +316,8 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
       </div>
     </AppShell>
   );
+}
+
+function sinceDate(d: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone }).format(d);
 }
