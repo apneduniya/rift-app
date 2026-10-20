@@ -523,6 +523,24 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Screen | Prototype line (§6 #) | Ported wording | Package |
 |---|---|---|---|
 | Home, "What Otie did" | "You can undo anything for 24 hours." (#1) | "Calendar changes Otie made for you can be undone for 24 hours. Sent mail can't be." | WP0 (Home as the proof page) |
+| Family, head | "Who is in the Tan family, their colours, and who can open each page." (#17) | "Who is in your family, and everyone's colour." No "Who can open each page" panel or per-member page switches (C10). | WP3 |
+| Family, invite drawer | Age 6 to 17 for a child, 0 to 12 for a profile (#18) | Invites ask only for a name and a role. Profiles keep today's rules: age 0 to 30, school level as free text (the prototype's level list would drop "Sec 2"). | WP3 |
+| Family, invites list | "Copy link" and "Send on WhatsApp" on a waiting invite | Not shown: Otie keeps only a hash of the link. "A link is shown only when it is made. Resend makes a new one, and the old one stops working." The link, Send on WhatsApp and Copy appear right after Make or Resend. | WP3 |
+| Family, member drawer | A parent picks another chat member's colour (F4); Undo after Remove (F11, C4) | Colour is read-only for chat members ("Each person picks their own colour in Settings"); you change your own in Settings; a child profile's colour is in its profile form. No Undo: the confirm dialog says what happens. | WP3 |
+| Connections, remove | "deletes the N items it read within 24 hours" (#6) | "Otie stops reading … now, and the connection is deleted. Otie also deletes the N items it read from it for Family Week." | WP4 |
+| Connections, accounts meta | "Read and write · asks before sending" (#3) | "Asks before sending outside the family" (ADR-0010 as built). | WP4 |
+| Connections, AI plan | "85% of this week's use · Resets Monday 9am", "Otie tells you in your chat at 85%" (#7) | No meter. A plan at its limit says "At its limit" and "It hit its limit and is back <time>" (`ai_plans.limited_until`, N13). | WP4 |
+| Connections, AI plan | "Use ChatGPT instead … Your chats and automations move to that plan." (#8) | "Add ChatGPT in Settings" (a second plan; Settings' "Otie uses first" picks the order). A signed-out plan of your own gets "Sign in again" here. | WP4 |
+| Connections, WhatsApp and Family plans | "Your own WhatsApp", chats Otie reads (#9); Family plans table and "Remind Arjun" (#10) | Not shown (C7, C9). WhatsApp shows only "Your number, ending 1234 · since <date>". | WP4 |
+| Settings, head line | "PTM Fri 4pm. Booked." | The chosen style's sample from `STYLE_COPY` (the same lines the chat uses), with that style's outfit. | WP4 |
+| Settings, how Otie talks | "Recommended from how you write your mail." (#14); Warm for a child (#15) | "Recommended" stays fixed (Short and direct for parents, Study buddy for children); fine print "Only your own chat changes." Children are offered Direct, Study buddy and Playful. | WP4 |
+| Settings, colour | "on Family Week and the family calendar" (#16) | "on Family Week, and on your calendar events that have no guests" (ADR-0022). | WP4 |
+| Settings, quiet hours | "No messages from Otie, except a login check you started." (#13) | "No summaries or scheduled updates in these hours." | WP4 |
+| Settings, backup email | "If WhatsApp is down, the same message and link go to your email." (#12) | "If WhatsApp is down, email me the same message. Your choice is saved now; backup emails start soon." | WP4 |
+| Settings, leave or delete | "Delete my account and data … within 24 hours" (#11) | No Delete row (C11). "Leave the family" opens `/settings/leave`; "Your account" opens `/account` (sign out everywhere, download your data). | WP4 |
+| Automations, head and add | "Each one tells you what it did"; "Start from a suggestion or say it in your own words"; "When school mail arrives", monthly, "Who hears about it" (#28) | Head: "They only read and tell you; anything that reaches other people still asks first." The add drawer lists the suggestions only, plus "Want something else? Describe it to Otie in your chat". The edit drawer changes time and day (daily and weekly only). | WP8 |
+| Automations, remove | "You can add it again later" with Undo (#29) | "Otie stops running it. You can add it again from the suggestions." No Undo. | WP8 |
+| Automations, a failed run | "Last run: SLS needs a login check" with "Fix it" | The run's own "what you must do" text for a blocked run, else "Couldn't run" or "Didn't finish". "Fix it" goes to Connections only when your plan or an account needs a sign-in; otherwise there is no link. | WP8 |
 
 ---
 
@@ -667,6 +685,12 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 - The other pages keep `AppNav` until their work package moves them onto `AppShell`.
 - `pnpm e2e:visual` passes 50 of 50 under `next build` + `next start`: 16 routes at three widths, plus the keyboard and reduced-motion checks.
 - Unported routes are captured as baselines for their work packages.
+
+**Status (2026-10-21, `feat/otie-ui-family`):** WP3 (Family and access), WP4 (Connections, Settings, Your account, and the remove and leave pages) and WP8 (Automations) are on `AppShell`.
+- Drawers: `/family?member=`, `?invite=1` and `?add=child`; `/automations?edit=` and `?add=1`.
+- New shared controls in `app/_components/controls.tsx`: `Switch`, `Segmented`, `Swatches`, `OptionCard` and `SetRow`. They are native inputs, so forms post without script.
+- Backend additions: `myWhatsAppLink` (packages/db), `limitedUntil` on `PlanView`, and `fixTarget`/`needsYou` in `lib/automations.ts`. No migration.
+- Not yet restyled: `/reconnect/[token]` and `/connected` (§7 gate cards). They are reached from chat links without a session, so they stay off the shell.
 
 Out of scope until decided: Trip (C1, D4), Book and pay (C2), own WhatsApp and groups (C7, D5), per-page sharing (C10), delete account (C11).
 
