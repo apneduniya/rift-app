@@ -7,6 +7,7 @@ import {
   checkInvite,
   claimInvite,
   issueLinkCode,
+  myWhatsAppLink,
   redeemLinkCode,
   resolveIdentity,
 } from "./identity.js";
@@ -193,5 +194,26 @@ describe("WhatsApp linking by reverse OTP (ADR-0015)", () => {
     expect(
       await pgErrorOf(withUser(db, priya, (tx) => tx.execute("select * from app.link_codes"))),
     ).toMatch(/permission denied/);
+  });
+});
+
+describe("myWhatsAppLink (Connections)", () => {
+  it("shows a person only the last 4 digits of their own verified number", async () => {
+    const priya = await seedUser(adminUrl, "Priya");
+    const arjun = await seedUser(adminUrl, "Arjun");
+    const number = fakeNumber();
+    await seed(adminUrl, [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), priya, number],
+      ],
+    ]);
+    const mine = await withUser(db, priya, (tx) => myWhatsAppLink(tx, priya));
+    expect(mine?.last4).toBe(number.slice(-4));
+    expect(mine?.since).toBeInstanceOf(Date);
+    expect(JSON.stringify(mine)).not.toContain(number);
+    // RLS: asking for someone else's gives nothing.
+    expect(await withUser(db, arjun, (tx) => myWhatsAppLink(tx, priya))).toBeNull();
+    expect(await withUser(db, arjun, (tx) => myWhatsAppLink(tx, arjun))).toBeNull();
   });
 });

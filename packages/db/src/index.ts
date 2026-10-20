@@ -15,6 +15,7 @@ export {
   type LinkOutcome,
   linkWhatsApp,
   myLinkFailure,
+  myWhatsAppLink,
   redeemEmailCode,
   redeemLinkCode,
   resolveAuthIdentity,
@@ -23,6 +24,7 @@ export {
   signInIdentity,
   type SignInOutcome,
   touchWebSession,
+  type WhatsAppLink,
 } from "./identity.js";
 export * as schema from "./schema/index.js";
 export {
