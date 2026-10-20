@@ -78,7 +78,7 @@ Could you rule on these? Our default is to say what the product does today.
 
    We'll style them in your language and send you screenshots. Would you rather design them first?
 6. **"Sign in Parents Gateway ↗"** on School forms: where should it go? There's no web page for signing that we can rely on.
-7. **Demo data.** Could you change `maya@gmail.com`, `arjun@work.sg` and the other addresses to `example.com` in your repo? We can't keep real-domain addresses in ours. We kept your copy exactly as it is, but we'll flag it.
+7. **Demo data.** Maya's and Arjun's demo addresses are on real mail domains. We can't keep those in our repo, so in our copy we changed them to `maya@example.com`, `maya.work@example.com` and `arjun@example.com`, and regenerated the three review sheets that showed them. Could you make the same change in yours?
 8. **Small accessibility tweaks** we'd like to make: the focus ring and switches in the darker sky (`#0E7DB8`) so they reach 3:1, and the 13px grey text a little darker. Is that OK?
 
 Thanks again. This makes the product feel finished. We'll start with the shared look (tokens, fonts, shell, Otie, components), then do the pages in parallel.

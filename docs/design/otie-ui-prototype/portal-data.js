@@ -6,8 +6,8 @@ window.OTIE = {
   colours: [['#3a74c9', 'Blue'], ['#2e9466', 'Green'], ['#c97a26', 'Amber'], ['#a8509a', 'Plum'], ['#E58C75', 'Coral'], ['#A2AA8C', 'Sage']],
 
   people: {
-    maya:  { id: 'maya',  name: 'Maya',  full: 'Maya Tan',  role: 'admin',   roleLabel: 'Parent · admin',    colour: '#3a74c9', chat: true,  email: 'maya@gmail.com',  joined: '16 Oct' },
-    arjun: { id: 'arjun', name: 'Arjun', full: 'Arjun Tan', role: 'coadmin', roleLabel: 'Parent · co-admin', colour: '#2e9466', chat: true,  email: 'arjun@work.sg',   joined: '16 Oct' },
+    maya:  { id: 'maya',  name: 'Maya',  full: 'Maya Tan',  role: 'admin',   roleLabel: 'Parent · admin',    colour: '#3a74c9', chat: true,  email: 'maya@example.com',  joined: '16 Oct' },
+    arjun: { id: 'arjun', name: 'Arjun', full: 'Arjun Tan', role: 'coadmin', roleLabel: 'Parent · co-admin', colour: '#2e9466', chat: true,  email: 'arjun@example.com',   joined: '16 Oct' },
     aarav: { id: 'aarav', name: 'Aarav', full: 'Aarav Tan', role: 'child',   roleLabel: 'Child · own chat',  colour: '#c97a26', chat: true,  age: 14, level: 'Sec 2', joined: '17 Oct' },
     ethan: { id: 'ethan', name: 'Ethan', full: 'Ethan Tan', role: 'profile', roleLabel: 'Child · profile',   colour: '#a8509a', chat: false, age: 5, level: 'K2' },
   },
@@ -45,14 +45,14 @@ window.OTIE = {
       rows: [['Where', 'Gurney Drive, Penang'], ['Rooms', '2 rooms, 2 nights'], ['Amount', 'S$684'], ['Pay with', 'Card ending 4242'], ['Cancel', 'Free until 5 Dec']],
       yes: 'Yes, book', doing: 'Booking', done: 'Booked · PNG-55821', when: '7:12am', trip: 'penang', tripItem: 'hotel' },
     { id: 'coach', who: 'maya', kind: 'send', label: 'Send mail', title: 'Mail to Coach Tan',
-      rows: [['To', 'Coach Tan, swim school'], ['From', 'maya@gmail.com'], ['Subject', 'Aarav on Thursday']],
+      rows: [['To', 'Coach Tan, swim school'], ['From', 'maya@example.com'], ['Subject', 'Aarav on Thursday']],
       quote: 'Hi Coach Tan, Aarav will miss swim on Thursday 22 Oct for a school trip. He will be back next week. Thanks, Maya',
       yes: 'Yes, send', doing: 'Sending', done: 'Sent', when: '7:20am' },
     { id: 'ptm-invite', who: 'maya', kind: 'accept', label: 'Accept invite', title: 'PTM with Ms Lim',
-      rows: [['When', 'Fri 23 Oct, 4:00 to 4:20pm'], ['Calendar', 'maya@gmail.com'], ['From', 'Ms Lim, form teacher']],
+      rows: [['When', 'Fri 23 Oct, 4:00 to 4:20pm'], ['Calendar', 'maya@example.com'], ['From', 'Ms Lim, form teacher']],
       yes: 'Yes, accept', doing: 'Accepting', done: 'Accepted', when: 'Yesterday' },
     { id: 'gala', who: 'arjun', kind: 'accept', label: 'Accept invite', title: 'Swim gala helpers',
-      rows: [['When', 'Sat 31 Oct, 8 to 11am'], ['Calendar', 'arjun@work.sg'], ['From', 'Swim school']],
+      rows: [['When', 'Sat 31 Oct, 8 to 11am'], ['Calendar', 'arjun@example.com'], ['From', 'Swim school']],
       yes: 'Yes, accept', doing: 'Accepting', done: 'Accepted', when: '7:30am' },
   ],
   // made from the Trip page's Book button
@@ -120,7 +120,7 @@ window.OTIE = {
       { id: 'gc-aarav', group: 'school', site: 'Google Classroom', via: 'School Google account', for: 'aarav', login: 'aarav.r@school.example', savedBy: 'maya', users: ['maya', 'arjun'], may: ['read'], last: 'Today 7:40am', result: 'Read 3 new posts' },
       { id: 'pg-maya', group: 'school', site: 'Parents Gateway', via: "Singpass on Maya's phone", for: 'maya', login: 'Singpass', savedBy: 'maya', users: ['maya'], may: ['read'], last: 'Today 6:50am', result: 'Read 1 new form' },
       { id: 'seesaw-ethan', group: 'school', site: 'Seesaw', via: 'Family account', for: 'ethan', login: 'tan.family', savedBy: 'maya', users: ['maya', 'arjun'], may: ['read'], last: 'Today 7:25am', result: 'Read 1 post' },
-      { id: 'booking', group: 'booking', site: 'Booking.com', via: "Maya's login", for: 'maya', login: 'maya@gmail.com', savedBy: 'maya', users: ['maya', 'arjun'], may: ['read', 'book'], last: 'Sun 9:10pm', result: 'Searched Penang hotels' },
+      { id: 'booking', group: 'booking', site: 'Booking.com', via: "Maya's login", for: 'maya', login: 'maya@example.com', savedBy: 'maya', users: ['maya', 'arjun'], may: ['read', 'book'], last: 'Sun 9:10pm', result: 'Searched Penang hotels' },
       { id: 'card-4242', group: 'pay', site: 'Card ending 4242', via: 'Visa · Maya', for: 'maya', login: null, savedBy: 'maya', users: ['maya'], may: ['pay'], last: 'Fri 2 Oct', result: 'Paid piano lessons, S$180' },
       { id: 'link-arjun', group: 'pay', site: 'Stripe Link', via: "Arjun's Link wallet", for: 'arjun', login: null, savedBy: 'arjun', users: ['arjun'], may: ['pay'], last: 'Not used yet', result: '' },
     ],
@@ -172,15 +172,15 @@ window.OTIE = {
   connections: {
     maya: {
       accounts: [
-        { id: 'g1', provider: 'Google', email: 'maya@gmail.com', services: 'Gmail · Calendar', state: 'ok', sees: 'family', items: 3480 },
-        { id: 'm1', provider: 'Microsoft', email: 'maya@work.sg', services: 'Outlook · Calendar · Teams', state: 'attention', note: 'Microsoft asked you to sign in again', sees: 'busy', items: 1204 },
+        { id: 'g1', provider: 'Google', email: 'maya@example.com', services: 'Gmail · Calendar', state: 'ok', sees: 'family', items: 3480 },
+        { id: 'm1', provider: 'Microsoft', email: 'maya.work@example.com', services: 'Outlook · Calendar · Teams', state: 'attention', note: 'Microsoft asked you to sign in again', sees: 'busy', items: 1204 },
       ],
       number: { last4: '4567', since: '16 Oct' },
       whatsapp: { linked: true, groups: ['2B parents', 'Swim parents', 'Mr Goh tuition', 'Tan family'] },
       plan: { name: 'Claude', tier: 'Max', used: 85, resets: 'Monday 9am', state: 'ok' },
     },
     arjun: {
-      accounts: [{ id: 'm2', provider: 'Microsoft', email: 'arjun@work.sg', services: 'Outlook · Calendar · Teams', state: 'ok', sees: 'family', items: 2210 }],
+      accounts: [{ id: 'm2', provider: 'Microsoft', email: 'arjun@example.com', services: 'Outlook · Calendar · Teams', state: 'ok', sees: 'family', items: 2210 }],
       number: { last4: '8812', since: '16 Oct' },
       whatsapp: { linked: false, groups: [] },
       plan: { name: 'ChatGPT', tier: 'Plus', used: 40, resets: 'Thursday 2pm', state: 'ok' },

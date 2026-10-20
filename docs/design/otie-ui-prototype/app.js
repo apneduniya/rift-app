@@ -59,7 +59,7 @@ const stage = $('#stage');
 const steps = $$('.step');
 const PROG = [1, 3, 6, 7, 8]; // where each screen sits in the 9-step sign-up (steps 2, 4, 5 and 9 are not drawn yet)
 const OTTERS = ['mail', 'think', 'warm', 'playful', 'direct', 'phone', 'eyes', 'school'];
-const S = { step: -1, moving: false, signedIn: false, email: 'maya@gmail.com', connected: [false, false, false],
+const S = { step: -1, moving: false, signedIn: false, email: 'maya@example.com', connected: [false, false, false],
   talk: null, colour: null, family: [false, false, false], saved: false, otter: null, disc: false, playing: false, editing: false };
 const line = key => ($(`#copy [data-e="${key}"]`)?.textContent || key).trim();
 const pw = $('#pw');
@@ -200,7 +200,7 @@ async function signIn(btn) {
 }
 function completeSignIn(provider, quiet) {
   const btn = $(`.signin[data-provider="${provider}"]`);
-  S.signedIn = true; S.email = provider === 'microsoft' ? 'maya@work.sg' : 'maya@gmail.com';
+  S.signedIn = true; S.email = provider === 'microsoft' ? 'maya.work@example.com' : 'maya@example.com';
   btn.classList.remove('busy'); btn.classList.add('done'); $('.state', btn).textContent = line('s1.signed');
   $('#goktxt').textContent = `${line('s1.signedas')} ${S.email}`;
   if (quiet) $('#gok').style.opacity = 1; else rise($('#gok'), F(2), 10, F(12), EASE.enter);

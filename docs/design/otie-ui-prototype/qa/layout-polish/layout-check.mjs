@@ -21,7 +21,7 @@ const ROUTES = [['home', '#/home'], ['approvals', '#/approvals'], ['family', '#/
   ['check', '#/vault/check/sls-aarav'], ['automations', '#/automations'], ['settings', '#/settings'], ['week', '#/p/week'],
   ['school-aarav', '#/p/school/aarav'], ['school-ethan', '#/p/school/ethan'], ['trip', '#/p/trip/penang']];
 // longest real line in the portal (warm voice, Connections remove) and a made-up line far longer than any real one
-const LONGEST = "Done. I've stopped reading maya@work.sg and I'm deleting what I read from it.";
+const LONGEST = "Done. I've stopped reading maya.work@example.com and I'm deleting what I read from it.";
 const EXTREME = 'This is a much longer test message than Otie ever sends, written to prove that a long line wraps inside its own space and never covers the title, the buttons or the page below.';
 const ORDER_1COL = { home: ['requests', 'waiting', 'today', 'pages', 'did'], connections: ['accounts', 'plan', 'wa', 'plans'] };
 

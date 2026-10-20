@@ -425,7 +425,7 @@
    "where": "1440 action · connections: remove an account",
    "ok": true,
    "issues": [],
-   "text": "Done. I've stopped reading maya@work.sg and I'm deleting what I read from it.",
+   "text": "Done. I've stopped reading maya.work@example.com and I'm deleting what I read from it.",
    "lines": 3
   },
   {
@@ -861,7 +861,7 @@
    "where": "820 action · connections: remove an account",
    "ok": true,
    "issues": [],
-   "text": "Done. I've stopped reading maya@work.sg and I'm deleting what I read from it.",
+   "text": "Done. I've stopped reading maya.work@example.com and I'm deleting what I read from it.",
    "lines": 2
   },
   {
@@ -1297,7 +1297,7 @@
    "where": "390 action · connections: remove an account",
    "ok": true,
    "issues": [],
-   "text": "Done. I've stopped reading maya@work.sg and I'm deleting what I read from it.",
+   "text": "Done. I've stopped reading maya.work@example.com and I'm deleting what I read from it.",
    "lines": 3
   },
   {
