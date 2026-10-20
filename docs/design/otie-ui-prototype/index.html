@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Otie onboarding</title>
+<!--
+  The onboarding screens from the launch film (docs/product/2026-10-18-otie-launch-film), made clickable.
+  1920x1080 composition, scaled to fit the window. Any element with data-e can be edited in the page
+  (press E) and the change is written back into this file by serve.mjs.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&display=block" rel="stylesheet">
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="stage">
+  <div class="gl v" style="left:96px"></div>
+  <div class="gl v" style="left:1020px"></div>
+  <div class="gl v" style="left:1824px"></div>
+  <div class="gl h" style="top:96px"></div>
+  <div class="gl h" style="top:984px"></div>
+
+  <img class="a topbar-logo" src="assets/otie-wordmark.svg" alt="otie" style="left:160px;top:56px">
+  <div class="a" style="left:700px;top:72px"><div class="track"><div class="fill" id="pfill"></div></div></div>
+  <div id="plabel" class="a">1 of 9</div>
+  <div id="saveexit" class="a" data-e="top.save">Save progress and exit</div>
+
+  <!-- 1 · sign in -->
+  <section class="step" id="st1" hidden>
+    <h1 class="st serif" data-e="s1.title">Start your family space</h1>
+    <p class="ss" data-e="s1.sub">Sign in once. Otie sets up the rest.</p>
+    <div class="form" style="top:390px">
+      <div class="btn ghost fi signin" role="button" tabindex="0" data-provider="google"><span class="idle" data-e="s1.google">Continue with Google</span><span class="state"></span><span class="spin"></span></div>
+      <div class="btn ghost fi signin" role="button" tabindex="0" data-provider="microsoft"><span class="idle" data-e="s1.microsoft">Continue with Microsoft</span><span class="state"></span><span class="spin"></span></div>
+      <div class="note" id="gok"><span class="chk"></span><span id="goktxt"></span></div>
+    </div>
+  </section>
+
+  <!-- 2 · accounts -->
+  <section class="step" id="st2" hidden>
+    <h1 class="st serif" data-e="s2.title">Connect your mail and calendars</h1>
+    <p class="ss" data-e="s2.sub">Otie reads and writes. It asks before it sends, books or pays.</p>
+    <div class="form">
+      <div class="row fi conn"><div class="ic">G</div><div><div class="t1" data-e="s2.r1">Gmail · Google Calendar</div><div class="t2" data-e="s2.r1.sub">maya@gmail.com</div></div><div class="act" role="button" tabindex="0"><span class="idle" data-e="s2.r1.act">Connect</span><span class="spin"></span><span class="state"></span></div></div>
+      <div class="row fi conn"><div class="ic">O</div><div><div class="t1" data-e="s2.r2">Outlook · Calendar · Teams</div><div class="t2" data-e="s2.r2.sub">maya@work.sg</div></div><div class="act" role="button" tabindex="0"><span class="idle" data-e="s2.r2.act">Connect</span><span class="spin"></span><span class="state"></span></div></div>
+      <div class="row fi conn"><div class="ic">W</div><div><div class="t1" data-e="s2.r3">Your WhatsApp</div><div class="t2" data-e="s2.r3.sub">Class, swim, tuition, family</div></div><div class="act" role="button" tabindex="0"><span class="idle" data-e="s2.r3.act">Link</span><span class="spin"></span><span class="state"></span></div></div>
+      <div class="btn dark fi next" role="button" tabindex="0" style="margin-top:18px"><span data-e="s2.next">Continue</span></div>
+    </div>
+  </section>
+
+  <!-- 3 · how Otie talks + your colour -->
+  <section class="step" id="st3" hidden>
+    <h1 class="st serif" data-e="s3.title">How should I talk to you?</h1>
+    <p class="ss" data-e="s3.sub">Picked from how you write your mail. Each person chooses their own.</p>
+    <div class="form" style="top:360px">
+      <div class="opt fi" role="button" tabindex="0" data-talk="direct"><div class="t1" data-e="s3.direct">Short and direct</div><div class="t2" data-e="s3.direct.sub">One line. Facts first.</div><div class="tag" data-e="s3.recommended">Recommended</div><div class="ring"></div></div>
+      <div class="opt fi" role="button" tabindex="0" data-talk="warm"><div class="t1" data-e="s3.warm">Warm</div><div class="t2" data-e="s3.warm.sub">Friendly, a little more detail.</div><div class="ring"></div></div>
+      <div class="opt fi" role="button" tabindex="0" data-talk="playful"><div class="t1" data-e="s3.playful">Playful</div><div class="t2" data-e="s3.playful.sub">Light, with some otter humour.</div><div class="ring"></div></div>
+      <div class="lbl fi" data-e="s3.colour">Your colour on the family calendar</div>
+      <div class="fi swatches">
+        <span class="sw" role="button" tabindex="0" data-colour="#3a74c9" data-name="Blue" style="background:#3a74c9"><span class="halo"></span></span>
+        <span class="sw" role="button" tabindex="0" data-colour="#2e9466" data-name="Green" style="background:#2e9466"><span class="halo"></span></span>
+        <span class="sw" role="button" tabindex="0" data-colour="#c97a26" data-name="Amber" style="background:#c97a26"><span class="halo"></span></span>
+        <span class="sw" role="button" tabindex="0" data-colour="#a8509a" data-name="Plum" style="background:#a8509a"><span class="halo"></span></span>
+        <span class="sw" role="button" tabindex="0" data-colour="#E58C75" data-name="Coral" style="background:#E58C75"><span class="halo"></span></span>
+        <span class="sw" role="button" tabindex="0" data-colour="#A2AA8C" data-name="Sage" style="background:#A2AA8C"><span class="halo"></span></span>
+      </div>
+      <div class="btn dark fi next" role="button" tabindex="0" style="margin-top:28px"><span data-e="s3.next">Continue</span></div>
+    </div>
+  </section>
+
+  <!-- 4 · family -->
+  <section class="step" id="st4" hidden>
+    <h1 class="st serif" data-e="s4.title">Bring in your family</h1>
+    <p class="ss" data-e="s4.sub">Everyone gets their own chat with Otie. Young children get a profile.</p>
+    <div class="form">
+      <div class="row fi member"><div class="ic person" style="background:#2e9466">A</div><div><div class="t1" data-e="s4.m1">Arjun · co-admin</div><div class="t2" data-e="s4.m1.sub">His own chat with Otie</div></div><div class="act" role="button" tabindex="0"><span class="idle" data-e="s4.m1.act">Invite</span><span class="state"></span></div></div>
+      <div class="row fi member"><div class="ic person" style="background:#c97a26">A</div><div><div class="t1" data-e="s4.m2">Aarav · 14</div><div class="t2" data-e="s4.m2.sub">His own chat. A School page.</div></div><div class="act" role="button" tabindex="0"><span class="idle" data-e="s4.m2.act">Invite</span><span class="state"></span></div></div>
+      <div class="row fi member"><div class="ic person" style="background:#a8509a">E</div><div><div class="t1" data-e="s4.m3">Ethan · 5</div><div class="t2" data-e="s4.m3.sub">A profile you manage</div></div><div class="act" role="button" tabindex="0"><span class="idle" data-e="s4.m3.act">Add</span><span class="state"></span></div></div>
+      <div class="btn dark fi" id="sendall" role="button" tabindex="0" style="margin-top:6px"><span data-e="s4.send">Send links on WhatsApp</span></div>
+    </div>
+  </section>
+
+  <!-- 5 · school logins -->
+  <section class="step" id="st5" hidden>
+    <h1 class="st serif" data-e="s5.title">Add the school logins</h1>
+    <p class="ss" data-e="s5.sub">You add them once. Otie checks the portal every day.</p>
+    <div class="form">
+      <div class="field fi"><span class="k" data-e="s5.portal">Portal</span><span data-e="s5.portal.value">SLS · Student Learning Space</span></div>
+      <div class="field fi"><span class="k" data-e="s5.user">Username</span><span data-e="s5.user.value">aarav.r</span></div>
+      <div class="field fi" id="pwf"><span class="k" data-e="s5.pass">Password</span><input id="pw" type="password" autocomplete="new-password" aria-label="Password"><div class="ring"></div></div>
+      <div class="note fi"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="3.5" y="8" width="11" height="8" rx="2" fill="#57534E"/><path d="M6 8V6a3 3 0 016 0v2" stroke="#57534E" stroke-width="1.8" fill="none"/></svg><span data-e="s5.note">Kept in your family Vault. Otie never sees the password.</span></div>
+      <div class="btn dark fi" id="vbtn" role="button" tabindex="0" style="margin-top:22px"><span class="idle" data-e="s5.save">Save to Vault</span><span class="state"></span></div>
+    </div>
+  </section>
+
+  <!-- right side: colour disc, Otie, the profile card that fills in, speech bubble -->
+  <div id="disc" class="a"><div id="discfill"></div></div>
+  <div id="peekbox" class="a"><img id="opeek" src="assets/otie-peek.png" alt=""></div>
+  <img id="o_mail" class="a otter" src="assets/otie-mail.png" alt="">
+  <img id="o_think" class="a otter" src="assets/otie-think.png" alt="">
+  <img id="o_warm" class="a otter" src="assets/otie-warm.png" alt="">
+  <img id="o_playful" class="a otter" src="assets/otie-playful.png" alt="">
+  <img id="o_direct" class="a otter" src="assets/otie-direct.png" alt="">
+  <img id="o_phone" class="a otter" src="assets/otie-phone.png" alt="">
+  <img id="o_eyes" class="a otter" src="assets/otie-eyes.png" alt="">
+  <img id="o_school" class="a otter" src="assets/otie-school.png" alt="">
+
+  <div id="pcard" class="a">
+    <div class="ph">
+      <div class="av" id="pav">M</div>
+      <div style="flex:1">
+        <div id="psk"><div class="sk" style="width:170px;margin-bottom:10px"></div><div class="sk" style="width:120px"></div></div>
+        <div id="pname" hidden><div class="pn" data-e="card.name">Maya Tan</div><div class="pe"><span id="pemail">maya@gmail.com</span><span class="city" data-e="card.city">Singapore</span></div></div>
+      </div>
+    </div>
+    <div class="prow" id="r1"><div class="in"><b data-e="card.gmail">Gmail</b><span class="sub" data-e="card.gmail.sub">Calendar</span><span class="r"><span class="chk"></span></span></div></div>
+    <div class="prow" id="r2"><div class="in"><b data-e="card.outlook">Outlook</b><span class="sub" data-e="card.outlook.sub">Teams</span><span class="r"><span class="chk"></span></span></div></div>
+    <div class="prow" id="r3"><div class="in"><b data-e="card.wa">WhatsApp</b><span class="sub" data-e="card.wa.sub">4 groups</span><span class="r"><span class="chk"></span></span></div></div>
+    <div class="prow" id="r4"><div class="in"><b data-e="card.talks">Talks</b><span class="r dark" id="ptalk"></span></div></div>
+    <div class="prow" id="r5"><div class="in"><b data-e="card.colour">Colour</b><span class="r dark"><span class="pdot" id="pdot"></span><span id="pcol"></span></span></div></div>
+    <div class="prow" id="r6"><div class="in"><b data-e="card.family">Family</b><span class="r" id="favs"><span class="av fav" style="background:#2e9466">A</span><span class="av fav" style="background:#c97a26">A</span><span class="av fav" style="background:#a8509a">E</span></span></div></div>
+    <div class="prow" id="r7"><div class="in"><b data-e="card.school">School</b><span class="sub" data-e="card.school.sub">SLS in the Vault</span><span class="r"><span class="chk"></span></span></div></div>
+  </div>
+
+  <div id="bubble" class="a bubble"><span id="btext"></span></div>
+</main>
+
+<!-- What Otie says and the button states. Edit here, or in the page: press E and use the Lines panel. -->
+<div id="copy" hidden>
+  <span data-e="say.hi" data-label="Otie, sign-in screen">Hi, I'm Otie.</span>
+  <span data-e="say.direct" data-label="Otie, short and direct">PTM Fri 4pm. Booked.</span>
+  <span data-e="say.warm" data-label="Otie, warm">Morning, Maya! The PTM is on Friday at 4. I've booked it for you.</span>
+  <span data-e="say.playful" data-label="Otie, playful">PTM, Friday at 4. Booked. You're welcome.</span>
+  <span data-e="say.eyes" data-label="Otie, password typed">Not looking!</span>
+  <span data-e="s1.signing" data-label="Sign-in button, waiting">Signing in</span>
+  <span data-e="s1.signed" data-label="Sign-in button, done">Signed in</span>
+  <span data-e="s1.signedas" data-label="Under the buttons, before the email">Signed in as</span>
+  <span data-e="s2.connected" data-label="Account row, done">Connected</span>
+  <span data-e="s2.linked" data-label="WhatsApp row, done">Linked</span>
+  <span data-e="s4.sent" data-label="Family row, invite sent">Sent</span>
+  <span data-e="s4.added" data-label="Family row, profile added">Added</span>
+  <span data-e="s5.saved" data-label="Vault button, done">Saved to Vault</span>
+</div>
+
+<nav id="dev" aria-label="Prototype controls">
+  <button data-go="0">1 Sign in</button>
+  <button data-go="1">2 Accounts</button>
+  <button data-go="2">3 How Otie talks</button>
+  <button data-go="3">4 Family</button>
+  <button data-go="4">5 School logins</button>
+  <span class="sep"></span>
+  <button id="playbtn" title="P">Play</button>
+  <button id="editbtn" title="E">Edit text</button>
+  <button id="resetbtn" title="R">Reset</button>
+  <button id="hidebtn" title="H">Hide</button>
+  <span class="sep"></span>
+  <a href="portal.html#/home" class="devlink">Portal</a>
+</nav>
+<aside id="lines" hidden>
+  <h2>Lines</h2>
+  <p>What Otie says and the button states. Click, type, press Enter. Saved to index.html.</p>
+  <div class="list"></div>
+</aside>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
