@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, type ReactNode, use, useState, useTransition } from "react";
 import type { PortalActionResult } from "@/lib/portal-actions";
 import type { WeekCard, WeekPerson } from "@/lib/week";
@@ -144,11 +145,22 @@ export function AnswerButtons({
 }) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
+  const [answered, setAnswered] = useState(false);
+  const router = useRouter();
   const answer = (a: "yes" | "no") =>
     start(async () => {
       const r = await answerAsk(handoverId, a);
       setMessage(r.message);
+      setAnswered(r.ok);
+      // Show the answer first; then the page catches up (the ask leaves Home, the owner changes).
+      setTimeout(() => router.refresh(), r.ok ? 2500 : 0);
     });
+  if (answered)
+    return (
+      <p role="status" aria-live="polite" className="text-[14px] font-medium text-ok">
+        {message}
+      </p>
+    );
   return (
     <div>
       <div className="flex flex-wrap gap-2.5">

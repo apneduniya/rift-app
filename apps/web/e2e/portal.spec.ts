@@ -161,20 +161,10 @@ test("home: today, waiting, live pages, and Undo for an event Otie added", async
   );
   await expect(page.getByText(/Added “Swim pickup”/)).toBeVisible();
   await shot(page, "home");
-  // Removing an event always asks first (calendar.delete_own): Undo makes the request, and a yes
-  // on Approvals removes it.
+  // The click on Undo is the yes for removing an event nobody else is on (Adarsh, 2026-10-18;
+  // one with guests still gets a card).
   await page.getByRole("button", { name: /Undo: Added “Swim pickup”/ }).click();
-  await expect(page.getByText(/Undoing this needs your yes first/)).toBeVisible();
-  await page.goto("/approvals");
-  const card = page
-    .getByRole("list", { name: "Waiting for your yes" })
-    .getByRole("listitem")
-    // The toolhost's dev fake apps don't know the event's details, only its id.
-    .filter({ hasText: /Remove “/ });
-  await card.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(card).toHaveCount(0);
-  await page.goto("/home");
-  await expect(page.getByText(/^Removed “/)).toBeVisible();
+  await expect(page.locator("#done").getByText("Undone", { exact: true })).toBeVisible();
 });
 
 test("connections: remove with a confirm screen that says what happens", async ({ page }) => {

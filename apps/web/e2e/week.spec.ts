@@ -108,7 +108,7 @@ test("Family Week: sign in back to the page, owners, busy blocks, handover to a 
   await page.getByRole("link", { name: "Continue with Google" }).click();
   await fakeSignIn(page, { name: "Maya Chauhan", email });
   await expect(page).toHaveURL(/\/p\/week$/);
-  await expect(page.getByRole("heading", { name: "This week" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This week", exact: true })).toBeVisible();
 
   const family = await seedFamily(email);
   // The last look was an hour ago: everything seeded since is in the strip.

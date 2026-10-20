@@ -526,7 +526,7 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Approvals, head | "Otie asks before it sends, accepts, books or pays." (#3) | "Otie asks before it sends mail outside the family, invites people or books. The same request is in your WhatsApp chat." | WP2 |
 | Approvals, failed / declined card | "It didn't go through. Nothing was charged." + "Try again"; "Undo" after No (#4, A6, A7) | Not shown: a failed card is "Didn't work" in History; no retry, no undo after No | WP2 |
 | Approvals, card footer | "Also in your WhatsApp chat. A yes in either place counts once." | Same, plus "Open until <time>" (cards expire) | WP2 |
-| Home, live pages | School tiles "1 due · 1 late", "SLS needs a login check"; Trip tile (C1) | School tiles keep a plain description (no counts until WP6 exposes a read-only summary; `loadSchoolPage` asks for a refresh); no Trip tile | WP1 |
+| Home, live pages | School tiles "1 due · 1 late", "SLS needs a login check"; Trip tile (C1) | School tiles keep a plain description (no counts until WP6 exposes a read-only summary; `loadSchoolPage` asks for a refresh); no Trip tile yet (Trip is approved for v1 and built separately; its tile is wired after this branch) | WP1 |
 | Home, Family Week tile | "3 changes since you looked" | Same, from the last look (`week_last_seen`); "Open it to see this week." if never opened | WP1 |
 | Home, Asked of you | "Take it" / "Not this time" | Same; for an "I'll take it" ask to the owner, "Give it" / "Keep it" (the chat's buttons) | WP1 |
 | Home, Today | "Otie spotted this" on a gap | "Needs someone · Family Week" (only pickup gaps on other people's items, parents only) | WP1 |

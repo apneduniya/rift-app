@@ -67,6 +67,6 @@ export async function answerAsk(handover: unknown, answer: unknown): Promise<Por
     handoverId: handoverId.data,
     answer: a.data,
   });
-  refresh();
+  // No refresh here: the answer is shown first, then the page refreshes (AnswerButtons).
   return r;
 }
