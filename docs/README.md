@@ -7,7 +7,7 @@ Start here. Each document has one job; the table says which to read for what.
 | [product/prd.md](product/prd.md) | What Rift is, for whom, what v0 must do, success metrics | Draft for review |
 | [product/permissions.md](product/permissions.md) | Tables: when Rift acts vs asks, permission scopes, where and how it asks | Draft for review |
 | [architecture/overview.md](architecture/overview.md) | How the system works: containers, flows, data model, deployment | Proposed |
-| [adr/](adr/README.md) | Why each technical choice was made (22 ADRs) | 2 Accepted (0002 pending founders' risk sign-off), 17 Proposed |
+| [adr/](adr/README.md) | Why each technical choice was made (29 ADRs; 0029 is reading a parent's own WhatsApp) | 2 Accepted (0002 pending founders' risk sign-off), 17 Proposed |
 | [security/threat-model.md](security/threat-model.md) | Assets, trust boundaries, threats, mitigations | Draft |
 | [engineering/conventions.md](engineering/conventions.md) | How we write, test and merge code | Draft |
 | [engineering/whatsapp-live.md](engineering/whatsapp-live.md) | Running the local stack on real WhatsApp: pairing, allowlist, personal-number risks | Draft |
