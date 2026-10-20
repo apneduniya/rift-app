@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { buttonClass } from "./ui";
 
 /**
@@ -33,6 +33,7 @@ export function ConfirmDialog({
   typeToConfirm?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const uid = useId();
   const [typed, setTyped] = useState("");
   const ready = !typeToConfirm || typed.trim().toUpperCase() === typeToConfirm.toUpperCase();
   return (
@@ -48,15 +49,15 @@ export function ConfirmDialog({
       <dialog
         ref={ref}
         role="alertdialog"
-        aria-labelledby="confirm-title"
-        aria-describedby="confirm-body"
+        aria-labelledby={`${uid}-title`}
+        aria-describedby={`${uid}-body`}
         className="otie-dialog"
         onClose={() => setTyped("")}
       >
-        <h2 id="confirm-title" className="text-[19px] font-semibold">
+        <h2 id={`${uid}-title`} className="text-[19px] font-semibold">
           {title}
         </h2>
-        <div id="confirm-body" className="mt-2 space-y-2 text-ink-2">
+        <div id={`${uid}-body`} className="mt-2 space-y-2 text-ink-2">
           {children}
         </div>
         <form action={action} className="mt-5">
