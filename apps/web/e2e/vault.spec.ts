@@ -116,7 +116,7 @@ async function addLogin(page: Page, child: string, username: string, password: s
   await page.goto("/vault");
   await page.getByRole("link", { name: "Add a login" }).first().click();
   await expect(page.getByRole("heading", { name: "Whose login?" })).toBeVisible();
-  await page.getByRole("link", { name: child, exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: child, exact: true }).click();
   await expect(page.getByRole("heading", { name: `Which portal is ${child}'s?` })).toBeVisible();
   await page.getByRole("link", { name: /^MIMS/ }).click();
   await expect(page.getByRole("heading", { name: `Add ${child}'s MIMS login` })).toBeVisible();
@@ -135,7 +135,7 @@ const section = (page: Page, child: string) =>
   page
     .getByRole("region", { name: "School logins" })
     .getByRole("listitem")
-    .filter({ hasText: new RegExp(`· for ${child}\\b`) });
+    .filter({ hasText: `· for ${child}` });
 
 /** Reloads /vault until `child`'s login shows `text` (the worker runs the read meanwhile). */
 async function waitOnVault(page: Page, child: string, text: string | RegExp) {
