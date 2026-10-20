@@ -213,6 +213,11 @@ export interface SchoolEntry {
   sourceLabel: string;
   sourceLink: string | null;
   seenAt: Date;
+  /**
+   * When Otie first stored it (`school_items.first_seen_at`; kept across re-reads). Portal reads
+   * have none: they are a snapshot, so they never count as new.
+   */
+  firstSeenAt?: Date | undefined;
   stale: boolean;
 }
 
@@ -263,6 +268,8 @@ export function mergeSchoolItems(items: readonly SchoolEntry[], timeZone: string
     g.grade ??= i.grade;
     g.signIn ??= i.signIn;
     if (i.seenAt > g.seenAt) g.seenAt = i.seenAt;
+    if (i.firstSeenAt && (!g.firstSeenAt || i.firstSeenAt < g.firstSeenAt))
+      g.firstSeenAt = i.firstSeenAt;
     g.stale = g.sources.every((s) => s.stale);
   }
   return [...groups.values()];
@@ -271,6 +278,8 @@ export function mergeSchoolItems(items: readonly SchoolEntry[], timeZone: string
 export interface SchoolSections {
   dueThisWeek: SchoolMerged[];
   late: SchoolMerged[];
+  /** Work a source marked done, due in the last week or this week (the page shows it as Done). */
+  done: SchoolMerged[];
   tests: SchoolMerged[];
   forms: SchoolMerged[];
   grades: SchoolMerged[];
@@ -304,6 +313,7 @@ export function schoolSections(
   const s: SchoolSections = {
     dueThisWeek: [],
     late: [],
+    done: [],
     tests: [],
     forms: [],
     grades: [],
@@ -311,7 +321,10 @@ export function schoolSections(
   };
   for (const i of merged) {
     if (i.status === "late") s.late.push(i);
-    else if (i.kind === "form") {
+    else if (i.kind === "assignment" && i.status === "done") {
+      const d = day(i.dueAt);
+      if (d !== null ? d >= addDays(today, -7) && d < weekEnd : recent(i, 8)) s.done.push(i);
+    } else if (i.kind === "form") {
       const d = day(i.dueAt);
       if (i.status !== "done" && (d === null || d >= today)) s.forms.push(i);
     } else if (i.kind === "test") {
@@ -325,11 +338,25 @@ export function schoolSections(
   }
   s.dueThisWeek.sort(byDue);
   s.late.sort(byDue);
+  s.done.sort(byDue);
   s.tests.sort(byDue);
   s.forms.sort(byDue);
   s.grades.sort(bySeenDesc);
   s.announcements.sort((a, b) => (a.dueAt && b.dueAt ? byDue(a, b) : bySeenDesc(a, b)));
   return s;
+}
+
+/**
+ * "New" on the School page (integration doc L6): first stored within the last day (one daily
+ * read, ADR-0024). There is no record of when someone last looked, so it never means "since your
+ * last visit". The page's very first read isn't new: nothing is marked when everything arrived
+ * together. Returns the instant after which an item counts as new, or null for none.
+ */
+export function schoolNewSince(firstSeen: readonly Date[], now: Date): Date | null {
+  if (firstSeen.length === 0) return null;
+  const earliest = Math.min(...firstSeen.map((d) => d.getTime()));
+  const cutoff = Math.max(now.getTime() - SCHOOL_STALE_MS, earliest + 3_600_000);
+  return cutoff < now.getTime() ? new Date(cutoff) : null;
 }
 
 /** Classifies a calendar entry by its title and categories (no model). */

@@ -10,6 +10,7 @@ import {
   SCHOOL_NEXT,
   type SchoolEntry,
   schoolMailMatch,
+  schoolNewSince,
   schoolSections,
   senderDomain,
 } from "./school.js";
@@ -246,6 +247,65 @@ describe("schoolSections", () => {
     expect(ids(s.forms)).toEqual(["form"]);
     expect(ids(s.grades)).toEqual(["grade"]);
     expect(ids(s.announcements)).toEqual(["ann"]);
+    expect(s.done).toEqual([]);
+  });
+
+  it("keeps work a source marked done from the last week and this week, apart from due", () => {
+    const merged = mergeSchoolItems(
+      [
+        entry({ id: "due" }),
+        entry({
+          id: "handed",
+          title: "Chinese composition",
+          status: "done",
+          dueAt: new Date("2026-10-31T02:00:00Z"),
+        }),
+        entry({
+          id: "soon",
+          title: "Art folder",
+          status: "done",
+          dueAt: new Date("2026-11-04T02:00:00Z"),
+        }),
+        entry({
+          id: "old",
+          title: "Old essay",
+          status: "done",
+          dueAt: new Date("2026-10-20T02:00:00Z"),
+        }),
+      ],
+      ZONE,
+    );
+    const s = schoolSections(merged, now, ZONE);
+    expect(ids(s.done)).toEqual(["handed", "soon"]);
+    expect(ids(s.dueThisWeek)).toEqual(["due"]);
+    expect(ids(s.late)).toEqual([]);
+  });
+});
+
+const at = (h: number) => new Date(now.getTime() - h * 3_600_000);
+
+describe("first seen and new", () => {
+  it("keeps the earliest first-seen time of a merged item", () => {
+    const [m] = mergeSchoolItems(
+      [
+        entry({ id: "mail", firstSeenAt: at(5) }),
+        entry({ id: "cal", sourceLabel: "calendar", firstSeenAt: at(30) }),
+        entry({ id: "portal", sourceLabel: "SLS" }),
+      ],
+      ZONE,
+    );
+    expect(m?.firstSeenAt).toEqual(at(30));
+  });
+
+  it("marks what arrived in the last day, never the page's first read", () => {
+    // Everything arrived in one read an hour ago: nothing is new.
+    const first = schoolNewSince([at(1), at(1.1)], now);
+    expect([at(1), at(1.1)].some((d) => !first || d > first)).toBe(false);
+    // A page read for days: new means the last 24 hours.
+    expect(schoolNewSince([at(100), at(2)], now)).toEqual(at(24));
+    // A page started 6 hours ago: things after its first hour are new.
+    expect(schoolNewSince([at(6), at(2)], now)).toEqual(at(5));
+    expect(schoolNewSince([], now)).toBeNull();
   });
 });
 
