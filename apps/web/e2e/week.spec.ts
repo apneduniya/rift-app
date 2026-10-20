@@ -61,6 +61,11 @@ async function seedFamily(mayaEmail: string) {
   await sql([
     ["insert into app.users (id, display_name, status) values ($1, 'Arjun', 'active')", [arjun]],
     ["update app.household_members set colour = 'coral' where user_id = $1", [maya.user_id]],
+    // Her own chat with Otie: a handover from the page runs as in it (fictional number).
+    [
+      "insert into app.conversations (id, channel, external_chat_id, user_id, last_message_at) values ($1, 'whatsapp', $2, $3, now())",
+      [uuidv7(), `+9993${Math.floor(Math.random() * 1e7)}`, maya.user_id],
+    ],
     [
       "insert into app.household_members (id, household_id, user_id, role, colour) values ($1, $2, $3, 'co_admin', 'sky')",
       [uuidv7(), maya.household_id, arjun],
