@@ -67,6 +67,8 @@ This amends an Accepted ADR. It replaces the "Otie" brand bullet of the 2026-10-
   - cinnamon `#a0612f` and rose `#b8466d` (new)
 
   Initials are white where white is AA (sky, plum, cinnamon, rose) and dark ink where it isn't (teal, gold, coral, sage). Member colour is never the only way to tell who owns an item: the name is always shown.
+
+  The calendar colours are unchanged. `MEMBER_COLOUR_HEX` keeps the earlier AA shades, which are now the `--color-member-*-text` tokens. Mapping the new fills to Google would give two members the same colour.
 - **AA adjustments to the prototype.**
   - The focus ring and switch fill use `#0E7DB8` (4.5:1), not `#38B6F0` (2.0:1 on the canvas).
   - Muted 13px text uses a darker grey than the prototype's `#78716C` (4.2:1 on the canvas).
