@@ -140,6 +140,8 @@ export interface VaultActivityRow {
   memberName: string | null;
   actorIsMe: boolean;
   actorName: string | null;
+  /** The login the row is about (kept after it's removed); null for pause and resume. */
+  itemId: string | null;
 }
 
 /** Current user (a parent): the activity log, newest first. */
@@ -154,6 +156,7 @@ export async function vaultActivityMine(tx: Tx, limit = 50): Promise<VaultActivi
     memberName: str(x["member_name"]),
     actorIsMe: x["actor_is_me"] === true,
     actorName: str(x["actor_name"]),
+    itemId: str(x["item_id"]),
   }));
 }
 
