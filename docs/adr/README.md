@@ -32,6 +32,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0026](0026-separate-system-users-per-member.md) | Separate system users per member and chat group in the household box; a shared-plan run gets the access token from a root helper, never the owner's files; Codex kept to the asker's folder | Proposed (built 2026-10-18) | to be logged |
 | [0027](0027-box-wake-snapshot-resume.md) | Faster box wake-ups on Boat: wake on the first message, take back a stopping box, an adaptive warm window under a fleet cost cap; memory snapshots (E2B, Fly, Daytona) compared, no vendor switch | Proposed (built 2026-10-18) | to be logged |
 | [0028](0028-open-font-licence-for-self-hosted-fonts.md) | SIL OFL 1.1 allowed for font files only (Inter, Instrument Serif, Geist), unmodified and self-hosted through `next/font`; code licence policy unchanged | Accepted 2026-10-20 | to be logged |
+| [0029](0029-trip-page.md) | Trip page as the third live page: stored trips, travellers and items per family behind `app_private` functions, filled from booking mail (`mail_recent`, tainted and fenced) and chat by `trip_save` and the `trip-page` routine v2; no Book or pay, no per-page sharing | Proposed (built 2026-10-21) | to be logged |
 
 ## How the ADRs fit together
 
@@ -55,6 +56,7 @@ flowchart LR
     A16 --> A10
     A26["0026 Users per member"] --> A16
     A27["0027 Box wake-ups"] --> A16
+    A29["0029 Trip page"] --> A22["0022 Live pages"]
     A17["0017 Vault"] --> A18["0018 Agent browser"]
     A18 --> A16
     A17 --> A7

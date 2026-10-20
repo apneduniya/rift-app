@@ -117,6 +117,14 @@ The second live page reuses this engine; its sources and their security are [ADR
 - `/p/school/:child` (a first-name slug, or the member id when two children share it) gets the same treatment as `/p/week`: the proxy matches exactly that segment, `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`, a title that names no one, and after sign-in `?next=school-<key>` (a slug or a member id only, never a URL).
 - Access differs from Family Week: not the whole family, but parents for every child and a child only for themself (`school_children`, `school_items`).
 
+## As built: the Trip page (feat/trip-page, 2026-10-21)
+
+The third live page reuses this engine; its model, sources and limits are [ADR-0029](0029-trip-page.md).
+
+- `live_pages` kind `trip`: one revision per family, bumped by any change to any of its trips. There is no refresh sweep: trips change when someone files a booking (in chat, or the `trip-page` routine), not on a schedule.
+- `/p/trip/:id` (a UUID only) gets the same treatment as `/p/week`: the proxy matches exactly that segment, `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`, a title that names no one, and after sign-in `?next=trip-<uuid>`.
+- Access is family-wide, like Family Week. A booking reference is shown only to parents and to the person it came from.
+
 ## Validation
 
 Tests that must keep passing:
