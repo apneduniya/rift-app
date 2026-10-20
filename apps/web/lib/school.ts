@@ -8,6 +8,8 @@ import {
   SCHOOL_STALE_MS,
   type SchoolEntry,
   type SchoolMerged,
+  type SchoolSourceKind,
+  schoolNewSince,
   schoolSections,
   uuidv7,
 } from "@rift/core";
@@ -53,10 +55,26 @@ export interface SchoolCard {
   grade: string | null;
   /** "Parents Gateway · only you can sign" for a parent; where to sign for a child. */
   sign: string | null;
-  sources: Array<{ label: string; link: string | null }>;
+  sources: Array<{ label: string; link: string | null; kind: SchoolSourceKind }>;
+  /** Where a parent signs a form ("Parents Gateway"); null when it isn't one. */
+  signIn: string | null;
   /** "checked 5 min ago". */
   checked: string;
   stale: boolean;
+  /** First stored in the last day, after the page's first read (`schoolNewSince`). */
+  isNew: boolean;
+}
+
+/**
+ * One source on the page's Sources panel: a calendar link, a portal read with a Vault login, or
+ * school mail and chat items Otie filed. `state`: `ok` read fine, `stale` its last read failed or
+ * waits for a login check (the page keeps the last good read), `waiting` not read yet.
+ */
+export interface SchoolSource {
+  name: string;
+  state: "ok" | "stale" | "waiting";
+  /** "Read 5 min ago", "Last read 2 days ago", "Needs a login check", "Last item 1 h ago". */
+  when: string;
 }
 
 export interface SchoolChildTab {
@@ -66,7 +84,15 @@ export interface SchoolChildTab {
 }
 
 export interface SchoolView {
-  child: { name: string; colour: MemberColour | null; schoolLevel: string | null };
+  child: {
+    /** The page's URL key (`/p/school/<key>`). */
+    key: string;
+    name: string;
+    colour: MemberColour | null;
+    schoolLevel: string | null;
+  };
+  /** The viewer is this child (their own page). */
+  me: boolean;
   /** Other children's pages (parents only). */
   tabs: SchoolChildTab[];
   parent: boolean;
@@ -86,9 +112,12 @@ export interface SchoolView {
     checkBy: string | null;
     lastRead: string | null;
   }>;
+  sources: SchoolSource[];
   sections: {
     dueThisWeek: SchoolCard[];
     late: SchoolCard[];
+    /** Marked done by a source, due in the last week or this week. */
+    done: SchoolCard[];
     tests: SchoolCard[];
     forms: SchoolCard[];
     grades: SchoolCard[];
@@ -99,6 +128,7 @@ export interface SchoolView {
 
 export type SchoolPage = { kind: "page"; view: SchoolView } | { kind: "private" };
 
+const cap = (t: string) => (t[0]?.toUpperCase() ?? "") + t.slice(1);
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /** Every child's URL key in the viewer's family (stable whoever looks). */
@@ -157,6 +187,10 @@ export async function loadSchoolPage(
       zone,
     );
     const s = schoolSections(merged, now, zone);
+    const newSince = schoolNewSince(
+      rows.map((r) => r.firstSeenAt),
+      now,
+    );
     const card = (i: SchoolMerged): SchoolCard => {
       const when = dueText(i.dueAt, i.allDay, zone, now);
       const badge = badgeOf(i);
@@ -179,18 +213,60 @@ export async function loadSchoolPage(
             ? `${i.signIn} · only you can sign`
             : `${i.signIn} · a parent signs`
           : null,
-        sources: i.sources.map((x) => ({ label: x.label, link: x.link })),
+        sources: i.sources.map((x) => ({ label: x.label, link: x.link, kind: x.kind })),
+        signIn: i.signIn,
         checked: agoText(i.seenAt, now).replace("updated", "checked"),
         stale: i.stale,
+        isNew: Boolean(newSince && i.firstSeenAt && i.firstSeenAt > newSince),
       };
     };
     const failing = feeds.filter(
       (f) => f.lastErrorAt && (!f.lastOkAt || f.lastErrorAt > f.lastOkAt),
     );
+    const read = (at: Date) => agoText(at, now).replace("updated", "read");
+    const filed = new Map<string, Date>();
+    for (const r of rows)
+      if (r.sourceKind !== "calendar") {
+        const last = filed.get(r.sourceLabel);
+        if (!last || r.seenAt > last) filed.set(r.sourceLabel, r.seenAt);
+      }
+    const sources: SchoolSource[] = [
+      ...portal.portals.map((x): SchoolSource =>
+        x.needsCheck
+          ? {
+              name: x.label,
+              state: "stale",
+              when: x.lastReadOkAt
+                ? `Needs a login check · last ${read(x.lastReadOkAt)}`
+                : "Needs a login check",
+            }
+          : x.lastReadOkAt
+            ? { name: x.label, state: "ok", when: cap(read(x.lastReadOkAt)) }
+            : { name: x.label, state: "waiting", when: "Not read yet" },
+      ),
+      ...feeds.map((f): SchoolSource => {
+        const name = `${f.host} calendar`;
+        if (failing.includes(f))
+          return {
+            name,
+            state: "stale",
+            when: f.lastOkAt ? `Couldn't read it · last ${read(f.lastOkAt)}` : "Couldn't read it",
+          };
+        return f.lastOkAt
+          ? { name, state: "ok", when: cap(read(f.lastOkAt)) }
+          : { name, state: "waiting", when: "Reading it soon" };
+      }),
+      ...[...filed].map(([name, at]): SchoolSource => ({
+        name,
+        state: "ok",
+        when: `Last item ${agoText(at, now).replace("updated ", "")}`,
+      })),
+    ];
     return {
       kind: "page",
       view: {
         child: {
+          key: keys.get(child.memberId) ?? child.memberId,
           name: first(child.name),
           colour: (child.colour as MemberColour | null) ?? null,
           schoolLevel: child.schoolLevel,
@@ -202,6 +278,7 @@ export async function loadSchoolPage(
               current: c.memberId === child.memberId,
             }))
           : [],
+        me: child.me,
         parent,
         updated: agoText(state.refreshedAt, now),
         refreshing,
@@ -213,9 +290,11 @@ export async function loadSchoolPage(
           checkBy: parent ? x.checkBy : null,
           lastRead: x.lastReadOkAt ? agoText(x.lastReadOkAt, now) : null,
         })),
+        sources,
         sections: {
           dueThisWeek: s.dueThisWeek.map(card),
           late: s.late.map(card),
+          done: s.done.map(card),
           tests: s.tests.map(card),
           forms: s.forms.map(card),
           grades: s.grades.map(card),

@@ -154,9 +154,15 @@ test("School page: sign in back to the page, sections with sources, stale link, 
   await expect(page).toHaveTitle(/^School/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Aarav");
   const section = (name: string) => page.getByRole("region", { name });
-  await expect(section("Late")).toContainText("Science worksheet");
-  await expect(section("Due this week")).toContainText("English essay");
-  await expect(section("Due this week")).toContainText("Source: Google Classroom email");
+  await expect(section("Due and late")).toContainText("Science worksheet");
+  await expect(section("Due and late")).toContainText("English essay");
+  await expect(section("Due and late")).toContainText("Source: Google Classroom email");
+  await expect(section("Sources")).toContainText("school.example.org calendar");
+  // The filter: only late work, then all again.
+  await page.getByRole("link", { name: /Late$/ }).click();
+  await expect(page).toHaveURL(/\?show=late$/);
+  await expect(section("Due and late")).not.toContainText("English essay");
+  await page.getByRole("link", { name: /All$/ }).click();
   await expect(section("Tests")).toContainText("Maths WA2");
   await expect(section("Tests")).toContainText("school.example.org calendar");
   await expect(section("Tests")).toContainText("not updated");

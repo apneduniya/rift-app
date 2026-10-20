@@ -113,6 +113,7 @@ export {
   type SchoolEntry,
   type SchoolKind,
   schoolMailMatch,
+  schoolNewSince,
   type SchoolMailMatch,
   type SchoolMerged,
   schoolSections,

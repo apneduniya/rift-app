@@ -541,6 +541,18 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Automations, head and add | "Each one tells you what it did"; "Start from a suggestion or say it in your own words"; "When school mail arrives", monthly, "Who hears about it" (#28) | Head: "They only read and tell you; anything that reaches other people still asks first." The add drawer lists the suggestions only, plus "Want something else? Describe it to Otie in your chat". The edit drawer changes time and day (daily and weekly only). | WP8 |
 | Automations, remove | "You can add it again later" with Undo (#29) | "Otie stops running it. You can add it again from the suggestions." No Undo. | WP8 |
 | Automations, a failed run | "Last run: SLS needs a login check" with "Fix it" | The run's own "what you must do" text for a blocked run, else "Couldn't run" or "Didn't finish". "Fix it" goes to Connections only when your plan or an account needs a sign-in; otherwise there is no link. | WP8 |
+| School, couldn't-read banner | "Otie tries again in 15 minutes." (#25) | "This page shows its last good read until it works again." (no retry time; the page reads daily, Refresh asks now) | WP6 |
+| School, nothing due | "Otie checks … every day and tells you when something new comes in." (#26) | "Otie reads <sources> every day. New things show up here." | WP6 |
+| School, form row | "Sign in Parents Gateway ↗" button (C16) | A chip, "Sign it in Parents Gateway" (parent) or "A parent signs this" (child); no link | WP6 |
+| School, "New" | New after the login check's refresh | New = first stored in the last day, after the page's first read; portal snapshots are never New. Not "since you last looked" (no school view record) | WP6 |
+| Vault head and empty | "Logins and cards Otie uses …", "Add a login or card" (#21) | "School logins Otie uses to read your children's portals. The AI never sees a password.", "Add a login" | WP7 |
+| Vault drawer, who may use it | A checkbox per parent (#22) | Two choices, "Both parents" or "Only me", changed only by the parent who added it | WP7 |
+| Vault drawer, what Otie may do | Read, Book, Pay checkboxes (V6) | A fixed "Read only" chip: "Otie only reads. It never submits or signs anything." | WP7 |
+| Vault, remove confirm | "… School page keeps what it already shows." | "Otie can no longer use it. What Otie read with it leaves <child>'s School page. Its activity stays in the log." (removal deletes the portal snapshot by cascade) | WP7 |
+| Login check, waiting | "Open Singpass" button; "Keep this page open. It moves on by itself." (#23) | No button: "Open the Singpass app on your phone and approve the request. This page updates by itself when it's done." No approved/reading states | WP7 |
+| Login check, expired | "Ask Otie to try again" button (#24) | No button: "Ask Otie again in your chat when you're ready, and it will try … once more." | WP7 |
+| Vault drawer and login check, who has the link | "Otie asked Maya on WhatsApp", "Otie sends it only to the person who saved this login" (K7) | "Otie sent the link to the parent who saved this login, or to the one who asked for the read." (`browser_task_open_check` falls back to the asker when the saver has no chat with Otie) | WP7 |
+| Login check, done | "The same news is in your WhatsApp chat." | Left out (the read's message goes to whoever asked, not always the checker) | WP7 |
 
 ---
 
@@ -685,6 +697,7 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 - The other pages keep `AppNav` until their work package moves them onto `AppShell`.
 - `pnpm e2e:visual` passes 50 of 50 under `next build` + `next start`: 16 routes at three widths, plus the keyboard and reduced-motion checks.
 - Unported routes are captured as baselines for their work packages.
+- **WP6 and WP7** (branch `feat/otie-ui-school`): School, Vault, the Vault item drawer (`/vault?item=`) and the login check are on the shell and in `visual.spec.ts` (seeded by `seedSchoolAndVault`). Backend: `schoolSections` gains a `done` section (the model's tool lists are unchanged), `schoolNewSince` for New, and migration 0088 (`vault_activity_mine` returns `item_id`). `/start/school` stays a sign-up screen (WP9's look); `/vault/add` is a card on the shell after sign-up, its vault-service form unchanged.
 
 **Status (2026-10-21, `feat/otie-ui-family`):** WP3 (Family and access), WP4 (Connections, Settings, Your account, and the remove and leave pages) and WP8 (Automations) are on `AppShell`.
 - Drawers: `/family?member=`, `?invite=1` and `?add=child`; `/automations?edit=` and `?add=1`.

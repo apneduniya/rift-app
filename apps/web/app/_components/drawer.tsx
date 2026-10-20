@@ -41,7 +41,9 @@ export function Drawer({
       ref={ref}
       className="otie-drawer"
       aria-labelledby="drawer-title"
-      onClose={() => {
+      onClose={(e) => {
+        // A dialog inside the drawer (a confirm) closing must not close the drawer too.
+        if (e.target !== e.currentTarget) return;
         router.replace(closeHref, { scroll: false });
         document.getElementById("page-title")?.focus({ preventScroll: true });
       }}
