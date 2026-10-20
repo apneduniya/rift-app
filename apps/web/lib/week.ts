@@ -70,6 +70,7 @@ export interface WeekCard {
   when: string;
   location: string | null;
   allDay: boolean;
+  startsAt: Date;
   owner: WeekPerson;
   /** The owner before a handover in the last 24 hours. */
   was: WeekPerson | null;
@@ -235,6 +236,7 @@ function shape({ me, zone, days, all, asks, people }: Read, now: Date) {
     when: whenText(i, zone),
     location: i.busy ? null : i.location,
     allDay: i.allDay,
+    startsAt: i.startsAt,
     owner: person(i.ownerMemberId),
     was: i.previousOwnerMemberId ? person(i.previousOwnerMemberId) : null,
     otie: i.otieSource,
@@ -363,7 +365,7 @@ export interface WeekPeek {
   /** The viewer's own items today and tomorrow. */
   today: WeekCard[];
   tomorrow: WeekCard[];
-  /** Pickup gaps tomorrow (parents only, who can sort them). */
+  /** Pickup gaps tomorrow on other people's items (parents only; the viewer's own are in `tomorrow`). */
   gaps: Array<WeekFlagView & { card: WeekCard }>;
   asks: AskForYou[];
 }
@@ -401,7 +403,7 @@ export async function peekFamilyWeek(
       gaps: parent
         ? flags.flatMap((f) => {
             const card = f.kind === "pickup_gap" && f.itemId ? cardsTomorrow.get(f.itemId) : null;
-            return card ? [{ ...f, card }] : [];
+            return card && !card.owner.me ? [{ ...f, card }] : [];
           })
         : [],
       asks: mine.map((a) => {

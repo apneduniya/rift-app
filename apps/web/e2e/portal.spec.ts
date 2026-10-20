@@ -128,12 +128,16 @@ test.beforeEach(async ({ context, baseURL }) => {
 test("approvals: exactly what will happen, Yes acts once, history below", async ({ page }) => {
   await page.goto("/approvals");
   await expect(page.getByRole("heading", { name: "Waiting for your yes" })).toBeVisible();
-  const card = page.getByRole("list", { name: "Waiting for your yes" }).getByRole("listitem");
-  await expect(card).toContainText("To: coach.lim@club.example.com");
-  await expect(card).toContainText("Subject: Saturday training");
+  const card = page.getByRole("article", { name: "Saturday training" });
+  await expect(card).toContainText("Send mail");
+  await expect(
+    card.getByRole("definition").filter({ hasText: "coach.lim@club.example.com" }),
+  ).toBeVisible();
+  await expect(card.getByLabel("Exact text")).toHaveText("Ava will be there.");
   await shot(page, "approvals-pending");
   await card.getByRole("button", { name: "Yes, send" }).click();
-  await expect(page.getByText("Nothing is waiting for you.")).toBeVisible();
+  await expect(page.getByText("Nothing is waiting for your yes.")).toBeVisible();
+  await page.getByRole("link", { name: /^History/ }).click();
   await expect(page.getByText(/Approved by you here/)).toBeVisible();
   await expect(page.getByText("Done", { exact: true })).toBeVisible();
   await shot(page, "approvals-history");
@@ -144,8 +148,14 @@ test("home: today, waiting, live pages, and Undo for an event Otie added", async
   await expect(
     page.getByRole("heading", { name: /Good (morning|afternoon|evening), Maya/ }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: /Saturday training|Send from/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Family Week Who does what/ })).toHaveAttribute(
+  const waiting = page.locator("#waiting");
+  await expect(waiting.getByRole("heading", { name: "Saturday training" })).toBeVisible();
+  await expect(waiting.getByRole("button", { name: "Yes, send" })).toBeVisible();
+  await expect(waiting.getByRole("link", { name: "Details" })).toHaveAttribute(
+    "href",
+    /\/approvals\?focus=/,
+  );
+  await expect(page.locator("#pages").getByRole("link", { name: /^Family Week/ })).toHaveAttribute(
     "href",
     "/p/week",
   );
