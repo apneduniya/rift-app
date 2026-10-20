@@ -80,6 +80,13 @@ Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) 
 - Secrets only in AWS Secrets Manager / local `.env` (gitignored); `.env.example` documents names only.
 - gitleaks + `pnpm audit` + licence check in CI (`pnpm check:licences`, part of `pnpm check`; exceptions only per ADR-0020); Renovate for updates (grouped, reviewed).
 - Licence allowlist: MIT, Apache-2.0, BSD-2/3, ISC, PostgreSQL, MPL-2.0 (unmodified). Anything else needs an ADR. Never copy AGPL/GPL/SSPL/BSL/Elastic/source-available code.
+- **Fonts** ([ADR-0028](../adr/0028-open-font-licence-for-self-hosted-fonts.md)): SIL OFL 1.1 is allowed for font files only. Fonts are unmodified and self-hosted through `next/font`, and loaded only in `apps/web/app/layout.tsx`. `pnpm check:licences` does not see fonts, so review this list:
+
+  | Font | Licence | Used for |
+  |---|---|---|
+  | Inter | OFL 1.1 | Body and UI |
+  | Instrument Serif | OFL 1.1 | Titles |
+  | Geist Mono | OFL 1.1 | Code, if still used |
 - A leaked secret is reported immediately, rotated within 24 h, and logged (SOP).
 
 ## 8. Documentation

@@ -35,16 +35,43 @@ These block the foundation branch, or change what several packages build. The ow
 
 | # | Decision | Why it matters | Options |
 |---|---|---|---|
-| D1 | **Brand tokens** (Adarsh) | The prototype is a warm-grey canvas `#F1F0EC` with near-black ink `#1C1917`, a sky accent `#38B6F0`/`#0E7DB8`, black buttons and white cards. Accepted **ADR-0011** records the Otie rebrand as Espresso, Cinnamon, Cream, Sage, Paper and Coral (`globals.css`, heyotie.com/brand). An Accepted ADR wins over code and docs. | (1) Adopt the prototype palette and amend ADR-0011 in the foundation PR. (2) Keep the ADR-0011 palette and ask Shaurya to re-skin. (3) Mix them: the prototype's layout and type with the ADR-0011 colours. |
-| D2 | **Fonts and licence** (Adarsh) | The prototype uses Inter and Instrument Serif. Both are **SIL OFL 1.1**. Conventions §7 allows MIT, Apache-2.0, BSD, ISC, PostgreSQL and MPL-2.0; "anything else needs an ADR". ADR-0011 says Geist was kept because the demo's Manrope is OFL. But Geist is also OFL 1.1, so that reasoning is already inconsistent. `next/font` solves the CSP problem (§2.3), not the licence one. `pnpm check:licences` reads only npm dependencies, so it won't catch this. | (1) An ADR, or an amendment to ADR-0011 and conventions §7, that allows unmodified OFL-1.1 fonts self-hosted through `next/font`. This also covers Geist retroactively. (2) Keep Geist and drop the serif titles. |
-| D3 | **Member colour palette** (Shaurya, Adarsh) | The prototype has **6** hex colours: Blue `#3a74c9`, Green `#2e9466`, Amber `#c97a26`, Plum `#a8509a`, Coral `#E58C75` and Sage `#A2AA8C`. The DB enum `member_colour` has **8** names (cinnamon, sage, coral, plum, sky, teal, gold, rose), each AA as text on white and written onto Google and Outlook events (ADR-0021, ADR-0022). White initials on the prototype's Coral (2.5:1), Sage (2.4:1), Amber (3.3:1) and Green (3.8:1) fail AA. | (1) Keep the 8 enum names and restyle their hex values in the new look. (2) Change the enum: a migration, a calendar colour remap and an ADR-0021 amendment. |
+| D1 | **Brand tokens** (Adarsh) | The prototype is a warm-grey canvas `#F1F0EC` with near-black ink `#1C1917`, a sky accent `#38B6F0`/`#0E7DB8`, black buttons and white cards. Accepted **ADR-0011** records the Otie rebrand as Espresso, Cinnamon, Cream, Sage, Paper and Coral (`globals.css`, heyotie.com/brand). An Accepted ADR wins over code and docs. | **Settled 20 Oct**, see §1.1 |
+| D2 | **Fonts and licence** (Adarsh) | The prototype uses Inter and Instrument Serif. Both are **SIL OFL 1.1**. Conventions §7 allows MIT, Apache-2.0, BSD, ISC, PostgreSQL and MPL-2.0; "anything else needs an ADR". ADR-0011 says Geist was kept because the demo's Manrope is OFL. But Geist is also OFL 1.1, so that reasoning is already inconsistent. `next/font` solves the CSP problem (§2.3), not the licence one. `pnpm check:licences` reads only npm dependencies, so it won't catch this. | **Settled 20 Oct**, see §1.1 |
+| D3 | **Member colour palette** (Shaurya, Adarsh) | The prototype has **6** hex colours: Blue `#3a74c9`, Green `#2e9466`, Amber `#c97a26`, Plum `#a8509a`, Coral `#E58C75` and Sage `#A2AA8C`. The DB enum `member_colour` has **8** names (cinnamon, sage, coral, plum, sky, teal, gold, rose), each AA as text on white and written onto Google and Outlook events (ADR-0021, ADR-0022). White initials on the prototype's Coral (2.5:1), Sage (2.4:1), Amber (3.3:1) and Green (3.8:1) fail AA. | **Settled 20 Oct**, see §1.1 |
 | D4 | **Trip page in MVP?** (Adarsh, Shaurya) | screen-map.md calls Family Week, School and Trip "the three jobs" (6D). The repo has no trip model at all. Book and pay depend on money, which is "later" per the scope and ADR-0010. | (1) Leave Trip out of this integration and hide it from the nav. (2) Write a Trip ADR now, without Book or pay. |
 | D5 | **Reading your own WhatsApp chats** (Adarsh) | The prototype's "Your own WhatsApp" links the person's own account as a linked device and lets them pick the chats Otie may read (`/connections/groups`). ADR-0002 and ADR-0015 cover an Otie-owned number only. This is a new trust boundary: personal session keys and third parties' messages. | It needs its own ADR and a threat-model update before any UI. Until then: hide it, or show "coming later". |
 | D6 | **Copy that over-promises** (Shaurya) | See §6. The biggest are: "You can undo anything for 24 hours", plan "use left" with an 85% warning, Book and pay in Approvals and Vault, delete account "within 24 hours", and "Picked from how you write your mail". | Shaurya rules on each line. Our default is to say what the product does today. |
 | D7 | **Children and parent-only pages** (Adarsh) | The prototype blocks children from Approvals, Family and Vault ("Only parents can open this"). Today children can open `/approvals` and `/family` (read-only), and `/vault` shows them one line. | (1) Keep today's access and only restyle. (2) Hide those pages from children's nav and show the "Only parents" gate. This is UI only; access stays server-side. |
 | D8 | **Personality for children** (Shaurya) | The prototype offers children Direct, Warm and Playful. We offer them Direct, Study buddy and Playful (`STYLES_FOR`). There is no Study buddy otter outfit. | Ask Shaurya for an outfit and lines for Study buddy, or map it to an existing pose. |
-| D9 | **Demo emails on real domains** (Adarsh) | The pinned copy uses `maya@gmail.com` and `arjun@work.sg`. AGENTS.md forbids real emails in commits. These are fictional personas, so the copy is kept byte-for-byte. | Ask Shaurya to switch them to `example.com` in his repo. Never copy them into our fixtures. |
-| D10 | **Foundation branch name** | `feat/otie-foundation` already exists locally and on origin. It has no commits of its own and sits on an old `launch` ancestor, 237 commits behind. | Delete it and recreate it from `launch`, or use `feat/otie-ui-foundation`. |
+| D9 | **Demo emails on real domains** (Adarsh) | The pinned copy used Maya's and Arjun's demo addresses on real mail domains. AGENTS.md forbids real emails in commits. | **Settled 20 Oct**, see §1.1 |
+| D10 | **Foundation branch name** | `feat/otie-foundation` already exists locally and on origin. It has no commits of its own and sits on an old `launch` ancestor, 237 commits behind. | **Settled 20 Oct**, see §1.1 |
+
+### 1.1 Settled on 20 Oct 2026 (coordinator, recording Shaurya's approval)
+
+- **D1 Brand.** Adopt the prototype's palette and look. Shaurya's approval on 18 Oct and PR #17 are the brand ruling. Recorded as an amendment to ADR-0011 ("Amendment: the Otie UI").
+- **D2 Fonts.** Inter and Instrument Serif under OFL 1.1 are allowed for fonts only, self-hosted through `next/font`. Recorded as [ADR-0028](../adr/0028-open-font-licence-for-self-hosted-fonts.md), which also corrects ADR-0011's Geist note. Conventions §7 now has a font list, and the licence gate's docs (ADR-0020, `scripts/check-licences.mjs`) say that fonts are governed by ADR-0028.
+- **D3 Member colours.** Keep the DB's 8 names, restyle their shades in the prototype's look, and add two in the same style. Initials are dark where white fails AA.
+
+  | Enum | Prototype name | Fill | Initials | White / ink contrast |
+  |---|---|---|---|---|
+  | sky | Blue | `#3a74c9` | white | 4.6 / 3.8 |
+  | teal | Green | `#2e9466` | ink `#1C1917` | 3.8 / 4.6 |
+  | gold | Amber | `#c97a26` | ink | 3.3 / 5.2 |
+  | plum | Plum | `#a8509a` | white | 4.9 / 3.6 |
+  | coral | Coral | `#e58c75` | ink | 2.5 / 7.0 |
+  | sage | Sage | `#a2aa8c` | ink | 2.4 / 7.2 |
+  | cinnamon | Cinnamon (new) | `#a0612f` | white | 5.0 / 3.5 |
+  | rose | Rose (new) | `#b8466d` | white | 5.1 / 3.4 |
+
+  Calendar write-through maps enum names, not hex values, so it doesn't change (ADR-0022). Member colour is never the only cue: the owner's name is always shown, which covers the light fills' low non-text contrast on the canvas.
+- **Focus ring and grey text.** The focus ring and switch fill use `#0E7DB8` (4.5:1 on white, and above 3:1 on the canvas). 13px muted text uses `#6F6964` instead of `#78716C` (4.2:1 on the canvas).
+- **Drawers.** Search params on existing pages (§2.1, §3).
+- **D9 Demo emails.** The reference copy was scrubbed to `example.com` addresses, and three review sheets were regenerated (see the [design README](README.md)).
+- **D10 Branch.** The foundation work is on `feat/otie-ui-foundation`, from `launch`. The stale `feat/otie-foundation` is left alone.
+
+**Still open, for the user and Shaurya:** D4 (Trip), D5 (own WhatsApp and `/connections/groups`), D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
+
+**Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
 
 ---
 
@@ -487,6 +514,13 @@ Each line gives the prototype copy, then what is true today.
 29. **Automations:** "You can add it again later" with Undo. There's no undo; you can add it again from suggestions.
 30. **Trip:** everything (C1). It should not be linked from Home or the nav until D4.
 
+### 6.1 Ported wording (until D6 is settled)
+
+Where a ported screen would show one of the lines above, it says what is built. Each package adds a row when it ports a screen.
+
+| Screen | Prototype line (§6 #) | Ported wording | Package |
+|---|---|---|---|
+
 ---
 
 ## 7. Our pages the prototype doesn't draw
@@ -516,7 +550,7 @@ These are restyled in the same design language and **flagged for Shaurya's revie
 
 ## 8. Foundation plan (one shared branch, before any page package)
 
-**Branch:** `feat/otie-foundation`, recreated from `launch` (D10). It merges into `launch` like every other branch until launch (AGENTS.md). Only this branch edits the hot shared files: `app/globals.css`, `app/layout.tsx`, `app/_components/ui.tsx`, `app/_components/app-nav.tsx` (which becomes the shell), `next.config.ts`, `proxy.ts` and `lib/names.ts`. The docs changes go in the same PR: ADR-0011 amendment (D1, D2), conventions §7 (D2), and this file.
+**Branch:** `feat/otie-ui-foundation`, from `launch` (D10 settled; the stale `feat/otie-foundation` is left alone). It merges into `launch` like every other branch until launch (AGENTS.md). Only this branch edits the hot shared files: `app/globals.css`, `app/layout.tsx`, `app/_components/ui.tsx`, `app/_components/app-nav.tsx` (which becomes the shell), `next.config.ts`, `proxy.ts` and `lib/names.ts`. The docs changes go in the same PR: ADR-0011 amendment (D1, D2), conventions §7 (D2), and this file.
 
 ### 8.1 Design tokens (`app/globals.css`, Tailwind v4 `@theme inline`)
 
