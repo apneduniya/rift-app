@@ -471,8 +471,8 @@ function LoginDrawer({
               }
             >
               {l.openCheckId
-                ? "Otie sent you the link in your chat."
-                : "Otie sends the link only to the parent who saved this login."}
+                ? "Otie sent the check link to a parent's chat. Do it here if it was sent to you."
+                : "Otie sent the link to the parent who saved this login, or to the one who asked for the read."}
             </Banner>
           </div>
         ) : null}

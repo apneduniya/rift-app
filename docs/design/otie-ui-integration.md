@@ -533,6 +533,7 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Vault, remove confirm | "… School page keeps what it already shows." | "Otie can no longer use it. What Otie read with it leaves <child>'s School page. Its activity stays in the log." (removal deletes the portal snapshot by cascade) | WP7 |
 | Login check, waiting | "Open Singpass" button; "Keep this page open. It moves on by itself." (#23) | No button: "Open the Singpass app on your phone and approve the request. This page updates by itself when it's done." No approved/reading states | WP7 |
 | Login check, expired | "Ask Otie to try again" button (#24) | No button: "Ask Otie again in your chat when you're ready, and it will try … once more." | WP7 |
+| Vault drawer and login check, who has the link | "Otie asked Maya on WhatsApp", "Otie sends it only to the person who saved this login" (K7) | "Otie sent the link to the parent who saved this login, or to the one who asked for the read." (`browser_task_open_check` falls back to the asker when the saver has no chat with Otie) | WP7 |
 | Login check, done | "The same news is in your WhatsApp chat." | Left out (the read's message goes to whoever asked, not always the checker) | WP7 |
 
 ---

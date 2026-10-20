@@ -132,12 +132,15 @@ function view(
     return {
       head: {
         title: "This login check isn't yours",
-        sub: "Only the parent who saved the login can do it, signed in as themselves.",
+        sub: "Only the parent Otie sent it to can do it, signed in as themselves.",
         pose: "think",
       },
       body: (
         <Card glass>
-          <Banner tone="sky" title="Otie sends a login check only to the person who saved it.">
+          <Banner
+            tone="sky"
+            title="Otie sends a login check to one parent: who saved the login, or who asked for the read."
+          >
             If it&rsquo;s yours, sign in as yourself and open the link from your chat again.
           </Banner>
         </Card>
