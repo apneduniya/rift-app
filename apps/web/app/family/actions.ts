@@ -1,6 +1,7 @@
 "use server";
 
 import { FamilyError, MEMBER_COLOURS, type MemberColour } from "@rift/db";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { config } from "@/lib/config";
@@ -125,6 +126,25 @@ export async function remove(memberId: unknown): Promise<boolean> {
     if (error instanceof FamilyError) return false;
     throw error;
   }
+}
+
+/** Where a form-shaped family action may send the person back to (never a URL from input). */
+const Back = z.enum(["/family", "/start/family"]).catch("/family");
+
+/**
+ * "Remove" in the confirm dialog (a form post): the same path as `remove`, then back to the page
+ * without its drawer. The page shows the family as it is now.
+ */
+export async function removeMemberForm(formData: FormData): Promise<void> {
+  const back = Back.parse(formData.get("back"));
+  await remove(formData.get("id"));
+  redirect(back);
+}
+
+/** "Revoke" in the confirm dialog: the link stops working now. */
+export async function revokeForm(formData: FormData): Promise<void> {
+  await revoke(formData.get("id"));
+  refresh();
 }
 
 const Profile = z.object({

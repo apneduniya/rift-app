@@ -62,7 +62,21 @@ const ROUTES: Route[] = [
     signedIn: true,
     ported: false,
   },
-  { name: "family", path: "/family", proto: "portal.html#/family", signedIn: true, ported: false },
+  { name: "family", path: "/family", proto: "portal.html#/family", signedIn: true, ported: true },
+  {
+    name: "family-invite",
+    path: "/family?invite=1",
+    proto: "portal.html#/family/invite",
+    signedIn: true,
+    ported: true,
+  },
+  {
+    name: "family-add",
+    path: "/family?add=child",
+    proto: "portal.html#/family/add",
+    signedIn: true,
+    ported: true,
+  },
   {
     name: "connections",
     path: "/connections",
