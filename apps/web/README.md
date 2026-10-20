@@ -136,8 +136,36 @@ Docker images build with `NEXT_OUTPUT=standalone`.
 
 ## UI
 
-- Building blocks live in `app/_components/ui.tsx`: `Screen` (logo header, thin 4-step progress bar, content column, primary action pinned to the thumb zone on phones, quiet footer, and a `dev` strip for development-only shortcuts), `Group`/`LogoTile`/`StatusChip` rows, `ChatPreview` and `Notice`. Tokens are in `app/globals.css`; icons are `lucide-react`.
-- Mobile first (390 px), one 440 px column on desktop; the home and WhatsApp screens use a second column on wide screens (chat preview, QR code).
+The approved Otie UI (Shaurya, 18 Oct 2026, PR #17; ADR-0011 amendment). Its spec is the reference copy in `docs/design/otie-ui-prototype/`, and the mapping and work packages are in `docs/design/otie-ui-integration.md`. The foundation (WP0) is in; each page area moves onto it in its own work package.
+
+- **Tokens.** `app/globals.css`:
+  - colours: canvas, ink, sky; the 8 member colours with AA initials and text shades
+  - radii, shadows and easings
+  - the prototype's springs, precomputed as CSS `linear()`
+  - the shell and page-head layout
+  - all motion, with a global reduced-motion reset
+
+  Semantic names (`ink`, `muted`, `line`, `brand`…) were remapped in place, so pages not yet ported pick up the new look.
+
+- **Fonts.** Inter and Instrument Serif, plus Geist Mono for codes. Self-hosted by `next/font` in `app/layout.tsx` only (ADR-0028).
+- **Otie.** The poses are `public/otie/*.webp`, converted from the prototype's PNGs at 2× display size. Two components:
+  - `app/_components/otie.tsx`: `Otie`, `OtieSays`, `talkPose`, and `say` (one line per personality)
+  - `app/_components/page-head.tsx`: `PageHead`. It keeps the three head areas (title, Otie's line, Otie) apart at every width.
+- **Shell.** `app/_components/app-shell.tsx`, with nav data from `lib/shell.ts`:
+  - a sidebar from 1100 px and an icon rail from 760 px
+  - on phones, a top bar and a tab bar, plus a menu in a native `<dialog>` (`shell-menu.tsx`)
+  - it links to pages and never decides access
+
+  Pages opt in with `<AppShell shell={await loadShell(…)} current="…">`. Home is on it; other pages keep `AppNav` until their work package.
+
+- **Building blocks.** `app/_components/ui.tsx` has `Screen`, `Title`, `Notice`, `Group`, `StatusChip`/`StatusPill` (ok, sky, warn, bad, muted, line), `buttonClass` (`primary`, `secondary`, `danger`, `quiet`, `small`, `smallDark`, `smallDanger`, `link`), `MemberAvatar`, `Card`, `EmptyState`, `Banner` and `Skeleton`. Three more have their own files:
+  - `drawer.tsx`: a native `<dialog>` that is a search param on its page (`?item=`)
+  - `confirm-dialog.tsx`: replaces `window.confirm`, with an optional type-to-confirm
+  - `tabs.tsx`: `?tab=` links
+- **No `style` attributes in new components.** Dynamic values are classes or data attributes, so a future nonce CSP won't break them.
+- **UI kit.** `/dev/ui` shows every block. It needs `RIFT_DEV_UI=1` and is never available with `RIFT_ENV=production`.
+- **Acceptance.** `pnpm e2e:visual` (scripts/e2e/visual.sh) runs on a throwaway Postgres (:55441) against the portal as a production build on :3102. Every route is captured at 1440, 820 and 390, next to the prototype's page. It fails on any CSP violation, page error or sideways overflow, and it runs keyboard and reduced-motion checks. Sheets go to `/tmp/otie-visual`.
+- **Layout.** Mobile first (390 px). Sign-up screens use one 440 px column; signed-in pages on the shell use the full width, with two columns from 1100 px.
 - Logos are files in `public/logos/`, never loaded from third parties at render time: the Anthropic symbol and OpenAI Blossom from their press kits (unaltered, with "Claude by Anthropic" / "ChatGPT by OpenAI" in words and no partner wording), and app logos from each Composio toolkit. Refresh app logos after changing the catalog: `COMPOSIO_API_KEY=… node apps/web/scripts/fetch-app-logos.ts`, then point `logo` in `lib/apps.ts` at the file. Apple Calendar shows a neutral calendar glyph (Apple's icon isn't licensable for this).
 
 ## Live pages (ADR-0022)
