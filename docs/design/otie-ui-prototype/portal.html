@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Otie</title>
+<!--
+  Otie portal prototype: the family portal and live pages, in the onboarding's look.
+  Routes are hash routes (portal.html#/home). Pages and states are mapped to the MVP scope in screen-map.md.
+  Demo data only (portal-data.js). Nothing is sent, booked or paid.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="portal.css">
+</head>
+<body>
+<a class="skip" href="#main" data-act="skip">Skip to content</a>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Otie">
+    <a class="brand" href="#/home" aria-label="Otie, home"><img src="assets/otie-wordmark.svg" alt="otie"></a>
+    <nav class="nav" id="nav" aria-label="Pages"></nav>
+    <div class="me" id="me"></div>
+  </aside>
+
+  <header class="topbar" id="topbar">
+    <button class="icon-b" id="menuBtn" data-act="menu" aria-label="Open the menu" aria-expanded="false" aria-controls="side"></button>
+    <a class="brand" href="#/home" aria-label="Otie, home"><img src="assets/otie-wordmark.svg" alt="otie"></a>
+    <a class="icon-b bell" id="bell" href="#/approvals" aria-label="Approvals"></a>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="head" id="head">
+      <div class="ht" id="ht"></div>
+      <div class="say"><div class="bubble" id="bubble" role="status" aria-live="polite"></div></div>
+      <div class="otie-box" aria-hidden="true"><div class="otie-rig" id="rig"><img id="otie" class="otie-img" alt=""></div></div>
+    </div>
+    <div class="page" id="page"></div>
+  </main>
+
+  <nav class="tabbar" id="tabbar" aria-label="Pages"></nav>
+</div>
+
+<div class="scrim" id="scrim" data-act="scrim" hidden></div>
+<section class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden></section>
+<div class="dlg-wrap" id="dlg" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="proto" id="proto"></div>
+
+<script src="portal-data.js"></script>
+<script src="portal.js"></script>
+<script src="portal-pages.js"></script>
+</body>
+</html>

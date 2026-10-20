@@ -50,6 +50,31 @@ Verified 2026-10-11: Next.js 16.4.0 is current stable with React 19.3; Turbopack
   - `proxy.ts` gates `/start/:path+`, `/family` and `/account` optimistically. `/start` and `/join` stay public.
 - **Authorisation** for families and invites lives in database functions (ADR-0021). Server Actions only re-check the session and validate input.
 
+> **Correction (2026-10-20, ADR-0028).** Geist is also SIL OFL 1.1, so the reason given above didn't hold. ADR-0028 now allows OFL 1.1 for self-hosted font files.
+
+## Amendment: the Otie UI (approved 2026-10-18, PR #17)
+
+This amends an Accepted ADR. It replaces the "Otie" brand bullet of the 2026-10-17 section.
+
+- **What was approved.** Shaurya's Otie onboarding and portal UI was approved on 18 Oct 2026 and handed over in PR #17. The pinned reference copy is `docs/design/otie-ui-prototype/` (`1c8a311`). That approval is the brand ruling. The portal adopts its palette and look:
+  - warm-grey canvas `#F1F0EC` and near-black ink `#1C1917`
+  - sky accent: `#38B6F0` for fills, `#0E7DB8` for text and focus
+  - white cards, black primary buttons, and architectural hairlines
+  - Otie poses and a speech bubble in the page head
+- **Fonts.** Inter and Instrument Serif, self-hosted through `next/font` (ADR-0028). They replace Geist.
+- **Member colours.** The 8 `member_colour` enum names stay, because they are also written onto Google and Outlook events (ADR-0022). Their shades are restyled to the prototype's six and two more in the same style:
+  - sky `#3a74c9`, teal `#2e9466`, gold `#c97a26`, plum `#a8509a`, coral `#e58c75` and sage `#a2aa8c` (the prototype's Blue, Green, Amber, Plum, Coral and Sage)
+  - cinnamon `#a0612f` and rose `#b8466d` (new)
+
+  Initials are white where white is AA (sky, plum, cinnamon, rose) and dark ink where it isn't (teal, gold, coral, sage). Member colour is never the only way to tell who owns an item: the name is always shown.
+
+  The calendar colours are unchanged. `MEMBER_COLOUR_HEX` keeps the earlier AA shades, which are now the `--color-member-*-text` tokens. Mapping the new fills to Google would give two members the same colour.
+- **AA adjustments to the prototype.**
+  - The focus ring and switch fill use `#0E7DB8` (4.5:1), not `#38B6F0` (2.0:1 on the canvas).
+  - Muted 13px text uses a darker grey than the prototype's `#78716C` (4.2:1 on the canvas).
+- **Drawers are search params on existing pages**, never new nested paths (`?item=`, `?member=`, `?edit=`, `?focus=`). A new path would miss the header rules in `next.config.ts`, the exact matchers in `proxy.ts` and the `?next=` allowlist.
+- **The CSP is unchanged.** New components use no `style` attributes; motion is CSS only. Details: [Otie UI integration](../design/otie-ui-integration.md) §2 and §8.
+
 ## References
 
 - [platform-constraints.md §1](../research/platform-constraints.md)

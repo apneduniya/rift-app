@@ -14,6 +14,8 @@ Start here. Each document has one job; the table says which to read for what.
 | [engineering/cost-model.md](engineering/cost-model.md) | What v1 costs per month at 30 and 100 users, and how to keep it lean | Estimate |
 | [engineering/public-dev-testing.md](engineering/public-dev-testing.md) | Letting a teammate test your local stack through a Cloudflare Tunnel | Current |
 | [engineering/box-manager.md](engineering/box-manager.md) | Household boxes: modes (local, shared, Boat), settings, Boat template, operating, spike checklist | Draft |
+| [design/otie-ui-integration.md](design/otie-ui-integration.md) | How Shaurya's approved Otie UI maps onto `apps/web`: buckets per route and state, decisions, CSP and layout constraints, foundation plan, work packages | Draft for review |
+| [design/otie-ui-prototype/](design/otie-ui-prototype/) | Read-only reference copy of the Otie prototype (pinned at `1c8a311`, never served); see [design/README.md](design/README.md) | Reference |
 | [open-questions.md](open-questions.md) | Decisions still needed, who owns them, what they block | Live |
 | [glossary.md](glossary.md) | Terms used across the docs | Live |
 | [research/competitors.md](research/competitors.md) | 19 products profiled, positioning, gaps | Current (2026-10-11) |
