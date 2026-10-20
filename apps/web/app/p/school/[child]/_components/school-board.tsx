@@ -281,9 +281,9 @@ function Sources({ view }: { view: SchoolView }) {
                 aria-hidden
                 className={`size-2 shrink-0 rounded-full ${x.state === "ok" ? "bg-[#2baa6a]" : x.state === "stale" ? "bg-[#e08a2e]" : "bg-member-none"}`}
               />
-              <b className="min-w-0 flex-1 font-semibold break-words">{x.name}</b>
+              <b className="min-w-[5rem] flex-1 font-semibold break-words">{x.name}</b>
               <span
-                className={`text-right text-[13px] ${x.state === "stale" ? "text-warn" : "text-muted"}`}
+                className={`min-w-0 text-right text-[13px] ${x.state === "stale" ? "text-warn" : "text-muted"}`}
               >
                 {x.when}
               </span>
@@ -310,7 +310,7 @@ function Item({ card, parent }: { card: SchoolCard; parent: boolean }) {
     );
   return (
     <article className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1">
-      <h3 className="min-w-0 font-semibold">
+      <h3 className="col-start-1 min-w-0 font-semibold">
         {card.title}
         {card.isNew && (
           <>
@@ -321,8 +321,12 @@ function Item({ card, parent }: { card: SchoolCard; parent: boolean }) {
           </>
         )}
       </h3>
-      <div className="row-span-2 flex items-center gap-2">{right}</div>
-      <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+      <div
+        className={`flex items-center gap-2 ${card.badge === "Form" && card.signIn ? "order-last col-span-2 col-start-1 tab:col-span-1 tab:col-start-2 tab:row-span-2 tab:row-start-1" : "row-span-2"}`}
+      >
+        {right}
+      </div>
+      <p className="col-start-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
         {card.when && <span>{card.when}</span>}
         {card.subject && <span>{card.subject}</span>}
         {card.grade && card.badge !== "Grade" && <span>{card.grade}</span>}

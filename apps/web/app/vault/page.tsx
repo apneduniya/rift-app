@@ -431,7 +431,7 @@ function LoginDrawer({
           ) : null}
           <ConfirmDialog
             trigger="Remove"
-            triggerClassName={`${buttonClass.small} min-h-11 px-[18px] text-[15px] text-danger`}
+            triggerClassName={`${buttonClass.small} min-h-11 px-[18px] text-[15px] text-danger! hover:bg-bad-bg`}
             title={`Remove ${l.label}?`}
             confirmLabel="Remove"
             danger

@@ -64,6 +64,7 @@ docker exec "$PG_NAME" psql -qU rift -d rift -c "alter role rift_app login passw
 
 (env DATABASE_URL=$APP_URL CODE_HASH_KEY="$(hex 32)" WEB_COOKIE_KEY="$(hex 32)" \
   PUBLIC_URL=$PUBLIC_URL RIFT_DEV_FAKE_GOOGLE=1 RIFT_DEV_UI=1 \
+  VAULT_PUBLIC_URL=http://localhost:4659 VAULT_FORM_KEY="$(hex 32)" \
   pnpm --filter @rift/web exec next start -p $WEB_PORT > "$E2E/logs/web.log" 2>&1 & echo $! > "$E2E/web.pid")
 for _ in $(seq 1 60); do curl -sf "$PUBLIC_URL/signin" >/dev/null 2>&1 && break; sleep 1; done
 curl -sf "$PUBLIC_URL/signin" >/dev/null || { echo "visual e2e: the portal never came up" >&2; tail -40 "$E2E/logs/web.log" >&2; exit 1; }
