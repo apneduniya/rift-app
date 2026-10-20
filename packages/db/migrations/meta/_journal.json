@@ -624,6 +624,20 @@
       "when": 1792533620398,
       "tag": "0088_vault_activity_item",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1792536136796,
+      "tag": "0089_trip_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1792536143527,
+      "tag": "0090_trip_page_security",
+      "breakpoints": true
     }
   ]
 }

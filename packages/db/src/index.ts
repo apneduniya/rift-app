@@ -178,6 +178,27 @@ export {
   schoolState,
   storeSchoolFeed,
 } from "./school.js";
+export {
+  deleteTrip,
+  removeTripItems,
+  saveTrip,
+  setTripPick,
+  TripError,
+  type TripItemInput,
+  type TripItemKind,
+  type TripItemRow,
+  tripItems,
+  type TripItemStatus,
+  tripList,
+  type TripListRow,
+  type TripPatch,
+  type TripRow,
+  type TripSource,
+  type TripTravellerRow,
+  tripTravellers,
+  tripView,
+  upsertTripItems,
+} from "./trip.js";
 export { waAuthClear, waAuthDelete, waAuthGet, waAuthSet } from "./wa-auth.js";
 export {
   type BoxActivityRow,
