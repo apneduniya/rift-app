@@ -90,7 +90,14 @@ const ROUTES: Route[] = [
     path: "/automations",
     proto: "portal.html#/automations",
     signedIn: true,
-    ported: false,
+    ported: true,
+  },
+  {
+    name: "automations-edit",
+    path: "/automations?edit=daily-summary",
+    proto: "portal.html#/automations/a4",
+    signedIn: true,
+    ported: true,
   },
   {
     name: "settings",
