@@ -178,6 +178,53 @@ export function handoverTakeMessage(asker: string, title: string, when: string, 
   };
 }
 
+const firstOr = (name: string | null, fallback: string) => name?.trim().split(/\s+/)[0] || fallback;
+
+/**
+ * An answer to an open ask: what the asker is told in their own chat (`told`) and what the person
+ * who answered sees (`reply`), the same words as the gateway's answer in chat. Names are full
+ * names or null; `take`: the person answering is the owner, asked "Can they have it?".
+ */
+export function handoverAnswerMessages(
+  ask: {
+    title: string | null;
+    startsAt: Date;
+    endsAt: Date;
+    allDay: boolean;
+    fromName: string | null;
+    askerName: string | null;
+    toName: string | null;
+    take: boolean;
+  },
+  yes: boolean,
+  timeZone: string,
+): { told: string; reply: string } {
+  const to = firstOr(ask.toName, "They");
+  const asker = firstOr(ask.askerName, "them");
+  const owner = firstOr(ask.fromName, asker);
+  const title = ask.title ?? "it";
+  const when = whenText(ask, timeZone);
+  if (ask.take)
+    return yes
+      ? {
+          told: `${owner} gave you “${title}” (${when}). It's in your colour on Family Week now.`,
+          reply: `Done. “${title}” is ${to}'s now, in ${to}'s colour on Family Week. I told ${to}.`,
+        }
+      : {
+          told: `${owner} is keeping “${title}” (${when}).`,
+          reply: `Okay, it stays yours. I told ${to}.`,
+        };
+  return yes
+    ? {
+        told: `${to} took “${title}” (${when}). It's in ${to}'s colour on Family Week now.`,
+        reply: `Done. “${title}” is yours now, in your colour on Family Week. I told ${asker}.`,
+      }
+    : {
+        told: `${to} can't take “${title}” (${when}). It stays with ${owner}.`,
+        reply: `Okay. I told ${asker} you can't take it.`,
+      };
+}
+
 /**
  * The family member colours (ADR-0021) as the portal's text shades (`--color-member-*-text` in
  * apps/web/app/globals.css, checked by a test there). Used to pick the nearest calendar colour.

@@ -3,9 +3,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /**
  * A signed request from the portal to the toolhost to act for a signed-in person (ADR-0010 §4
  * "authenticated portal session"; ADR-0019 decision 3: only the toolhost runs app actions). The
- * portal checks the session, then signs exactly which approval, recorded action or Family Week
- * item and what to do; the toolhost loads everything else from the database under that user's RLS
- * and re-checks the policy. Short-lived, and harmless to replay: answers, undos and asks are
+ * portal checks the session, then signs exactly which approval, recorded action, Family Week item
+ * or ask and what to do; the toolhost loads everything else from the database under that user's
+ * RLS and re-checks the policy. Short-lived, and harmless to replay: answers, undos and asks are
  * idempotent.
  * Format: base64url(JSON claims) "." base64url(HMAC-SHA256 over "portal-action." + body).
  */
@@ -13,7 +13,9 @@ export type PortalAction =
   | { op: "approval"; approvalId: string; answer: "yes" | "no" }
   | { op: "undo"; executionId: string }
   /** Family Week "Give to …" or, with their own member id, "I'll take it". */
-  | { op: "week_handover"; itemId: string; toMemberId: string };
+  | { op: "week_handover"; itemId: string; toMemberId: string }
+  /** An open Family Week ask waiting for this person's yes ("Take it" / "Not this time"). */
+  | { op: "week_handover_answer"; handoverId: string; answer: "yes" | "no" };
 
 export type PortalActionClaims = PortalAction & {
   userId: string;
@@ -77,6 +79,12 @@ export function verifyPortalAction(
     if (typeof itemId !== "string" || !UUID.test(itemId)) return null;
     if (typeof toMemberId !== "string" || !UUID.test(toMemberId)) return null;
     return { op, itemId, toMemberId, userId, exp };
+  }
+  if (op === "week_handover_answer") {
+    const { handoverId, answer } = c;
+    if (typeof handoverId !== "string" || !UUID.test(handoverId)) return null;
+    if (answer !== "yes" && answer !== "no") return null;
+    return { op, handoverId, answer, userId, exp };
   }
   return null;
 }

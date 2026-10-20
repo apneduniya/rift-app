@@ -8,9 +8,23 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { connectLinkUrl, fenceUntrusted, uuidv7, verifyPortalAction } from "@rift/core";
+import {
+  connectLinkUrl,
+  fenceUntrusted,
+  handoverAnswerMessages,
+  uuidv7,
+  verifyPortalAction,
+} from "@rift/core";
 import { type KeyProvider } from "@rift/crypto";
-import { type Database, schema, schoolRefreshed, withSystem, withUser } from "@rift/db";
+import {
+  answerWeekHandover,
+  type Database,
+  myWeekAsks,
+  schema,
+  schoolRefreshed,
+  withSystem,
+  withUser,
+} from "@rift/db";
 import {
   answerFromPortal,
   approveByClick,
@@ -171,6 +185,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       });
     }
 
+    if (action.op === "week_handover_answer") return answerHandover(action);
+
     const conversationId = await withUser(opts.db, userId, async (tx) => {
       const [c] = await tx
         .select({ id: schema.conversations.id })
@@ -210,6 +226,44 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     return (r.data as { needs_approval?: boolean }).needs_approval
       ? send(true, NEEDS_YES, { needsApproval: true })
       : send(true, "Undone.");
+
+    /**
+     * Home's "Asked of you": the person's own yes or no to a Family Week ask, the same answer as
+     * "Take it" / "Not now" in their chat (code decides, never the model). Only an open ask
+     * waiting for this person's yes; the database checks that again. The asker is told in their
+     * own chat, in the gateway's words.
+     */
+    async function answerHandover(
+      a: Extract<typeof action, { op: "week_handover_answer" }>,
+    ): Promise<void> {
+      const gone = "That ask isn't open any more.";
+      // Not in a family any more: the read refuses, and there is nothing to answer.
+      const open = await withUser(opts.db, userId, async (tx) => {
+        const [user] = await tx
+          .select({ timeZone: schema.users.timeZone })
+          .from(schema.users)
+          .where(eq(schema.users.id, userId));
+        const asks = await myWeekAsks(tx);
+        return {
+          ask: asks.find((x) => x.id === a.handoverId),
+          timeZone: user?.timeZone ?? "Asia/Singapore",
+        };
+      }).catch(() => null);
+      if (!open?.ask) return send(false, gone);
+      const yes = a.answer === "yes";
+      const words = handoverAnswerMessages(open.ask, yes, open.timeZone);
+      const answered = await withSystem(opts.db, (tx) =>
+        answerWeekHandover(tx, {
+          userId,
+          handoverId: a.handoverId,
+          yes,
+          outboxId: uuidv7(),
+          payload: { text: words.told },
+          via: "portal",
+        }),
+      );
+      return answered ? send(true, words.reply) : send(false, gone);
+    }
   }
 
   /**

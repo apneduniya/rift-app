@@ -48,3 +48,25 @@ export async function handOver(item: unknown, member: unknown): Promise<PortalAc
   refresh();
   return r;
 }
+
+const Answer = z.enum(["yes", "no"]);
+
+/**
+ * "Take it" / "Not this time" (or, asked to give it, "Give it" / "Keep it") on an open ask that
+ * waits for this person's yes: the same answer as in their chat. The toolhost checks that the ask
+ * is open and theirs, changes the owner on a yes, and tells the asker in their own chat.
+ */
+export async function answerAsk(handover: unknown, answer: unknown): Promise<PortalActionResult> {
+  const userId = await signedIn();
+  const handoverId = Id.safeParse(handover);
+  const a = Answer.safeParse(answer);
+  if (!handoverId.success || !a.success)
+    return { ok: false, message: "That didn't work. Reload the page." };
+  const r = await askToolhost(userId, {
+    op: "week_handover_answer",
+    handoverId: handoverId.data,
+    answer: a.data,
+  });
+  refresh();
+  return r;
+}
