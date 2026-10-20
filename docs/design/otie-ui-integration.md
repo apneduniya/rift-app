@@ -63,7 +63,9 @@ These block the foundation branch, or change what several packages build. The ow
   | cinnamon | Cinnamon (new) | `#a0612f` | white | 5.0 / 3.5 |
   | rose | Rose (new) | `#b8466d` | white | 5.1 / 3.4 |
 
-  Calendar write-through maps enum names, not hex values, so it doesn't change (ADR-0022). Member colour is never the only cue: the owner's name is always shown, which covers the light fills' low non-text contrast on the canvas.
+  **The calendar colours don't change.** Google colours are picked from `MEMBER_COLOUR_HEX` (@rift/core) by nearest match. With the new fills, cinnamon and gold would both land on Google's Tangerine. So `MEMBER_COLOUR_HEX` keeps the earlier AA shades, which are now the portal's `--color-member-*-text` tokens (coloured text on white cards). A test in `apps/web/lib/week.test.ts` keeps the two in step, and every member still gets a distinct Google colour and Outlook preset (ADR-0022).
+
+  Member colour is never the only cue: the owner's name is always shown, which covers the light fills' low non-text contrast on the canvas.
 - **Focus ring and grey text.** The focus ring and switch fill use `#0E7DB8` (4.5:1 on white, and above 3:1 on the canvas). 13px muted text uses `#6F6964` instead of `#78716C` (4.2:1 on the canvas).
 - **Drawers.** Search params on existing pages (§2.1, §3).
 - **D9 Demo emails.** The reference copy was scrubbed to `example.com` addresses, and three review sheets were regenerated (see the [design README](README.md)).
@@ -520,6 +522,7 @@ Where a ported screen would show one of the lines above, it says what is built. 
 
 | Screen | Prototype line (§6 #) | Ported wording | Package |
 |---|---|---|---|
+| Home, "What Otie did" | "You can undo anything for 24 hours." (#1) | "Calendar changes Otie made for you can be undone for 24 hours. Sent mail can't be." | WP0 (Home as the proof page) |
 
 ---
 
@@ -659,6 +662,11 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 | WP8 | **Automations** | `app/automations/*`, `lib/automations.ts` | `?edit=` drawer; failure → "Fix it" target | WP0 |
 | WP9 | **Onboarding and the ways in** | `app/start/**` (all steps except family and school), `app/page.tsx`, `app/signin/**`, `app/join/[token]/*`, `app/left/*`, `app/profile/*`, `app/_components/sign-in-buttons.tsx`, `e2e/onboarding.spec.ts`, `linking.spec.ts`, `profile.spec.ts` | Profile-card summary (O8) | WP0; Shaurya's designs for §7 "new design needed" screens |
 | WP10 | **Acceptance runner** | `apps/web/e2e/visual.spec.ts`, a script that runs the prototype's `qa/portal-check.mjs` against a `/tmp` extract and builds the side-by-side sheets | — | Starts with WP0 |
+
+**Status (2026-10-21):** WP0 and WP10 are built on `feat/otie-ui-foundation`, with Home as the proof page.
+- The other pages keep `AppNav` until their work package moves them onto `AppShell`.
+- `pnpm e2e:visual` passes 50 of 50 under `next build` + `next start`: 16 routes at three widths, plus the keyboard and reduced-motion checks.
+- Unported routes are captured as baselines for their work packages.
 
 Out of scope until decided: Trip (C1, D4), Book and pay (C2), own WhatsApp and groups (C7, D5), per-page sharing (C10), delete account (C11).
 

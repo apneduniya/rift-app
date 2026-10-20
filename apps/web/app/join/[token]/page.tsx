@@ -115,7 +115,7 @@ async function Join({
           {errorText}
         </Notice>
       )}
-      <div className="mt-8 rounded-2xl bg-cream/60 p-5 text-center">
+      <div className="mt-8 rounded-2xl bg-sky-sel p-5 text-center">
         <div className="flex justify-center -space-x-2">
           {preview.memberNames.slice(0, 5).map((n, i) => (
             <MemberAvatar key={`${n}-${i}`} name={n} colour={null} />

@@ -21,7 +21,8 @@
     "dev:down": "scripts/dev/down.sh",
     "dev:tunnel": "scripts/dev/tunnel.sh",
     "check:licences": "node scripts/check-licences.mjs",
-    "e2e:vault": "scripts/e2e/vault.sh"
+    "e2e:vault": "scripts/e2e/vault.sh",
+    "e2e:visual": "scripts/e2e/visual.sh"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

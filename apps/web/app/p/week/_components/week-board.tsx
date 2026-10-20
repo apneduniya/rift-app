@@ -22,7 +22,8 @@ const BAR: Record<string, string> = {
 };
 
 const text = (p: WeekPerson) => (p.colour ? memberColourClass[p.colour]?.text : "") ?? "";
-const dot = (p: WeekPerson) => (p.colour ? memberColourClass[p.colour]?.bg : "bg-sage") ?? "";
+const dot = (p: WeekPerson) =>
+  (p.colour ? memberColourClass[p.colour]?.bg : "bg-member-none") ?? "";
 
 export function WeekBoard({
   week,
@@ -151,7 +152,7 @@ function Item({
   compact?: boolean;
   handovers?: boolean;
 }) {
-  const bar = card.owner.colour ? BAR[card.owner.colour] : "before:bg-sage";
+  const bar = card.owner.colour ? BAR[card.owner.colour] : "before:bg-member-none";
   return (
     <article
       aria-label={`${card.title}, ${card.time}, ${card.owner.name}`}

@@ -448,7 +448,7 @@ function LinkPanel({
   onClose: () => void;
 }) {
   return (
-    <div role="status" className="rounded-2xl border border-cinnamon/40 bg-cream/50 p-4">
+    <div role="status" className="rounded-2xl border border-sky/40 bg-sky-sel p-4">
       <p className="text-base font-medium">{state.name}&rsquo;s invite link</p>
       <p className="mt-1 text-[14px] text-muted">
         Send it now: for your security it is shown only once. It works once, for 7 days.

@@ -24,6 +24,7 @@ pnpm --filter @rift/gateway wa:pair -- --qr   # real WhatsApp (WA_DRIVER=baileys
 pnpm check:licences                  # licence gate (ADR-0020), part of pnpm check
 pnpm --filter @rift/school-sim dev   # fake MIMS/SLS for the browser runner (ADR-0025); never real portals before the legal check
 pnpm e2e:vault                       # Vault + school-portal reads end to end in a throwaway Postgres (:55440), production portal build; not in pnpm check
+pnpm e2e:visual                      # Otie UI acceptance: every route at 1440/820/390 beside the prototype, zero CSP violations (production build, :55441); not in pnpm check
 pnpm --filter @rift/browser-runner exec playwright install chromium   # once, for the runner's tests
 ```
 
