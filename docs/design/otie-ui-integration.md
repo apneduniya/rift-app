@@ -689,8 +689,8 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 **Status (2026-10-21, `feat/otie-ui-family`):** WP3 (Family and access), WP4 (Connections, Settings, Your account, and the remove and leave pages) and WP8 (Automations) are on `AppShell`.
 - Drawers: `/family?member=`, `?invite=1` and `?add=child`; `/automations?edit=` and `?add=1`.
 - New shared controls in `app/_components/controls.tsx`: `Switch`, `Segmented`, `Swatches`, `OptionCard` and `SetRow`. They are native inputs, so forms post without script.
-- Backend additions: `myWhatsAppLink` (packages/db), `limitedUntil` on `PlanView`, and `fixTarget`/`needsYou` in `lib/automations.ts`. No migration.
-- Not yet restyled: `/reconnect/[token]` and `/connected` (§7 gate cards). They are reached from chat links without a session, so they stay off the shell.
+- Backend additions: `myWhatsAppLink` (packages/db), `myWhatsApp` in lib/connections, `limitedUntil` on `PlanView`, and `fixTarget`/`needsYou` in `lib/automations.ts`. No migration.
+- `/reconnect/[token]` and `/connected` are gate cards inside `Screen`. They are reached from chat links without a session, so they stay off the shell.
 
 Out of scope until decided: Trip (C1, D4), Book and pay (C2), own WhatsApp and groups (C7, D5), per-page sharing (C10), delete account (C11).
 
