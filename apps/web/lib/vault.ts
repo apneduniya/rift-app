@@ -1,5 +1,5 @@
 import "server-only";
-import { uuidv7 } from "@rift/core";
+import { childKeys, uuidv7 } from "@rift/core";
 import {
   type Database,
   type VaultActivityRow,
@@ -48,6 +48,9 @@ export type VaultPage =
       paused: boolean;
       /** Children first, then the parents' own logins (Parents Gateway). */
       people: VaultChild[];
+      /** The family's parents (who may have Otie use a login shared with "both parents"). */
+      parents: FamilyMember[];
+      /** Newest first, up to 200 (the page shows the latest; the item drawer filters by login). */
       activity: VaultActivityRow[];
     };
 
@@ -62,13 +65,19 @@ export async function loadVault(db: Database, userId: string): Promise<VaultPage
       const [items, state, activity] = [
         await vaultItemsMine(tx),
         await vaultStateMine(tx),
-        await vaultActivityMine(tx, 30),
+        await vaultActivityMine(tx, 200),
       ];
       const people = [
         ...family.members.filter(isChild),
         ...family.members.filter((m) => isParent(m)),
       ].map((member) => ({ member, logins: items.filter((i) => i.memberId === member.id) }));
-      return { kind: "parent" as const, paused: state.pausedAt !== null, people, activity };
+      return {
+        kind: "parent" as const,
+        paused: state.pausedAt !== null,
+        people,
+        parents: family.members.filter(isParent),
+        activity,
+      };
     });
   } catch (error) {
     if (error instanceof VaultError && error.reason === "not_allowed") return { kind: "child" };
@@ -195,6 +204,11 @@ export type CheckPage =
       check: VaultCheckRow;
       /** For a code check while it waits: the vault service's form and its token. */
       codeForm: { action: string; token: string } | null;
+      /**
+       * The child's School page key when the login is a child's (matched by name in the viewer's
+       * own family, only when exactly one child has it); null otherwise.
+       */
+      schoolKey: string | null;
     };
 
 /** A login check the signed-in parent must do (Flow E1), or "missing" for anyone else. */
@@ -223,7 +237,14 @@ export async function loadCheck(
           ),
         }
       : null;
-  return { kind: "check", check, codeForm };
+  const family = await getFamily(db, userId);
+  const children = (family?.members ?? []).filter(isChild);
+  const named = children.filter((m) => m.name === check.memberName);
+  const schoolKey =
+    named.length === 1 && named[0]
+      ? (childKeys(children.map((m) => ({ id: m.id, name: m.name }))).get(named[0].id) ?? null)
+      : null;
+  return { kind: "check", check, codeForm, schoolKey };
 }
 
 /**

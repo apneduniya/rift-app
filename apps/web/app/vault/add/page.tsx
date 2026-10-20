@@ -1,14 +1,20 @@
 import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 import { requireProgress } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getFamily } from "@/lib/family";
+import type { Progress } from "@/lib/onboarding";
+import { loadShell } from "@/lib/shell";
+import { currentStep } from "@/lib/steps";
 import { addLoginForm, platformsFor, returnPathOf } from "@/lib/vault";
+import { AppShell } from "../../_components/app-shell";
+import { PageHead } from "../../_components/page-head";
 import {
   actionsClass,
   buttonClass,
+  Card,
   Group,
   inputClass,
   labelClass,
@@ -26,6 +32,10 @@ export const metadata: Metadata = { title: "Add a school login" };
  * the username and password into a form that posts straight to the vault service with a token
  * this page signed. The portal's servers never receive the password, and the AI never sees it.
  * Reached from the Vault page, the /start/school sign-up step, and the link Otie sends in chat.
+ *
+ * It stays a page (integration doc §2.1), styled like the prototype's drawer on the app shell for
+ * someone who has finished sign-up (WP7); during sign-up it keeps the sign-up screen. The forms
+ * that post to the vault service are unchanged (ADR-0025).
  */
 export default function AddLoginPage({ searchParams }: PageProps<"/vault/add">) {
   return (
@@ -37,6 +47,44 @@ export default function AddLoginPage({ searchParams }: PageProps<"/vault/add">) 
 
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
+/**
+ * One step of adding a login: on the app shell (a glass card under the page head) for a member
+ * on the Vault, or the plain sign-up screen while signing up (`/start/school`).
+ */
+async function Frame({
+  p,
+  inSignUp,
+  title,
+  lead,
+  children,
+}: {
+  p: Progress;
+  inSignUp: boolean;
+  title: string;
+  lead?: string;
+  children?: ReactNode;
+}) {
+  if (inSignUp || currentStep(p) !== "done")
+    return (
+      <Screen>
+        <Title>{title}</Title>
+        {lead ? <Lead>{lead}</Lead> : null}
+        {children}
+      </Screen>
+    );
+  const shell = await loadShell(db(), p, new Date());
+  return (
+    <AppShell shell={shell} current="vault">
+      <PageHead eyebrow="Vault" title={title} sub={lead} pose="eyes" />
+      <div className="otie-page">
+        <Card glass className="otie-in mx-auto flex w-full max-w-[600px] flex-col">
+          {children}
+        </Card>
+      </div>
+    </AppShell>
+  );
+}
+
 async function AddLogin({
   searchParams,
 }: {
@@ -46,14 +94,18 @@ async function AddLogin({
   const q = await searchParams;
   const returnTo = returnPathOf(str(q["return"]));
   const back = returnTo === "/start/school" ? "/start/school" : "/vault";
+  const inSignUp = returnTo === "/start/school";
+  const frame = { p, inSignUp };
+  const onShell = !inSignUp && currentStep(p) === "done";
   const family = await getFamily(db(), p.userId);
   const parent = family?.myRole === "admin" || family?.myRole === "co_admin";
   if (!family || !parent)
     return (
-      <Screen>
-        <Title>Only a parent can add school logins</Title>
-        <Lead>Ask a parent to add it in the Vault.</Lead>
-      </Screen>
+      <Frame
+        {...frame}
+        title="Only a parent can add school logins"
+        lead="Ask a parent to add it in the Vault."
+      />
     );
   const memberId = str(q["member"]);
   const member = family.members.find((m) => m.id === memberId);
@@ -62,9 +114,8 @@ async function AddLogin({
 
   if (!member)
     return (
-      <Screen>
-        <Title>Whose login?</Title>
-        <Group as="ul" className="mt-6">
+      <Frame {...frame} title="Whose login?">
+        <Group as="ul" className="mt-6 first:mt-0">
           {family.members
             .filter((m) => m.role === "child" || m.role === "child_profile" || m.isMe)
             .map((m) => (
@@ -78,18 +129,18 @@ async function AddLogin({
               </li>
             ))}
         </Group>
-      </Screen>
+      </Frame>
     );
 
   const platformId = str(q["platform"]);
   const platforms = platformsFor(member);
   if (!platformId || !platforms.some((x) => x.id === platformId))
     return (
-      <Screen>
-        <Title>
-          {member.isMe ? "Which of your portals?" : `Which portal is ${member.name}'s?`}
-        </Title>
-        <Group as="ul" className="mt-6">
+      <Frame
+        {...frame}
+        title={member.isMe ? "Which of your portals?" : `Which portal is ${member.name}'s?`}
+      >
+        <Group as="ul" className="mt-6 first:mt-0">
           {platforms.map((x) => (
             <li key={x.id}>
               <Link className="block p-4 hover:bg-subtle" href={keep({ platform: x.id })}>
@@ -104,17 +155,19 @@ async function AddLogin({
             Back
           </Link>
         </p>
-      </Screen>
+      </Frame>
     );
 
   const useBy = str(q["useBy"]) === "me" ? "me" : "parents";
   const address = str(q["address"]);
   if (platformId === "other" && !address)
     return (
-      <Screen>
-        <Title>Which website?</Title>
-        <Lead>The login is saved for this exact address and used nowhere else.</Lead>
-        <form method="get" action="/vault/add" className="mt-6 space-y-4">
+      <Frame
+        {...frame}
+        title="Which website?"
+        lead="The login is saved for this exact address and used nowhere else."
+      >
+        <form method="get" action="/vault/add" className="mt-6 space-y-4 first:mt-0">
           <input type="hidden" name="member" value={member.id} />
           <input type="hidden" name="platform" value="other" />
           <input type="hidden" name="return" value={returnTo} />
@@ -133,7 +186,7 @@ async function AddLogin({
           </label>
           <button className={buttonClass.primary}>Next</button>
         </form>
-      </Screen>
+      </Frame>
     );
 
   const form = await addLoginForm(db(), p.userId, {
@@ -147,41 +200,37 @@ async function AddLogin({
   });
   if (!form.ok)
     return (
-      <Screen>
-        <Title>
-          {form.reason === "address" ? "That address won't work" : "Can't add this login"}
-        </Title>
-        <Lead>
-          {form.reason === "off"
+      <Frame
+        {...frame}
+        title={form.reason === "address" ? "That address won't work" : "Can't add this login"}
+        lead={
+          form.reason === "off"
             ? "Saving logins isn't set up on this server yet."
             : form.reason === "address"
               ? "Use the portal's https:// address."
-              : "Go back and pick again."}
-        </Lead>
-        <p className="mt-6">
+              : "Go back and pick again."
+        }
+      >
+        <p className="mt-6 first:mt-0">
           <Link href={back} className={buttonClass.quiet}>
             Back
           </Link>
         </p>
-      </Screen>
+      </Frame>
     );
 
   const who = member.isMe ? "your" : `${member.name}'s`;
   return (
-    <Screen>
-      <Title>
-        {form.replacing ? "Change" : "Add"} {who} {form.platform.name} login
-      </Title>
-      <Lead>
-        Saved for {new URL(form.origin).hostname} only, encrypted. Otie signs in once now to check
-        it works. After that it uses it only to read, never to submit or change anything, and asks
-        you before it reads.
-      </Lead>
+    <Frame
+      {...frame}
+      title={`${form.replacing ? "Change" : "Add"} ${who} ${form.platform.name} login`}
+      lead={`Saved for ${new URL(form.origin).hostname} only, encrypted. Otie signs in once now to check it works. After that it uses it only to read, never to submit or change anything, and asks you before it reads.`}
+    >
       {/* Posts to the vault service, not to this portal: the password never reaches Otie's app. */}
       <form
         method="post"
         action={form.action}
-        className="mt-6 flex flex-1 flex-col"
+        className="mt-6 flex flex-1 flex-col first:mt-0"
         autoComplete="off"
       >
         <input type="hidden" name="token" value={form.token} />
@@ -235,13 +284,13 @@ async function AddLogin({
             {useBy === "me" ? "Let both parents" : "Only me"}
           </Link>
         </p>
-        <div className={actionsClass}>
+        <div className={onShell ? "mt-6" : actionsClass}>
           <button className={buttonClass.primary}>Save</button>
           <Link href={back} className={`${buttonClass.quiet} mt-2 w-full`}>
             Cancel
           </Link>
         </div>
       </form>
-    </Screen>
+    </Frame>
   );
 }
