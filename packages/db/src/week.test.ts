@@ -15,6 +15,7 @@ import {
   dueWeekRefreshes,
   handoverSynced,
   handoverSyncInfo,
+  myWeekAsks,
   noteOtieEvent,
   openWeek,
   openWeekHandover,
@@ -24,7 +25,9 @@ import {
   weekColoursDue,
   type WeekEventInput,
   weekItems,
+  weekLastSeen,
   weekMemberReachable,
+  weekOpenAsks,
   weekRefreshed,
   weekSources,
 } from "./week.js";
@@ -400,6 +403,92 @@ describe("Family Week (ADR-0022)", () => {
         decided_via: "chat",
       },
     ]);
+  });
+
+  it("lists open asks for Home and per item, and records a portal answer as the portal's", async () => {
+    const f = await family();
+    const kid = await member(f.household, "Aarav", "child", "teal");
+    await chat(f.maya);
+    await chat(kid);
+    await store(f.maya, f.mayaMail, [event("p1", "Piano pickup", 8, 9)]);
+    const [item] = await read(f.maya);
+    if (!item) throw new Error("no item");
+    const handoverId = uuidv7();
+    await withUser(db, kid, async (tx) =>
+      askWeekHandover(tx, {
+        id: handoverId,
+        itemId: item.id,
+        toMemberId: await memberId(kid),
+        outboxId: uuidv7(),
+        payload: { text: "Aarav asks to take it" },
+      }),
+    );
+    // Maya's yes is the one it waits for: on her Home, and on everyone's week.
+    expect(await withUser(db, f.maya, (tx) => myWeekAsks(tx))).toEqual([
+      expect.objectContaining({
+        id: handoverId,
+        itemId: item.id,
+        title: "Piano pickup",
+        take: true,
+        toName: "Aarav",
+        askerName: "Aarav",
+      }),
+    ]);
+    expect(await withUser(db, kid, (tx) => myWeekAsks(tx))).toEqual([]);
+    const asks = [
+      {
+        id: handoverId,
+        itemId: item.id,
+        toMemberId: await memberId(kid),
+        answerMemberId: f.mayaMember,
+        askerMemberId: await memberId(kid),
+      },
+    ];
+    expect(await withUser(db, f.arjun, (tx) => weekOpenAsks(tx))).toEqual(asks);
+    // Someone in another family sees none of it.
+    const other = await seedUser(adminUrl, "Olu");
+    await withUser(db, other, (tx) => ensureMyHousehold(tx));
+    expect(await withUser(db, other, (tx) => weekOpenAsks(tx))).toEqual([]);
+    expect(await withUser(db, other, (tx) => myWeekAsks(tx))).toEqual([]);
+
+    // Answered on the portal: the approval her yes records says so.
+    expect(
+      await withSystem(db, (tx) =>
+        answerWeekHandover(tx, {
+          userId: f.maya,
+          handoverId,
+          yes: true,
+          outboxId: uuidv7(),
+          payload: { text: "Maya gave it to you" },
+          via: "portal",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      await query(
+        "select a.decided_via from app.approval_requests a join app.week_handovers h on h.answer_approval_id = a.id where h.id = $1",
+        [handoverId],
+      ),
+    ).toEqual([{ decided_via: "portal" }]);
+    expect(await withUser(db, f.maya, (tx) => myWeekAsks(tx))).toEqual([]);
+    expect(await withUser(db, f.arjun, (tx) => weekOpenAsks(tx))).toEqual([]);
+  });
+
+  it("peeks at the last look without recording one", async () => {
+    const f = await family();
+    expect(await withUser(db, f.arjun, (tx) => weekLastSeen(tx))).toBeNull();
+    await withUser(db, f.arjun, (tx) => openWeek(tx));
+    await seed(adminUrl, [
+      [
+        "update app.week_views set seen_at = now() - interval '1 hour', previous_seen_at = null where user_id = $1",
+        [f.arjun],
+      ],
+    ]);
+    const seen = await withUser(db, f.arjun, (tx) => weekLastSeen(tx));
+    expect(Date.now() - (seen?.getTime() ?? 0)).toBeGreaterThan(50 * 60_000);
+    expect(await withUser(db, f.arjun, (tx) => weekLastSeen(tx))).toEqual(seen);
+    // Opening still compares with that look.
+    expect(await withUser(db, f.arjun, (tx) => openWeek(tx))).toEqual(seen);
   });
 
   it("gives an ask's title only while the account is shared", async () => {
