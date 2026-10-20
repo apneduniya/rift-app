@@ -26,7 +26,7 @@ Local boxes are not an isolation boundary: they run as your OS user. They do kee
 | `BOX_SECRET_DEV_KEY` | local, boat outside production | 64 hex characters; encrypts box secrets in Postgres |
 | `BOX_SECRET_KMS_KEY_ID` | boat (required in production) | KMS key for box secret envelopes (`@rift/crypto`) |
 | `BOAT_API_KEY` | boat | Boat service API key (`boat_…`). Give it the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host |
-| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v4` (built 2026-10-18 in live run 2; see below for what it lacks). `otie-box-v3` and `otie-box-v2` stay until every environment has switched |
+| `BOAT_TEMPLATE` | boat | Named snapshot of the box template: `otie-box-v4` (rebuilt 2026-10-20 from `launch` at `bef5404`; see below). `otie-box-v3` and `otie-box-v2` stay until every environment has switched |
 | `BOX_MIN_CLASS`, `BOX_MAX_CLASS` | local, boat | Caps on the size class a start may pick (`small`, `standard`, `large`; defaults `small` and `standard`). Set both to `standard` to pin every box to 8 GB. `BOX_MAX_CLASS=large` once Boat is past its trial (the trial has no `large`) |
 | `BOAT_LARGE_TYPE` | boat | What the `large` class runs on: `large` (default; 8 vCPU, 16 GB) or `xlarge` (16 vCPU, 32 GB; needs Boat's $100 plan) |
 | `BOAT_MACHINE_TYPE` | boat | **Deprecated, testing only.** Pins every Boat box to one type (`small`, `default`, `large`, `xlarge`) and overrides dynamic sizing. Unset by default; remove after the Boat spike |
@@ -72,7 +72,17 @@ Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work 
 6. Optional: check the agent. Install a throwaway token, `curl` `/health` on `127.0.0.1:4900`, then **remove it before saving**: `systemctl stop rift-box`, `rm /etc/rift/box.env`, `rm -rf /home/user/workspace/accounts`. Otherwise every box starts with that token. Since v3, any sign-in or turn call also creates members' Unix users (uids 70000–79999); run such checks on a box deployed from the template, not in the build sandbox.
 7. Save the template: `POST /named-snapshots {"sandboxId": "<id>", "name": "otie-box-v<N>"}`, then poll `GET /named-snapshots/otie-box-v<N>` until `status` is `ready` (7–10 s). Saving an existing name replaces it; boxes already deployed keep their copy ([named snapshots](https://docs.boat.dev/snapshots/templates.md)). Set `BOAT_TEMPLATE`, then delete the build sandbox (`DELETE` with `X-Ascii-Confirm-Delete: <id>`).
 
-Current template: **`otie-box-v4`** (2026-10-18, live run 2; 2.14 GB; built on `small` from `test/live-run-2` at `6e59070`: the Codex MCP fixes `bf8dd27` and `d7b4c35`, the resumed-turn fix `25b74ee` and the bundle-permissions fix `95b3f22`). **It still lacks the box fixes made later that day** (`8a72fcc` and `e226b7e`, the inbox group and the helper's setgid): Boat's daily start limit (75 a day on this account) was reached before the rebuild. Rebuild v4 before using it anywhere else. Bundle files built from a restored turbo cache can be 0600; bootstrap now makes `/opt/rift/box` readable.
+Current template: **`otie-box-v4`**, rebuilt 2026-10-20 from `launch` at `bef5404`. It replaces the live run 2 build from 2026-10-18, which lacked the photo-permission fixes.
+- **Contents:** the run 2 box fixes, including `8a72fcc` and `e226b7e` (the inbox group and the helper's setgid), and the Codex `usageLimitExceeded` mapping (`bef5404`). Claude Code 2.1.296, Codex 0.162.1.
+- **Size:** 2.17 GB, built on `small`. Boat keeps the name's original `createdAt` when a save replaces it; check `sourceSandboxId` instead.
+- **Bundle hashes (SHA-256):**
+  - `@rift/agent-driver/dist/codex/normalize.js`: `aa84cdac2902168a5be8385c09b6849d3f2370fac1b714fe0773e55376c3dc35`
+  - `/opt/rift/bin/rift-userctl`: `4ac9a8bb9430be2d73b323f85392e6713d34d7998458d8340aa62452c7fdb5bc`
+  - `dist/main.js`: `197d6d359a2ff1b5f0983cf04356bbc7c1c8208114f3daf4a80b47f1b36e91d7`
+- **How it was built:** saved first under a temporary name, smoke-tested from that, then saved over `otie-box-v4`. This way a refused start can't leave an untested template. Results [below](#template-v4-rebuild-2026-10-20).
+- **Earlier failure:** Boat's daily start limit (75 a day on the trial) blocked the first rebuild on 2026-10-18. The windows roll over 24 h and Boat shows no reset time; check `starts.day.remaining` in `GET /limits` (free) before building.
+
+Bundle files built from a restored turbo cache can be 0600; bootstrap now makes `/opt/rift/box` readable.
 
 Previous template: **`otie-box-v3`** (2026-10-18; 2.15 GB; built on `small`; box agent from `feat/box-member-users` at `9c83d78`, launch merged, Claude Code 2.1.296, Codex 0.162.1, whisper.cpp v1.9.5). It adds separate system users per member (ADR-0026): the root helper `rift-userctl`, its one sudoers rule, `jq`, `BOX_ISOLATION=users`, the members' uid range in the egress firewall and the unit hardening. `otie-box-v2` (2.14 GB) is kept until `BOAT_TEMPLATE` is switched everywhere; delete it then.
 
@@ -343,7 +353,7 @@ The second live run: the real product path on one Boat box from `otie-box-v4`, w
 6. **The model's "Mira" did not find "Mira Lim"'s login** (`05e5f42`), so Otie told the parent to add a login already in the Vault.
 7. An open card asked about again was neither shown again (the turn ended with no reply) nor reissued with "Always for this site" once the session was clean (`f44cd2f`).
 8. **A one-time code with words around it was not hidden** ("the code they sent me is 482913"), and a card number got the school-login Vault reply (`29fcfa7`).
-9. **Photos were unreadable by the member's CLI** (`8a72fcc`, `e226b7e`): after the profile scan's resize resume, the helper's `fix_dir` chowned the member folder (which clears setgid) and then skipped the chmod because it compared the mode read before the chown; the inbox and its files were then made `rift:rift`. Hot-patched into the run's box, not yet in the template.
+9. **Photos were unreadable by the member's CLI** (`8a72fcc`, `e226b7e`): after the profile scan's resize resume, the helper's `fix_dir` chowned the member folder (which clears setgid) and then skipped the chmod because it compared the mode read before the chown; the inbox and its files were then made `rift:rift`. Hot-patched into the run's box; in the template since the [v4 rebuild](#template-v4-rebuild-2026-10-20).
 10. A child asking about his football training got a "connect your calendar" link instead of the family's week (`c7cbd26`).
 
 **Still open (findings, not fixed):**
@@ -356,6 +366,24 @@ The second live run: the real product path on one Boat box from `otie-box-v4`, w
 - Daniel's link message counts as having messaged Otie: Family Week's reachability uses the gateway's reply-first rule (migration 0083, ADR-0002).
 - A member still setting up with no plan of his own gets the setup line in a group, quoted, instead of a model turn on the other parent's shared plan (ADR-0002).
 - A parent can add a second plan in Settings, and pick which one Otie uses first. Turns fall back to the other plan when the first is signed out or at its limit (ADR-0005, migration 0086).
+
+## Template v4 rebuild 2026-10-20
+
+Trial account, fictional members and tokens, nobody signed in, no model turns. Built from `launch` at `bef5404` with the steps [above](#building-the-boat-template). Before building, `GET /limits` showed 75 of 75 daily starts free.
+
+| Step | Result |
+|---|---|
+| Build sandbox (`small`) | `ready` in 1.3 s. `bootstrap.sh` exit 0 after 75 s. Claude Code 2.1.296, Codex 0.162.1, 9 egress hosts. Token, `box.env` and `accounts/` removed before the save |
+| Temporary snapshot `otie-box-v4-rc` | `ready` in 15 s, 2.17 GB |
+| Smoke box from it (`small`) | `ready` in 2.6 s. Token installed; `/health` 200 at 19.3 s from the create call, both CLIs `versionMatches: true`; `/health` without the token 401 |
+| Egress and units | As `rift`: `example.com` refused (curl exit 7), `api.anthropic.com` reached (404). `/home/user` 751, `rift-box` and `rift-firewall` active, agent logs `isolation users`, one sudoers rule for the helper. `/opt/rift/box` files 0644 |
+| Bundle in the image | `normalize.js` hash as above, with the `usageLimitExceeded` mapping. The helper and `main.js` hashes match the bundle built from `bef5404` |
+| Run 2's four photo checks, real helper in the box | 4 of 4 passed. A member folder and inbox were set to `rift:rift` without setgid, with a photo saved as `rift:rift` 0640 that the member could not read. `ensure-member` then restored `<member>:2770` and `<member>:2750`, the member's user could read the photo, and another member's user still could not |
+| Docker isolation scenario (`apps/box/test/isolation/scenario.sh`, Docker 29.7.0 in the box) | **81 of 81** passed, 0 failed, including the same four photo checks, in 11 s |
+| Promotion | The build sandbox (still `idle`) saved over `otie-box-v4` in 7 s, 2.17 GB |
+
+- **Starts and cost:** 2 starts (build, smoke). The build sandbox billed 96 s and the smoke box 46 s, both `small` (about $0.0014).
+- **Cleanup:** both sandboxes and `otie-box-v4-rc` were deleted, confirmed with a list across all states. `otie-box-v2`, `otie-box-v3` and `otie-browser-v1` are unchanged.
 
 ## Live walkthrough 2026-10-18
 
