@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "live": "tsx scripts/live-whatsapp.ts",
-    "sim-bot": "tsx scripts/sim-bot.ts"
+    "sim-bot": "tsx scripts/sim-bot.ts",
+    "measure-memory": "node --expose-gc --import tsx scripts/measure-socket-memory.ts"
   },
   "dependencies": {
     "baileys": "7.0.0-rc14",

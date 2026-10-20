@@ -152,7 +152,7 @@ Each linked person is one always-on socket on the gateway (the shared t4g.medium
 | 100, everyone links, 100 messages a group a day | 80 | 64 / 400 / 1,200 MB | 32,000 | 1.92 M | 732 MB | yes | $0 | 0 |
 
 - **No line moves.** It fits the existing server, adds no vendor, and adds 0 Boat starts. Reads happen inside turns the person starts. The decryption CPU (every message the account receives, not just picked groups: maybe 1,000 a day for a busy parent) is negligible.
-- **When it would cost money:** if live sessions measure above ~35 MB each at 40 sessions, or the stack's own use grows, the server needs a t4g.large (+$31 a month), which breaks the budget. The cost-model prints this, with "Fits the server" turning "no".
+- **When it would cost money:** if live sessions measure above ~37 MB each at 40 sessions, or the stack's own use grows, the server needs a t4g.large (+$31 a month), which breaks the budget. The cost-model prints this, with "Fits the server" turning "no".
 
 ### 13. Out of scope (later, each a separate decision)
 

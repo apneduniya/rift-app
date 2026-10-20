@@ -87,6 +87,35 @@ export const DEFAULTS = {
   /** Exceptions, counted separately: set to 0 to leave them out. */
   composio: 0, // Hobby $0; Pro is $29 (ADR-0019 says Pro + ZDR before real users)
   staging: 0, // t4g.small office hours + 20 GB gp3 ≈ $6.5 (ADR-0012)
+
+  /**
+   * "Your own WhatsApp" (ADR-0029): one read-only linked-device socket per opted-in parent, on
+   * the gateway (the shared t4g.medium), and the picked chats' messages in Postgres. No box
+   * start per message: the model reads them inside a turn the person already started.
+   */
+  ownWa: {
+    /** Share of users who are parents (admin, co-admin): only they can link (ADR-0029 §1). */
+    parentShare: 0.8,
+    /** Share of parents who link their own WhatsApp (assumption). */
+    optInShare: 0.5,
+    /**
+     * Memory per live session, MB. `floor` is measured (packages/channels/scripts/
+     * measure-socket-memory.ts: 0.5–0.8 MB RSS for an idle socket, 2026-10-21); `plan` and
+     * `worst` add Signal sessions, sender keys and caches of a paired account (estimates).
+     */
+    memMb: { floor: 0.8, plan: 5, worst: 15 },
+    /** Chats each person picks, messages per picked chat per day (a busy class group ≈ 100). */
+    chatsPerSession: 4,
+    msgsPerChatDay: 30,
+    /** Stored message row with indexes, bytes (text is capped at 4,000 characters). */
+    bytesPerMsg: 400,
+    retentionDays: 60,
+    /** The server's RAM and what the rest of the stack is assumed to use, MB (ADR-0012 v1). */
+    serverMb: 4096,
+    stackMb: 2600,
+    /** The next instance up if the sessions don't fit: t4g.large, +$0.0424/h. */
+    upsizeUsd: 0.0424 * 730,
+  },
 };
 
 const out = (line) => process.stdout.write(`${line}\n`);
@@ -123,6 +152,29 @@ export function boxMonth(a, households, users, windowMin) {
   return { perDay, fleetHours, browserHoursMonth, browserCompute, compute, fleetStartsDay };
 }
 
+/** Sessions, gateway memory and stored rows for the personal read-only sessions (ADR-0029). */
+export function ownWaMonth(a, users) {
+  const o = a.ownWa;
+  const sessions = Math.round(users * o.parentShare * o.optInShare);
+  const mem = Object.fromEntries(Object.entries(o.memMb).map(([k, mb]) => [k, sessions * mb]));
+  const msgsDay = sessions * o.chatsPerSession * o.msgsPerChatDay;
+  const rows = msgsDay * o.retentionDays;
+  const storedMb = (rows * o.bytesPerMsg) / 1024 / 1024;
+  const headroomMb = o.serverMb - o.stackMb;
+  const fits = mem.worst + storedMb / 10 < headroomMb; // ~10% of the table hot in shared buffers
+  return {
+    sessions,
+    mem,
+    msgsDay,
+    rows,
+    storedMb,
+    headroomMb,
+    fits,
+    extraUsd: fits ? 0 : o.upsizeUsd,
+    boxStarts: 0,
+  };
+}
+
 export function model(a) {
   const fixedTotal = Object.values(a.fixed).reduce((s, v) => s + v, 0);
   const exceptions = a.composio + a.staging;
@@ -150,7 +202,8 @@ export function model(a) {
         totalFixedWindow: fixedTotal + exceptions + boat(fixed.compute),
       });
     }
-  return { fixedTotal, exceptions, rows };
+  const ownWa = a.usersList.map((users) => ({ users, ...ownWaMonth(a, users) }));
+  return { fixedTotal, exceptions, rows, ownWa };
 }
 
 function set(obj, path, value) {
@@ -188,6 +241,17 @@ function main(argv) {
   out(
     `\nBox compute headroom inside the Boat plan at the busiest row: ${money(a.boat.planUsd - worst)}`,
   );
+  out("\nYour own WhatsApp (ADR-0029): read-only sessions on the gateway, messages in Postgres\n");
+  out(
+    "| Users | Sessions | Gateway memory floor / plan / worst (MB) | Messages/day stored | Rows kept | Table size | Fits the server | Extra $/month | Box starts |",
+  );
+  out("|---|---|---|---|---|---|---|---|---|");
+  for (const w of m.ownWa)
+    out(
+      `| ${w.users} | ${w.sessions} | ${w.mem.floor.toFixed(0)} / ${w.mem.plan.toFixed(0)} / ${w.mem.worst.toFixed(0)} | ` +
+        `${w.msgsDay.toLocaleString("en")} | ${w.rows.toLocaleString("en")} | ${w.storedMb.toFixed(0)} MB | ` +
+        `${w.fits ? `yes (${w.headroomMb} MB free)` : "no"} | ${money(w.extraUsd)} | ${w.boxStarts} |`,
+    );
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main(process.argv.slice(2));
