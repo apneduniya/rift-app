@@ -10,11 +10,11 @@ describe("templates", () => {
   it("only reach the user (v1): no outward capabilities, no recipients", () => {
     for (const t of TEMPLATES) {
       expect(t.manifest.recipients).toEqual([]);
-      expect(
-        t.manifest.capabilities.every((c) =>
-          ["calendar.read", "mail.read", "memory.read", "message.self"].includes(c),
-        ),
-      ).toBe(true);
+      // note.write is internal: the Trip page routine files bookings on the family's own page
+      // (ADR-0029). Nothing reaches anyone else.
+      const allowed = ["calendar.read", "mail.read", "memory.read", "message.self"];
+      if (t.slug === "trip-page") allowed.push("note.write");
+      expect(t.manifest.capabilities.every((c) => allowed.includes(c))).toBe(true);
     }
   });
 
