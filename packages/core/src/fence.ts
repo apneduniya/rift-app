@@ -11,7 +11,9 @@ export type UntrustedSource =
   /** A tool result carrying outside content (mail, calendars, Teams, School, a school portal). */
   | "tool result"
   /** Otie's own message built from a school portal read's items (their titles are the portal's). */
-  | "school portal";
+  | "school portal"
+  /** Messages from a group in a parent's own WhatsApp, read through a linked device (ADR-0029). */
+  | "whatsapp chat";
 
 export const escapeUntrusted = (text: string): string =>
   text.replace(/<\s*\/\s*untrusted\s*>/gi, "<\\/untrusted>");

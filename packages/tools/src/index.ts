@@ -21,6 +21,7 @@ import { routineReport } from "./tools/report.js";
 import { routineControl, routineList, routineUpsert } from "./tools/routines.js";
 import { reminderCancel, reminderList, reminderSet } from "./tools/reminders.js";
 import { sendToUser } from "./tools/send.js";
+import { OWN_WA_TOOL, whatsappChatsRead } from "./tools/own-whatsapp.js";
 import { familyWeekAskHandover, familyWeekSummary } from "./tools/week.js";
 import { PORTAL_NOTICE, schoolPortalRead, vaultLogins } from "./tools/vault.js";
 import {
@@ -63,6 +64,12 @@ export {
   runCovered,
 } from "./approvals.js";
 export { UNDO_WINDOW_MS, undoAction } from "./actions.js";
+export {
+  OWN_WA_MAX_CHARS,
+  OWN_WA_MAX_MESSAGES,
+  OWN_WA_TOOL,
+  whatsappChatsRead,
+} from "./tools/own-whatsapp.js";
 export type { CallOptions, UndoCall } from "./registry.js";
 export { formatLocal, toUtc } from "./time.js";
 export {
@@ -159,9 +166,15 @@ export const V1_TOOLS: readonly RiftTool[] = [
   schoolFileItems,
   schoolCalendarLink,
   schoolMailItems,
+  whatsappChatsRead,
 ] as readonly RiftTool[];
 
-export const v1Tools = () => toolMap(V1_TOOLS);
+/**
+ * The tool set the toolhost offers. `ownWhatsApp: false` is the ops kill switch (ADR-0029 §11,
+ * `OWN_WA_READ=0`): the read tool is left out.
+ */
+export const v1Tools = (opts: { ownWhatsApp?: boolean } = {}) =>
+  toolMap(opts.ownWhatsApp === false ? V1_TOOLS.filter((t) => t.name !== OWN_WA_TOOL) : V1_TOOLS);
 
 /**
  * Tools only code-driven jobs run (the toolhost's /jobs), never offered to the model: owner

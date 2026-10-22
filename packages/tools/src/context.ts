@@ -1,3 +1,4 @@
+import type { UntrustedSource } from "@rift/core";
 import type { KeyProvider } from "@rift/crypto";
 import type { Database } from "@rift/db";
 import type { RiftTool } from "./registry.js";
@@ -103,7 +104,14 @@ export interface ToolContext {
  * then fences it before it reaches the model.
  */
 export type ToolResult =
-  { ok: true; data: unknown; untrusted?: true } | { ok: false; error: string; untrusted?: true };
+  | {
+      ok: true;
+      data: unknown;
+      untrusted?: true;
+      /** What the fence says the outside content is (default "tool result"). */
+      source?: UntrustedSource;
+    }
+  | { ok: false; error: string; untrusted?: true };
 
 export const ok = (data: unknown): ToolResult => ({ ok: true, data });
 export const fail = (error: string): ToolResult => ({ ok: false, error });

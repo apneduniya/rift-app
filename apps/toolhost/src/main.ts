@@ -21,7 +21,8 @@ const schoolFeedKeys = schoolFeedKeysFromEnv(process.env, process.env["RIFT_ENV"
 createToolhost({
   db,
   turnTokenKey: required("TURN_TOKEN_KEY"),
-  tools: v1Tools(),
+  // Parents' own WhatsApp reads (ADR-0029); OWN_WA_READ=0 is the ops kill switch.
+  tools: v1Tools({ ownWhatsApp: process.env["OWN_WA_READ"] !== "0" }),
   ...(schoolFeedKeys ? { schoolFeedKeys } : {}),
   // Same switch as the worker's browser VMs (ADR-0025): off, no portal reads are offered.
   browserReads: (process.env["BROWSER_MODE"] ?? "off") !== "off",

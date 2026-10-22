@@ -339,7 +339,10 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       const text = JSON.stringify(result.data);
       return {
         content: [
-          { type: "text", text: result.untrusted ? fenceUntrusted("tool result", text) : text },
+          {
+            type: "text",
+            text: result.untrusted ? fenceUntrusted(result.source ?? "tool result", text) : text,
+          },
         ],
       };
     });
