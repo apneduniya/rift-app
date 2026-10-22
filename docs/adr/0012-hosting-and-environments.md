@@ -62,6 +62,15 @@ The ECS layout above is the target. v1 runs a single-server profile ([cost-model
 
 Move to the ECS layout when uptime needs, load or team size justify it.
 
+### As built (2026-10-22, deploy readiness)
+
+Nothing is deployed yet (DEC-6 still open). In the repository, checked locally:
+
+- **Images:** `apps/web/Dockerfile` (Next.js standalone, Node 24, non-root, health check) beside `apps/box/Dockerfile`. `VAULT_PUBLIC_URL` is a build argument (it is in the CSP), so there is one portal image per environment. Gateway, worker, toolhost and vault have no Dockerfile yet.
+- **Alerting:** `infra/alarms.yaml`, plain CloudFormation rather than CDK for now (no CDK app exists yet; a later CDK stack includes it with `CfnInclude`). An SNS topic with email, the container log groups, and the alarms in [ops-runbook.md](../engineering/ops-runbook.md#alerting): own-WhatsApp 403 (ADR-0030), the Otie number's 403, halt and 2-minute disconnect, gateway and toolhost health, box start failures, migration failure, gateway memory. Signals come from log metric filters, a minute probe (`infra/probe/`, systemd timer, `docker exec` into the containers) and the migration wrapper `infra/scripts/migrate.sh`. ≈ $0.20 a month inside the CloudWatch free tier.
+- **CI:** `.github/workflows/e2e.yml` runs `pnpm e2e:visual` and `pnpm e2e:vault` (one job each, in parallel) and the deterministic evals on pushes to `launch` and `main` and on PRs, outside `pnpm check`. Image build, ECR push and OIDC deploy are not built.
+- **Not yet covered by alarms:** the status-check, disk, backup-age and budget rows of the table above. They need the server and its CDK/Compose definition first.
+
 ## Consequences
 
 - Positive: managed, boring infrastructure; credits apply; clear blast-radius separation.

@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "env": ["VAULT_PUBLIC_URL"]
+      "env": ["VAULT_PUBLIC_URL", "NEXT_OUTPUT", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"]
     }
   }
 }
