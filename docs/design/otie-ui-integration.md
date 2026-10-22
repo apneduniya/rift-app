@@ -99,6 +99,8 @@ Adarsh approved these on 2026-10-22 (built on `feat/decisions-oct22`). Items mar
 
 - **School tile counts on Home** (*prototype default*). Each School tile shows "N due" and "N late" from the stored page, then "<portal> needs a login check" or when it was updated (`schoolTile`). Home reads without asking for a refresh (`loadSchoolPage(…, { refresh: false })`), so viewing Home never starts portal reads; opening the School page still does.
 
+- **Gateway handover wording** (*prototype default; the duplication noted after WP1*). The chat's answers to "Take it" / "Not now" and "Give it" / "Keep it" now come from the same function as the portal's "Asked of you" (`handoverAnswerMessages`, @rift/core); the gateway only adds the page link to a yes. No words changed.
+
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
