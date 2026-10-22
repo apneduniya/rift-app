@@ -342,9 +342,11 @@ CREATE FUNCTION app_private.gw_own_wa_pairing(p_session uuid, p_qr text, p_code 
 CREATE FUNCTION app_private.gw_own_wa_linked(p_session uuid, p_number text) RETURNS text
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
   AS $$
-  DECLARE v_user uuid;
+  DECLARE
+    v_user uuid;
+    v_was text;
   BEGIN
-    SELECT l.user_id INTO v_user FROM app.own_wa_links l
+    SELECT l.user_id, l.status INTO v_user, v_was FROM app.own_wa_links l
       WHERE l.session_id = p_session AND l.status IN ('pairing', 'linked') FOR UPDATE;
     IF v_user IS NULL THEN
       RETURN 'gone';
@@ -366,8 +368,11 @@ CREATE FUNCTION app_private.gw_own_wa_linked(p_session uuid, p_number text) RETU
           gap_from = CASE WHEN c.cursor_at IS NULL THEN NULL ELSE coalesce(c.gap_from, c.disconnected_at) END,
           gap_to = CASE WHEN c.cursor_at IS NULL THEN NULL ELSE now() END
       WHERE c.user_id = v_user AND c.picked AND c.disconnected_at IS NOT NULL;
-    INSERT INTO app.audit_events (id, user_id, actor, type, data)
-      VALUES (uuidv7(), v_user, 'system', 'own_wa.linked', '{}'::jsonb);
+    -- Recorded once, when pairing finishes; a reconnect of a linked session is not a new consent.
+    IF v_was = 'pairing' THEN
+      INSERT INTO app.audit_events (id, user_id, actor, type, data)
+        VALUES (uuidv7(), v_user, 'system', 'own_wa.linked', '{}'::jsonb);
+    END IF;
     RETURN 'linked';
   END
   $$;

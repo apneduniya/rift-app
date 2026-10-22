@@ -18,7 +18,12 @@ import { DEFAULT_HEALTH_PORT, GatewayStats, healthSnapshot, startHealthServer } 
 import { PgShardLease } from "./whatsapp/lease.js";
 import { authKeyProviderFromEnv } from "./whatsapp/auth-store.js";
 import { makeReadOnlyBaileysSocket } from "@rift/channels";
-import { OwnWaManager, ownWaEnabled, retentionDays } from "./own-whatsapp/manager.js";
+import {
+  OwnWaManager,
+  ownWaEnabled,
+  retentionDays,
+  startOwnWaRetention,
+} from "./own-whatsapp/manager.js";
 import { PgSessionLocks } from "./own-whatsapp/locks.js";
 import { guardConsole } from "./whatsapp/logging.js";
 
@@ -129,6 +134,8 @@ await gateway.start();
 // Parents' own WhatsApp, read-only (ADR-0029). Each person opts in; OWN_WA_READ=0 is the ops kill
 // switch. Real WhatsApp only: the simulator has no linked devices.
 let ownWa: OwnWaManager | undefined;
+// Retention runs whatever the switch or the driver: stored messages never outlive it.
+const stopRetention = startOwnWaRetention({ db, days: retentionDays(process.env), log });
 if (!ownWaEnabled(process.env)) log("own whatsapp: off (OWN_WA_READ=0)");
 else if (!baileys) log("own whatsapp: not run with the simulator (WA_DRIVER=sim)");
 else {
@@ -139,7 +146,6 @@ else {
       socketFactory: makeReadOnlyBaileysSocket,
       locks: new PgSessionLocks({ connectionString: databaseUrl, log }),
       log,
-      retentionDays: retentionDays(process.env),
     });
     ownWa.start();
   } catch (error: unknown) {
@@ -156,6 +162,7 @@ process.stdout.write(
 );
 
 const stop = () => {
+  stopRetention();
   void (ownWa?.stop() ?? Promise.resolve())
     .then(() => gateway.stop())
     .then(() => health?.close())

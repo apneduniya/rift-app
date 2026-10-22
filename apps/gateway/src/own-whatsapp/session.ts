@@ -119,6 +119,7 @@ export class OwnWaSession {
   async stop(mode: "close" | "logout"): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    this.markReady?.();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     if (this.groupTimer) clearTimeout(this.groupTimer);
@@ -158,15 +159,19 @@ export class OwnWaSession {
       logger: quietBaileysLogger((line) => this.say(`baileys: ${line}`)),
     });
     this.socket = socket;
+    // Jobs still waiting on the previous connection go on (and drop, if it never linked).
+    this.markReady?.();
     this.ready = new Promise((resolve) => (this.markReady = resolve));
     socket.ev.on("creds.update", () => {
       if (!this.stopped) void saveCreds().catch(() => this.say("creds not saved"));
     });
     socket.ev.on("connection.update", (u) => {
       if (socket !== this.socket) return;
-      void this.onConnection(socket, u).catch((e: unknown) =>
-        this.say(`connection handling failed (${e instanceof Error ? e.name : "error"})`),
-      );
+      void this.onConnection(socket, u).catch((e: unknown) => {
+        this.say(`connection handling failed (${e instanceof Error ? e.name : "error"})`);
+        // Never leave queued messages waiting on an open that failed half-way.
+        this.markReady?.();
+      });
     });
     socket.ev.on("messages.upsert", ({ messages }) => {
       if (socket === this.socket) this.enqueue(() => this.onMessages(messages));
@@ -220,13 +225,17 @@ export class OwnWaSession {
 
   private async onOpen(socket: ReadOnlyWhatsAppSocket): Promise<void> {
     const number = accountNumber(socket.user?.id);
-    if (!number) return;
+    if (!number) {
+      this.markReady?.();
+      return;
+    }
     const result = await withSystem(this.opts.db, (tx) =>
       gwOwnWaLinked(tx, this.sessionId, number),
     );
     if (result !== "linked") {
       // Someone else's account, or unlinked meanwhile: log the device out and stop.
       this.say(result === "other_account" ? "refused: not the person's own number" : "gone");
+      this.markReady?.();
       await this.stop("logout");
       this.opts.onEnded();
       return;
@@ -307,7 +316,10 @@ export class OwnWaSession {
 
   /** Live messages: only picked groups are stored; everything else is dropped here, in memory. */
   private async onMessages(messages: readonly WAMessage[]): Promise<void> {
-    if (!this.linked) return;
+    // The offline backlog arrives right after `open`: wait until the link is confirmed and the
+    // picked groups are loaded, or it would be dropped.
+    await this.ready;
+    if (!this.linked || this.stopped) return;
     for (const m of messages) await this.handle(m);
   }
 

@@ -316,6 +316,27 @@ describe("own WhatsApp session (ADR-0029)", () => {
     await t.manager.stop();
   });
 
+  it("after a gateway restart, the backlog that arrives with `open` is stored, not dropped", async () => {
+    const t = await linked();
+    await t.manager.stop(); // close: the link stays
+    const again = harness();
+    await again.manager.tick();
+    const fake = again.latest();
+    fake.user = { id: jidOf(t.number) };
+    const backlog = groupMessage(t.classJid, `K-${uuidv7()}`, "Sent while the gateway was down");
+    // Same tick, no settle: the link check and picked groups are still loading.
+    fake.emit("connection.update", { connection: "open" });
+    fake.emit("messages.upsert", { type: "append", messages: [backlog] });
+    await vi.waitFor(() => expect(again.manager.session(t.sessionId)?.isLinked).toBe(true));
+    await again.manager.session(t.sessionId)?.idle();
+    const cls = (await withUser(db, t.userId, (tx) => ownWaChatsMine(tx))).find(
+      (c) => c.id === t.classId,
+    );
+    expect(cls?.messageCount).toBe(1);
+    expectNoSends(again.sockets);
+    await again.manager.stop();
+  });
+
   it("a logout from the phone (401) ends the session like an unlink", async () => {
     const t = await linked();
     t.fake.emit("connection.update", {

@@ -18,10 +18,8 @@ export interface OwnWaManagerOptions {
   socketFactory: ReadOnlySocketFactory;
   locks: SessionLocks;
   log: (line: string) => void;
-  retentionDays?: number;
   pollMs?: number;
   pickedMs?: number;
-  purgeMs?: number;
   /** Tests build sessions with their own clock or backoff. */
   sessionFor?: (row: OwnWaSessionRow, onEnded: () => void) => OwnWaSession;
 }
@@ -29,8 +27,9 @@ export interface OwnWaManagerOptions {
 /**
  * Runs every parent's own WhatsApp session this gateway can lock (ADR-0029 §4). Every few seconds
  * it reads which sessions should run: it starts the new ones it can lock, and logs out and closes
- * the ones the person unlinked in the portal. It also refreshes each session's picked groups and
- * runs the retention sweep. It never sends, never starts a turn and never wakes a box.
+ * the ones the person unlinked in the portal. It also refreshes each session's picked groups. It
+ * never sends, never starts a turn and never wakes a box. Retention runs on its own
+ * (`startOwnWaRetention`), even when the kill switch is off.
  */
 export class OwnWaManager {
   private readonly running = new Map<string, { session: OwnWaSession; lockNo: number }>();
@@ -38,7 +37,6 @@ export class OwnWaManager {
   private ticking = false;
   private stopped = false;
   private lastPicked = 0;
-  private lastPurge = 0;
 
   constructor(private readonly opts: OwnWaManagerOptions) {
     opts.locks.onLost(() => {
@@ -93,12 +91,6 @@ export class OwnWaManager {
         this.lastPicked = now;
         for (const { session } of this.running.values()) await session.refreshPicked();
       }
-      if (now - this.lastPurge >= (this.opts.purgeMs ?? 3_600_000)) {
-        this.lastPurge = now;
-        const days = this.opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
-        const n = await withSystem(this.opts.db, (tx) => gwOwnWaPurge(tx, days));
-        if (n > 0) this.opts.log(`own whatsapp: retention removed ${n} messages`);
-      }
     } catch (e: unknown) {
       this.opts.log(`own whatsapp: poll failed (${e instanceof Error ? e.name : "error"})`);
     } finally {
@@ -145,6 +137,30 @@ export class OwnWaManager {
       })
     );
   }
+}
+
+/**
+ * The retention sweep (ADR-0029 §8): messages older than `days` go, and pairings nobody finished
+ * end. Hourly and at start, whatever the kill switch or the driver says, so a pause never keeps
+ * other people's messages longer. Returns a stop function.
+ */
+export function startOwnWaRetention(opts: {
+  db: Database;
+  days: number;
+  log: (line: string) => void;
+  everyMs?: number;
+}): () => void {
+  const run = async () => {
+    try {
+      const n = await withSystem(opts.db, (tx) => gwOwnWaPurge(tx, opts.days));
+      if (n > 0) opts.log(`own whatsapp: retention removed ${n} messages`);
+    } catch (e: unknown) {
+      opts.log(`own whatsapp: retention failed (${e instanceof Error ? e.name : "error"})`);
+    }
+  };
+  void run();
+  const timer = setInterval(() => void run(), opts.everyMs ?? 3_600_000);
+  return () => clearInterval(timer);
 }
 
 /**
