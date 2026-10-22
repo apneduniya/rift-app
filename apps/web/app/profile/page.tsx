@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { listApprovals } from "@/lib/activity";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getProfileView } from "@/lib/profile";
-import { AppNav } from "../_components/app-nav";
-import { Lead, Loading, Screen, Title } from "../_components/ui";
-import { SignOut } from "../start/_components/signout";
+import { loadShell } from "@/lib/shell";
+import { AppShell } from "../_components/app-shell";
+import { PageHead } from "../_components/page-head";
+import { Loading } from "../_components/ui";
 import { saveLater } from "./actions";
 import { ProfileReview } from "./_components/profile-review";
 
@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "What I learned" };
 /**
  * "What I learned" after sign-up (ADR-0023): the same review as the sign-up step, for a scan that
  * finished after the person carried on (Home says "your profile is ready"), or to scan again.
- * Saving here doesn't touch sign-up.
+ * Saving here doesn't touch sign-up. On the app shell, in the portal's card style (§7).
  */
 export default function ProfileLaterPage() {
   return (
@@ -27,19 +27,24 @@ export default function ProfileLaterPage() {
 
 async function ProfileLater() {
   const p = await requireMember();
-  const [view, { pending }] = await Promise.all([
+  const [view, shell] = await Promise.all([
     getProfileView(db(), p.userId),
-    listApprovals(db(), p.userId, new Date()),
+    loadShell(db(), p, new Date()),
   ]);
   return (
-    <Screen header={<SignOut />}>
-      <AppNav current="home" pending={pending.length} />
-      <Title>What I learned</Title>
-      <Lead>
-        From your mail and calendars. Say yes to what&rsquo;s right, fix what isn&rsquo;t, then
-        save.
-      </Lead>
-      <ProfileReview view={view} onSave={saveLater} saveLabel="Save" />
-    </Screen>
+    <AppShell shell={shell} current="home">
+      <PageHead
+        eyebrow="Home"
+        title="What I learned"
+        sub="From your mail and calendars. Say yes to what's right, fix what isn't, then save."
+        pose="mail"
+        line="Only you see this until you say yes."
+      />
+      <div className="otie-page">
+        <div className="flex max-w-[640px] flex-col pb-6">
+          <ProfileReview view={view} onSave={saveLater} saveLabel="Save" />
+        </div>
+      </div>
+    </AppShell>
   );
 }

@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { emailSignIn } from "@/lib/email-signin";
 import { returnPage, returnPath } from "@/lib/names";
 import { getProgress, landingPath } from "@/lib/onboarding";
-import { Loading, Screen } from "../../_components/ui";
+import { GateCard } from "../../_components/onboarding";
+import { Loading } from "../../_components/ui";
 import { EmailForm } from "./email-form";
 
 export const metadata: Metadata = { title: "Continue with email" };
@@ -37,8 +38,8 @@ async function EmailSignIn({
   }
   if (!emailSignIn()) redirect(next ? `/signin?next=${next}` : "/signin");
   return (
-    <Screen>
+    <GateCard pose="mail">
       <EmailForm next={next} />
-    </Screen>
+    </GateCard>
   );
 }

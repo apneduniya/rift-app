@@ -8,11 +8,15 @@ import { emailSignIn } from "@/lib/email-signin";
 import { returnPage, returnPath } from "@/lib/names";
 import { getProgress, landingPath } from "@/lib/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
-import { Lead, Loading, Notice, Screen, Title } from "../_components/ui";
+import { GatePage } from "../_components/onboarding";
+import { Loading, Notice } from "../_components/ui";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-/** Sign in again (or come back from a cancelled sign-in). New families start at /start. */
+/**
+ * Sign in again (or come back from a cancelled sign-in), as the approved gate card (row G1,
+ * prototype `portal.html#/signin`). New families start at /start.
+ */
 export default function SignInPage({ searchParams }: PageProps<"/signin">) {
   return (
     <Suspense fallback={<Loading />}>
@@ -44,28 +48,28 @@ async function SignIn({
   const c = config();
 
   return (
-    <Screen
-      actions={
-        <SignInButtons
-          google={googleSignIn(c)}
-          microsoft={microsoftSignIn(c)}
-          email={emailSignIn()}
-          next={next}
-        />
-      }
+    <GatePage
+      title="Welcome back"
+      sub="Sign in the way you did when you set up Otie."
+      pose="wave"
+      line={next ? "Sign in, and I'll take you straight back." : null}
     >
-      <Title>Welcome back</Title>
-      <Lead>Sign in the way you did when you set up Otie.</Lead>
-      {notice && <Notice className="mt-6">{notice}</Notice>}
-      <p className="mt-6 text-[15px] text-muted">
+      {notice && <Notice className="mb-5">{notice}</Notice>}
+      <SignInButtons
+        google={googleSignIn(c)}
+        microsoft={microsoftSignIn(c)}
+        email={emailSignIn()}
+        next={next}
+      />
+      <p className="mt-5 text-[14px] text-muted">
         New to Otie?{" "}
         <a
-          className="inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4"
+          className="inline-flex min-h-11 items-center font-semibold text-sky-ink underline-offset-[3px] hover:underline"
           href="/start"
         >
           Start your family space
         </a>
       </p>
-    </Screen>
+    </GatePage>
   );
 }
