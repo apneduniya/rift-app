@@ -87,6 +87,8 @@ Adarsh approved these on 2026-10-22 (built on `feat/decisions-oct22`). Items mar
 
 - **Trip page (ADR-0029 Accepted, Adarsh).** The routine's wider `note.write` is accepted; old v1 routines are left as they are; removing a mailbox, or its owner leaving, deletes the trip items filed from that person's mail (all of them: an item doesn't record which mailbox); mail items are labelled "Added by Otie from X's mail or chat"; "Booked" is the model's call in v1; a card number is hidden in the saved text ("•••• 4242") instead of refusing the save.
 
+- **Website choices (Adarsh), already as built.** The own-WhatsApp kill switch shows "paused" to people who already linked, and their groups can't be changed while it is paused (ADR-0030 §11; `apps/web/lib/own-whatsapp.test.ts`). Undated trips count as upcoming, and every trip that isn't over is listed, with no cap (ADR-0029; `apps/web/lib/trip.test.ts`). "Make private" is portal-only (ADR-0022 amendment).
+
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.

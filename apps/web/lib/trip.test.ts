@@ -145,6 +145,13 @@ describe("Trips in the nav and on Home (S3, H5)", () => {
     ]);
   });
 
+  it("lists every trip that isn't over, undated ones too, with no cap (Adarsh, 2026-10-22)", () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      i % 2 === 0 ? t(`Trip ${i}`, null, null) : t(`Trip ${i}`, "2026-12-01", "2026-12-03"),
+    );
+    expect(upcomingTrips(many, "2026-11-20")).toHaveLength(12);
+  });
+
   it("names a trip once in the nav", () => {
     expect(tripNavLabel("Penang")).toEqual({ label: "Penang trip", short: "Penang" });
     expect(tripNavLabel("School trip to Malacca")).toEqual({
