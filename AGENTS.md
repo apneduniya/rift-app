@@ -26,6 +26,9 @@ pnpm --filter @rift/school-sim dev   # fake MIMS/SLS for the browser runner (ADR
 pnpm e2e:vault                       # Vault + school-portal reads end to end in a throwaway Postgres (:55440), production portal build; not in pnpm check
 pnpm e2e:visual                      # Otie UI acceptance: every route at 1440/820/390 beside the prototype, zero CSP violations (production build, :55441); not in pnpm check
 pnpm --filter @rift/browser-runner exec playwright install chromium   # once, for the runner's tests
+pnpm evals                           # agent evals (packages/evals): injection, action policy, own-WhatsApp scope; Docker; not in pnpm check
+OTIE_EVAL_LIVE=1 ANTHROPIC_API_KEY=… pnpm evals   # plus the live-model injection evals (costs money; OTIE_EVAL_MODEL to pick)
+docker build -f apps/web/Dockerfile --build-arg VAULT_PUBLIC_URL=… -t otie-web .   # portal image (docs/engineering/ops-runbook.md)
 ```
 
 ## Read before changing anything

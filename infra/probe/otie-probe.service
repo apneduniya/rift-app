@@ -1,0 +1,14 @@
+# Install: copy both units to /etc/systemd/system, put OTIE_ENV (and any overrides) in
+# /etc/otie/probe.env, then `systemctl enable --now otie-probe.timer` (ops-runbook.md, "Alerting").
+[Unit]
+Description=Otie minute probe (CloudWatch metrics for the v1 alarms)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+User=otie-probe
+Group=docker
+EnvironmentFile=/etc/otie/probe.env
+ExecStart=/opt/otie/infra/probe/otie-probe.sh
+TimeoutStartSec=50

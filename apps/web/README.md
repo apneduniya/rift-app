@@ -132,7 +132,7 @@ RIFT_SHOTS=/tmp pnpm --filter @rift/web e2e   # Playwright against a running dev
 RIFT_WEB_URL=http://localhost:3171 RIFT_E2E_DATABASE_URL=… RIFT_E2E_APP_DATABASE_URL=… pnpm --filter @rift/web exec playwright test e2e/portal.spec.ts
 ```
 
-Docker images build with `NEXT_OUTPUT=standalone`.
+The production image is [`Dockerfile`](Dockerfile) (standalone output via `NEXT_OUTPUT=standalone`, non-root, health check on `/signin`); build and run it as in [ops-runbook.md](../../docs/engineering/ops-runbook.md#images).
 
 ## UI
 

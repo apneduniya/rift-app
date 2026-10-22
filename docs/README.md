@@ -13,6 +13,7 @@ Start here. Each document has one job; the table says which to read for what.
 | [engineering/whatsapp-live.md](engineering/whatsapp-live.md) | Running the local stack on real WhatsApp: pairing, allowlist, personal-number risks | Draft |
 | [engineering/cost-model.md](engineering/cost-model.md) | What v1 costs per month at 30 and 100 users, and how to keep it lean | Estimate |
 | [engineering/public-dev-testing.md](engineering/public-dev-testing.md) | Letting a teammate test your local stack through a Cloudflare Tunnel | Current |
+| [engineering/ops-runbook.md](engineering/ops-runbook.md) | Images, the migration wrapper, CloudWatch alerting and what to do when each alarm fires | Draft |
 | [engineering/box-manager.md](engineering/box-manager.md) | Household boxes: modes (local, shared, Boat), settings, Boat template, operating, spike checklist | Draft |
 | [design/otie-ui-integration.md](design/otie-ui-integration.md) | How Shaurya's approved Otie UI maps onto `apps/web`: buckets per route and state, decisions, CSP and layout constraints, foundation plan, work packages | Draft for review |
 | [design/otie-ui-prototype/](design/otie-ui-prototype/) | Read-only reference copy of the Otie prototype (pinned at `1c8a311`, never served); see [design/README.md](design/README.md) | Reference |
