@@ -45,10 +45,16 @@ export interface WeekItemRow {
   /** Its source's last read failed: this is the last snapshot. */
   stale: boolean;
   /**
-   * The account is shared with the family as family items right now. False for a busy/free
-   * account, whose titles only its owner sees (`busy` is false for them): never handed over.
+   * The family may see it: a family item, or its account is shared with the family as family
+   * items right now. False for the rest of a busy/free account, whose titles only its owner sees
+   * (`busy` is false for them): never handed over.
    */
   shared: boolean;
+  /**
+   * A family item (ADR-0022 amendment, 2026-10-21): it was handed over, so the family sees it in
+   * full whatever its calendar's sharing level, until its calendar's owner makes it private.
+   */
+  familyItem: boolean;
 }
 
 export interface WeekSourceRow {
@@ -146,6 +152,7 @@ export async function weekItems(tx: Tx, from: Date, to: Date): Promise<WeekItemR
     removedAt: date(row["removed_at"]),
     stale: row["stale"] === true,
     shared: row["shared"] === true,
+    familyItem: row["family_item"] === true,
   }));
 }
 
@@ -532,4 +539,18 @@ export async function weekColourDone(
   await tx.execute(
     sql`select app_private.week_colour_done(${input.itemId}::uuid, ${input.colour}, ${input.note})`,
   );
+}
+
+export type MakePrivate = "private" | "not_family" | "not_found";
+
+/**
+ * Current user, the calendar's owner: a family item on their calendar goes back to that
+ * calendar's sharing level (ADR-0022 amendment, 2026-10-21); open asks for it expire.
+ * `not_found`: no such item on one of their own calendars.
+ */
+export async function makeWeekItemPrivate(tx: Tx, itemId: string): Promise<MakePrivate> {
+  const r = await guarded(
+    tx.execute(sql`select app_private.week_make_private(${itemId}::uuid) as outcome`),
+  );
+  return r.rows[0]?.["outcome"] as MakePrivate;
 }

@@ -1,6 +1,6 @@
 # ADR-0022: Serve live pages from a stored page model at fixed, signed-in URLs, starting with Family Week
 
-- **Status:** Accepted (Adarsh, 2026-10-18). Records the locked scope (live pages for family members only) and Adarsh's 18 Oct decisions: one yes per handover, owners see their own busy/free titles, page changes are handovers
+- **Status:** Accepted (Adarsh, 2026-10-18). Records the locked scope (live pages for family members only) and Adarsh's 18 Oct decisions: one yes per handover, owners see their own busy/free titles, page changes are handovers. Amended (Adarsh, 2026-10-21): handed-over events stay family items
 - **Date:** 2026-10-18
 - **Deciders:** Harshith (data model, security); product calls are the founders' (Otie MVP scope, locked 2026-10-16)
 - **Notion record:** to be logged
@@ -110,6 +110,28 @@ Adarsh's decisions of 2026-10-18, built in migrations 0050–0052. **Needs revie
   - A reconnect moves the rows from the connections it retires to the new one (`week_repoint_connection`).
   - A calendar removed while a refresh reads it is skipped (migration 0067): `week_store_account` stores nothing and returns null when its connection is gone, and the refresh lists it under `gone` (toolkit and connection id) in its result instead of failing. The store holds a key-share lock on the connection and removal locks the connection rows first, so a store either finishes before the removal's delete (which then sees its rows) or finds the connection gone.
 
+## Amendment: handed-over events stay family items (Adarsh, 2026-10-21)
+
+**Decision (Adarsh, 2026-10-21; built on `feat/handover-family-item`, migrations 0091–0092).** Live run 3 found that a handed-over event could not be handed back. Mei handed "Aarav swim pickup" to Daniel, and on his yes it moved onto his calendar. That calendar shares busy/free only, so the event became a private "Busy" block, and Otie refused Daniel's ask to hand it back. Decision: **a handed-over event stays a family item.** This supersedes §2's "busy" rule and the "shared" gate in §6 and "As built: follow-ups" for these items only.
+
+- **Marked on acceptance.** `week_change_owner` sets `week_items.family_item`. It runs on a yes to an ask and on a parent's direct change for a child profile. The migration also marks items already handed over (`owner_changed_at` set).
+- **Matched by the event, not the title.** The mark lives on the item's row, which follows the event:
+  - after the move, `week_handover_synced` points the row at the new calendar and the provider's new event id;
+  - re-reads, relabels and reconnects match that id;
+  - a relabel that drops a duplicate copy keeps the mark on the copy that stays.
+  So the mark survives every re-sync. A different event with the same title is not a family item.
+- **What a family item gets.** Every item-level check that asked "is this account shared as family items right now?" now asks `week_item_shared`: "is it a family item, or is its account shared?" A family item therefore:
+  - shows in full (title, place) to everyone in the family on the page and to the model, whatever its calendar's sharing level (`shared` is true, and `family_item` is returned);
+  - can be handed on or handed back by the same rules as any shared item (`week_ask_handover`), with its title in the ask (`week_open_handover`, and Home's "Asked of you", `week_my_asks`) and in the move (`week_handover_sync_info`);
+  - is covered by the owner's "Give it" for the removal from their calendar, as for a shared event (the six-argument `week_answer_handover` from migration 0090, which the chat's five-argument wrapper and the portal both call);
+  - has its title changes counted on the "changed" strip (`week_store_account`).
+- **Not changed.** The new owner's other events keep their calendar's sharing level, so busy/free stays busy/free. Owner colours are still written only to calendars shared as family items (`week_colours_due` is unchanged). If the owner deletes the event on their calendar, the item is removed as usual. Removing the account deletes the item.
+- **Making it private again.** `week_make_private(item)` (`makeWeekItemPrivate`) can be called only by the owner of the calendar the event is on. It clears the mark, so the event goes back to that calendar's sharing level. It also expires any open asks for the item and bumps the page. A later handover marks the item again. In v1 nothing calls it yet: the page and chat wiring are follow-ups.
+- **Open questions.**
+  - Should a family item on a busy/free calendar get the owner colour?
+  - Should making an item private need the new owner's say when the item is someone else's? Today only the calendar's owner can do it, and they always could have deleted the event.
+  - Should the previous owner be told when an item is made private?
+
 ## As built: the School page (feat/school-page, 2026-10-18)
 
 The second live page reuses this engine; its sources and their security are [ADR-0024](0024-school-page-sources.md).
@@ -121,7 +143,14 @@ The second live page reuses this engine; its sources and their security are [ADR
 ## Validation
 
 Tests that must keep passing:
-- `packages/db/src/week.test.ts`: a calendar read under a stand-in label, relabelled when the address arrives (one copy, Otie's mark and owner kept), another person's connection refused, and deletion by connection id; cross-family denial, busy/free redaction and switching (owner sees own titles), stale sources, owners only through handovers, give and take, the approval binding, idempotent re-asks, titles of asks only while shared, owner colours due, the handover round trip, suppression after a move, Otie marks, the strip and refresh claims.
+- `packages/db/src/week.test.ts`: a calendar read under a stand-in label, relabelled when the address arrives (one copy, Otie's mark and owner kept), another person's connection refused, and deletion by connection id; cross-family denial, busy/free redaction and switching (owner sees own titles), stale sources, owners only through handovers, give and take, the approval binding, idempotent re-asks, titles of asks only while shared, owner colours due, the handover round trip, suppression after a move, Otie marks, the strip and refresh claims. Family items (2026-10-21):
+  - a taken item on a busy/free calendar is shown in full to the family, while that person's other events stay busy;
+  - a same-titled event is not matched;
+  - the mark is kept through re-reads, title changes show on the strip, and a deleted event is removed;
+  - the item is handed back with its title and covered removal;
+  - "Give it" from the busy/free calendar covers the removal;
+  - only the calendar's owner can make it private, which expires open asks.
+- `packages/tools/src/week.test.ts` (family items): Mei gives a pickup to Daniel, whose only calendar is busy/free. It moves there and stays in full on Mei's page and in her summary, while his golf stays busy. Daniel then hands it back (refused in live run 3): it moves back to Mei's calendar with no second card on either side.
 - `packages/tools/src/week.test.ts`: the refresh with fake apps, the summary, card → yes → answer → calendar move with the covered removal (no second card, recorded once, not reusable for this or another event) → refresh still shows one item "was Maya's"; a handover from the page; "I'll take it" → the owner's "Give it" → the move with no second card (recorded once against the owner's answer, not reusable, not by anyone else), with guests by then (a card), and a parent handing over an event on someone else's calendar (that owner's card); owner colours (Google, Outlook, guests skipped); the colour mapping.
 - `apps/web/lib/connections.test.ts`: removing an account deletes Family Week items read under a stand-in label before the address was known, and after a reconnect.
 - `packages/tools/src/week.test.ts` (refresh while an account is removed): the removed calendar is skipped and the rest stored. `packages/db/src/week.test.ts` also covers a suppression relabelled with its connection and a store for a gone connection.
@@ -134,4 +163,4 @@ Revisit if Composio cost per family exceeds the ADR-0019 budget, or if families 
 
 - [updates-and-pages research](../research/updates-and-pages.md) §3.9–3.12
 - Founder frontend README, "Living pages" and "Access"
-- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`, `0050`–`0052`, `0062_week_source_connection.sql`, `0063_week_source_connection_security.sql`, `0067_account_removal_security.sql`; `packages/db/src/week.ts`, `packages/db/src/account-data.ts`; `apps/web/lib/connections.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
+- Migrations `0046_live_pages.sql`, `0047_live_pages_security.sql`, `0050`–`0052`, `0062_week_source_connection.sql`, `0063_week_source_connection_security.sql`, `0067_account_removal_security.sql`, `0091_week_family_item.sql`, `0092_week_family_item_security.sql`; `packages/db/src/week.ts`, `packages/db/src/account-data.ts`; `apps/web/lib/connections.ts`; `packages/core/src/week.ts`; `packages/tools/src/week/`; `apps/web/app/p/week/`
