@@ -101,6 +101,8 @@ Adarsh approved these on 2026-10-22 (built on `feat/decisions-oct22`). Items mar
 
 - **Gateway handover wording** (*prototype default; the duplication noted after WP1*). The chat's answers to "Take it" / "Not now" and "Give it" / "Keep it" now come from the same function as the portal's "Asked of you" (`handoverAnswerMessages`, @rift/core); the gateway only adds the page link to a yes. No words changed.
 
+- **Box template renewal before launch** (recommended after live run 3, accepted). Dev runs `otie-box-v4`; the re-fork of ADR-0016 §6a and a live v3 → v4 renewal check must be built before real households would need a template change, and production households are created on the release template. Recorded in ADR-0016 §6a and the [box-manager runbook](../engineering/box-manager.md) ("Template renewal before launch"). No infrastructure changed.
+
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
