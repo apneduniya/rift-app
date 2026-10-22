@@ -52,6 +52,17 @@ export interface HealthSnapshot {
   transactionFailures: number;
   /** Sends this UTC day, against the daily cap. */
   sentToday: number;
+  /**
+   * Linked phones' read-only sessions on this gateway (ADR-0030): how many run and how many are
+   * linked. Numbers only, never an id. There is no limit per parent, so this is the memory watch.
+   * `null` when they don't run here (kill switch off, or the simulator).
+   */
+  ownWhatsApp: { sessions: number; linked: number } | null;
+}
+
+/** What `/health` reads from the own-WhatsApp manager (`OwnWaManager.counts()`). */
+export interface OwnWaCounts {
+  counts(): { sessions: number; linked: number };
 }
 
 /**
@@ -94,7 +105,9 @@ export function healthSnapshot(
   adapter: ChannelAdapter,
   stats: GatewayStats,
   sentToday: number,
+  ownWa: OwnWaCounts | null = null,
 ): HealthSnapshot {
+  const own = ownWa?.counts();
   const live = adapter instanceof LiveWhatsAppAdapter ? adapter.status() : null;
   return {
     driver,
@@ -108,5 +121,6 @@ export function healthSnapshot(
     decryptFailures: stats.decryptFailures,
     transactionFailures: stats.transactionFailures,
     sentToday,
+    ownWhatsApp: own ? { sessions: own.sessions, linked: own.linked } : null,
   };
 }

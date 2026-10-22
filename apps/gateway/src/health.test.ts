@@ -59,8 +59,29 @@ describe("/health", () => {
       decryptFailures: 0,
       transactionFailures: 0,
       sentToday: 3,
+      ownWhatsApp: null,
     });
     expect((await fetch(`http://127.0.0.1:${server.port}/`)).status).toBe(404);
+  });
+
+  it("reports linked phones' sessions as two numbers, nothing else", async () => {
+    // Shaped like `OwnWaManager.counts()`; extra fields never reach the body.
+    const ownWa = {
+      counts: () => ({ sessions: 7, linked: 5, sessionIds: ["fictional-session-id"] }),
+    };
+    const server = await startHealthServer({
+      port: 0,
+      snapshot: () => healthSnapshot("baileys", sim(true), new GatewayStats(), 0, ownWa),
+      log: () => undefined,
+    });
+    if (!server) throw new Error("no server");
+    closers.push(server.close);
+    const body = (await (await fetch(`http://127.0.0.1:${server.port}/health`)).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(body["ownWhatsApp"]).toEqual({ sessions: 7, linked: 5 });
+    expect(JSON.stringify(body)).not.toContain("fictional-session-id");
   });
 
   it("logs and carries on when the port is taken", async () => {

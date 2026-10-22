@@ -157,7 +157,7 @@ else {
 }
 const health = await startHealthServer({
   port: Number(process.env["WA_HEALTH_PORT"] ?? DEFAULT_HEALTH_PORT),
-  snapshot: () => healthSnapshot(driver, adapter, stats, gateway.sentToday),
+  snapshot: () => healthSnapshot(driver, adapter, stats, gateway.sentToday, ownWa ?? null),
   log,
 });
 process.stdout.write(
