@@ -5,7 +5,7 @@
 -- person whose mail or chat it came from. A trip of another family and a made-up id raise the
 -- same error, so nobody can tell "not yours" from "doesn't exist".
 --
--- 'trip' was added to app.live_page_kind in 0091, in the same transaction as this file, so it is
+-- 'trip' was added to app.live_page_kind in 0093, in the same transaction as this file, so it is
 -- used only inside plpgsql bodies (resolved when they run, after the commit).
 ALTER TABLE app.trips FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint

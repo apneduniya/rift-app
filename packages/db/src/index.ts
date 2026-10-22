@@ -134,6 +134,8 @@ export {
   handoverSynced,
   myWeekAsks,
   type MyWeekAsk,
+  makeWeekItemPrivate,
+  type MakePrivate,
   noteOtieEvent,
   type OpenHandover,
   openWeek,
