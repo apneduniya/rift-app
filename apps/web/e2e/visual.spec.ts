@@ -54,6 +54,8 @@ interface Route {
   /** The prototype's page, or null where it has none. */
   proto: string | null;
   signedIn: boolean;
+  /** Whose session (`SESSIONS`), for someone still signing up; Maya (done) when unset. */
+  as?: string;
   /** Ported to the approved UI already (WP0: Home only); the rest are baselines for their WPs. */
   ported: boolean;
 }
@@ -174,7 +176,7 @@ const ROUTES: Route[] = [
     signedIn: true,
     ported: true,
   },
-  { name: "profile", path: "/profile", proto: null, signedIn: true, ported: false },
+  { name: "profile", path: "/profile", proto: null, signedIn: true, ported: true },
   { name: "account", path: "/account", proto: null, signedIn: true, ported: true },
   {
     name: "connections-remove",
@@ -191,9 +193,81 @@ const ROUTES: Route[] = [
     signedIn: false,
     ported: true,
   },
-  { name: "signin", path: "/signin", proto: "portal.html#/signin", signedIn: false, ported: false },
-  { name: "start", path: "/start", proto: "index.html", signedIn: false, ported: false },
-  { name: "landing", path: "/", proto: null, signedIn: false, ported: false },
+  { name: "signin", path: "/signin", proto: "portal.html#/signin", signedIn: false, ported: true },
+  { name: "landing", path: "/", proto: null, signedIn: false, ported: true },
+  // WP9, sign-up and the ways in: one person per step (`seedSignUp`), beside the film's screens.
+  { name: "start", path: "/start", proto: "index.html?step=1", signedIn: false, ported: true },
+  {
+    name: "start-whatsapp",
+    path: "/start/whatsapp",
+    proto: null,
+    signedIn: true,
+    as: "whatsapp",
+    ported: true,
+  },
+  {
+    name: "start-accounts",
+    path: "/start/accounts",
+    proto: "index.html?step=2",
+    signedIn: true,
+    as: "accounts",
+    ported: true,
+  },
+  {
+    // O3: the group picker over Priya's own linked phone, from the accounts step.
+    name: "start-accounts-groups",
+    path: "/start/accounts?groups=:priyalink",
+    proto: "portal.html#/connections/groups",
+    signedIn: true,
+    as: "accounts",
+    ported: true,
+  },
+  { name: "start-ai", path: "/start/ai", proto: null, signedIn: true, as: "ai", ported: true },
+  {
+    name: "start-profile",
+    path: "/start/profile",
+    proto: null,
+    signedIn: true,
+    as: "profile",
+    ported: true,
+  },
+  {
+    name: "start-personality",
+    path: "/start/personality",
+    proto: "index.html?step=3",
+    signedIn: true,
+    as: "personality",
+    ported: true,
+  },
+  {
+    name: "start-sharing",
+    path: "/start/sharing",
+    proto: null,
+    signedIn: true,
+    as: "sharing",
+    ported: true,
+  },
+  {
+    // Family and school logins belong to WP3 and WP7 (still on `Screen`): baselines here.
+    name: "start-family",
+    path: "/start/family",
+    proto: "index.html?step=4",
+    signedIn: true,
+    as: "family",
+    ported: false,
+  },
+  {
+    name: "start-school",
+    path: "/start/school",
+    proto: "index.html?step=5",
+    signedIn: true,
+    as: "school",
+    ported: false,
+  },
+  { name: "start-done", path: "/start/done", proto: null, signedIn: true, ported: true },
+  { name: "signin-email", path: "/signin/email", proto: null, signedIn: false, ported: true },
+  { name: "join", path: "/join/:invite", proto: null, signedIn: false, ported: true },
+  { name: "left", path: "/left", proto: null, signedIn: false, ported: true },
 ];
 
 // WP6/WP7 (School, Vault and login check): fixed ids for the seeded SLS login and its waiting
@@ -1047,12 +1121,153 @@ async function seedOwnWhatsApp(session: string): Promise<void> {
   }
 }
 
+/** Sessions of people still signing up, by the step they are on (`Route.as`). */
+const SESSIONS: Record<string, string> = {};
+
+/**
+ * WP9: one fictional parent per sign-up step, each in a family of their own (the Lee family's
+ * second parent for the co-admin's sharing step), with what the steps before theirs left behind:
+ * the verified WhatsApp number, a Gmail and Google Calendar account, a Claude plan, a style and a
+ * colour. Priya (accounts) has her own WhatsApp linked with four groups, two picked (O3). Plus an
+ * open invite to the Lee family for `/join/:invite`.
+ */
+async function seedSignUp(): Promise<void> {
+  const ORDER = ["whatsapp", "accounts", "ai", "profile", "personality", "family", "school"];
+  const after = (step: string, s: string) => ORDER.indexOf(step) > ORDER.indexOf(s);
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  const q = (text: string, values: unknown[] = []) => admin.query(text, values);
+  let priya = "";
+  try {
+    const person = async (
+      key: string,
+      name: string,
+      step: string,
+      household: string,
+      role: "admin" | "co_admin",
+    ) => {
+      const user = uuidv7();
+      const session = randomBytes(32).toString("base64url");
+      await q(
+        "insert into app.users (id, display_name, time_zone, status, onboarding_step) values ($1, $2, 'Asia/Singapore', 'onboarding', $3)",
+        [user, name, step],
+      );
+      const styled = step === "sharing" || after(step, "personality");
+      await q(
+        "insert into app.household_members (id, household_id, user_id, role, colour, style) values ($1, $2, $3, $4, $5, $6)",
+        [
+          uuidv7(),
+          household,
+          user,
+          role,
+          styled ? (role === "admin" ? "coral" : "teal") : null,
+          styled ? "warm" : null,
+        ],
+      );
+      await q(
+        "insert into app.web_sessions (id, user_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '1 day')",
+        [uuidv7(), user, createHash("sha256").update(session).digest("hex")],
+      );
+      if (step !== "whatsapp")
+        await q(
+          "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+          [uuidv7(), user, `+9997${Math.floor(Math.random() * 1e7)}`],
+        );
+      const email = `${key}.visual@example.com`;
+      if (step === "sharing" || after(step, "accounts") || key === "accounts")
+        for (const toolkit of ["gmail", "googlecalendar"])
+          await q(
+            "insert into app.connected_accounts (id, user_id, provider, provider_account_id, external_account_id, toolkit, email, scopes) values ($1, $2, 'composio', $3, $3, $4, $5, '{}')",
+            [uuidv7(), user, `fake_${toolkit}_${uuidv7()}`, toolkit, email],
+          );
+      if (step === "sharing" || after(step, "ai"))
+        await q(
+          "insert into app.ai_plans (id, owner_user_id, household_id, provider, plan_type, status) values ($1, $2, $3, 'claude', 'max', 'connected')",
+          [uuidv7(), user, household],
+        );
+      SESSIONS[key] = session;
+      return user;
+    };
+    const family = async (name: string) => {
+      const id = uuidv7();
+      await q("insert into app.households (id, name) values ($1, $2)", [id, name]);
+      return id;
+    };
+    for (const step of ORDER) {
+      const household = await family(`${step} family`);
+      const user = await person(step, "Priya Lee", step, household, "admin");
+      if (step === "accounts") priya = user;
+      if (step === "family" || step === "school")
+        await q(
+          "insert into app.household_members (id, household_id, user_id, role, display_name, colour, age, school_level) values ($1, $2, null, 'child_profile', 'Mei', 'plum', 7, 'P1')",
+          [uuidv7(), household],
+        );
+    }
+    // The Lee family: Priya (done) and Wei, the second parent, at "what the family sees".
+    const lee = await family("The Lees");
+    const priyaDone = uuidv7();
+    await q(
+      "insert into app.users (id, display_name, time_zone, status, onboarding_step) values ($1, 'Priya Lee', 'Asia/Singapore', 'active', null)",
+      [priyaDone],
+    );
+    await q(
+      "insert into app.household_members (id, household_id, user_id, role, colour, style) values ($1, $2, $3, 'admin', 'coral', 'warm')",
+      [uuidv7(), lee, priyaDone],
+    );
+    await person("sharing", "Wei Lee", "sharing", lee, "co_admin");
+    const invite = randomBytes(32).toString("base64url");
+    await q(
+      "insert into app.household_invites (id, household_id, token_hash, role, invitee_name, invited_by, expires_at) values ($1, $2, $3, 'child', 'Mei', $4, now() + interval '7 days')",
+      [uuidv7(), lee, createHash("sha256").update(invite).digest("hex"), priyaDone],
+    );
+    WEEK_IDS["invite"] = invite;
+  } finally {
+    await admin.end();
+  }
+
+  // O3: Priya links her own WhatsApp on the accounts step, through the portal's functions.
+  const { db, pool } = createDatabase(appUrl ?? "");
+  try {
+    const linkId = await withUser(db, priya, (tx) =>
+      ownWaRequestLink(tx, { method: "qr", whose: "mine" }),
+    );
+    const sessionId =
+      (await withSystem(db, (tx) => gwOwnWaSessions(tx))).find((s) => s.linkId === linkId)
+        ?.sessionId ?? "";
+    await withSystem(db, (tx) =>
+      gwOwnWaLinked(tx, sessionId, `+9998${Math.floor(Math.random() * 1e7)}`),
+    );
+    await withSystem(db, (tx) =>
+      gwOwnWaChatsSync(tx, sessionId, [
+        { jid: jid(7), name: "P1 parents", size: 28 },
+        { jid: jid(8), name: "Ballet mums", size: 12 },
+        { jid: jid(9), name: "Lee family", size: 6 },
+        { jid: "120363000000010@g.us", name: "Block 12 residents", size: 180 },
+      ]),
+    );
+    const chats = await withUser(db, priya, (tx) => ownWaChatsMine(tx));
+    await withUser(db, priya, (tx) =>
+      ownWaSetPicked(
+        tx,
+        linkId,
+        chats.filter((c) => c.name === "P1 parents" || c.name === "Lee family").map((c) => c.id),
+      ),
+    );
+    WEEK_IDS["priyalink"] = linkId;
+  } finally {
+    await pool.end();
+  }
+}
+
 let token = "";
 test.beforeAll(async () => {
+  // Seeding every family and each sign-up step takes a while on a busy machine.
+  test.setTimeout(240_000);
   token = await seedFamily();
   await seedSchoolAndVault(token);
   await seedTrip(token);
   await seedOwnWhatsApp(token);
+  await seedSignUp();
   mkdirSync(OUT, { recursive: true });
 });
 
@@ -1067,7 +1282,13 @@ for (const r of ROUTES)
         reducedMotion: "reduce",
       });
       if (r.signedIn)
-        await context.addCookies([{ name: "rift_session", value: token, url: baseURL ?? "" }]);
+        await context.addCookies([
+          {
+            name: "rift_session",
+            value: r.as ? (SESSIONS[r.as] ?? "") : token,
+            url: baseURL ?? "",
+          },
+        ]);
       const page = await context.newPage();
       const problems = await watch(page);
       await page.goto(

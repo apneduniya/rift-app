@@ -59,7 +59,7 @@ test("Flow A, then Flow C: a parent starts the family and a child joins", async 
   // 6 · Personality and colour
   await expect(page.getByRole("heading", { name: "How should I talk to you?" })).toBeVisible();
   await page.getByLabel(/Warm/).check();
-  await page.getByText("Coral", { exact: true }).click();
+  await page.getByRole("radio", { name: "Coral" }).check();
   await shot(page, "a06-personality");
   await page.getByRole("button", { name: "Continue" }).click();
 
@@ -106,7 +106,7 @@ test("Flow A, then Flow C: a parent starts the family and a child joins", async 
   await expect(kid.getByText("Friendly study buddy")).toBeVisible();
   // Maya's colour is taken.
   await expect(kid.getByRole("radio", { name: /Coral/ })).toBeDisabled();
-  await kid.getByText("Gold", { exact: true }).click();
+  await kid.getByRole("radio", { name: "Gold" }).check();
   await kid.getByRole("button", { name: "Continue" }).click();
   await expect(kid.getByRole("heading", { name: /You.re all set, Aarav/ })).toBeVisible();
 
