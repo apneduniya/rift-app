@@ -1,0 +1,133 @@
+# Operations runbook: images, migrations, alerting
+
+How the v1 single server ([ADR-0012](../adr/0012-hosting-and-environments.md), "v1 deployment") is built and watched, and what to do when an alarm fires. Boxes have their own runbook: [box-manager.md](box-manager.md). WhatsApp pairing: [whatsapp-live.md](whatsapp-live.md).
+
+Status: the pieces below are in the repository and checked locally. Nothing is deployed yet: the AWS account (DEC-6) and the server are still to be set up (see "Set up once").
+
+## Images
+
+| Service | Dockerfile | Built |
+|---|---|---|
+| Portal (`apps/web`) | [apps/web/Dockerfile](../../apps/web/Dockerfile) | Next.js standalone output, Node 24, non-root (uid 10001), health check on `/signin` |
+| Household box (`apps/box`) | [apps/box/Dockerfile](../../apps/box/Dockerfile) | Box agent and the pinned CLIs (ADR-0016) |
+| Gateway, worker, toolhost, vault | none yet | To add in the same shape before the first deploy |
+
+Build the portal from the repository root, once per environment, because `next build` bakes the vault's origin into the CSP. `actions.key` holds the environment's Server Actions key (base64 AES; the same in every build), passed as a build secret so it never lands in the image:
+
+```bash
+docker build -f apps/web/Dockerfile \
+  --build-arg VAULT_PUBLIC_URL=https://vault.example.com \
+  --secret id=next_actions_key,src=./actions.key \
+  -t otie-web:<commit> .
+docker run --rm --env-file web.env -p 127.0.0.1:3000:3000 otie-web:<commit>
+```
+
+The run-time environment is listed at the top of the Dockerfile; the full table is in [apps/web/README.md](../../apps/web/README.md#environment). Secrets come from SSM Parameter Store at start, never from the image.
+
+## Deploy order
+
+1. Build images tagged by commit (ADR-0012: one-command rollback to the previous tag).
+2. **Migrations, only through the wrapper**, so a failure always reaches the alarm:
+   `OTIE_ENV=prod MIGRATION_DATABASE_URL=… infra/scripts/migrate.sh`.
+   It runs `pnpm --filter @rift/db db:migrate` (or the command you pass) and publishes `MigrationFailed` 0 or 1. Migrations are expand → contract (ADR-0012), so the old containers keep working until step 3.
+3. Restart the containers on the new tag. The gateway stops before it starts (one socket per number).
+
+## Alerting
+
+Everything is CloudWatch and one SNS topic with email subscriptions ([infra/alarms.yaml](../../infra/alarms.yaml)); no other vendor. About $0.20 a month per environment inside CloudWatch's free tier, ≈ $4.20 without it ([cost-model.md](cost-model.md#alerting)).
+
+### Where each signal comes from
+
+| Signal | Source | Metric (namespace `Otie/<env>`) |
+|---|---|---|
+| A parent's own WhatsApp refused (403, possible ban; ADR-0030) | gateway log line `own whatsapp <session>: ended (forbidden)` → metric filter | `OwnWaForbidden` |
+| The Otie number refused (403) | gateway log `whatsapp: HALTED (403 forbidden …)` → metric filter | `OtieNumberForbidden` |
+| The Otie number halted (401, 440, 403) | gateway log `whatsapp: HALTED` → metric filter | `OtieNumberHalted` |
+| The Otie number disconnected | probe: gateway `/health` `connected` | `GatewayConnected` |
+| Gateway or toolhost unhealthy | probe: `/health` answers inside each container | `GatewayHealthy`, `ToolhostHealthy` |
+| Gateway memory | probe: `docker stats` of the gateway; `/health` `ownWhatsApp.sessions` | `GatewayMemoryMiB`, `OwnWaSessions` |
+| Box failing to start | probe: turns failed in the last minute with `box_provider`, `box_unhealthy` or `box_error` (`turns.outcome`) | `BoxStartFailures` |
+| Migration failed | `infra/scripts/migrate.sh` | `MigrationFailed` |
+
+The probe ([infra/probe/otie-probe.sh](../../infra/probe/otie-probe.sh)) runs every minute from a systemd timer. It reads only numbers: no ids, names or message text leave the server. The gateway's `/health` listens on 127.0.0.1 inside its container, so the probe calls it with `docker exec` and the container's own Node. Try it without AWS: `OTIE_ENV=staging PROBE_DRY_RUN=1 infra/probe/otie-probe.sh`.
+
+### Alarms
+
+| Alarm (`otie-<env>-…`) | Fires when | Section below |
+|---|---|---|
+| `own-whatsapp-forbidden` | any linked phone ends with 403 | Own WhatsApp forbidden |
+| `otie-number-forbidden` | the Otie number halts with 403 | Otie number banned |
+| `otie-number-halted` | the Otie number halts (401, 440 or 403) | Otie number disconnected |
+| `otie-number-disconnected` | `connected` is false for 2 minutes, or the probe is silent | Otie number disconnected |
+| `gateway-unhealthy`, `toolhost-unhealthy` | `/health` doesn't answer for 2 minutes, or the probe is silent | Gateway or toolhost unhealthy |
+| `box-start-failures` | 3 or more turns in 15 minutes fail because the box wouldn't start | Box failing to start |
+| `migration-failed` | a migration run exits non-zero | Migration failed |
+| `gateway-memory` | gateway above `GatewayMemoryAlarmMiB` (default 1024) for 5 minutes | Gateway memory |
+| `own-whatsapp-sessions` | more than 80 linked-phone sessions on the gateway (ADR-0030, t4g.medium) | Gateway memory |
+| `own-whatsapp-memory-per-session` | (memory − idle baseline) / sessions above 12 MiB for 15 minutes, only with 20 or more sessions | Gateway memory |
+
+Health alarms treat a silent probe as failing, so a dead probe or server pages too. The OK email for those tells you when it recovered.
+
+### Set up once (needs a person with AWS access)
+
+1. Deploy the stack per environment:
+   `aws cloudformation deploy --region ap-southeast-1 --stack-name otie-alarms-prod --template-file infra/alarms.yaml --parameter-overrides Environment=prod AlertEmail=<team address>`.
+   **Confirm the subscription email** AWS sends; until then nothing is delivered.
+2. Ship container logs to the log groups: in each service's Compose entry, `logging: {driver: awslogs, options: {awslogs-region: ap-southeast-1, awslogs-group: /otie/<env>/<service>}}`. Keep Docker's local `max-size` rotation for `docker logs`.
+3. Instance role: `cloudwatch:PutMetricData` (probe and migrate wrapper), `logs:CreateLogStream` and `logs:PutLogEvents` on `/otie/<env>/*`.
+4. Name the containers `otie-gateway`, `otie-toolhost`, `otie-postgres` (or set `GATEWAY_CONTAINER`, `TOOLHOST_CONTAINER`, `POSTGRES_CONTAINER` in `/etc/otie/probe.env`).
+5. Install the probe: copy `infra/` to `/opt/otie/infra`, create the `otie-probe` user in the `docker` group, write `/etc/otie/probe.env` with `OTIE_ENV=prod`, copy `infra/probe/otie-probe.{service,timer}` to `/etc/systemd/system`, then `systemctl enable --now otie-probe.timer`. Check with `journalctl -u otie-probe`.
+6. After a week, set `GatewayBaselineMiB` to the gateway's measured memory with no linked phones, and re-deploy the stack.
+
+### When an alarm fires
+
+#### Own WhatsApp forbidden
+
+WhatsApp refused a parent's own account (403). It may be restricted or banned, and it is their real number (ADR-0030 "Risks").
+
+- The session has already ended like an unlink: keys wiped, saved messages kept, the portal shows "WhatsApp refused the link; check your phone". It never reconnects by itself.
+- Do not relink it for them. Check `audit_events` (`own_wa.unlinked`, reason `forbidden`) for how many people it hit. One person: nothing more to do. Two or more within a day: set `OWN_WA_READ=0` on the gateway, toolhost and portal (the kill switch, ADR-0030 §11) and raise it with the founders. ADR-0030's "Revisit if" applies.
+
+#### Otie number banned
+
+The Otie number halted with 403. Follow ADR-0002 §5 (ban response). The gateway stays halted, even after a restart.
+
+1. Check the Otie number's phone first.
+2. If it's only restricted, wait it out, then `pnpm --filter @rift/gateway wa:resume`. If it's banned, re-pair a replacement with `wa:unpair` and `wa:pair` ([whatsapp-live.md](whatsapp-live.md)).
+3. Users are reached by email and the portal banner (architecture overview, "Rift number banned or logged out").
+
+#### Otie number disconnected
+
+- `otie-number-halted` without a 403: 401 means the device was unlinked on the phone (re-pair: `wa:unpair`, then `wa:pair -- --qr`). 440 means another session took the number: make sure no other gateway or test harness uses it, then `wa:resume`. The gateway log line says which, with the command.
+- `otie-number-disconnected` alone: the socket is down and reconnecting with backoff. Check `docker logs otie-gateway` for `reconnecting` lines and the lease (`LEASE LOST` means another process holds it). Restart the gateway container if it doesn't recover within 10 minutes.
+
+#### Gateway or toolhost unhealthy
+
+1. `docker ps`: is the container running, restarting, or OOM-killed (`docker inspect --format '{{.State.OOMKilled}}'`)?
+2. `docker logs --tail 200 otie-<service>`. Logs are metadata only.
+3. Restart the container. If it doesn't come back, roll back to the previous image tag.
+4. Both alarms at once, with the OK emails never arriving: the probe or the server is down. Check the EC2 status checks and `journalctl -u otie-probe`.
+
+#### Box failing to start
+
+Turns failed because the household box wouldn't start (`box_provider`: Boat refused or failed; `box_unhealthy`: the agent didn't answer; `box_error`: the box is in an error state). People get the fallback reply (ADR-0012 "Boat outage").
+
+1. Check Boat's status and the cost cap ([box-manager.md](box-manager.md)).
+2. `select outcome->>'errorCode', count(*) from app.turns where status = 'failed' and updated_at > now() - interval '1 hour' group by 1;` (as the migration role) shows which reason dominates.
+3. One household only: follow box-manager.md for that box. Many: treat it as a Boat outage.
+
+#### Migration failed
+
+The wrapper exited non-zero, so the deploy stopped before restarting containers. The old containers still run on the old schema.
+
+1. Read the wrapper's output (the migration error). Drizzle applies a run's pending migrations in one transaction, so a failed run applies none of them.
+2. Fix forward in a new migration. Never edit an applied one. Re-run the wrapper; a success publishes 0 and the alarm clears.
+3. If the database itself is damaged, follow ADR-0012 "Database corrupted or deleted" (restore from WAL).
+
+#### Gateway memory
+
+Linked-phone sessions have no per-parent limit (ADR-0030 §10), so the gateway's memory grows with them.
+
+1. Compare `OwnWaSessions` with `GatewayMemoryMiB` on the CloudWatch graph. Memory that grows with sessions is expected. Memory that grows without sessions is a leak: restart the gateway in a quiet hour and note it on the board.
+2. More than 80 sessions, or more than 12 MiB a session: the server is near its sizing. Raise it: a bigger instance, or a second gateway shard for own-WhatsApp sessions. ADR-0030's "Revisit if" (over 20 MB a session) applies.
+3. Raise the gateway container's memory limit only together with the server size; Postgres and the other containers share the 4 GB.

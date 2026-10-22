@@ -21,6 +21,12 @@ An always-on agent fails quietly: a reminder that never fires, a fact extracted 
    - **Rule:** every production agent bug gets a failing eval before its fix merges.
    - **Shape** (from OpenInstinct's `evals/`): deterministic assertions before model-graded ones; injection canaries in emails, pages and group messages; an isolated database per eval run; a fixed browser benchmark (≈10 real sites, scripted tasks) compared A/B before any browser or model change. Unlike OpenInstinct, evals run in CI (smoke on PR, full nightly) so they cannot go stale.
 
+## As built (2026-10-22)
+
+- `packages/evals` exists with the injection set and three deterministic evals (fence, outward actions and the action policy, own-WhatsApp scope) plus one live-model eval, skipped without `OTIE_EVAL_LIVE=1` and an API key. Run: `pnpm evals` ([conventions §6](../engineering/conventions.md#6-testing)).
+- CI runs the deterministic evals on every PR and push to `launch`/`main` (`.github/workflows/e2e.yml`), outside `pnpm check`. The nightly full suite, model-graded checks, memory extraction and notification-gate sets are not built.
+- Alerting is CloudWatch to SNS email (ADR-0012 as built, [ops-runbook.md](../engineering/ops-runbook.md#alerting)); OpenTelemetry tracing and Sentry are not built.
+
 ## Consequences
 
 - Positive: regressions caught before users; cost visible; the eval set becomes Rift's moat as models change.

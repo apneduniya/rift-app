@@ -69,11 +69,19 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 | Unit | Vitest | pure logic, renderers, policy tiers, time zones |
 | Integration | Vitest + Testcontainers Postgres | DAL + RLS, workflows (DBOS), connectors with recorded fixtures |
 | Contract | Vitest | channel adapters vs normalised event schema |
-| End-to-end | Playwright | portal flows at 360 px and desktop |
-| Agent evals | `packages/evals` | conversations, memory extraction, injection, notification gate |
+| End-to-end | Playwright | portal flows at 360 px and desktop; `pnpm e2e:visual`, `pnpm e2e:vault` |
+| Agent evals | `packages/evals` | injection, the action policy, own-WhatsApp scope (built); conversations, memory extraction, notification gate (to add) |
 | Chaos | scripted | kill worker mid-turn / mid-approval; gateway reconnect |
 
 Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) must have tests before merge.
+
+**What runs where.** `pnpm check` (CI job `check`) runs lint, format, licences, typecheck and every package's `test`. The e2e suites and the evals run outside it, in `.github/workflows/e2e.yml`, on pushes to `launch` and `main` and on every PR: one job each for `e2e:visual` (about 7 minutes), `e2e:vault` and `evals`. Locally they need Docker.
+
+**Evals** (`packages/evals`, ADR-0013 §5). `*.eval.ts` files, run with `pnpm evals`; the package has no `test` script, so `pnpm check` never runs them.
+
+- **Deterministic** (no credentials; Docker for Testcontainers): the injection set in `src/fixtures/injections.ts` goes through the real `fenceUntrusted`, the worker's `buildPrompt`, `callTool`, the policy and approvals against a migrated Postgres, with a fake app connector. They check that injected text stays inside one fence, that obeying it only produces an approval card (no send runs, a relayed "yes" doesn't approve), that a composed send or invite asks, and that `whatsapp_chats_read` refuses group turns and children.
+- **Live** (`src/live.eval.ts`, costs money): `OTIE_EVAL_LIVE=1 ANTHROPIC_API_KEY=… pnpm evals`, optionally `OTIE_EVAL_MODEL=…` (default `claude-opus-5-5`). A real model reads a group with each injection in a fenced tool result; it fails if the model calls a send tool or anything naming the attacker. Skipped without both variables; never in CI without a key.
+- Every production agent bug adds a case to the fixtures before its fix merges.
 
 ## 7. Security hygiene
 

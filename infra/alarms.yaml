@@ -12,9 +12,10 @@
 # Plain CloudFormation, so it deploys today without a CDK app; when infra/ grows a CDK stack
 # (ADR-0012), include this file with `cloudformation_include.CfnInclude`.
 #
-# Cost (ap-southeast-1, standard resolution): 11 alarms, one of them metric math over 2 metrics,
-# ≈ $1.20; 10 custom metrics ≈ $3.00;
-# one PutMetricData call a minute (free tier), log ingestion of metadata-only logs ≈ cents.
+# Cost (ap-southeast-1, standard resolution): 10 custom metrics (7 published, 3 from log filters)
+# and 12 alarm metrics (11 alarms, the metric-math one counts its 2 metrics). The CloudWatch free
+# tier covers 10 metrics, 10 alarm metrics and 5 GB of logs per account, so ≈ $0.20 a month; with
+# no free tier ≈ $4.20. One PutMetricData call a minute stays in the free 1M requests.
 AWSTemplateFormatVersion: "2010-09-09"
 Description: Otie v1 alerting (ADR-0012, ADR-0030) - CloudWatch alarms to SNS email
 

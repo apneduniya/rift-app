@@ -41,12 +41,12 @@ There are three exceptions, counted below:
 | S3: WAL archive and base backups, ~10 GB plus requests | 0.50 | $0.025/GB-month; PUT $0.005 per 1k, [S3 pricing](https://aws.amazon.com/s3/pricing/) |
 | Public IPv4 (the server's egress; Cloudflare Tunnel needs no inbound) | 3.65 | $0.005/h, [VPC pricing](https://aws.amazon.com/vpc/pricing/) |
 | KMS: app, vault and box-secret keys (requests stay in the free 20k with the caching key provider) | 3.00 | $1 per key per month, [KMS pricing](https://aws.amazon.com/kms/pricing/) |
-| SSM Parameter Store (standard), CloudWatch (free tier: 10 metrics, 10 alarms, 5 GB logs), egress (first 100 GB free) | 0 | [Systems Manager](https://aws.amazon.com/systems-manager/pricing/), [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/), [EC2 data transfer](https://aws.amazon.com/ec2/pricing/on-demand/) |
+| SSM Parameter Store (standard), CloudWatch (free tier: 10 metrics, 10 alarms, 5 GB logs; the alerting stack uses 10 metrics and 12 alarm metrics, so ≈ $0.20, [Alerting](#alerting)), egress (first 100 GB free) | 0 | [Systems Manager](https://aws.amazon.com/systems-manager/pricing/), [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/), [EC2 data transfer](https://aws.amazon.com/ec2/pricing/on-demand/) |
 | Cloudflare Free (DNS, proxy, TLS, WAF managed ruleset); Tunnel | 0 | [cloudflare.com/plans](https://www.cloudflare.com/plans/). Tunnel price **not verified** on a price page; Zero Trust Free covers 50 users |
 | App hosting for app.heyotie.com | 0 extra | On the same server (ADR-0012 v1). Alternatives: Vercel Pro $20 per seat (Hobby is non-commercial only), Fly `shared-cpu-1x` ≈ $3.69 (iad), Cloudflare Workers Paid $5 |
 | Domain heyotie.com (.com renewal $18.48 a year) | 1.54 | [Namecheap](https://www.namecheap.com/domains/registration/gtld/com/) |
 | WhatsApp: one prepaid SIM kept active (SIMBA SGD 10 per 30 days at 0.7817 USD/SGD). Baileys has no per-message fee | 7.93 | [simba.sg](https://simba.sg/personal-prepaid). Register it on an NRIC or FIN, not a passport |
-| Monitoring and alerting: Sentry Developer (free: 5k errors, 1 cron monitor, 1 uptime monitor) plus Better Stack free (10 monitors **and heartbeats**, email and Slack alerts) | 0 | [sentry.io/pricing](https://sentry.io/pricing/), [betterstack.com/pricing](https://betterstack.com/pricing). Both free tiers are labelled "personal/hobby". Next step up: UptimeRobot Solo $12–13 or Sentry Team $26–29. See [Alerting](#alerting-recommended-not-built) |
+| Monitoring and alerting: Sentry Developer (free: 5k errors, 1 cron monitor, 1 uptime monitor) plus Better Stack free (10 monitors **and heartbeats**, email and Slack alerts) | 0 | [sentry.io/pricing](https://sentry.io/pricing/), [betterstack.com/pricing](https://betterstack.com/pricing). Both free tiers are labelled "personal/hobby". Next step up: UptimeRobot Solo $12–13 or Sentry Team $26–29. See [Alerting](#alerting) |
 | Email: Resend (setup reminders) | 0 | Free tier, **not verified** today |
 | Transcription | 0 | whisper.cpp in the box (ADR-0014); in the box line |
 | Embeddings (exception 2) | 0.05 | Above |
@@ -145,9 +145,11 @@ Measured on Boat (ADR-0025 §5, 2026-10-18): a read keeps its VM 12–23 s and t
 
 **Box-hours spent on this estimate's live measurements (2026-10-18):** about 0.5 `small`-hours and ~21 starts (≈ $0.01). Every test sandbox was deleted.
 
-### Alerting (recommended, not built)
+### Alerting
 
-**Cheapest option that fits the budget: $0.**
+**Built (2026-10-22): CloudWatch alarms to SNS email** ([infra/alarms.yaml](../../infra/alarms.yaml), [ops-runbook.md](ops-runbook.md#alerting)). It covers own-WhatsApp 403, the Otie number's 403, halt and disconnect, gateway and toolhost health, box start failures, migration failure and gateway memory. 10 custom metrics (7 from a minute probe on the server, 3 from log filters) and 11 alarms (12 alarm metrics). The free tier (10 metrics, 10 alarm metrics, 5 GB logs per account) leaves **≈ $0.20 a month** per environment; ≈ $4.20 without it. SNS email is free up to 1,000 a month. No new vendor.
+
+**Still recommended for the rest (not built): $0.**
 - **Sentry Developer** for errors, with one cron monitor.
 - **Better Stack free** for uptime and heartbeats: 10 monitors and heartbeats, email and Slack.
 - **AWS Budgets** alarms at $40 and $60 (ADR-0012).
