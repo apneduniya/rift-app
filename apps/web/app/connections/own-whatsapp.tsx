@@ -102,7 +102,8 @@ function chatState(c: OwnWhatsAppChat, timeZone: string): string[] {
         : "Not read",
     plural(c.savedMessages, "saved message"),
   ];
-  if (c.gap)
+  // An open-ended gap on a disconnected group says no more than "Disconnected <date>".
+  if (c.gap && (c.gap.to || !c.disconnectedAt))
     out.push(
       c.gap.to
         ? `Messages between ${when(c.gap.from, timeZone, true)} and ${when(c.gap.to, timeZone, true)} may be missing`
