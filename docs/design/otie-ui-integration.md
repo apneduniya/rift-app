@@ -536,6 +536,36 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Family Week, waiting ask | "Otie asked in Arjun's chat. Both of you hear when it's settled." + "Cancel the ask" (C14) | "Otie asked in Arjun's own chat. If they say yes, it changes to their colour." No cancel (only the asker hears the answer, in their chat) | WP5 |
 | Family Week, changes strip | "Mark as seen" (C14) | Not shown: opening the page marks it as seen | WP5 |
 | Family Week, a calendar failed | "Otie tries again in 15 minutes." (#25 style) | "Those items are as they were at the last good read." with "Try now" (asks for a refresh) | WP5 |
+| Family, head | "Who is in the Tan family, their colours, and who can open each page." (#17) | "Who is in your family, and everyone's colour." No "Who can open each page" panel or per-member page switches (C10). | WP3 |
+| Family, invite drawer | Age 6 to 17 for a child, 0 to 12 for a profile (#18) | Invites ask only for a name and a role. Profiles keep today's rules: age 0 to 30, school level as free text (the prototype's level list would drop "Sec 2"). | WP3 |
+| Family, invites list | "Copy link" and "Send on WhatsApp" on a waiting invite | Not shown: Otie keeps only a hash of the link. "A link is shown only when it is made. Resend makes a new one, and the old one stops working." The link, Send on WhatsApp and Copy appear right after Make or Resend. | WP3 |
+| Family, member drawer | A parent picks another chat member's colour (F4); Undo after Remove (F11, C4) | Colour is read-only for chat members ("Each person picks their own colour in Settings"); you change your own in Settings; a child profile's colour is in its profile form. No Undo: the confirm dialog says what happens. | WP3 |
+| Connections, remove | "deletes the N items it read within 24 hours" (#6) | "Otie stops reading … now, and the connection is deleted. Otie also deletes the N items it read from it for Family Week." | WP4 |
+| Connections, accounts meta | "Read and write · asks before sending" (#3) | "Asks before sending outside the family" (ADR-0010 as built). | WP4 |
+| Connections, AI plan | "85% of this week's use · Resets Monday 9am", "Otie tells you in your chat at 85%" (#7) | No meter. A plan at its limit says "At its limit" and "It hit its limit and is back <time>" (`ai_plans.limited_until`, N13). | WP4 |
+| Connections, AI plan | "Use ChatGPT instead … Your chats and automations move to that plan." (#8) | "Add ChatGPT in Settings" (a second plan; Settings' "Otie uses first" picks the order). A signed-out plan of your own gets "Sign in again" here. | WP4 |
+| Connections, WhatsApp and Family plans | "Your own WhatsApp", chats Otie reads (#9); Family plans table and "Remind Arjun" (#10) | Not shown (C7, C9). WhatsApp shows only "Your number, ending 1234 · since <date>". | WP4 |
+| Settings, head line | "PTM Fri 4pm. Booked." | The chosen style's sample from `STYLE_COPY` (the same lines the chat uses), with that style's outfit. | WP4 |
+| Settings, how Otie talks | "Recommended from how you write your mail." (#14); Warm for a child (#15) | "Recommended" stays fixed (Short and direct for parents, Study buddy for children); fine print "Only your own chat changes." Children are offered Direct, Study buddy and Playful. | WP4 |
+| Settings, colour | "on Family Week and the family calendar" (#16) | "on Family Week, and on your calendar events that have no guests" (ADR-0022). | WP4 |
+| Settings, quiet hours | "No messages from Otie, except a login check you started." (#13) | "No summaries or scheduled updates in these hours." | WP4 |
+| Settings, backup email | "If WhatsApp is down, the same message and link go to your email." (#12) | "If WhatsApp is down, email me the same message. Your choice is saved now; backup emails start soon." | WP4 |
+| Settings, leave or delete | "Delete my account and data … within 24 hours" (#11) | No Delete row (C11). "Leave the family" opens `/settings/leave`; "Your account" opens `/account` (sign out everywhere, download your data). | WP4 |
+| Automations, head and add | "Each one tells you what it did"; "Start from a suggestion or say it in your own words"; "When school mail arrives", monthly, "Who hears about it" (#28) | Head: "They only read and tell you; anything that reaches other people still asks first." The add drawer lists the suggestions only, plus "Want something else? Describe it to Otie in your chat". The edit drawer changes time and day (daily and weekly only). | WP8 |
+| Automations, remove | "You can add it again later" with Undo (#29) | "Otie stops running it. You can add it again from the suggestions." No Undo. | WP8 |
+| Automations, a failed run | "Last run: SLS needs a login check" with "Fix it" | The run's own "what you must do" text for a blocked run, else "Couldn't run" or "Didn't finish". "Fix it" goes to Connections only when your plan or an account needs a sign-in; otherwise there is no link. | WP8 |
+| School, couldn't-read banner | "Otie tries again in 15 minutes." (#25) | "This page shows its last good read until it works again." (no retry time; the page reads daily, Refresh asks now) | WP6 |
+| School, nothing due | "Otie checks … every day and tells you when something new comes in." (#26) | "Otie reads <sources> every day. New things show up here." | WP6 |
+| School, form row | "Sign in Parents Gateway ↗" button (C16) | A chip, "Sign it in Parents Gateway" (parent) or "A parent signs this" (child); no link | WP6 |
+| School, "New" | New after the login check's refresh | New = first stored in the last day, after the page's first read; portal snapshots are never New. Not "since you last looked" (no school view record) | WP6 |
+| Vault head and empty | "Logins and cards Otie uses …", "Add a login or card" (#21) | "School logins Otie uses to read your children's portals. The AI never sees a password.", "Add a login" | WP7 |
+| Vault drawer, who may use it | A checkbox per parent (#22) | Two choices, "Both parents" or "Only me", changed only by the parent who added it | WP7 |
+| Vault drawer, what Otie may do | Read, Book, Pay checkboxes (V6) | A fixed "Read only" chip: "Otie only reads. It never submits or signs anything." | WP7 |
+| Vault, remove confirm | "… School page keeps what it already shows." | "Otie can no longer use it. What Otie read with it leaves <child>'s School page. Its activity stays in the log." (removal deletes the portal snapshot by cascade) | WP7 |
+| Login check, waiting | "Open Singpass" button; "Keep this page open. It moves on by itself." (#23) | No button: "Open the Singpass app on your phone and approve the request. This page updates by itself when it's done." No approved/reading states | WP7 |
+| Login check, expired | "Ask Otie to try again" button (#24) | No button: "Ask Otie again in your chat when you're ready, and it will try … once more." | WP7 |
+| Vault drawer and login check, who has the link | "Otie asked Maya on WhatsApp", "Otie sends it only to the person who saved this login" (K7) | Per viewer (`vault_items_mine.check_by`, migration 0089). The parent it was sent to: "Otie sent you the link in your chat." with Do the check. The saver it wasn't sent to: "Otie sent the link to <name>. You saved this login, so you can do it here too." (ADR-0025). Any other parent: "Login check sent to <name>.", no link. A check goes to the saver, or to the asker when the saver has no chat with Otie | WP7, fix/vault-check-recipient |
+| Login check, done | "The same news is in your WhatsApp chat." | Left out (the read's message goes to whoever asked, not always the checker) | WP7 |
 
 ---
 
@@ -680,6 +710,13 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 - The other pages keep `AppNav` until their work package moves them onto `AppShell`.
 - `pnpm e2e:visual` passes 50 of 50 under `next build` + `next start`: 16 routes at three widths, plus the keyboard and reduced-motion checks.
 - Unported routes are captured as baselines for their work packages.
+- **WP6 and WP7** (branch `feat/otie-ui-school`): School, Vault, the Vault item drawer (`/vault?item=`) and the login check are on the shell and in `visual.spec.ts` (seeded by `seedSchoolAndVault`). Backend: `schoolSections` gains a `done` section (the model's tool lists are unchanged), `schoolNewSince` for New, and migration 0088 (`vault_activity_mine` returns `item_id`). `/start/school` stays a sign-up screen (WP9's look); `/vault/add` is a card on the shell after sign-up, its vault-service form unchanged.
+
+**Status (2026-10-21, `feat/otie-ui-family`):** WP3 (Family and access), WP4 (Connections, Settings, Your account, and the remove and leave pages) and WP8 (Automations) are on `AppShell`.
+- Drawers: `/family?member=`, `?invite=1` and `?add=child`; `/automations?edit=` and `?add=1`.
+- New shared controls in `app/_components/controls.tsx`: `Switch`, `Segmented`, `Swatches`, `OptionCard` and `SetRow`. They are native inputs, so forms post without script.
+- Backend additions: `myWhatsAppLink` (packages/db), `myWhatsApp` in lib/connections, `limitedUntil` on `PlanView`, and `fixTarget`/`needsYou` in `lib/automations.ts`. No migration.
+- `/reconnect/[token]` and `/connected` are gate cards inside `Screen`. They are reached from chat links without a session, so they stay off the shell.
 
 Out of scope until decided: Trip (C1, D4), Book and pay (C2), own WhatsApp and groups (C7, D5), per-page sharing (C10), delete account (C11).
 

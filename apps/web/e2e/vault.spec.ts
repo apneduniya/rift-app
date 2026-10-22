@@ -114,7 +114,9 @@ async function modelCalls(
 /** Saves a MIMS login for `child` through the real form (posted to the vault service). */
 async function addLogin(page: Page, child: string, username: string, password: string) {
   await page.goto("/vault");
-  await page.getByRole("link", { name: `Add a login for ${child}` }).click();
+  await page.getByRole("link", { name: "Add a login" }).first().click();
+  await expect(page.getByRole("heading", { name: "Whose login?" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: child, exact: true }).click();
   await expect(page.getByRole("heading", { name: `Which portal is ${child}'s?` })).toBeVisible();
   await page.getByRole("link", { name: /^MIMS/ }).click();
   await expect(page.getByRole("heading", { name: `Add ${child}'s MIMS login` })).toBeVisible();
@@ -123,11 +125,17 @@ async function addLogin(page: Page, child: string, username: string, password: s
   await page.getByRole("button", { name: "Save" }).click();
   // Back from the vault service: a blocked form-action never gets here.
   await expect(page).toHaveURL(/\/vault\?saved=/);
-  await expect(page.getByText("Saved. Otie asks you before it uses a login")).toBeVisible();
+  await expect(
+    page.getByText("Otie asks you before it uses a login for the first time"),
+  ).toBeVisible();
 }
 
+/** A login's row on the Vault page ("MIMS · for Mira"). */
 const section = (page: Page, child: string) =>
-  page.locator("section").filter({ has: page.getByRole("heading", { name: child }) });
+  page
+    .getByRole("region", { name: "School logins" })
+    .getByRole("listitem")
+    .filter({ hasText: `· for ${child}` });
 
 /** Reloads /vault until `child`'s login shows `text` (the worker runs the read meanwhile). */
 async function waitOnVault(page: Page, child: string, text: string | RegExp) {
@@ -165,8 +173,9 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   expect(message?.text).toMatch(/^MIMS wants a login check before Otie can read Mira's work\./);
   expect(message?.text).toMatch(/\/vault\/check\/[0-9a-f-]{36}/);
   await section(page, "Mira").getByRole("link", { name: "Do the login check" }).click();
+  await expect(page.getByRole("heading", { name: "One step needs you" })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "MIMS wants a login check for Mira" }),
+    page.getByText("MIMS wants a Singpass check on Mira's account before Otie can read it."),
   ).toBeVisible();
   await expect(page.getByText("Open the Singpass app on your phone")).toBeVisible();
   const phone = await context.newPage();
@@ -174,7 +183,7 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   await phone.getByRole("button", { name: "Approve" }).click();
   await phone.close();
   // The check page refreshes itself once the read carries on.
-  await expect(page.getByRole("heading", { name: "Done, thank you" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "All done" })).toBeVisible({
     timeout: 60_000,
   });
   await waitOnVault(page, "Mira", "Signs in");
@@ -193,7 +202,7 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   await page.getByLabel("Code").fill(code);
   await page.getByRole("button", { name: "Send code" }).click();
   await expect(page).toHaveURL(/\/vault\/check\/[0-9a-f-]{36}\?sent=1$/);
-  await expect(page.getByRole("heading", { name: "Done, thank you" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "All done" })).toBeVisible({
     timeout: 60_000,
   });
   await waitOnVault(page, "Dev", "Signs in");

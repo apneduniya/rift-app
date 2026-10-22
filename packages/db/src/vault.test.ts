@@ -239,12 +239,15 @@ describe("vault items (ADR-0017)", () => {
     expect(await withUser(db, f.ravi, (tx) => vaultItemsMine(tx))).toHaveLength(1);
     const log = await withUser(db, f.maya, (tx) => vaultActivityMine(tx));
     expect(log.map((a) => a.action)).toEqual(["use_by_changed", "added"]);
+    // Each row says which login it is about (the Vault drawer's history, Otie UI WP7).
+    expect(log.map((a) => a.itemId)).toEqual([pg.id, pg.id]);
     expect(await withUser(db, f.ravi, (tx) => vaultRemoveItem(tx, pg.id))).toBe(true);
     expect(await withUser(db, f.maya, (tx) => vaultItemsMine(tx))).toEqual([]);
     expect((await withUser(db, f.maya, (tx) => vaultActivityMine(tx)))[0]).toMatchObject({
       action: "removed",
       actorIsMe: false,
       actorName: "Ravi",
+      itemId: pg.id,
     });
   });
 
@@ -372,6 +375,16 @@ describe("login checks and the School page (Flow E1)", () => {
     expect(
       (await withUser(db, f.aaravUser, (tx) => schoolPortalState(tx, f.aarav)))[0],
     ).toMatchObject({ needsCheck: true, openCheckId: null, checkBy: null });
+    // The Vault page says the same: the link only for Maya, "sent to Maya" for Ravi.
+    expect((await withUser(db, f.maya, (tx) => vaultItemsMine(tx)))[0]).toMatchObject({
+      openCheckId: checkId,
+      checkBy: null,
+    });
+    expect((await withUser(db, f.ravi, (tx) => vaultItemsMine(tx)))[0]).toMatchObject({
+      needsCheck: true,
+      openCheckId: null,
+      checkBy: "Maya",
+    });
 
     expect(await withSystem(db, (tx) => browserCheckPassed(tx, taskId))).toBe(true);
     expect(await withSystem(db, (tx) => leaseBrowserTask(tx, taskId, 300, "local-browser-1"))).toBe(
@@ -563,7 +576,22 @@ describe("Vault when people leave, and closed families (ADR-0021, ADR-0025)", ()
       id: checkId,
     });
     const [mine] = await withUser(db, f.ravi, (tx) => vaultItemsMine(tx));
-    expect(mine).toMatchObject({ id: login.id, needsCheck: true, openCheckId: checkId });
+    expect(mine).toMatchObject({
+      id: login.id,
+      needsCheck: true,
+      openCheckId: checkId,
+      checkBy: "Maya",
+    });
+    // Every link the Vault page gives opens the check page for that parent (never "isn't
+    // yours"); Maya, who it was sent to, gets the link and no "sent to".
+    for (const user of [f.maya, f.ravi]) {
+      const [row] = await withUser(db, user, (tx) => vaultItemsMine(tx));
+      expect(row?.openCheckId).toBe(checkId);
+      expect(await withUser(db, user, (tx) => vaultCheckView(tx, checkId))).toMatchObject({
+        id: checkId,
+      });
+    }
+    expect((await withUser(db, f.maya, (tx) => vaultItemsMine(tx)))[0]?.checkBy).toBeNull();
     // Aarav (a child) never does.
     expect(await withUser(db, f.aaravUser, (tx) => vaultCheckView(tx, checkId))).toBeNull();
   });

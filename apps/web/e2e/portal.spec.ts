@@ -184,10 +184,11 @@ test("connections: remove with a confirm screen that says what happens", async (
 
 test("settings and automations: the 6pm summary, quiet hours, suggestions", async ({ page }) => {
   await page.goto("/settings");
-  await expect(page.getByLabel("Time", { exact: true })).toHaveValue("18:00");
-  await page.getByLabel("From", { exact: true }).fill("22:00");
-  await page.getByLabel("To", { exact: true }).fill("07:00");
-  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByLabel("Summary time", { exact: true })).toHaveValue("18:00");
+  // Each change saves on its own (the approved UI has no Save button).
+  await page.getByRole("switch", { name: "Quiet hours" }).check();
+  await page.getByLabel("Quiet from", { exact: true }).fill("22:00");
+  await page.getByLabel("Quiet until", { exact: true }).fill("07:00");
   await expect(page.getByText("Saved.")).toBeVisible();
   await shot(page, "settings");
 

@@ -743,6 +743,30 @@ describe("signed out of the AI plan", () => {
     const plans = await withUser(db, priya, (tx) => tx.select().from(schema.aiPlans));
     expect(plans.map((p) => p.status)).toContain("signed_out");
   });
+
+  it("with a second plan connected, says the next message uses it instead of 'can't answer'", async () => {
+    // Live run 3: Daniel's preferred ChatGPT signed out while his Claude was connected; the note
+    // said "I can't answer just now", yet his next message ran on Claude.
+    const person = await newPerson("+99944440081");
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.ai_plans (id, owner_user_id, provider, plan_type, status, signed_in_at, preferred) values ($1, $3, 'claude', 'max', 'connected', now(), false), ($2, $3, 'codex', 'plus', 'connected', now(), true)",
+        [uuidv7(), uuidv7(), person.id],
+      ],
+    ]);
+    expect((await person.say("so2", "signed-out-test: anything on Monday?")).req["provider"]).toBe(
+      "codex",
+    );
+    const out = await withUser(db, person.id, (tx) => tx.select().from(schema.outboxMessages));
+    const note = out
+      .map((o) => (o.payload as { text: string }).text)
+      .find((t) => t.includes("signed out"));
+    expect(note).toMatch(
+      /^Your ChatGPT plan is signed out, so I couldn't answer that\. Send it again and I'll use Claude\. To reconnect ChatGPT: https:\/\/rift\.example\.com\/c\/\S+$/,
+    );
+    expect(note).not.toContain("can't answer just now");
+    expect((await person.say("so3", "anything on Monday?")).req["provider"]).toBe("claude");
+  });
 });
 
 describe("two plans of one's own (ADR-0005, choosing between two plans)", () => {

@@ -593,7 +593,12 @@ async function finishTurn(
         outcome.errorCode !== "auth_required" &&
         (await turnReplied(tx, turn))
           ? null
-          : noteFor(outcome, reconnectLink(userId, turn));
+          : noteFor(
+              outcome,
+              reconnectLink(userId, turn),
+              outcome.errorCode === "auth_required" ? await otherPlan(tx, turn.provider) : null,
+              turn.provider,
+            );
       if (note) {
         await tx
           .insert(schema.outboxMessages)
@@ -756,9 +761,38 @@ function reconnectLink(userId: string, turn: OpenedTurn): string | null {
   );
 }
 
+const PLAN_NAME: Record<string, string> = { claude: "Claude", codex: "ChatGPT" };
+
+/**
+ * Another connected plan this person's next turn can use (their own or one shared with them, as
+ * row security shows it), other than the one that just signed out. Null if there is none.
+ */
+async function otherPlan(tx: Tx, provider: "claude" | "codex"): Promise<string | null> {
+  const [p] = await tx
+    .select({ provider: schema.aiPlans.provider })
+    .from(schema.aiPlans)
+    .where(and(eq(schema.aiPlans.status, "connected"), ne(schema.aiPlans.provider, provider)))
+    .limit(1);
+  return p?.provider ?? null;
+}
+
 /** What the user hears when a turn couldn't finish, so they're never left waiting in silence. */
-function noteFor(outcome: BoxTurnOutcome, reconnect: string | null): string | null {
+function noteFor(
+  outcome: BoxTurnOutcome,
+  reconnect: string | null,
+  other: string | null = null,
+  provider?: string,
+): string | null {
   if (outcome.status === "success") return null;
+  // Signed out with another plan still connected: the next message runs on it (ADR-0005), so
+  // don't say Otie can't answer. This turn is not re-run.
+  if (outcome.errorCode === "auth_required" && other) {
+    const was = PLAN_NAME[provider ?? ""] ?? "AI";
+    const next = PLAN_NAME[other] ?? "your other plan";
+    return reconnect
+      ? `Your ${was} plan is signed out, so I couldn't answer that. Send it again and I'll use ${next}. To reconnect ${was}: ${reconnect}`
+      : `I was signed out of one AI plan, so I couldn't answer that. Ask me again and I'll use ${next}.`;
+  }
   if (outcome.errorCode === "auth_required")
     return reconnect
       ? `I've been signed out of your AI account, so I can't answer just now. Reconnect it here, it takes a minute: ${reconnect}`

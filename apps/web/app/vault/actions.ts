@@ -40,5 +40,6 @@ export async function removeVaultLogin(form: FormData): Promise<void> {
   const id = z.uuid().safeParse(form.get("id"));
   if (!id.success) return;
   await removeLogin(db(), userId, id.data);
-  refresh();
+  // From the item drawer: back to the list, without the removed login's `?item=`.
+  redirect("/vault");
 }

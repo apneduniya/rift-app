@@ -69,28 +69,49 @@ const ROUTES: Route[] = [
     signedIn: true,
     ported: true,
   },
-  { name: "family", path: "/family", proto: "portal.html#/family", signedIn: true, ported: false },
+  { name: "family", path: "/family", proto: "portal.html#/family", signedIn: true, ported: true },
+  {
+    name: "family-invite",
+    path: "/family?invite=1",
+    proto: "portal.html#/family/invite",
+    signedIn: true,
+    ported: true,
+  },
+  {
+    name: "family-add",
+    path: "/family?add=child",
+    proto: "portal.html#/family/add",
+    signedIn: true,
+    ported: true,
+  },
   {
     name: "connections",
     path: "/connections",
     proto: "portal.html#/connections",
     signedIn: true,
-    ported: false,
+    ported: true,
   },
-  { name: "vault", path: "/vault", proto: "portal.html#/vault", signedIn: true, ported: false },
+  { name: "vault", path: "/vault", proto: "portal.html#/vault", signedIn: true, ported: true },
   {
     name: "automations",
     path: "/automations",
     proto: "portal.html#/automations",
     signedIn: true,
-    ported: false,
+    ported: true,
+  },
+  {
+    name: "automations-edit",
+    path: "/automations?edit=daily-summary",
+    proto: "portal.html#/automations/a4",
+    signedIn: true,
+    ported: true,
   },
   {
     name: "settings",
     path: "/settings",
     proto: "portal.html#/settings",
     signedIn: true,
-    ported: false,
+    ported: true,
   },
   { name: "week", path: "/p/week", proto: "portal.html#/p/week", signedIn: true, ported: true },
   {
@@ -106,14 +127,50 @@ const ROUTES: Route[] = [
     path: "/p/school/aarav",
     proto: "portal.html#/p/school/aarav",
     signedIn: true,
-    ported: false,
+    ported: true,
   },
   { name: "profile", path: "/profile", proto: null, signedIn: true, ported: false },
-  { name: "account", path: "/account", proto: null, signedIn: true, ported: false },
+  { name: "account", path: "/account", proto: null, signedIn: true, ported: true },
+  {
+    name: "connections-remove",
+    path: "/connections/remove?account=maya.visual%40example.com",
+    proto: null,
+    signedIn: true,
+    ported: true,
+  },
+  { name: "settings-leave", path: "/settings/leave", proto: null, signedIn: true, ported: true },
+  {
+    name: "connected",
+    path: "/connected?state=ok&app=gmail",
+    proto: null,
+    signedIn: false,
+    ported: true,
+  },
   { name: "signin", path: "/signin", proto: "portal.html#/signin", signedIn: false, ported: false },
   { name: "start", path: "/start", proto: "index.html", signedIn: false, ported: false },
   { name: "landing", path: "/", proto: null, signedIn: false, ported: false },
 ];
+
+// WP6/WP7 (School, Vault and login check): fixed ids for the seeded SLS login and its waiting
+// check, so the Vault drawer and the check page have URLs (one worker runs this file).
+const SLS_ITEM = uuidv7();
+const SLS_CHECK = uuidv7();
+ROUTES.push(
+  {
+    name: "vault-item",
+    path: `/vault?item=${SLS_ITEM}`,
+    proto: "portal.html#/vault/sls-aarav",
+    signedIn: true,
+    ported: true,
+  },
+  {
+    name: "vault-check",
+    path: `/vault/check/${SLS_CHECK}`,
+    proto: "portal.html#/vault/check/sls-aarav",
+    signedIn: true,
+    ported: true,
+  },
+);
 
 const EMAIL = "maya.visual@example.com";
 const apps: AppsClient = {
@@ -454,9 +511,210 @@ function sheetHtml(title: string, ours: Buffer, theirs: Buffer | null, w: number
     <figure><figcaption>Prototype (1c8a311, reference copy)</figcaption>${theirs ? img(theirs) : '<p class="none">The prototype has no page for this route.</p>'}</figure></div>`;
 }
 
+const days = (n: number) => new Date(Date.now() + n * 864e5).toISOString();
+
+/**
+ * WP6/WP7: Aarav's School page and the Vault, as in the prototype (fictional): items filed from
+ * school mail and chat (as the toolhost files them), an SLS login that waits for Maya's Singpass
+ * check with its last portal read, a Google Classroom login, Maya's Parents Gateway, and some
+ * activity. Everything but the English essay arrived two days ago, so only it shows as New.
+ */
+async function seedSchoolAndVault(session: string): Promise<void> {
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  try {
+    const q = async (text: string, values: unknown[] = []) =>
+      (await admin.query(text, values)).rows;
+    const [me] = await q(
+      `select m.id, m.user_id, m.household_id from app.web_sessions s
+       join app.household_members m on m.user_id = s.user_id where s.token_hash = $1`,
+      [createHash("sha256").update(session).digest("hex")],
+    );
+    const [aarav] = await q(
+      "select id from app.household_members where household_id = $1 and role = 'child'",
+      [me.household_id],
+    );
+    const file = async (kind: "mail" | "chat", label: string, items: object[]) => {
+      const source = uuidv7();
+      if (kind === "mail")
+        await q(
+          `insert into app.school_mail_seen (id, household_id, user_id, toolkit, account, message_id, label, status)
+           values ($1::uuid, $2, $3, 'gmail', 'maya.visual@example.com', $1::text, $4, 'done')`,
+          [source, me.household_id, me.user_id, label],
+        );
+      await q("select set_config('app.user_id', $1, false)", [me.user_id]);
+      await q(
+        "select app_private.school_file_items($1, $2::app.school_source_kind, $3, $4, null, $5::jsonb)",
+        [aarav.id, kind, source, label, JSON.stringify(items)],
+      );
+      await q("select set_config('app.user_id', '', false)");
+    };
+    await file("mail", "Google Classroom email", [
+      {
+        external_id: "gc1",
+        kind: "assignment",
+        title: "English essay",
+        subject: "Argument, 500 words",
+        due_at: days(2),
+        all_day: true,
+        status: "due",
+      },
+      { external_id: "gc2", kind: "grade", title: "English oral", grade: "B+" },
+      { external_id: "gc3", kind: "announcement", title: "Library books are due back on Friday" },
+    ]);
+    await file("mail", "School mail", [
+      {
+        external_id: "sm1",
+        kind: "test",
+        title: "Maths WA2",
+        subject: "Algebra, chapters 3 to 5",
+        due_at: days(6),
+        all_day: true,
+      },
+      {
+        external_id: "sm2",
+        kind: "announcement",
+        title: "Sports day moves to Fri 6 Nov",
+        due_at: days(9),
+        all_day: true,
+      },
+    ]);
+    await file("chat", "Photo sent to Otie", [
+      {
+        external_id: "ph1",
+        kind: "form",
+        title: "Zoo trip consent",
+        sign_in: "Parents Gateway",
+        due_at: days(3),
+        all_day: true,
+      },
+    ]);
+    await q(
+      "update app.school_items set first_seen_at = now() - interval '2 days' where child_member_id = $1 and title <> 'English essay'",
+      [aarav.id],
+    );
+    await q(
+      "insert into app.live_pages (household_id, kind, refreshed_at) values ($1, 'school', now() - interval '5 minutes') on conflict (household_id, kind) do update set refreshed_at = excluded.refreshed_at",
+      [me.household_id],
+    );
+
+    // The Vault: SLS waits for Maya's Singpass check; its last read stays on the School page.
+    const item =
+      "insert into app.vault_items (id, household_id, member_id, platform, origin, label, username_hint, secret_envelope, added_by, use_by, check_state, last_used_at, last_read_ok_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)";
+    const classroom = uuidv7();
+    const gateway = uuidv7();
+    await q(item, [
+      SLS_ITEM,
+      me.household_id,
+      aarav.id,
+      "mims",
+      "https://sls.school.example",
+      "SLS",
+      "aa•••",
+      '{"v":1}',
+      me.user_id,
+      "parents",
+      "needs_check",
+      days(-2),
+      days(-2),
+    ]);
+    await q(item, [
+      classroom,
+      me.household_id,
+      aarav.id,
+      "other",
+      "https://classroom.school.example",
+      "Google Classroom",
+      "aarav.r@school.example",
+      '{"v":1}',
+      me.user_id,
+      "parents",
+      null,
+      days(-0.1),
+      days(-0.1),
+    ]);
+    await q(item, [
+      gateway,
+      me.household_id,
+      me.id,
+      "parents_gateway",
+      "https://pg.school.example",
+      "Parents Gateway",
+      null,
+      null,
+      me.user_id,
+      "me",
+      null,
+      days(-0.2),
+      days(-0.2),
+    ]);
+    const task = uuidv7();
+    await q(
+      "insert into app.browser_tasks (id, household_id, item_id, requested_by, state) values ($1, $2, $3, $4, 'waiting_check')",
+      [task, me.household_id, SLS_ITEM, me.user_id],
+    );
+    await q(
+      "insert into app.vault_checks (id, task_id, item_id, user_id, kind, state, expires_at) values ($1, $2, $3, $4, 'singpass', 'waiting', now() + interval '20 minutes')",
+      [SLS_CHECK, task, SLS_ITEM, me.user_id],
+    );
+    for (const [label, sources] of [
+      [
+        "SLS",
+        [
+          ["Science worksheet", "assignment", "late", null, -2],
+          ["Chinese composition", "assignment", "done", null, -3],
+          ["Maths WA1", "grade", null, "18 / 25", null],
+        ],
+      ],
+    ] as const)
+      for (const [title, kind, status, grade, due] of sources)
+        await q(
+          "insert into app.school_portal_items (id, household_id, child_member_id, item_id, kind, title, status, grade, due_at, source_label, external_id, seen_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now() - interval '2 days')",
+          [
+            uuidv7(),
+            me.household_id,
+            aarav.id,
+            SLS_ITEM,
+            kind,
+            title,
+            status,
+            grade,
+            due === null ? null : days(due),
+            label,
+            title,
+          ],
+        );
+    const log =
+      "insert into app.vault_activity (id, household_id, item_id, item_label, member_id, actor_user_id, private_to, action, result, at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() - $10::interval)";
+    for (const [id, label, member, action, result, ago, priv] of [
+      [SLS_ITEM, "SLS", aarav.id, "added", "ok", "9 days", null],
+      [classroom, "Google Classroom", aarav.id, "added", "ok", "9 days", null],
+      [gateway, "Parents Gateway", me.id, "added", "ok", "8 days", me.user_id],
+      [classroom, "Google Classroom", aarav.id, "used", "ok", "2 hours", null],
+      [gateway, "Parents Gateway", me.id, "used", "ok", "5 hours", me.user_id],
+      [SLS_ITEM, "SLS", aarav.id, "used", "needs_check", "2 days", null],
+    ] as const)
+      await q(log, [
+        uuidv7(),
+        me.household_id,
+        id,
+        label,
+        member,
+        me.user_id,
+        priv,
+        action,
+        result,
+        ago,
+      ]);
+  } finally {
+    await admin.end();
+  }
+}
+
 let token = "";
 test.beforeAll(async () => {
   token = await seedFamily();
+  await seedSchoolAndVault(token);
   mkdirSync(OUT, { recursive: true });
 });
 
