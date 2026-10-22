@@ -4,7 +4,9 @@ import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getProfileView } from "@/lib/profile";
 import { stepNumber } from "@/lib/steps";
-import { Lead, Loading, Screen, Title } from "../../_components/ui";
+import { FilmHead, StartFrame } from "../../_components/onboarding";
+import { Loading } from "../../_components/ui";
+import { SignUpCard } from "../_components/start-card";
 import { ProfileReview } from "../../profile/_components/profile-review";
 import { saveProfileStep, skipProfile } from "../actions";
 
@@ -28,18 +30,23 @@ async function Profile() {
   const p = await requireStep("profile");
   const view = await getProfileView(db(), p.userId);
   return (
-    <Screen step={stepNumber(p.role, "profile")}>
-      <Title>Here is what I learned</Title>
-      <Lead>
-        From your mail and calendars, so you don&rsquo;t have to type it. Say yes to what&rsquo;s
-        right, fix what isn&rsquo;t.
-      </Lead>
+    <StartFrame
+      step={stepNumber(p.role, "profile")}
+      exit
+      pose="mail"
+      line="Only you see this until you say yes."
+      card={<SignUpCard p={p} />}
+    >
+      <FilmHead
+        title="Here is what I learned"
+        sub="From your mail and calendars, so you don't have to type it. Say yes to what's right, fix what isn't."
+      />
       <ProfileReview
         view={view}
         onSave={saveProfileStep}
         onSkip={skipProfile}
         saveLabel="Save and continue"
       />
-    </Screen>
+    </StartFrame>
   );
 }

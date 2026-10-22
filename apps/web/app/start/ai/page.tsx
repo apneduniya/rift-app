@@ -8,18 +8,16 @@ import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
 import { type ConnectedPlan, maySharePlan } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
+import { FilmHead, StartFrame } from "../../_components/onboarding";
 import {
   actionsClass,
   buttonClass,
-  Group,
-  Lead,
   Loading,
   LogoTile,
   Notice,
-  Screen,
   StatusChip,
-  Title,
 } from "../../_components/ui";
+import { SignUpCard } from "../_components/start-card";
 import { finishPlan } from "../actions";
 import { DevConnect, PlanConnect } from "./plan-connect";
 
@@ -90,8 +88,16 @@ async function Ai({
   const notConnected = PROVIDERS.filter((p) => !connected.some((c) => c.provider === p.id));
 
   return (
-    <Screen
+    <StartFrame
       step={stepNumber(progress.role, "ai")}
+      exit
+      pose="think"
+      line={
+        connected.length > 0
+          ? "That's the plan I'll work on."
+          : "I run on your own plan, so your chats stay yours."
+      }
+      card={<SignUpCard p={progress} />}
       dev={
         fakePlan && notConnected.length > 0
           ? notConnected.map((p) => <DevConnect key={p.id} provider={p.id} />)
@@ -99,13 +105,12 @@ async function Ai({
       }
     >
       <TimeZoneSync />
-      <Title>Bring your AI plan</Title>
-      <Lead>
-        Otie works on your own plan: your chats, your scheduled jobs and its tools, such as images
-        and search. Connect Claude or ChatGPT, or both.
-      </Lead>
+      <FilmHead
+        title="Bring your AI plan"
+        sub="Otie works on your own plan: your chats, your scheduled jobs and its tools, such as images and search. Connect Claude or ChatGPT, or both."
+      />
 
-      <Group className="mt-8">
+      <div className="otie-in mt-8 grid gap-3">
         {PROVIDERS.map((p) => (
           <ProviderRow
             key={p.id}
@@ -114,7 +119,7 @@ async function Ai({
             ineligible={ineligible?.provider === p.id ? ineligible.planType : null}
           />
         ))}
-      </Group>
+      </div>
 
       <p className="mt-4 flex items-center gap-2 text-[14px] text-muted">
         <Lock aria-hidden className="size-4 shrink-0" />
@@ -163,7 +168,7 @@ async function Ai({
           )}
         </div>
       </form>
-    </Screen>
+    </StartFrame>
   );
 }
 
@@ -188,7 +193,7 @@ function ProviderRow({
       </LogoTile>
       <div className="min-w-0 flex-1">
         <h2 id={`card-${provider.id}`}>
-          <span className="block text-base leading-snug font-medium">{provider.product}</span>{" "}
+          <span className="block text-[16px] leading-snug font-semibold">{provider.product}</span>{" "}
           <span className="block text-[14px] leading-snug text-muted">by {provider.company}</span>
         </h2>
       </div>
@@ -196,7 +201,10 @@ function ProviderRow({
   );
   const label = plan ? tier(plan) : "";
   return (
-    <section aria-labelledby={`card-${provider.id}`} className="p-4">
+    <section
+      aria-labelledby={`card-${provider.id}`}
+      className="rounded-option border border-line bg-white p-4"
+    >
       {plan ? (
         <div className="flex items-center gap-3">
           {identity}
@@ -228,7 +236,7 @@ function ProviderRow({
 
 function ShareToggle({ defaultOn }: { defaultOn: boolean }) {
   return (
-    <label className="mb-4 flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-line p-4">
+    <label className="mb-4 flex cursor-pointer items-start justify-between gap-4 rounded-option border border-line bg-white p-4">
       <span>
         <span className="block text-base font-medium">Share with my family</span>
         <span className="mt-0.5 block text-[14px] leading-relaxed text-muted">

@@ -6,15 +6,19 @@ import { db } from "@/lib/db";
 import { getFamily } from "@/lib/family";
 import { STYLES_FOR } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
-import { Lead, Loading, Screen, Title } from "../../_components/ui";
+import { STYLE_COPY } from "@/lib/style";
+import { FilmHead, StartFrame } from "../../_components/onboarding";
+import { Loading } from "../../_components/ui";
+import { SignUpCard } from "../_components/start-card";
 import { PersonalityForm } from "./personality-form";
 
 export const metadata: Metadata = { title: "How should I talk to you?" };
 
 /**
- * Flow A step 6 / Flow C step 4: each person picks how Otie talks to them in their own chat, and
- * their colour on the family calendar (no two members share one). It doesn't change anyone
- * else's Otie. "Recommended" comes from how they write mail once Phase 2 reads it; until then
+ * Flow A step 6 / Flow C step 4 (rows O4 and O5, prototype `index.html?step=3`): each person
+ * picks how Otie talks to them in their own chat, and their colour on the family calendar (no
+ * two members share one). Otie changes outfit and says that style's sample as they pick, and the
+ * disc takes their colour (CSS only). "Recommended" is fixed until Phase 2 reads mail (§6 #14):
  * short and direct for parents, the study buddy for children.
  */
 export default function PersonalityPage() {
@@ -30,18 +34,25 @@ async function Personality() {
   const family = await getFamily(db(), p.userId);
   const child = p.role === "child";
   const styles: readonly ChatStyle[] = STYLES_FOR[child ? "child" : "parent"];
-  const taken = new Set(
-    (family?.members ?? []).filter((m) => !m.isMe && m.colour).map((m) => m.colour),
+  const takenBy = new Map(
+    (family?.members ?? [])
+      .filter((m) => !m.isMe && m.colour)
+      .map((m) => [m.colour as MemberColour, m.name.split(" ")[0] ?? m.name]),
   );
-  const colours = MEMBER_COLOURS.map((c) => ({ id: c, taken: taken.has(c) }));
-  const free = colours.find((c) => !c.taken)?.id ?? null;
+  const colours = MEMBER_COLOURS.map((c) => ({ id: c, takenBy: takenBy.get(c) ?? null }));
+  const free = colours.find((c) => !c.takenBy)?.id ?? null;
   return (
-    <Screen step={stepNumber(p.role, "personality")}>
-      <Title>How should I talk to you?</Title>
-      <Lead>
-        Pick a style for your own chat with Otie, and your colour on the family calendar. You can
-        change both later.
-      </Lead>
+    <StartFrame
+      step={stepNumber(p.role, "personality")}
+      exit
+      pose={child ? "school" : "direct"}
+      talk={Object.fromEntries(styles.map((s) => [s, STYLE_COPY[s].sample]))}
+      card={<SignUpCard p={p} />}
+    >
+      <FilmHead
+        title="How should I talk to you?"
+        sub="Each person chooses their own. It only changes your own chat with Otie."
+      />
       <PersonalityForm
         styles={[...styles]}
         recommended={child ? "study_buddy" : "direct"}
@@ -51,6 +62,6 @@ async function Personality() {
           colour: (p.member?.colour ?? free) as MemberColour | null,
         }}
       />
-    </Screen>
+    </StartFrame>
   );
 }

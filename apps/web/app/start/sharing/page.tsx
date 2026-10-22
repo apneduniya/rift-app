@@ -7,16 +7,9 @@ import { connector } from "@/lib/connector";
 import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { stepNumber } from "@/lib/steps";
-import {
-  actionsClass,
-  buttonClass,
-  Group,
-  Lead,
-  Loading,
-  Notice,
-  Screen,
-  Title,
-} from "../../_components/ui";
+import { FilmHead, StartFrame } from "../../_components/onboarding";
+import { actionsClass, buttonClass, Group, Loading, Notice } from "../../_components/ui";
+import { SignUpCard } from "../_components/start-card";
 import { finishSharing } from "../actions";
 import { AccountRow } from "../accounts/account-row";
 
@@ -67,18 +60,23 @@ async function Sharing({
     // Composio unreachable: the choices can be made later in Connections.
   }
   return (
-    <Screen step={stepNumber(p.role, "sharing")}>
-      <Title>Together doesn&rsquo;t mean everything is shared</Title>
-      <Lead>
-        Otie uses shared family information to help everyone. Your accounts and your chat stay
-        yours.
-      </Lead>
-      <Group as="ul" className="mt-8">
+    <StartFrame
+      step={stepNumber(p.role, "sharing")}
+      exit
+      pose="warm"
+      line="Your chat with me stays yours."
+      card={<SignUpCard p={p} />}
+    >
+      <FilmHead
+        title="Together doesn't mean everything is shared"
+        sub="Otie uses shared family information to help everyone. Your accounts and your chat stay yours."
+      />
+      <Group as="ul" className="otie-in mt-8">
         {ROWS.map((r) => (
           <li key={r.title} className="flex gap-3 p-4">
             <r.icon aria-hidden className="mt-0.5 size-5 shrink-0 text-accent" strokeWidth={1.75} />
             <div>
-              <h2 className="text-base font-medium">{r.title}</h2>
+              <h2 className="text-[16px] font-semibold">{r.title}</h2>
               <p className="text-[14px] leading-relaxed text-muted">{r.body}</p>
             </div>
           </li>
@@ -87,7 +85,7 @@ async function Sharing({
       {connections.length > 0 && (
         <>
           <h2 className="mt-8 text-[15px] font-medium">What the family sees from your accounts</h2>
-          <Group as="ul" className="mt-3">
+          <ul className="mt-3 grid gap-3">
             {connections.map((c) => (
               <AccountRow
                 key={c.account}
@@ -102,7 +100,7 @@ async function Sharing({
                 }
               />
             ))}
-          </Group>
+          </ul>
         </>
       )}
       <form action={finishSharing} className="mt-6 flex flex-1 flex-col">
@@ -126,6 +124,6 @@ async function Sharing({
           <button className={buttonClass.primary}>Looks good</button>
         </div>
       </form>
-    </Screen>
+    </StartFrame>
   );
 }

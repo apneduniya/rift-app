@@ -6,14 +6,16 @@ import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { emailSignIn } from "@/lib/email-signin";
 import { getProgress, pathFor } from "@/lib/onboarding";
+import { stepNumber } from "@/lib/steps";
+import { FilmHead, StartCard, StartFrame } from "../_components/onboarding";
 import { SignInButtons } from "../_components/sign-in-buttons";
-import { Lead, Loading, Notice, Screen, Small, Title } from "../_components/ui";
+import { actionsClass, Loading, Notice, Small } from "../_components/ui";
 
 export const metadata: Metadata = { title: "Start your family space" };
 
 /**
- * Flow A step 1: what Otie is, and the way in — Google or Microsoft (one tap replaces the name,
- * email and code screens). A signed-in person goes to their own step.
+ * Flow A step 1 (row O1, prototype `index.html?step=1`): the way in, Google, Microsoft or email.
+ * The card on the right waits to fill in. A signed-in person goes to their own step.
  */
 export default function StartPage({ searchParams }: PageProps<"/start">) {
   return (
@@ -36,32 +38,34 @@ async function Start({
   const error = (await searchParams)["error"];
   const c = config();
   return (
-    <Screen
-      step={{ n: 1, of: 9 }}
-      actions={
-        <SignInButtons
-          google={googleSignIn(c)}
-          microsoft={microsoftSignIn(c)}
-          email={emailSignIn()}
-        />
-      }
+    <StartFrame
+      step={stepNumber(null, "signin")}
+      pose="peek"
+      line="Hi, I'm Otie."
+      card={<StartCard person={null} />}
     >
-      <Title>Start your family space</Title>
-      <Lead>
-        One chat for each of you. One page for each child. Your week and your trips, always up to
-        date.
-      </Lead>
+      <FilmHead
+        title="Start your family space"
+        sub="Sign in once. Then Otie walks you through the rest, one step at a time."
+      />
       {error === "cancelled" && (
         <Notice className="mt-6">No problem. Try again when you&rsquo;re ready.</Notice>
       )}
       {error === "failed" && (
         <Notice className="mt-6">Something went wrong signing in. Please try again.</Notice>
       )}
-      <Small className="mt-8">
-        You&rsquo;ll be your family&rsquo;s admin. You can invite your partner and your children
-        next. Otie only gets your name and email from Google or Microsoft, or just your email
-        address.
+      <Small className="mt-6 text-[14px] desk:text-center">
+        You&rsquo;ll be your family&rsquo;s admin, and you can invite your partner and your children
+        later in sign-up. Otie only gets your name and email from Google or Microsoft, or just your
+        email address.
       </Small>
-    </Screen>
+      <div className={actionsClass}>
+        <SignInButtons
+          google={googleSignIn(c)}
+          microsoft={microsoftSignIn(c)}
+          email={emailSignIn()}
+        />
+      </div>
+    </StartFrame>
   );
 }

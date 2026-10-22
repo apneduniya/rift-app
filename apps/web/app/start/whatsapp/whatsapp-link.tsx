@@ -75,8 +75,8 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
   }, [router]);
 
   return (
-    <div className="grid flex-1 grid-cols-1 content-start md:grid-cols-[minmax(0,440px)_340px] md:content-center md:justify-between md:gap-x-16">
-      <div className="flex flex-col">
+    <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col">
         {children}
 
         {failed ? (
@@ -112,7 +112,7 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
             <ChatPreview
               label="The message you'll send"
               subtitle="You'll send this message"
-              className="mt-8"
+              className="otie-in mt-8"
             >
               {issued ? (
                 <ChatBubble from="me">{issued.message}</ChatBubble>
@@ -122,6 +122,28 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
                 </div>
               )}
             </ChatPreview>
+            {issued && (
+              <aside
+                aria-label="Scan with your phone"
+                className="mt-4 hidden items-center gap-5 rounded-option border border-line bg-white p-4 md:flex"
+              >
+                <div
+                  className="aspect-square w-[132px] shrink-0 rounded-xl border border-line p-2 [&>svg]:size-full"
+                  role="img"
+                  aria-label="QR code that opens WhatsApp with your message"
+                  dangerouslySetInnerHTML={{ __html: issued.qrSvg }}
+                />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2 text-[15px] font-semibold">
+                    <Smartphone aria-hidden className="size-4 text-muted" />
+                    On a computer?
+                  </span>
+                  <span className="mt-1 block text-[14px] leading-relaxed text-muted">
+                    Scan with your phone&rsquo;s camera to open WhatsApp with the message ready.
+                  </span>
+                </span>
+              </aside>
+            )}
 
             <div className={actionsClass}>
               <a
@@ -153,27 +175,6 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
           </>
         )}
       </div>
-
-      {issued && !failed && (
-        <aside
-          aria-label="Scan with your phone"
-          className="hidden self-center rounded-[20px] border border-line bg-white p-6 shadow-[0_1px_2px_rgb(0_0_0/0.03)] md:block"
-        >
-          <p className="flex items-center gap-2 text-[15px] font-medium">
-            <Smartphone aria-hidden className="size-4 text-muted" />
-            On a computer?
-          </p>
-          <p className="mt-1 text-[14px] leading-relaxed text-muted">
-            Scan with your phone&rsquo;s camera to open WhatsApp with the message ready.
-          </p>
-          <div
-            className="mx-auto mt-5 aspect-square w-full max-w-[220px] rounded-xl border border-line p-3 [&>svg]:size-full"
-            role="img"
-            aria-label="QR code that opens WhatsApp with your message"
-            dangerouslySetInnerHTML={{ __html: issued.qrSvg }}
-          />
-        </aside>
-      )}
     </div>
   );
 }

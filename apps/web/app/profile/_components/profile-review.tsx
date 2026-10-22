@@ -11,6 +11,7 @@ import {
   StatusChip,
   Waiting,
 } from "../../_components/ui";
+import { Switch } from "../../_components/controls";
 import { reviewItem, scanAgain } from "../actions";
 import { ItemEdit } from "./item-edit";
 
@@ -64,7 +65,7 @@ export function ProfileReview({
         </p>
       )}
 
-      <section aria-labelledby="suggested" className="mt-8">
+      <section aria-labelledby="suggested" className="otie-in mt-8">
         <h2 id="suggested" className="text-[17px] font-semibold">
           Suggested for you
         </h2>
@@ -75,27 +76,20 @@ export function ProfileReview({
           {view.automations.map((a) => {
             const id = `auto-${a.slug}`;
             return (
-              <li key={a.slug} className="flex items-start gap-3 p-4">
+              <li key={a.slug} className="flex items-center gap-3 p-4">
                 <div className="min-w-0 flex-1">
-                  <label htmlFor={id} className="text-base leading-snug font-medium">
-                    {a.name}
-                  </label>
+                  <p className="text-[16px] leading-snug font-semibold">{a.name}</p>
                   <p className="text-[14px] text-muted">{a.description}</p>
                 </div>
-                <span className="flex min-h-11 items-center gap-2 text-[14px]">
-                  <span aria-hidden>{switches[a.slug] ? "On" : "Off"}</span>
-                  <input
-                    id={id}
-                    type="checkbox"
-                    role="switch"
-                    checked={switches[a.slug] ?? false}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      setSwitches((s) => ({ ...s, [a.slug]: on }));
-                    }}
-                    className="size-5 accent-[var(--color-ink)]"
-                  />
-                </span>
+                <Switch
+                  id={id}
+                  label={a.name}
+                  checked={switches[a.slug] ?? false}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setSwitches((s) => ({ ...s, [a.slug]: on }));
+                  }}
+                />
               </li>
             );
           })}
@@ -212,7 +206,7 @@ function Item({ item }: { item: CandidateItem }) {
     <li className="p-4">
       <div className="flex items-start gap-3">
         <div className={`min-w-0 flex-1 ${removed ? "text-muted line-through" : ""}`}>
-          <p className="text-base leading-snug font-medium">{item.name}</p>
+          <p className="text-[16px] leading-snug font-semibold">{item.name}</p>
           {item.line && <p className="text-[14px] text-ink">{item.line}</p>}
           <p className="text-[13px] text-muted">{item.sources}</p>
         </div>

@@ -26,10 +26,10 @@ export function AccountRow({
   const [pending, start] = useTransition();
   const id = `sharing-${account.replace(/\W/g, "-")}`;
   return (
-    <li className="p-4">
+    <li className="rounded-option border border-line bg-white p-4">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base leading-snug font-medium">{account}</p>
+          <p className="truncate text-[16px] leading-snug font-semibold">{account}</p>
           <p className="text-[14px] leading-snug text-muted">{apps}</p>
         </div>
         {status === "ok" ? (
@@ -60,7 +60,7 @@ export function AccountRow({
             await shareAccount(account, next);
           });
         }}
-        className="mt-1 block min-h-11 w-full rounded-xl border border-line-strong bg-white px-3 text-[15px]"
+        className="mt-1 block min-h-11 w-full rounded-control border border-line-strong bg-white px-3 text-[15px] hover:border-ink/30"
       >
         <option value="family_items">Family items (school, pickups, trips)</option>
         <option value="busy_free">Busy or free only</option>

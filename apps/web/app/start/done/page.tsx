@@ -1,28 +1,21 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Check, House, MessageCircle, Users } from "lucide-react";
+import { CalendarDays, House, MessageCircle, Users } from "lucide-react";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
 import { describeSignIn, simPersonName, whatsAppLink } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
-import {
-  buttonClass,
-  ChatBubble,
-  ChatPreview,
-  Lead,
-  Loading,
-  Screen,
-  Title,
-} from "../../_components/ui";
-import { SignOut } from "../_components/signout";
+import { FilmHead, StartFrame } from "../../_components/onboarding";
+import { actionsClass, buttonClass, ChatBubble, ChatPreview, Loading } from "../../_components/ui";
+import { SignUpCard } from "../_components/start-card";
 import { SummaryToggle } from "./summary-toggle";
 
 export const metadata: Metadata = { title: "You're all set" };
 
 /**
- * Flow A step 9 (and the end of B and C): sign-up is done. The first live page (Family Week) comes
- * with Phase 2; until then this links WhatsApp and the family page, and the 6pm summary choice
- * (on by default) is saved for when summaries ship.
+ * Flow A step 9 (and the end of B and C): sign-up is done (§7, "new design needed"): Otie
+ * celebrates, the card shows everything set up, and the hand-off goes to WhatsApp and the first
+ * live page, Family Week. The 6pm summary choice (on by default) is saved here.
  */
 export default function DonePage() {
   return (
@@ -44,28 +37,18 @@ async function Done() {
     simName: simPersonName(p.displayName, p.userId),
   });
   return (
-    <Screen
+    <StartFrame
       step={p.status === "onboarding" ? stepNumber(p.role, "done") : undefined}
-      header={<SignOut />}
-      actions={
-        <a href={open} target="_blank" rel="noopener noreferrer" className={buttonClass.primary}>
-          <MessageCircle aria-hidden className="size-5" />
-          Open WhatsApp
-        </a>
-      }
+      exit
+      pose="celebrate"
+      line={first ? `That's everything, ${first}. See you in WhatsApp.` : "That's everything."}
+      card={<SignUpCard p={p} />}
     >
-      <span
-        aria-hidden
-        className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
-      >
-        <Check className="size-6" strokeWidth={2.5} />
-      </span>
-      <Title>You&rsquo;re all set{first ? `, ${first}` : ""}</Title>
-      <Lead>
-        Carry on in WhatsApp. Your Family Week page is on its way: Otie sends the link in your chat
-        as soon as it&rsquo;s ready.
-      </Lead>
-      <ChatPreview label="Things to ask Otie" subtitle="Things to ask" className="mt-8">
+      <FilmHead
+        title={`You're all set${first ? `, ${first}` : ""}`}
+        sub="Carry on in WhatsApp. Family Week is ready to open: it shows the family's week from the calendars you connected."
+      />
+      <ChatPreview label="Things to ask Otie" subtitle="Things to ask" className="otie-in mt-8">
         {TRY.map((t) => (
           <ChatBubble key={t} from="me">
             {t}
@@ -73,20 +56,32 @@ async function Done() {
         ))}
       </ChatPreview>
       {p.member && <SummaryToggle defaultOn={p.member.dailySummary} />}
-      <a href="/home" className={`${buttonClass.secondary} mt-6`}>
-        <House aria-hidden className="size-5" />
-        Your Otie home
-      </a>
-      <a href="/family" className={`${buttonClass.secondary} mt-3`}>
-        <Users aria-hidden className="size-5" />
-        Family and access
-      </a>
+      <div className="mt-6 grid gap-3 tab:grid-cols-3">
+        <a href="/p/week" className={`${buttonClass.secondary} min-h-11 text-[14px]`}>
+          <CalendarDays aria-hidden className="size-4" />
+          Family Week
+        </a>
+        <a href="/home" className={`${buttonClass.secondary} min-h-11 text-[14px]`}>
+          <House aria-hidden className="size-4" />
+          Your Otie home
+        </a>
+        <a href="/family" className={`${buttonClass.secondary} min-h-11 text-[14px]`}>
+          <Users aria-hidden className="size-4" />
+          Family and access
+        </a>
+      </div>
       <p className="mt-5 text-[14px] leading-relaxed text-muted">
         {describeSignIn(p.signInMethods)}{" "}
         <a className="font-medium text-ink underline underline-offset-4" href="/account">
           Your account
         </a>
       </p>
-    </Screen>
+      <div className={actionsClass}>
+        <a href={open} target="_blank" rel="noopener noreferrer" className={buttonClass.primary}>
+          <MessageCircle aria-hidden className="size-5" />
+          Open WhatsApp
+        </a>
+      </div>
+    </StartFrame>
   );
 }
