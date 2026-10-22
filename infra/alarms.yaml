@@ -1,0 +1,320 @@
+# Otie alerting for the v1 single-server profile (ADR-0012, ADR-0030 "Signals"). CloudWatch alarms
+# to an SNS topic with an email subscription: no other vendor. One stack per environment:
+#
+#   aws cloudformation deploy --region ap-southeast-1 --stack-name otie-alarms-staging \
+#     --template-file infra/alarms.yaml \
+#     --parameter-overrides Environment=staging AlertEmail=ops@example.com
+#
+# The signals come from three places on the server (docs/engineering/ops-runbook.md, "Alerting"):
+#   - container logs, shipped by Docker's awslogs driver to the log groups below (metric filters);
+#   - infra/probe/otie-probe.sh, run every minute by a systemd timer (custom metrics);
+#   - infra/scripts/migrate.sh, the only way the runbook runs migrations (MigrationFailed).
+# Plain CloudFormation, so it deploys today without a CDK app; when infra/ grows a CDK stack
+# (ADR-0012), include this file with `cloudformation_include.CfnInclude`.
+#
+# Cost (ap-southeast-1, standard resolution): 11 alarms, one of them metric math over 2 metrics,
+# ≈ $1.20; 10 custom metrics ≈ $3.00;
+# one PutMetricData call a minute (free tier), log ingestion of metadata-only logs ≈ cents.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Otie v1 alerting (ADR-0012, ADR-0030) - CloudWatch alarms to SNS email
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, prod]
+    Description: Part of every name; metrics go to the Otie/<Environment> namespace
+  AlertEmail:
+    Type: String
+    Description: Address subscribed to the alert topic (confirm the subscription email once)
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90]
+    Description: Retention of the container log groups (logs are metadata only, ADR-0013)
+  GatewayMemoryAlarmMiB:
+    Type: Number
+    Default: 1024
+    Description: Gateway container memory that alarms (own-WhatsApp sessions have no limit, ADR-0030)
+  GatewayBaselineMiB:
+    Type: Number
+    Default: 200
+    Description: Gateway memory with no linked-phone sessions (measure it after the first deploy)
+  OwnWaSessionsThreshold:
+    Type: Number
+    Default: 80
+    Description: Linked-phone sessions on one gateway that alarm (ADR-0030, t4g.medium)
+  OwnWaMiBPerSessionAlarm:
+    Type: Number
+    Default: 12
+    Description: Gateway memory per linked-phone session that alarms (ADR-0030 measure ~12 MB)
+
+Resources:
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub otie-${Environment}-alerts
+      DisplayName: !Sub Otie ${Environment} alerts
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+
+  # Container logs (Docker awslogs driver, awslogs-group=/otie/<env>/<service>).
+  GatewayLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /otie/${Environment}/gateway
+      RetentionInDays: !Ref LogRetentionDays
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /otie/${Environment}/worker
+      RetentionInDays: !Ref LogRetentionDays
+  ToolhostLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /otie/${Environment}/toolhost
+      RetentionInDays: !Ref LogRetentionDays
+  WebLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /otie/${Environment}/web
+      RetentionInDays: !Ref LogRetentionDays
+  VaultLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /otie/${Environment}/vault
+      RetentionInDays: !Ref LogRetentionDays
+
+  # The gateway's own log lines (apps/gateway/src/whatsapp/halt.ts, own-whatsapp/session.ts).
+  OtieNumberForbiddenFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref GatewayLogs
+      FilterPattern: '"HALTED (403 forbidden"'
+      MetricTransformations:
+        - MetricNamespace: !Sub Otie/${Environment}
+          MetricName: OtieNumberForbidden
+          MetricValue: "1"
+          Unit: Count
+  OtieNumberHaltedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref GatewayLogs
+      FilterPattern: '"whatsapp: HALTED"'
+      MetricTransformations:
+        - MetricNamespace: !Sub Otie/${Environment}
+          MetricName: OtieNumberHalted
+          MetricValue: "1"
+          Unit: Count
+  OwnWaForbiddenFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref GatewayLogs
+      FilterPattern: '"ended (forbidden)"'
+      MetricTransformations:
+        - MetricNamespace: !Sub Otie/${Environment}
+          MetricName: OwnWaForbidden
+          MetricValue: "1"
+          Unit: Count
+
+  # 1. A parent's own WhatsApp refused with 403 (possible ban of their real account, ADR-0030).
+  OwnWaForbiddenAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-own-whatsapp-forbidden
+      AlarmDescription: A linked phone ended with 403 forbidden (possible ban). Runbook "Own WhatsApp forbidden".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: OwnWaForbidden
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # 2. The Otie number refused with 403 (restricted or banned, ADR-0002 §5).
+  OtieNumberForbiddenAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-otie-number-forbidden
+      AlarmDescription: The Otie number halted with 403 forbidden (restricted or banned). Runbook "Otie number banned".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: OtieNumberForbidden
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # 3. The Otie number halted (401 logged out, 440 replaced, 403): needs a person.
+  OtieNumberHaltedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-otie-number-halted
+      AlarmDescription: The gateway halted the Otie number (401, 440 or 403) and will not reconnect by itself. Runbook "Otie number disconnected".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: OtieNumberHalted
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # 4. The Otie number not connected for 2 minutes (ADR-0012: disconnect alert after 2 min).
+  OtieNumberDisconnectedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-otie-number-disconnected
+      AlarmDescription: Gateway /health says connected=false for 2 minutes (or the probe stopped reporting). Runbook "Otie number disconnected".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: GatewayConnected
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  # 5. Gateway unhealthy: /health not answering inside its container for 2 minutes.
+  GatewayUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-gateway-unhealthy
+      AlarmDescription: The gateway's /health did not answer for 2 minutes (or the probe stopped reporting). Runbook "Gateway or toolhost unhealthy".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: GatewayHealthy
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  # 6. Toolhost unhealthy: /health not answering for 2 minutes.
+  ToolhostUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-toolhost-unhealthy
+      AlarmDescription: The toolhost's /health did not answer for 2 minutes (or the probe stopped reporting). Runbook "Gateway or toolhost unhealthy".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: ToolhostHealthy
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  # 7. Boxes failing to start: turns that failed with box_provider, box_unhealthy or box_error.
+  BoxStartFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-box-start-failures
+      AlarmDescription: 3 or more turns in 15 minutes failed because the household box would not start. Runbook "Box failing to start".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: BoxStartFailures
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # 8. A migration failed (infra/scripts/migrate.sh reports 1 on a non-zero exit, 0 on success).
+  MigrationFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-migration-failed
+      AlarmDescription: A database migration run failed. Runbook "Migration failed".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: MigrationFailed
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # 9-11. Gateway memory: own-WhatsApp sessions have no per-parent limit (ADR-0030 §10).
+  GatewayMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-gateway-memory
+      AlarmDescription: Gateway container memory above the threshold for 5 minutes. Runbook "Gateway memory".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: GatewayMemoryMiB
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: !Ref GatewayMemoryAlarmMiB
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+  OwnWaSessionsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-own-whatsapp-sessions
+      AlarmDescription: More linked-phone sessions on the gateway than the server is sized for (ADR-0030). Runbook "Gateway memory".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: OwnWaSessions
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref OwnWaSessionsThreshold
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+  OwnWaMemoryPerSessionAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-own-whatsapp-memory-per-session
+      AlarmDescription: Gateway memory above the idle baseline, per linked-phone session, past the ADR-0030 budget (only with 20 or more sessions, so the baseline doesn't dominate). Runbook "Gateway memory".
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: !Ref OwnWaMiBPerSessionAlarm
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Metrics:
+        - Id: mem
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !Sub Otie/${Environment}
+              MetricName: GatewayMemoryMiB
+            Period: 300
+            Stat: Average
+        - Id: sessions
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !Sub Otie/${Environment}
+              MetricName: OwnWaSessions
+            Period: 300
+            Stat: Average
+        - Id: perSession
+          Label: Gateway MiB per linked-phone session
+          ReturnData: true
+          Expression: !Sub IF(sessions >= 20, (mem - ${GatewayBaselineMiB}) / sessions, 0)
+
+Outputs:
+  AlertTopicArn:
+    Description: Subscribe more addresses here; the probe and migrate wrapper do not publish to it
+    Value: !Ref AlertTopic
