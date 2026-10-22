@@ -62,7 +62,16 @@ export function FilmTitle({ children, className = "" }: { children: string; clas
   );
 }
 
-function PoseImage({ pose, className = "" }: { pose: Pose; className?: string }) {
+function PoseImage({
+  pose,
+  className = "",
+  place = "top-0 desk:top-auto desk:bottom-0",
+}: {
+  pose: Pose;
+  className?: string;
+  /** Phones show Otie from the top (it peeks); the wide column stands it on the disc. */
+  place?: string;
+}) {
   return (
     <Image
       src={`/otie/otie-${pose}.webp`}
@@ -71,7 +80,7 @@ function PoseImage({ pose, className = "" }: { pose: Pose; className?: string })
       height={POSE_H[pose]}
       priority
       unoptimized
-      className={`otie-rise absolute bottom-0 left-1/2 h-auto w-full max-w-none -translate-x-1/2 ${FLIP[pose] ? "-scale-x-100" : ""} ${className}`}
+      className={`otie-rise absolute ${place} left-1/2 h-auto w-full max-w-none -translate-x-1/2 ${FLIP[pose] ? "-scale-x-100" : ""} ${className}`}
     />
   );
 }
@@ -223,7 +232,9 @@ export function StartFrame({
           tabIndex={-1}
           className="flex min-w-0 flex-col px-5 pt-6 pb-6 [grid-area:main] focus:outline-none tab:px-8 desk:px-[6%] desk:pt-14 desk:pb-16"
         >
-          <div className="mx-auto flex w-full max-w-[460px] flex-1 flex-col">{children}</div>
+          <div className="mx-auto flex w-full max-w-[460px] flex-1 flex-col desk:flex-none">
+            {children}
+          </div>
         </main>
 
         {card ? (
@@ -285,7 +296,7 @@ export function StartCard({
     <section
       aria-label={person ? "Your Otie so far" : undefined}
       aria-hidden={person ? undefined : true}
-      className="otie-in min-w-0 rounded-[20px] border border-white/95 bg-white/85 p-4 shadow-float backdrop-blur-lg desk:max-w-[400px] desk:p-6 desk:pb-3"
+      className={`otie-in min-w-0 rounded-[20px] ${person ? "" : "hidden desk:block"} border border-white/95 bg-white/85 p-4 shadow-float backdrop-blur-lg desk:max-w-[400px] desk:p-6 desk:pb-3`}
     >
       <div className="flex items-center gap-3.5">
         {person ? (
@@ -379,7 +390,7 @@ export function GateCard({ pose, children }: { pose: Pose; children: ReactNode }
     <GateFrame>
       <div className="mx-auto max-w-[520px] pt-6 tab:pt-12">
         <span aria-hidden className="relative mx-auto block h-[150px] w-[150px] overflow-hidden">
-          <PoseImage pose={pose} className="top-2 bottom-auto" />
+          <PoseImage pose={pose} place="top-2" />
         </span>
         <section className="otie-in -mt-2">
           <div className="flex flex-col rounded-card border border-white/95 bg-white/85 p-5 shadow-float backdrop-blur-lg tab:p-6">
