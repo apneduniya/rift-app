@@ -306,9 +306,12 @@ function InviteForm({
             placeholder={role === "co_admin" ? "e.g. Arjun" : "e.g. Aarav"}
           />
           <button className={`${buttonClass.small} min-h-12`} disabled={pending}>
-            Make link
+            {!state.ok && state.duplicate ? "Invite anyway" : "Make link"}
           </button>
         </div>
+        {!state.ok && state.duplicate ? (
+          <input type="hidden" name="confirmDuplicate" value={state.duplicate} />
+        ) : null}
         {!state.ok && state.error && (
           <p role="alert" className="mt-2 text-sm text-danger">
             {state.error}

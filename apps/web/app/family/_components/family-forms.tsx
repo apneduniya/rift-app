@@ -115,8 +115,15 @@ export function InviteDrawerForm({
         </p>
       </div>
       {!state.ok && state.error ? <Notice role="alert">{state.error}</Notice> : null}
+      {!state.ok && state.duplicate ? (
+        <input type="hidden" name="confirmDuplicate" value={state.duplicate} />
+      ) : null}
       <button type="submit" className={buttonClass.smallDark} disabled={pending}>
-        {pending ? "Making the link…" : "Make the invite link"}
+        {pending
+          ? "Making the link…"
+          : !state.ok && state.duplicate
+            ? "Invite anyway"
+            : "Make the invite link"}
       </button>
     </form>
   );
@@ -302,13 +309,16 @@ export function ProfileForm({
         </p>
       </fieldset>
       {state.error && <Notice role="alert">{state.error}</Notice>}
+      {state.duplicate ? (
+        <input type="hidden" name="confirmDuplicate" value={state.duplicate} />
+      ) : null}
       {state.ok && !closeTo && (
         <p role="status" className="text-[14px] text-ok">
           Saved.
         </p>
       )}
       <button className={buttonClass.smallDark} disabled={pending}>
-        {member ? "Save profile" : "Add profile"}
+        {member ? "Save profile" : state.duplicate ? "Add anyway" : "Add profile"}
       </button>
     </form>
   );

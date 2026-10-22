@@ -14,3 +14,27 @@ export const PROFILE_AGE = {
   max: 12,
   error: "Use an age from 0 to 12. A child with a phone can have their own chat: invite them.",
 } as const;
+
+const first = (name: string) => name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+
+/**
+ * The duplicate-child warning (live run 3, Adarsh 2026-10-22): a child or child profile already
+ * in the family, or an open invite for a child, with the same first name as the child about to
+ * be invited or added. Returns their name as the family sees it, or null. A warning only: twins
+ * and cousins can share a name, so the parent can go ahead.
+ */
+export function sameChild(
+  name: string,
+  family: {
+    members: ReadonlyArray<{ name: string; role: string }>;
+    invites: ReadonlyArray<{ name: string; role: string }>;
+  },
+): string | null {
+  const want = first(name);
+  if (!want) return null;
+  const child = family.members.find(
+    (m) => (m.role === "child" || m.role === "child_profile") && first(m.name) === want,
+  );
+  if (child) return child.name;
+  return family.invites.find((i) => i.role === "child" && first(i.name) === want)?.name ?? null;
+}
