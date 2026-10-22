@@ -28,13 +28,27 @@ function luhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
+const DIGIT_RUN = /(?:\d[ -]?){12,18}\d/g;
+
 /**
- * A run of 13 to 19 digits (spaces or dashes between allowed) that passes the Luhn check: a card
- * number must never reach a page children read, so text that has one is refused. A 13-digit
- * e-ticket number usually fails the check and passes (about 1 in 10 would be refused).
+ * A run of 13 to 19 digits (spaces or dashes between allowed) that passes the Luhn check: what a
+ * payment card number looks like. A 13-digit e-ticket number usually fails the check (about 1 in
+ * 10 would pass it).
  */
 export const hasCardNumber = (text: string): boolean =>
-  [...text.matchAll(/(?:\d[ -]?){12,18}\d/g)].some((m) => luhn(m[0].replace(/[ -]/g, "")));
+  [...text.matchAll(DIGIT_RUN)].some((m) => luhn(m[0].replace(/[ -]/g, "")));
+
+/**
+ * A card number must never reach a page children read, so it is hidden in the saved text instead
+ * of refusing the save (Adarsh, 2026-10-22): "Paid with 4242 4242 4242 4242" is saved as "Paid
+ * with •••• 4242". Only the last four digits stay, as on a receipt, so an e-ticket number that
+ * happens to pass the check still says which one it was.
+ */
+export const hideCardNumbers = (text: string): string =>
+  text.replace(DIGIT_RUN, (run) => {
+    const digits = run.replace(/[ -]/g, "");
+    return luhn(digits) ? `•••• ${digits.slice(-4)}` : run;
+  });
 
 const parse = (d: string) => new Date(`${d}T00:00:00Z`);
 const fmt = (d: string, o: Intl.DateTimeFormatOptions) =>

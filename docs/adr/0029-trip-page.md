@@ -63,7 +63,7 @@ Option A. Option B is the upgrade path if evals show injected booking mail reach
 3. **Sources and provenance.**
    - Code decides the provenance, not the model. An item is `mail` when the call runs in a tainted turn (outside content is in context: `claims.tainted`, sticky per ADR-0010 as built) or in an automation run. Otherwise it is `chat`.
    - The label is code-rendered: "From Maya's booking mail" or "Maya told Otie in chat".
-   - Free text that holds a 13–19-digit run passing the Luhn check is refused, because a card number must never reach a page children read. Most 13-digit e-ticket numbers fail the check and are kept; about 1 in 10 would be refused.
+   - A card number must never reach a page children read. Since 2026-10-22 (Adarsh) a 13–19-digit run passing the Luhn check is hidden in the saved text ("•••• 4242", the last four kept) in every text field (trip title and summary; item title, detail and reference), instead of refusing the whole save (`hideCardNumbers`, @rift/core). Most 13-digit e-ticket numbers fail the check and are kept as they are; the about 1 in 10 that pass lose all but their last four digits. It is done in the tool's run, not as a zod transform, so the input schema still converts to JSON Schema.
    - **Mail goes through the existing tools.** In chat the model reads booking mail with `mail_recent` (which taints the turn and is fenced) and files it with `trip_save`. The `trip-page` routine does the same each evening.
 4. **Tools** (`packages/tools/src/tools/trip.ts`; private chats only).
    - `trip_summary`. Capability `memory.read`, so routines with `memory.read` in their manifest may call it. It declares untrusted output, so every result is fenced and taints the turn: titles may come from mail, or from other family members' words. It lists the family's trips, or shows one with travellers, bookings, days, picks, budget and the page link. It never offers to book.
@@ -113,7 +113,7 @@ Option A. Option B is the upgrade path if evals show injected booking mail reach
   - create and update in chat (`chat` label);
   - a tainted turn files as `mail`;
   - an automation run with the v2 manifest is allowed, and with the v1 manifest the save is set aside;
-  - card numbers are refused, a child's pick works, the summary is fenced, and group turns are refused.
+  - card numbers are hidden in what is saved, in every field (2026-10-22); a child's pick works, the summary is fenced, and group turns are refused.
 - `packages/tools/src/turn-taint.test.ts`: `trip_summary` taints the turn.
 - `apps/web/lib/live-routes.test.ts`: the route's headers, proxy matcher and return page, and that `/p/<token>` keeps its own headers. `apps/web/lib/trip.test.ts`: the page data per viewer, and private for another family, a made-up id and a malformed one.
 - `apps/web/e2e/visual.spec.ts`: the route at three widths under the production CSP.

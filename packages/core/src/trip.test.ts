@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clockText,
   hasCardNumber,
+  hideCardNumbers,
   isBooking,
   moneyText,
   toMinor,
@@ -63,6 +64,17 @@ describe("Trip page helpers (ADR-0029)", () => {
     expect(hasCardNumber("+65 9000 0000")).toBe(false);
     // An e-ticket number (13 digits) that fails the Luhn check is kept.
     expect(hasCardNumber("E-ticket 6181234567890")).toBe(false);
+  });
+
+  it("hides card numbers in the saved text, keeping the last four (Adarsh, 2026-10-22)", () => {
+    expect(hideCardNumbers("Paid with 4242 4242 4242 4242, ref K7QX2P")).toBe(
+      "Paid with •••• 4242, ref K7QX2P",
+    );
+    expect(hideCardNumbers("card 4242-4242-4242-4242")).toBe("card •••• 4242");
+    // Not a card number: kept as it is.
+    expect(hideCardNumbers("E-ticket 6181234567890, +65 9000 0000")).toBe(
+      "E-ticket 6181234567890, +65 9000 0000",
+    );
   });
 
   it("allows only a UUID as the return page", () => {
