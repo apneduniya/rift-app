@@ -79,7 +79,7 @@ These block the foundation branch, or change what several packages build. The ow
   - **Parents only** link their own WhatsApp as a **read-only** linked device (no send path), and pick the **groups** Otie may read. Default: not linked, no groups. One-to-one chats aren't offered.
   - **Unlink keeps the data**: the keys are wiped, saved messages stay and those chats show "disconnected <date>"; a relink resumes after each chat's cursor. **Delete** (one chat or all) is a separate action.
   - The ops kill switch `OWN_WA_READ=0` pauses linking and the read tool; it is on by default.
-  - The Connections page (WP4) wires the JSON route `/api/own-whatsapp`: see ADR-0030 "As built" for the contract and the states to draw. Until then the page shows what it shows today.
+  - The Connections page wires the JSON route `/api/own-whatsapp` (built 22 Oct on `feat/otie-ui-wiring`, N8 and N9): see ADR-0030 "As built" for the contract and the states. Onboarding (O3) is deferred until Shaurya's WP9 designs.
 
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
@@ -197,7 +197,7 @@ What the prototype does, and what happens to it under that policy:
 | `#/family` | `/family` | |
 | `#/family/:member`, `/family/invite`, `/family/add` | `/family?member=<id>`, `/family?invite=1`, `/family?add=child` | Drawers as search params |
 | `#/connections` | `/connections` | |
-| `#/connections/groups` | none (C7; API built, ADR-0030) | `/connections?groups=1`, from `GET/POST /api/own-whatsapp` |
+| `#/connections/groups` | `/connections?groups=1` (C7, ADR-0030; wired 22 Oct) | A drawer, from `GET/POST /api/own-whatsapp` |
 | `#/vault` | `/vault` | |
 | `#/vault/add` | `/vault/add` (existing page) | Keep the page and its direct post to the vault origin |
 | `#/vault/:id`, `#/vault/:id/edit` | `/vault?item=<id>`, `/vault/add?replace=<id>` (existing) | |
@@ -222,7 +222,7 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 |---|---|---|---|
 | S1 | Sidebar with groups: Home, Approvals (count) · Live pages · Family | a | Replaces `AppNav` (`app/_components/app-nav.tsx`). The count comes from `listApprovals`. **AppNav is missing on `/family` and `/p/*` today**; the shell adds it there. |
 | S2 | Nav lists one "School · <child>" per child, and "My school" for a child | b | `schoolChildren` (db/school.ts) via `loadSchoolPage`/a small `listSchoolChildren` read |
-| S3 | Nav "Penang trip" | c | C1. The page exists (ADR-0029); the nav entry needs `trip:${string}` in `ShellKey` and a read of upcoming trips (`tripList`, @rift/db). The page passes a key that highlights nothing until then. |
+| S3 | Nav "Penang trip" | c | C1. **Wired** (22 Oct): one "<title> trip" entry per trip that isn't over yet (`tripList` and `upcomingTrips`, in `loadShell`), keyed `trip:<id>`, which the page passes. |
 | S4 | "Me" card: name, role, family | a | `getProgress`/`getFamily` (lib/onboarding.ts, lib/family.ts) |
 | S5 | Phone top bar (menu, wordmark, approvals bell with badge) and bottom tab bar (Home, Week, School, Approvals or Settings, More) | a | Same data as S1 and S2 |
 | S6 | Page head: eyebrow, serif title, subtitle, actions, Otie pose and speech bubble with reserved space | a | New `PageHead` component (§8.4) |
@@ -239,7 +239,7 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 | H2 | **Today**: this person's calendar items on a timeline with a "now" line | b | `weekItems(tx, from, to)` (db/week.ts) through `loadFamilyWeek` (lib/week.ts), filtered to the viewer's items for today, plus `todayItems` (lib/activity.ts) for reminders and routines. Today, Home shows only reminders and routines. |
 | H3 | **Tomorrow** (own items, and gaps for parents) | b | Same as H2 for tomorrow. Pickup gaps from `weekFlags` (@rift/core). |
 | H4 | **Your live pages**: Week tile (mini grid, "N changes since you looked"), School tiles (due and late, login-check chip) | b | Week: `weekItems`, plus a **read-only** peek at `week_views`. `openWeek` marks the week as seen, so a non-marking read function is needed. School: `loadSchoolPage` (lib/school.ts). Today only a Family Week link is shown. |
-| H5 | Trip tile with budget meter | c | C1. Data exists: `tripList`, and `loadTripPage` (lib/trip.ts) for the budget (`view.budget`) and the hotel status. |
+| H5 | Trip tile with budget meter | c | C1. **Wired** (22 Oct): a tile per upcoming trip from `loadTripPage(...).view`: dates, the budget `<meter>` (shared with the Trip page) and `tripTileStatus`. No upcoming trip, no tile. |
 | H6 | **Asked of you**: handover asks to this person, with "Take it" and "Not this time" | b | Read: `openWeekHandover(tx, userId)` (db/week.ts; granted to `rift_app`, returns the newest open ask). Answer: `answerWeekHandover` exists but is gateway-only. The portal needs a new **portal-action op** `week_handover_answer` (packages/core `PortalAction`, apps/toolhost) because the portal never acts itself (ADR-0010). For a list rather than only the newest ask, a list variant of the function is needed. |
 | H7 | **Waiting for your yes**: approval cards with Yes and No inline | b | `listApprovals` (lib/activity.ts) and `answerApproval` (app/approvals/actions.ts → `askToolhost` op `approval`). Today Home shows links only. |
 | H8 | **What Otie did** with Undo (calendar add or move on your own calendar, 24 h) | a | `recentActions` and `UndoButton` → `undoAction` (op `undo`) → `undoAction` (packages/tools/src/actions.ts) |
@@ -295,8 +295,8 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 | N5 | Remove with a confirm, item count, "deletes what it read" | a | `/connections/remove` page and `removeAccount` → `removeConnection`. Deletion is immediate, so the copy changes (§6). |
 | N6 | Add a Google or Microsoft account | a | Existing add rows |
 | N7 | WhatsApp: "Your number, ending 4567 · since 16 Oct", Linked | b | `p.whatsappLinked` today. Last 4 digits and date from `channel_identities` (`externalId`, `verifiedAt`; the owner can select it under RLS) through a small read function. |
-| N8 | **Your own WhatsApp**: linked device, chips for the chats Otie reads, Change chats, Unlink | c | C7. Backend and API built (ADR-0030); the page isn't wired yet |
-| N9 | `/connections/groups` (pick chats Otie may read) | c | C7. Groups only; `POST {action: "pick"}` (ADR-0030) |
+| N8 | **Your own WhatsApp**: linked device, chips for the chats Otie reads, Change chats, Unlink | c | C7. **Wired** (22 Oct, parents only): consent, then QR or code; linked, ended (each end reason) and paused states; picked groups as chips; saved groups with disconnected and "may be missing" lines; Unlink (keeps data); Delete one group's or all saved messages |
+| N9 | `/connections/groups` (pick chats Otie may read) | c | C7. **Wired** as the drawer `/connections?groups=1`. Groups only; `POST {action: "pick"}` (ADR-0030) |
 | N10 | AI plan card: name and tier, Connected | a | `listPlans`/`planName` |
 | N11 | Plan needs reconnect, "Sign in again" | b | `SettingsPlanRow` actions `settingsPlanStart`/`settingsPlanCode`/`settingsPlanStatus` → `startPlanSignIn`/`sendPlanCode`/`pollPlan` (lib/plan.ts). Today they are on Settings and `/reconnect/[token]` only. |
 | N12 | **Use left** meter "85% of this week's use, resets Monday 9am", and the 85% chat warning | c | C8 |
@@ -436,7 +436,7 @@ The prototype's "1 of 9" order matches our admin order: sign-in (`/start`) → w
 |---|---|---|---|
 | O1 | 1 Sign in: "Start your family space", Continue with Google or Microsoft, "Signed in as …" | a | `/start` (`SignInButtons`, also email) |
 | O2 | 3 Accounts: Gmail and Calendar, Outlook and Teams rows, Connect | a | `/start/accounts`: `shareAccount` → `setConnectionSharing`; `finishAccounts` → `finishAccountsStep` |
-| O3 | 3 Accounts: "Your WhatsApp · Class, swim, tuition, family · Link" | c | C7. API built (ADR-0030); the step isn't wired, and today says picking groups comes later. Parents only |
+| O3 | 3 Accounts: "Your WhatsApp · Class, swim, tuition, family · Link" | c | C7. API built (ADR-0030). **Deferred**: waits for Shaurya's WP9 designs; today the step says picking groups comes later. Parents only |
 | O4 | 6 How should I talk to you (Direct, Warm, Playful), Recommended, and the otter changes outfit | b | `/start/personality`: `choosePersonality` → `savePersonality`. "Recommended" is fixed today (D8, §6). |
 | O5 | 6 Your colour on the family calendar (swatches) | a | Same page. Palette per D3. |
 | O6 | 7 Bring in your family: co-admin and child invites, child profile, "Send links on WhatsApp" | a | `/start/family` (`FamilyView`; `finishFamily` → `finishFamilyStep`). Links are shared one by one from the parent's own WhatsApp (§6). |
@@ -472,13 +472,13 @@ Rows from §4.1 to §4.15. The two half-built features are split, with one row i
 
 | # | Feature (rows) | Backend needed | ADR | Decision |
 |---|---|---|---|---|
-| C1 | **Trip page** (S3, H5, R1 to R7, J1) | Trip model (trip, travellers, bookings, day items, picks, budget) in the ADR-0022 page model. Extraction from booking mail (the prototype's "Trip page from booking mail" automation). Fixed URL `/p/trip/[id]` with headers, matcher and return page. | [ADR-0029](../adr/0029-trip-page.md) (and an ADR-0022 "As built" note) | Built 21 Oct (feat/trip-page), without Book or pay; nav (S3) and Home tile (H5) pending |
+| C1 | **Trip page** (S3, H5, R1 to R7, J1) | Trip model (trip, travellers, bookings, day items, picks, budget) in the ADR-0022 page model. Extraction from booking mail (the prototype's "Trip page from booking mail" automation). Fixed URL `/p/trip/[id]` with headers, matcher and return page. | [ADR-0029](../adr/0029-trip-page.md) (and an ADR-0022 "As built" note) | Built 21 Oct (feat/trip-page), without Book or pay; nav (S3) and Home tile (H5) wired 22 Oct (feat/otie-ui-wiring) |
 | C2 | **Book and pay** with merchant, amount, card and cancellation (A3, A6, R2, R4, R5, H history "Paid") | A payment capability (none exists; `booking.create` only), structured approval fields, a vault `may_do` beyond `read`, payment provider and PCI scope, cancellation flows. "Money is later" (scope). | ADR-0010 matrix rows, ADR-0017/0025 vault use, a new payments ADR | Keep out of v1 |
 | C3 | **Accept a calendar invite** as an approval kind (A4) | A calendar-RSVP tool and capability (`calendar.invite` is for sending invites) | ADR-0010 matrix row | Shaurya: drop or keep |
 | C4 | **Undo beyond own-calendar changes** (H9, A7, F11, U6; Redo; mail "please ignore" note; booking cancel) | Today: `action_executions.undo` inverses for calendar add and move only, 24 h (`undoAction`). Needs soft-delete windows for member removal and automation removal, an approval re-open, and no undo for sent mail (by design). | ADR-0010 undo section | Shaurya: copy says what can be undone |
 | C5 | **A parent recolours another chat member** (F4) | A check in `saveSettings`/db for the household admin | ADR-0021 (a member owns their colour) | Adarsh |
 | C6 | Study buddy outfit and lines (S7, T1, O4 for children) | Asset and copy only | — | D8 (Shaurya) |
-| C7 | **Your own WhatsApp** linked device and **chats Otie may read** (`/connections/groups`; N8, N9, O3, W14c) | **Built (backend, API)**: a per-parent read-only linked-device session, a group allowlist per person (default none), messages stored in Postgres (not read in the box per message), unlink that keeps data, delete, the `whatsapp_chats_read` tool. **Not built**: the Connections and onboarding UI | [ADR-0030](../adr/0030-read-own-whatsapp-chats.md) (Accepted 2026-10-21); ADR-0002 §8 and ADR-0015 amended; threat model T33–T37 | D5 settled |
+| C7 | **Your own WhatsApp** linked device and **chats Otie may read** (`/connections/groups`; N8, N9, O3, W14c) | **Built (backend, API)**: a per-parent read-only linked-device session, a group allowlist per person (default none), messages stored in Postgres (not read in the box per message), unlink that keeps data, delete, the `whatsapp_chats_read` tool. **Connections UI wired** 22 Oct (N8, N9; feat/otie-ui-wiring). **Not built**: onboarding (O3, waits for WP9's designs) | [ADR-0030](../adr/0030-read-own-whatsapp-chats.md) (Accepted 2026-10-21); ADR-0002 §8 and ADR-0015 amended; threat model T33–T37 | D5 settled |
 | C8 | **AI plan "use left"** meter and the 85% warning (N12) | Usage from the provider's subscription (not exposed for Claude or ChatGPT plans as far as we know; needs research). Only `ai_plans.limitedUntil` exists. | ADR-0005 | Shaurya: replace with N13 |
 | C9 | **Family plans table** with other members' plan use and "Remind X" (N15) | A cross-member status read for parents (status only, never chats), a reminder message through the outbox to someone who has already messaged Otie (ADR-0002) | ADR-0021 (what parents may see) | Adarsh: plan-sharing rules |
 | C10 | **Per-page sharing**: "Who can open each page", "Not shared with you", "Shared with" on Trip (F12, G5, R6) | A page-share table and checks inside `app_private` live-page functions. Today Family Week is family-wide and School is parents plus that child. | ADR-0022 amendment | Adarsh |
@@ -503,7 +503,7 @@ Each line gives the prototype copy, then what is true today.
 6. **Connections remove:** "deletes the N items it read **within 24 hours**". `removeConnection` deletes **now**. Also "Items you already shared stay on the family calendar **until you remove them**". Ours: they stay on the family calendar.
 7. **Connections plan:** "85% of this week's use · Resets Monday 9am" and "Otie tells you in your chat at 85%". No usage data (C8).
 8. **Connections plan:** "Use ChatGPT instead … Your chats and automations move to that plan." Ours adds a second plan and lets you choose which Otie uses first.
-9. **Connections:** "Your own WhatsApp … Otie reads only the chats you pick" and the "4 groups" in onboarding. Built behind the API, groups only (D5 settled, ADR-0030); not shown until WP4 wires it. Say "groups", not "chats".
+9. **Connections:** "Your own WhatsApp … Otie reads only the chats you pick" and the "4 groups" in onboarding. Built, groups only (D5 settled, ADR-0030); Connections wired 22 Oct, onboarding not yet. Say "groups", not "chats".
 10. **Family plans:** "Remind Arjun", and seeing each member's use. Not built (C9).
 11. **Settings:** "Delete my account and data … Otie deletes what it read within 24 hours." Not built (C11).
 12. **Settings:** "Backup email: If WhatsApp is down, the same message and link go to your email." Stored only; sending isn't built.
@@ -536,7 +536,8 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Approvals, head | "Otie asks before it sends, accepts, books or pays." (#3) | "Otie asks before it sends mail outside the family, invites people or books. The same request is in your WhatsApp chat." | WP2 |
 | Approvals, failed / declined card | "It didn't go through. Nothing was charged." + "Try again"; "Undo" after No (#4, A6, A7) | Not shown: a failed card is "Didn't work" in History; no retry, no undo after No | WP2 |
 | Approvals, card footer | "Also in your WhatsApp chat. A yes in either place counts once." | Same, plus "Open until <time>" (cards expire) | WP2 |
-| Home, live pages | School tiles "1 due · 1 late", "SLS needs a login check"; Trip tile (C1) | School tiles keep a plain description (no counts until WP6 exposes a read-only summary; `loadSchoolPage` asks for a refresh); no Trip tile yet (Trip is approved for v1 and built separately; its tile is wired after this branch) | WP1 |
+| Home, live pages | School tiles "1 due · 1 late", "SLS needs a login check"; Trip tile (C1) | School tiles keep a plain description (no counts until WP6 exposes a read-only summary; `loadSchoolPage` asks for a refresh). The Trip tile is wired (next row) | WP1 |
+| Home, Trip tile | "Hotel booked", "Hotel waiting for your yes" (parent), "Hotel not booked yet" (C2) | Statuses only, no "waiting for your yes" (no Book): "Everything’s booked", "Stay not booked yet" (a booking's kind is "stay", not always a hotel), "N of M bookings booked", "No bookings yet". The meter shows only with a budget; the tile is titled like the nav, "Penang trip" | Wiring (feat/otie-ui-wiring) |
 | Home, Family Week tile | "3 changes since you looked" | Same, from the last look (`week_last_seen`); "Open it to see this week." if never opened | WP1 |
 | Home, Asked of you | "Take it" / "Not this time" | Same; for an "I'll take it" ask to the owner, "Give it" / "Keep it" (the chat's buttons) | WP1 |
 | Home, Today | "Otie spotted this" on a gap | "Needs someone · Family Week" (only pickup gaps on other people's items, parents only) | WP1 |
@@ -554,7 +555,13 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Connections, accounts meta | "Read and write · asks before sending" (#3) | "Asks before sending outside the family" (ADR-0010 as built). | WP4 |
 | Connections, AI plan | "85% of this week's use · Resets Monday 9am", "Otie tells you in your chat at 85%" (#7) | No meter. A plan at its limit says "At its limit" and "It hit its limit and is back <time>" (`ai_plans.limited_until`, N13). | WP4 |
 | Connections, AI plan | "Use ChatGPT instead … Your chats and automations move to that plan." (#8) | "Add ChatGPT in Settings" (a second plan; Settings' "Otie uses first" picks the order). A signed-out plan of your own gets "Sign in again" here. | WP4 |
-| Connections, WhatsApp and Family plans | "Your own WhatsApp", chats Otie reads (#9); Family plans table and "Remind Arjun" (#10) | Not shown (C7, C9). WhatsApp shows only "Your number, ending 1234 · since <date>". | WP4 |
+| Connections, WhatsApp and Family plans | "Your own WhatsApp", chats Otie reads (#9); Family plans table and "Remind Arjun" (#10) | Family plans: not shown (C9). Your own WhatsApp: wired later (next rows). | WP4 |
+| Connections, Your own WhatsApp | Chip "4 chats"; "Change chats"; "Otie reads only the chats you pick and never posts in them." (#9) | "4 groups"; "Change groups"; "Otie reads only the groups you pick and never posts in them." (groups only, ADR-0030) | Wiring (feat/otie-ui-wiring) |
+| Connections, link dialog | "In the live app you scan a code in WhatsApp, under Linked devices…" / "Link a demo phone" | A consent before linking (ADR-0030 §8): reads only, never sends, reacts or marks read; only the groups you pick, starting with none, no one-to-one chats; other people's messages saved for 60 days; WhatsApp can ban a number using an unofficial app, your choice; unlink and delete any time. Then "Scan a QR code" or "Type a code", "I understand, link it", and the QR or code with the Linked devices steps | Wiring |
+| Connections, group picker | "Chats Otie may read"; "Otie skips your one-to-one chats unless you pick them." | "Groups Otie may read"; "One-to-one chats aren’t offered. Taking a group out stops reading it; what Otie saved from it stays until you delete it." | Wiring |
+| Connections, unlink | "Otie stops reading your N chats and leaves your Linked devices." Toast "Unlinked." | Same, plus "What it already saved stays, marked disconnected, until you delete it here or it’s 60 days old. Link again any time to carry on where it stopped." | Wiring |
+| Connections, saved and delete (not in the prototype) | — | "Saved from your groups": each group with "Reading" or "Disconnected <date>", the saved count and "Messages between <time> and <time> may be missing"; "Delete" per group and "Delete all saved messages", each confirmed: deleted now, gone from backups within 14 days, anything on a family page stays. Ended links say why ("That wasn’t your own number…", "WhatsApp refused the link. Check your phone…", "Nothing was scanned or typed in time.", "logged out from your phone’s Linked devices"). Paused (kill switch off): "Reading your own WhatsApp is paused for now." with unlink and delete still there; hidden if there's nothing to unlink or delete | Wiring |
+| Family Week, item drawer (not in the prototype) | — | A "Family item" chip, "It was handed over, so the family sees it in full." For the owner of its calendar, "Make private" with a confirm worded from that calendar's sharing: busy/free, "Your family sees it as busy again… and it can’t be handed over."; family items, "…still sees it in full. It stops being a family item…"; both "Any open asks to hand it over are cancelled. Otie doesn’t tell anyone." (ADR-0022 amendment) | Wiring |
 | Settings, head line | "PTM Fri 4pm. Booked." | The chosen style's sample from `STYLE_COPY` (the same lines the chat uses), with that style's outfit. | WP4 |
 | Settings, how Otie talks | "Recommended from how you write your mail." (#14); Warm for a child (#15) | "Recommended" stays fixed (Short and direct for parents, Study buddy for children); fine print "Only your own chat changes." Children are offered Direct, Study buddy and Playful. | WP4 |
 | Settings, colour | "on Family Week and the family calendar" (#16) | "on Family Week, and on your calendar events that have no guests" (ADR-0022). | WP4 |
@@ -730,6 +737,12 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 - New shared controls in `app/_components/controls.tsx`: `Switch`, `Segmented`, `Swatches`, `OptionCard` and `SetRow`. They are native inputs, so forms post without script.
 - Backend additions: `myWhatsAppLink` (packages/db), `myWhatsApp` in lib/connections, `limitedUntil` on `PlanView`, and `fixTarget`/`needsYou` in `lib/automations.ts`. No migration.
 - `/reconnect/[token]` and `/connected` are gate cards inside `Screen`. They are reached from chat links without a session, so they stay off the shell.
+
+**Status (2026-10-22, `feat/otie-ui-wiring`):** three finished backends are wired into the UI.
+- **Trip (S3, H5):** a nav entry per trip that isn't over yet (undated trips count) and a Home tile per trip; the Trip page passes `trip:<id>`.
+- **Family items (ADR-0022 amendment):** the Family Week drawer's "Family item" badge and "Make private", a new signed portal action `week_make_private` run by the toolhost as the viewer.
+- **Your own WhatsApp (N8, N9; ADR-0030):** on Connections, parents only, over `GET`/`POST /api/own-whatsapp`; the picker is `/connections?groups=1`. **O3 (onboarding) is deferred** until Shaurya's WP9 designs.
+- `visual.spec.ts` seeds Maya's linked WhatsApp and a family item, and adds `/connections?groups=1` and `/p/week?item=<family item>`. No migration.
 
 Out of scope until decided: Book and pay (C2), per-page sharing (C10), delete account (C11).
 
