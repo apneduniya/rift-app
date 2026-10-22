@@ -6,15 +6,18 @@ import { listConnections, storedItemCount } from "@/lib/connections";
 import { connector } from "@/lib/connector";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { buttonClass, Lead, Loading, Screen, Title } from "../../_components/ui";
-import { SignOut } from "../../start/_components/signout";
+import { loadShell } from "@/lib/shell";
+import { AppShell } from "../../_components/app-shell";
+import { buttonClass, Loading } from "../../_components/ui";
 import { removeAccount } from "../actions";
 
 export const metadata: Metadata = { title: "Remove an account" };
 
 /**
  * Flow E7 step 2: one confirm screen that says exactly what happens, including how many Family
- * Week items read from the account are deleted with it (the only copy Otie keeps, ADR-0022).
+ * Week items read from the account are deleted with it (the only copy Otie keeps, ADR-0022). A page
+ * styled like the prototype's dialog (integration doc §2.1: pages stay pages). Deletion is
+ * immediate, so the copy says "now", not the prototype's "within 24 hours" (§6 #6, §6.1).
  */
 export default function RemovePage({ searchParams }: PageProps<"/connections/remove">) {
   return (
@@ -37,34 +40,46 @@ async function Remove({
   );
   if (!connection) redirect("/connections");
   const apps = connection.apps.map((a) => a.name).join(", ");
-  const stored = await storedItemCount(db(), p.userId, connection.account);
+  const [stored, shell] = await Promise.all([
+    storedItemCount(db(), p.userId, connection.account),
+    loadShell(db(), p, new Date()),
+  ]);
   return (
-    <Screen
-      header={<SignOut />}
-      actions={
-        <form action={removeAccount} className="space-y-2.5">
-          <input type="hidden" name="account" value={connection.account} />
-          <button className={buttonClass.danger}>Remove and delete</button>
-          <Link href="/connections" className={buttonClass.secondary}>
-            Cancel
-          </Link>
-        </form>
-      }
-    >
-      <Title>
-        Remove <span className="break-all">{connection.account}</span>?
-      </Title>
-      <Lead>
-        Otie stops reading {apps} from this account now, and the connection is deleted.{" "}
-        {stored > 0
-          ? `Otie also deletes the ${stored} ${stored === 1 ? "item" : "items"} it read from it for Family Week.`
-          : "Otie doesn’t keep a copy of your mail or calendar, so nothing else is left to delete."}
-      </Lead>
-      <ul className="mt-6 space-y-2 text-[15px] leading-relaxed text-ink">
-        <li>Items you already shared stay on the family calendar until you remove them.</li>
-        <li>Otie confirms in your WhatsApp chat.</li>
-        <li>You can connect it again any time.</li>
-      </ul>
-    </Screen>
+    <AppShell shell={shell} current="connections">
+      <div className="flex min-h-[70vh] items-start justify-center px-0 pt-10 md:items-center md:pt-0">
+        <section
+          aria-labelledby="page-title"
+          className="otie-in w-full max-w-[520px] rounded-card border border-line bg-white p-6 shadow-float md:p-7"
+        >
+          <h1
+            id="page-title"
+            tabIndex={-1}
+            className="text-[22px] leading-snug font-semibold text-balance"
+          >
+            Remove <span className="break-all">{connection.account}</span>?
+          </h1>
+          <div className="mt-3 space-y-2.5 text-ink-2">
+            <p>
+              Otie stops reading {apps} from this account now, and the connection is deleted.{" "}
+              {stored > 0
+                ? `Otie also deletes the ${stored} ${stored === 1 ? "item" : "items"} it read from it for Family Week.`
+                : "Otie doesn’t keep a copy of your mail or calendar, so nothing else is left to delete."}
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Items you already shared stay on the family calendar until you remove them.</li>
+              <li>Otie confirms in your WhatsApp chat.</li>
+              <li>You can connect it again any time.</li>
+            </ul>
+          </div>
+          <form action={removeAccount} className="mt-6 flex flex-wrap justify-end gap-2.5">
+            <input type="hidden" name="account" value={connection.account} />
+            <Link href="/connections" className={`${buttonClass.small} min-h-11 px-4`}>
+              Cancel
+            </Link>
+            <button className={buttonClass.smallDanger}>Remove and delete</button>
+          </form>
+        </section>
+      </div>
+    </AppShell>
   );
 }

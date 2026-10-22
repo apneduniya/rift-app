@@ -80,6 +80,7 @@ export {
   freeParents,
   HANDOVER_ASK,
   HANDOVER_TAKE_ASK,
+  handoverAnswerMessages,
   handoverAskMessage,
   handoverTakeMessage,
   isPickup,

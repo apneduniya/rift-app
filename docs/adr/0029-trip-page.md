@@ -41,7 +41,7 @@ What the trip is built from:
 
 Option A. Option B is the upgrade path if evals show injected booking mail reaching `note_save`.
 
-1. **Data** (migrations 0089 schema, 0090 security). Every table is system-only: RLS forced, no policies, no grants.
+1. **Data** (migrations 0091 schema, 0092 security). Every table is system-only: RLS forced, no policies, no grants.
    - `live_page_kind` gains `trip`. One revision per family, bumped by every change to any of its trips. The new value is used only inside plpgsql bodies, as 0060/0061 did for `school`.
    - `trips`: family, title (1–80), `starts_on` and `ends_on` (dates, local to the trip), a short summary (≤300), an optional budget (`budget_minor` and a 3-letter `currency`), who created it, `created_at` and `changed_at`.
    - `trip_travellers (trip_id, member_id)`: members of the trip's family. Removing a member removes them (cascade).
@@ -95,7 +95,7 @@ Option A. Option B is the upgrade path if evals show injected booking mail reach
   - **Mail-derived items aren't tied to a connection.** They came through `mail_recent` in a turn, so removing a mailbox (flow E7) doesn't delete them, unlike Family Week and School. They are treated as family notes the person asked Otie to keep: kept when the mailbox goes, deleted with the person's account (cascade on `source_user_id`), and with the trip. The Connections remove screen doesn't count them.
   - `mail_recent` gives only a 300-character preview, so references and prices often come from what the person says in chat, not the mail.
   - Old `trip-page` routines need re-adding to fill the page (above).
-  - **Migration numbering.** 0089–0090 follow launch's 0088. A branch merged first that adds the same numbers means renumbering the journal and snapshots.
+  - **Migration numbering.** 0091–0092 follow launch's 0090. A branch merged first that adds the same numbers means renumbering the journal and snapshots.
 - Follow-ups:
   - Wiring for other packages: a nav entry per upcoming trip (S3; `ShellKey` needs `trip:${string}`) and Home's Trip tile (H5).
   - Book and pay (C2), per-page sharing (C10), and Option B if evals call for it.
@@ -123,4 +123,4 @@ Revisit if families ask to share a trip outside the family (a token page, ADR-00
 ## References
 
 - Otie MVP scope (locked 2026-10-16): Part 6 D, flow E3; prototype `docs/design/otie-ui-prototype/portal-pages.js` (`PAGES.trip`, `COMP.trip`)
-- Migrations `0089_trip_page.sql`, `0090_trip_page_security.sql`; `packages/db/src/trip.ts`; `packages/core/src/trip.ts`; `packages/tools/src/tools/trip.ts`; `packages/templates/src/catalog.ts` (`trip-page` v2); `apps/web/app/p/trip/[id]/`; `apps/web/lib/trip.ts`
+- Migrations `0091_trip_page.sql`, `0092_trip_page_security.sql`; `packages/db/src/trip.ts`; `packages/core/src/trip.ts`; `packages/tools/src/tools/trip.ts`; `packages/templates/src/catalog.ts` (`trip-page` v2); `apps/web/app/p/trip/[id]/`; `apps/web/lib/trip.ts`

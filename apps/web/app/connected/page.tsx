@@ -4,11 +4,14 @@ import { Suspense } from "react";
 import { connectableApp } from "@/lib/apps";
 import { config } from "@/lib/config";
 import { whatsAppLink } from "@/lib/onboarding";
-import { buttonClass, Lead, Loading, Screen, Title } from "../_components/ui";
+import { buttonClass, Card, Lead, Loading, Screen, Title } from "../_components/ui";
 
 export const metadata: Metadata = { title: "Connect an app", robots: { index: false } };
 
-/** Where a chat connect link lands: the result, and the way back to WhatsApp. */
+/**
+ * Where a chat connect link lands: the result, and the way back to WhatsApp. A gate card in the
+ * approved UI (integration doc §7); no app shell, because the link works without a session.
+ */
 export default function ConnectedPage({ searchParams }: PageProps<"/connected">) {
   return (
     <Suspense fallback={<Loading />}>
@@ -58,16 +61,18 @@ async function Connected({
         </a>
       }
     >
-      {state === "ok" && (
-        <span
-          aria-hidden
-          className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
-        >
-          <Check className="size-6" strokeWidth={2.5} />
-        </span>
-      )}
-      <Title>{copy.title}</Title>
-      <Lead>{copy.lead}</Lead>
+      <Card className="otie-in">
+        {state === "ok" && (
+          <span
+            aria-hidden
+            className="mb-6 flex size-12 items-center justify-center rounded-full bg-ok-bg text-ok"
+          >
+            <Check className="size-6" strokeWidth={2.5} />
+          </span>
+        )}
+        <Title>{copy.title}</Title>
+        <Lead>{copy.lead}</Lead>
+      </Card>
     </Screen>
   );
 }

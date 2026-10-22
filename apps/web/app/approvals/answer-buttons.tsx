@@ -1,5 +1,6 @@
 "use client";
 
+import { Undo2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { buttonClass } from "../_components/ui";
 import { answerApproval, undoAction } from "./actions";
@@ -7,8 +8,20 @@ import { answerApproval, undoAction } from "./actions";
 /**
  * Yes / No for one approval. Disabled while the answer is on its way, so one tap is one answer;
  * the server makes a second tap (or a yes in chat) harmless anyway.
+ *
+ * `layout`: `stack` (two full-width buttons, the default), `inline` (No then Yes on the right of
+ * an Approvals card, prototype `.ap-f`) or `compact` (small buttons on Home, prototype
+ * `.mini-ap`).
  */
-export function AnswerButtons({ id, yesLabel = "Yes" }: { id: string; yesLabel?: string }) {
+export function AnswerButtons({
+  id,
+  yesLabel = "Yes",
+  layout = "stack",
+}: {
+  id: string;
+  yesLabel?: string;
+  layout?: "stack" | "inline" | "compact";
+}) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const answer = (a: "yes" | "no") =>
@@ -16,6 +29,41 @@ export function AnswerButtons({ id, yesLabel = "Yes" }: { id: string; yesLabel?:
       const r = await answerApproval(id, a);
       setMessage(r.message);
     });
+  const status = (
+    <p
+      role="status"
+      aria-live="polite"
+      className={`min-h-5 text-[14px] text-muted ${layout === "stack" ? "mt-2" : ""}`}
+    >
+      {pending ? "Sending your answer…" : message}
+    </p>
+  );
+  if (layout !== "stack") {
+    const small = layout === "compact";
+    return (
+      <div className={small ? "flex flex-col gap-1.5" : "flex flex-col items-end gap-1.5"}>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            className={small ? buttonClass.small : `${buttonClass.secondary} w-auto min-h-11`}
+            disabled={pending}
+            onClick={() => answer("no")}
+          >
+            No
+          </button>
+          <button
+            type="button"
+            className={small ? buttonClass.smallDark : `${buttonClass.primary} w-auto min-h-11`}
+            disabled={pending}
+            onClick={() => answer("yes")}
+          >
+            {yesLabel}
+          </button>
+        </div>
+        {status}
+      </div>
+    );
+  }
   return (
     <div className="mt-4">
       <div className="grid grid-cols-2 gap-2.5">
@@ -36,9 +84,7 @@ export function AnswerButtons({ id, yesLabel = "Yes" }: { id: string; yesLabel?:
           No
         </button>
       </div>
-      <p role="status" aria-live="polite" className="mt-2 min-h-5 text-[14px] text-muted">
-        {pending ? "Sending your answer…" : message}
-      </p>
+      {status}
     </div>
   );
 }
@@ -51,7 +97,7 @@ export function UndoButton({ id, label }: { id: string; label: string }) {
     <span className="flex shrink-0 flex-col items-end">
       <button
         type="button"
-        className={buttonClass.small}
+        className={buttonClass.link}
         disabled={pending}
         aria-label={`Undo: ${label}`}
         onClick={() =>
@@ -62,6 +108,7 @@ export function UndoButton({ id, label }: { id: string; label: string }) {
           })
         }
       >
+        <Undo2 aria-hidden className="size-4" />
         {pending ? "Undoing…" : "Undo"}
       </button>
       {message && (

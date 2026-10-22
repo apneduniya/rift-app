@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { signPortalAction, uuidv7 } from "@rift/core";
 import {
+  askWeekHandover,
   createDatabase,
   ensureMyHousehold,
   recordInbound,
@@ -225,6 +226,91 @@ describe("toolhost /portal", () => {
       ok: false,
       message: "No such item on Family Week.",
     });
+  });
+
+  it("answers a Family Week ask from Home: Give it, recorded on the portal, once", async () => {
+    const adminUrl = inject("adminUrl");
+    const household = await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const arjun = await seedUser(adminUrl, "Arjun Rao");
+    const arjunMember = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, user_id, role, colour) values ($1, $2, $3, 'co_admin', 'sky')",
+        [arjunMember, household, arjun],
+      ],
+      [
+        `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+         values ($1, $2, 'composio', 'ca_pt_cal2', 'priya.cal2@example.com', 'googlecalendar', 'ca_pt_cal2', 'family_items', '{}')`,
+        [uuidv7(), priya],
+      ],
+    ]);
+    const start = new Date(Date.now() + 3 * 864e5);
+    const window = [new Date(Date.now() - 864e5), new Date(Date.now() + 8 * 864e5)] as const;
+    await withUser(db, priya, (tx) =>
+      storeWeekAccount(tx, {
+        toolkit: "googlecalendar",
+        account: "priya.cal2@example.com",
+        from: window[0],
+        to: window[1],
+        ok: true,
+        events: [
+          {
+            id: "pt-piano",
+            title: "Piano pickup",
+            location: null,
+            startsAt: start,
+            endsAt: new Date(start.getTime() + 3_600_000),
+            allDay: false,
+          },
+        ],
+      }),
+    );
+    const piano = (await withUser(db, priya, (tx) => weekItems(tx, ...window))).find(
+      (i) => i.title === "Piano pickup",
+    );
+    const handoverId = uuidv7();
+    // Arjun asks to take it ("I'll take it"): Priya's yes is the one it waits for.
+    expect(
+      await withUser(db, arjun, (tx) =>
+        askWeekHandover(tx, {
+          id: handoverId,
+          itemId: piano?.id ?? "",
+          toMemberId: arjunMember,
+          outboxId: uuidv7(),
+          payload: { text: "Arjun would like to take it" },
+        }),
+      ),
+    ).toBe("asked");
+    const answer = (user: string) =>
+      post(
+        base,
+        signPortalAction(
+          user,
+          { op: "week_handover_answer", handoverId, answer: "yes" },
+          KEY,
+          Date.now(),
+        ),
+      ).then((x) => x.json());
+    // Only the person it waits for can answer it.
+    expect(await answer(arjun)).toEqual({ ok: false, message: "That ask isn't open any more." });
+    expect(await answer(priya)).toEqual({
+      ok: true,
+      message:
+        "Done. “Piano pickup” is Arjun's now, in Arjun's colour on Family Week. I told Arjun.",
+    });
+    expect(await answer(priya)).toEqual({ ok: false, message: "That ask isn't open any more." });
+    const after = (await withUser(db, priya, (tx) => weekItems(tx, ...window))).find(
+      (i) => i.id === piano?.id,
+    );
+    expect(after?.ownerMemberId).toBe(arjunMember);
+    // Her yes covers taking it off her calendar: recorded as answered on the portal.
+    const [card] = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(schema.approvalRequests)
+        .where(eq(schema.approvalRequests.tool, "family_week_answer_handover")),
+    );
+    expect(card).toMatchObject({ state: "executed", decidedVia: "portal" });
   });
 
   it("answers an undo of something that can't be undone in plain words", async () => {

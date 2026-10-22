@@ -3,6 +3,7 @@ import { localDate, toUtc } from "./time.js";
 import {
   agoText,
   freeParents,
+  handoverAnswerMessages,
   isPickup,
   type WeekEntry,
   type WeekMember,
@@ -87,5 +88,35 @@ describe("week days and times", () => {
     expect(agoText(null, now)).toBe("not updated yet");
     expect(agoText(new Date("2026-10-22T09:55:00Z"), now)).toBe("updated 5 min ago");
     expect(agoText(new Date("2026-10-22T07:00:00Z"), now)).toBe("updated 3 h ago");
+  });
+});
+
+describe("handover answers", () => {
+  const ask = {
+    title: "Swim pickup",
+    startsAt: new Date("2026-10-22T08:00:00Z"),
+    endsAt: new Date("2026-10-22T08:30:00Z"),
+    allDay: false,
+    fromName: "Maya Tan",
+    askerName: "Maya Tan",
+    toName: "Arjun Tan",
+    take: false,
+  };
+  it("tells the asker and the person who answered, by first name", () => {
+    expect(handoverAnswerMessages(ask, true, "Asia/Singapore")).toEqual({
+      told: "Arjun took “Swim pickup” (Thu 22 Oct, 4 pm to 4:30 pm). It's in Arjun's colour on Family Week now.",
+      reply: "Done. “Swim pickup” is yours now, in your colour on Family Week. I told Maya.",
+    });
+    expect(handoverAnswerMessages(ask, false, "Asia/Singapore").told).toBe(
+      "Arjun can't take “Swim pickup” (Thu 22 Oct, 4 pm to 4:30 pm). It stays with Maya.",
+    );
+    const take = { ...ask, askerName: "Aarav", toName: "Aarav", take: true };
+    expect(handoverAnswerMessages(take, true, "Asia/Singapore").told).toBe(
+      "Maya gave you “Swim pickup” (Thu 22 Oct, 4 pm to 4:30 pm). It's in your colour on Family Week now.",
+    );
+    expect(handoverAnswerMessages({ ...take, title: null }, false, "Asia/Singapore")).toEqual({
+      told: "Maya is keeping “it” (Thu 22 Oct, 4 pm to 4:30 pm).",
+      reply: "Okay, it stays yours. I told Aarav.",
+    });
   });
 });

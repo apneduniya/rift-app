@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { signConnectLink } from "./connect-link.js";
 import { PORTAL_ACTION_TTL_MS, signPortalAction, verifyPortalAction } from "./portal-action.js";
@@ -42,6 +43,33 @@ describe("portal action tokens", () => {
       NOW,
     );
     expect(verifyPortalAction(bad, KEY, NOW)).toBeNull();
+  });
+
+  it("round-trips an answer to a Family Week ask, yes or no only", () => {
+    const a = signPortalAction(
+      USER,
+      { op: "week_handover_answer", handoverId: ID, answer: "no" },
+      KEY,
+      NOW,
+    );
+    expect(verifyPortalAction(a, KEY, NOW)).toEqual({
+      op: "week_handover_answer",
+      handoverId: ID,
+      answer: "no",
+      userId: USER,
+      exp: NOW + PORTAL_ACTION_TTL_MS,
+    });
+    const body = (claims: object) =>
+      Buffer.from(JSON.stringify({ ...claims, userId: USER, exp: NOW + 1 })).toString("base64url");
+    // Signed but malformed claims are refused too (a key holder can't widen the op).
+    for (const claims of [
+      { op: "week_handover_answer", handoverId: ID, answer: "maybe" },
+      { op: "week_handover_answer", handoverId: "x", answer: "yes" },
+    ]) {
+      const b = body(claims);
+      const sig = createHmac("sha256", KEY).update("portal-action.").update(b).digest();
+      expect(verifyPortalAction(`${b}.${sig.toString("base64url")}`, KEY, NOW)).toBeNull();
+    }
   });
 
   it("refuses expired, forged, tampered and other-purpose tokens", () => {

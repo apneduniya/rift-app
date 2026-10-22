@@ -1,10 +1,9 @@
 "use client";
 
-import { ChevronDown, Link2, MessageCircle } from "lucide-react";
+import { ChevronDown, Link2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useActionState, useState, useTransition } from "react";
-import { CopyButton } from "../../_components/copy-button";
-import { removalPlanLoss } from "@/lib/leave-copy";
+import { ConfirmDialog } from "../../_components/confirm-dialog";
 import {
   buttonClass,
   Group,
@@ -14,15 +13,9 @@ import {
   Notice,
   StatusChip,
 } from "../../_components/ui";
-import {
-  invite,
-  type InviteState,
-  type ProfileState,
-  remove,
-  resend,
-  revoke,
-  saveChildProfile,
-} from "../actions";
+import { invite, type InviteState, removeMemberForm, resend, revoke } from "../actions";
+import { removeConsequence, removeTitle, takenBy } from "./family-copy";
+import { LinkPanel, ProfileForm } from "./family-forms";
 
 /** What the server sends down: plain data only (no tokens; links exist only right after making). */
 export interface ManagerMember {
@@ -121,24 +114,21 @@ export function FamilyManager({
                 </div>
                 {m.status === "setting_up" && <StatusChip tone="muted">Setting up</StatusChip>}
                 {mayRemove(m) && (
-                  <button
-                    className={buttonClass.small}
-                    disabled={pending}
-                    onClick={() => {
-                      if (window.confirm(removeQuestion(m))) act(() => remove(m.id));
-                    }}
+                  <ConfirmDialog
+                    trigger="Remove"
+                    title={removeTitle(m)}
+                    confirmLabel="Remove"
+                    danger
+                    action={removeMemberForm}
+                    fields={{ id: m.id, back: "/start/family" }}
                   >
-                    Remove
-                  </button>
+                    {removeConsequence(m) ? <p>{removeConsequence(m)}</p> : null}
+                  </ConfirmDialog>
                 )}
               </div>
               {canManage && m.role === "child_profile" && (
                 <Disclosure label={`Edit ${m.name}`}>
-                  <ProfileForm
-                    member={m}
-                    onSaved={() => router.refresh()}
-                    takenColours={members.filter((x) => x.id !== m.id).map((x) => x.colour)}
-                  />
+                  <ProfileForm member={m} taken={takenBy(members, m.id)} />
                   <button
                     className={`${buttonClass.quiet} -mx-3 mt-1`}
                     disabled={pending}
@@ -229,21 +219,12 @@ export function FamilyManager({
               A profile you manage. No chat, no sign-in. They show on Family Week and get a School
               page you see.
             </p>
-            <ProfileForm
-              onSaved={() => router.refresh()}
-              takenColours={members.map((m) => m.colour)}
-            />
+            <ProfileForm taken={takenBy(members)} />
           </Disclosure>
         </section>
       )}
     </div>
   );
-}
-
-/** What removing someone does, said before it happens (the same path as leaving, ADR-0021). */
-function removeQuestion(m: ManagerMember): string {
-  if (m.role === "child_profile") return `Remove ${m.name}'s profile from the family?`;
-  return `Remove ${m.name} from the family? Their calendars leave the family's week, an AI plan they share stops being shared, and they're signed out.${removalPlanLoss(m)} Otie tells them, and anyone who relied on their plan, in their chats.`;
 }
 
 function inviteForm(role: "co_admin" | "child", m?: ManagerMember): FormData {
@@ -335,142 +316,5 @@ function InviteForm({
         )}
       </form>
     </Disclosure>
-  );
-}
-
-const COLOURS = ["cinnamon", "sage", "coral", "plum", "sky", "teal", "gold", "rose"] as const;
-
-function ProfileForm({
-  member,
-  onSaved,
-  takenColours,
-}: {
-  member?: ManagerMember;
-  onSaved: () => void;
-  takenColours: Array<string | null>;
-}) {
-  const [state, action, pending] = useActionState<ProfileState, FormData>(
-    async (prev, form) => {
-      const r = await saveChildProfile(prev, form);
-      if (r.ok) onSaved();
-      return r;
-    },
-    { ok: false, error: null },
-  );
-  const p = member?.id ?? "new";
-  return (
-    <form action={action} className="space-y-3">
-      {member && <input type="hidden" name="id" value={member.id} />}
-      <div>
-        <label htmlFor={`pname-${p}`} className={labelClass}>
-          First name
-        </label>
-        <input
-          id={`pname-${p}`}
-          name="name"
-          required
-          maxLength={40}
-          defaultValue={member?.name ?? ""}
-          className={`${inputClass} mt-2`}
-          placeholder="e.g. Ethan"
-        />
-      </div>
-      <div className="flex gap-2">
-        <div className="w-24">
-          <label htmlFor={`page-${p}`} className={labelClass}>
-            Age
-          </label>
-          <input
-            id={`page-${p}`}
-            name="age"
-            inputMode="numeric"
-            pattern="[0-9]{1,2}"
-            defaultValue={member?.age ?? ""}
-            className={`${inputClass} mt-2`}
-          />
-        </div>
-        <div className="flex-1">
-          <label htmlFor={`plevel-${p}`} className={labelClass}>
-            School level (optional)
-          </label>
-          <input
-            id={`plevel-${p}`}
-            name="schoolLevel"
-            maxLength={40}
-            defaultValue={member?.schoolLevel ?? ""}
-            className={`${inputClass} mt-2`}
-            placeholder="e.g. K2, P4"
-          />
-        </div>
-      </div>
-      <div>
-        <label htmlFor={`pcolour-${p}`} className={labelClass}>
-          Colour
-        </label>
-        <select
-          id={`pcolour-${p}`}
-          name="colour"
-          defaultValue={member?.colour ?? ""}
-          className={`${inputClass} mt-2`}
-        >
-          <option value="">Pick later</option>
-          {COLOURS.map((c) => (
-            <option key={c} value={c} disabled={takenColours.includes(c)}>
-              {c[0]?.toUpperCase()}
-              {c.slice(1)}
-              {takenColours.includes(c) ? " (taken)" : ""}
-            </option>
-          ))}
-        </select>
-      </div>
-      {state.error && (
-        <p role="alert" className="text-sm text-danger">
-          {state.error}
-        </p>
-      )}
-      {state.ok && (
-        <p role="status" className="text-sm text-ok">
-          Saved.
-        </p>
-      )}
-      <button className={buttonClass.secondary} disabled={pending}>
-        {member ? "Save" : "Add profile"}
-      </button>
-    </form>
-  );
-}
-
-function LinkPanel({
-  state,
-  onClose,
-}: {
-  state: Extract<InviteState, { ok: true }>;
-  onClose: () => void;
-}) {
-  return (
-    <div role="status" className="rounded-2xl border border-sky/40 bg-sky-sel p-4">
-      <p className="text-base font-medium">{state.name}&rsquo;s invite link</p>
-      <p className="mt-1 text-[14px] text-muted">
-        Send it now: for your security it is shown only once. It works once, for 7 days.
-      </p>
-      <p className="mt-3 rounded-xl bg-white px-3 py-2 font-mono text-[13px] break-all">
-        {state.link}
-      </p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <a
-          href={`https://wa.me/?text=${encodeURIComponent(state.message)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonClass.small}
-        >
-          <MessageCircle aria-hidden className="size-4" />
-          Send on WhatsApp
-        </a>
-        <CopyButton text={state.link} label="Copy link" />
-        <button className={buttonClass.quiet} onClick={onClose}>
-          Done
-        </button>
-      </div>
-    </div>
   );
 }

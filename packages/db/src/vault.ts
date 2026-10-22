@@ -63,6 +63,12 @@ export interface VaultItemRow {
    */
   verifyState: string | null;
   verifiedAt: Date | null;
+  /**
+   * First name of the parent a waiting login check was sent to; null when it was sent to the
+   * viewer, or none waits. `openCheckId` is only for that parent and the one who saved the login
+   * (ADR-0025), the same parents the check page opens for.
+   */
+  checkBy: string | null;
 }
 
 /** Current user (a parent): the logins they may see. */
@@ -88,6 +94,7 @@ export async function vaultItemsMine(tx: Tx): Promise<VaultItemRow[]> {
     createdAt: new Date(x["created_at"] as string),
     verifyState: str(x["verify_state"]),
     verifiedAt: date(x["verified_at"]),
+    checkBy: str(x["check_by"]),
   }));
 }
 

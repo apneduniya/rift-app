@@ -74,6 +74,12 @@ export async function deleteAutomation(id: unknown): Promise<boolean> {
   return done;
 }
 
+/** "Remove" in the edit drawer's confirm dialog: then back to the list, drawer closed. */
+export async function removeAutomationForm(formData: FormData): Promise<void> {
+  await deleteAutomation(formData.get("id"));
+  redirect("/automations");
+}
+
 export async function addSuggestion(formData: FormData): Promise<void> {
   const userId = await signedIn();
   const slug = z

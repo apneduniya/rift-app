@@ -132,7 +132,7 @@ function view(
     return {
       head: {
         title: "This login check isn't yours",
-        sub: "Only the parent Otie sent it to can do it, signed in as themselves.",
+        sub: "Only the parent Otie sent it to, or the one who saved the login, can open it, signed in as themselves.",
         pose: "think",
       },
       body: (
