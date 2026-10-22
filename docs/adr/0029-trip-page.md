@@ -63,7 +63,7 @@ Option A. Option B is the upgrade path if evals show injected booking mail reach
 3. **Sources and provenance.**
    - Code decides the provenance, not the model. An item is `mail` when the call runs in a tainted turn (outside content is in context: `claims.tainted`, sticky per ADR-0010 as built) or in an automation run. Otherwise it is `chat`.
    - The label is code-rendered: "From Maya's booking mail" or "Maya told Otie in chat".
-   - Free text that holds a 13–19-digit run is refused, because a card number must never reach a page children read.
+   - Free text that holds a 13–19-digit run passing the Luhn check is refused, because a card number must never reach a page children read. Most 13-digit e-ticket numbers fail the check and are kept; about 1 in 10 would be refused.
    - **Mail goes through the existing tools.** In chat the model reads booking mail with `mail_recent` (which taints the turn and is fenced) and files it with `trip_save`. The `trip-page` routine does the same each evening.
 4. **Tools** (`packages/tools/src/tools/trip.ts`; private chats only).
    - `trip_summary`. Capability `memory.read`, so routines with `memory.read` in their manifest may call it. It declares untrusted output, so every result is fenced and taints the turn: titles may come from mail, or from other family members' words. It lists the family's trips, or shows one with travellers, bookings, days, picks, budget and the page link. It never offers to book.

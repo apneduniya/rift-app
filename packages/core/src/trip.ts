@@ -17,11 +17,24 @@ export const isBooking = (kind: string): boolean =>
 export const TRIP_NEXT = /^trip-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** The Luhn checksum every payment card number passes. */
+function luhn(digits: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
 /**
- * A run of 13 to 19 digits (spaces or dashes between allowed): a card number must never reach a
- * page children read, so text that has one is refused.
+ * A run of 13 to 19 digits (spaces or dashes between allowed) that passes the Luhn check: a card
+ * number must never reach a page children read, so text that has one is refused. A 13-digit
+ * e-ticket number usually fails the check and passes (about 1 in 10 would be refused).
  */
-export const hasCardNumber = (text: string): boolean => /(?:\d[ -]?){12,18}\d/.test(text);
+export const hasCardNumber = (text: string): boolean =>
+  [...text.matchAll(/(?:\d[ -]?){12,18}\d/g)].some((m) => luhn(m[0].replace(/[ -]/g, "")));
 
 const parse = (d: string) => new Date(`${d}T00:00:00Z`);
 const fmt = (d: string, o: Intl.DateTimeFormatOptions) =>

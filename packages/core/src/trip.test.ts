@@ -61,6 +61,8 @@ describe("Trip page helpers (ADR-0029)", () => {
     expect(hasCardNumber("4242-4242-4242-4242")).toBe(true);
     expect(hasCardNumber("Ref K7QX2P, flight SQ 106 at 8:40")).toBe(false);
     expect(hasCardNumber("+65 9000 0000")).toBe(false);
+    // An e-ticket number (13 digits) that fails the Luhn check is kept.
+    expect(hasCardNumber("E-ticket 6181234567890")).toBe(false);
   });
 
   it("allows only a UUID as the return page", () => {
