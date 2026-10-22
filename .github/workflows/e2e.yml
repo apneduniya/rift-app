@@ -63,3 +63,18 @@ jobs:
             apps/web/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  # The deterministic evals (packages/evals, ADR-0013 §5): injection, action policy, own-WhatsApp
+  # scope, against a Testcontainers Postgres. No secrets: the live-model evals skip themselves.
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm evals
