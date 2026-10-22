@@ -15,6 +15,7 @@ import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { portalActionsEnabled } from "@/lib/portal-actions";
 import { profileReady } from "@/lib/profile";
+import { loadSchoolPage, schoolTile } from "@/lib/school";
 import { loadShell } from "@/lib/shell";
 import { loadTripPage, tripTileStatus, type TripView } from "@/lib/trip";
 import type { AskForYou, WeekCard, WeekPeek } from "@/lib/week";
@@ -117,6 +118,14 @@ async function Home() {
   const trips = (
     await Promise.all(shell.trips.map((t) => loadTripPage(db(), p.userId, t.id, now)))
   ).flatMap((t) => (t.kind === "trip" ? [t.view] : []));
+  // School tiles show counts from the stored page (no refresh asked: only opening the page does).
+  const schoolTiles = new Map(
+    (
+      await Promise.all(
+        shell.schools.map((c) => loadSchoolPage(db(), p.userId, c.key, now, { refresh: false })),
+      )
+    ).flatMap((s) => (s.kind === "page" ? [[s.view.child.key, schoolTile(s.view)] as const] : [])),
+  );
   const first = p.displayName?.split(" ")[0];
   const date = new Intl.DateTimeFormat("en-GB", {
     timeZone,
@@ -267,9 +276,7 @@ async function Home() {
                       <BookOpen aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
                       {c.me ? "My school" : `School · ${c.name}`}
                     </span>
-                    <span className="block text-[14px] text-ink-2">
-                      Homework, tests, forms and school news.
-                    </span>
+                    <SchoolTileBody tile={schoolTiles.get(c.key)} />
                   </Link>
                 </li>
               ))}
@@ -474,6 +481,29 @@ function TripTile({ view: t, label }: { view: TripView; label: string | undefine
       </span>
       <span className="mt-auto text-[13px] text-ink-2">{tripTileStatus(t)}</span>
     </Link>
+  );
+}
+
+/** Prototype: "1 due · 1 late", then a login check that's waiting or when it was updated. */
+function SchoolTileBody({ tile }: { tile: ReturnType<typeof schoolTile> | undefined }) {
+  if (!tile)
+    return (
+      <span className="block text-[14px] text-ink-2">Homework, tests, forms and school news.</span>
+    );
+  return (
+    <>
+      <span className="flex gap-4.5 text-[14px]">
+        <span>
+          <span className="text-[20px] font-semibold">{tile.due}</span>{" "}
+          <span className="text-muted">due</span>
+        </span>
+        <span>
+          <span className="text-[20px] font-semibold">{tile.late}</span>{" "}
+          <span className="text-muted">late</span>
+        </span>
+      </span>
+      <span className="mt-auto text-[13px] text-ink-2">{tile.status}</span>
+    </>
   );
 }
 

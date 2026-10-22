@@ -97,6 +97,8 @@ Adarsh approved these on 2026-10-22 (built on `feat/decisions-oct22`). Items mar
 
 - **Duplicate-child warning** (recommended after live run 3, accepted). Inviting a new child, or adding a profile, whose first name matches a child, profile or open child invite already in the family shows a warning once: "Aarav Lim is already in your family. If Aarav is the same child, open their profile and use \"has a phone now\", so they keep one School page…". The parent can go ahead ("Invite anyway" / "Add anyway"); two children may share a name. Turning a profile into a chat member ("has a phone now") never warns.
 
+- **School tile counts on Home** (*prototype default*). Each School tile shows "N due" and "N late" from the stored page, then "<portal> needs a login check" or when it was updated (`schoolTile`). Home reads without asking for a refresh (`loadSchoolPage(…, { refresh: false })`), so viewing Home never starts portal reads; opening the School page still does.
+
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
@@ -552,7 +554,7 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Approvals, head | "Otie asks before it sends, accepts, books or pays." (#3) | "Otie asks before it sends mail outside the family, invites people or books. The same request is in your WhatsApp chat." | WP2 |
 | Approvals, failed / declined card | "It didn't go through. Nothing was charged." + "Try again"; "Undo" after No (#4, A6, A7) | Not shown: a failed card is "Didn't work" in History; no retry, no undo after No | WP2 |
 | Approvals, card footer | "Also in your WhatsApp chat. A yes in either place counts once." | Same, plus "Open until <time>" (cards expire) | WP2 |
-| Home, live pages | School tiles "1 due · 1 late", "SLS needs a login check"; Trip tile (C1) | School tiles keep a plain description (no counts until WP6 exposes a read-only summary; `loadSchoolPage` asks for a refresh). The Trip tile is wired (next row) | WP1 |
+| Home, live pages | School tiles "1 due · 1 late", "SLS needs a login check"; Trip tile (C1) | As the prototype (2026-10-22): "N due", "N late", then "<portal> needs a login check" or "Updated …", read from the stored page without asking for a refresh (portal reads cost VM starts; opening the page refreshes). A child who can't be read shows the plain description. The Trip tile is wired (next row) | WP1, feat/decisions-oct22 |
 | Home, Trip tile | "Hotel booked", "Hotel waiting for your yes" (parent), "Hotel not booked yet" (C2) | Statuses only, no "waiting for your yes" (no Book): "Everything’s booked", "Stay not booked yet" (a booking's kind is "stay", not always a hotel), "N of M bookings booked", "No bookings yet". The meter shows only with a budget; the tile is titled like the nav, "Penang trip" | Wiring (feat/otie-ui-wiring) |
 | Home, Family Week tile | "3 changes since you looked" | Same, from the last look (`week_last_seen`); "Open it to see this week." if never opened | WP1 |
 | Home, Asked of you | "Take it" / "Not this time" | Same; for an "I'll take it" ask to the owner, "Give it" / "Keep it" (the chat's buttons) | WP1 |
