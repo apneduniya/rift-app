@@ -656,15 +656,29 @@
     {
       "idx": 93,
       "version": "7",
-      "when": 1792639445846,
-      "tag": "0093_own_whatsapp",
+      "when": 1792639527324,
+      "tag": "0093_trip_page",
       "breakpoints": true
     },
     {
       "idx": 94,
       "version": "7",
-      "when": 1792639446768,
-      "tag": "0094_own_whatsapp_security",
+      "when": 1792639528170,
+      "tag": "0094_trip_page_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1792641046818,
+      "tag": "0095_own_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1792641047679,
+      "tag": "0096_own_whatsapp_security",
       "breakpoints": true
     }
   ]

@@ -30,6 +30,7 @@ import {
   schoolMailItems,
   schoolSummary,
 } from "./tools/school.js";
+import { tripSave, tripSummary } from "./tools/trip.js";
 import { calendarSetEventColour } from "./week/colours.js";
 
 export {
@@ -166,6 +167,8 @@ export const V1_TOOLS: readonly RiftTool[] = [
   schoolFileItems,
   schoolCalendarLink,
   schoolMailItems,
+  tripSummary,
+  tripSave,
   whatsappChatsRead,
 ] as readonly RiftTool[];
 

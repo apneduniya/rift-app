@@ -18,4 +18,5 @@ export * from "./live-pages.js";
 export * from "./vault.js";
 export * from "./school.js";
 export * from "./profile.js";
+export * from "./trip.js";
 export * from "./own-whatsapp.js";

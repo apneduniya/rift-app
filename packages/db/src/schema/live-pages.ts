@@ -24,7 +24,7 @@ import { approvalRequests } from "./permissions.js";
  * them only through `app_private` functions, which check membership and per-item visibility on
  * every call (a forwarded URL grants nothing).
  */
-export const livePageKind = app.enum("live_page_kind", ["week", "school"]);
+export const livePageKind = app.enum("live_page_kind", ["week", "school", "trip"]);
 
 export const livePages = app
   .table(

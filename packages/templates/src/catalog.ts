@@ -183,17 +183,22 @@ If nothing is due in 3 days, report "nothing_to_report".
 ${REPORT}`,
 };
 
+/**
+ * Version 2 (ADR-0029): files bookings onto the Trip page with `trip_save`, so it needs `do_it`
+ * and `note.write`. Routines made from version 1 keep their stored mode and manifest (consent the
+ * person gave): their `trip_save` is set aside as needs-OK and they report as before.
+ */
 const tripFromBooking: Template = {
   slug: "trip-page",
-  version: 1,
+  version: 2,
   name: "Trip page from booking mail",
   summary:
-    "When a flight or hotel booking arrives, a short trip summary. Full trip pages the family can open come later.",
+    "When a flight or hotel booking arrives, Otie adds it to the family's Trip page and tells you in one line.",
   trigger: { rrule: "FREQ=DAILY", at: "20:00" },
   quietIfEmpty: true,
-  defaultMode: "just_tell_me",
+  defaultMode: "do_it",
   manifest: {
-    capabilities: ["mail.read", "calendar.read", "memory.read", "message.self"],
+    capabilities: ["mail.read", "calendar.read", "memory.read", "note.write", "message.self"],
     recipients: [],
   },
   needs: ["mail"],
@@ -204,10 +209,11 @@ const tripFromBooking: Template = {
     ],
     whatsappMaxLines: 12,
   },
-  instructions: `Look for new travel bookings and summarise the trip.
+  instructions: `Look for new travel bookings and put them on the family's Trip page.
 1. Use mail_recent for the last 24 hours with search words like booking, confirmation, itinerary, flight, hotel, e-ticket.
-2. If you find one, use calendar_events for the trip dates to see what else is on.
-Section "trip": flights (airline, flight number, times), hotel (name, check-in and out), who is travelling if the mail says. Section "to_do": things the booking asks for (check-in opens, passport validity, visa). Each item names its source ("SQ email, 13 Oct"). Never include booking passwords, card or passport numbers.
+2. If you find one, call trip_summary to see the family's trips, then trip_save: the existing trip it belongs to (by dates and place), or a new one with a short title (the place) and the dates. Add each booking as an item: flights (airline, flight number, times), stay (name, check-in and out), the reference, the price and free cancellation date if the mail says. Status booked only when the mail confirms it. Only what the mail says; never card, passport or ID numbers, never passwords.
+3. Use calendar_events for the trip dates to see what else is on.
+Section "trip": what you added, one line each, and the Trip page link trip_save returned (its source). Section "to_do": things the booking asks for (check-in opens, passport validity, visa). Each item names its source ("SQ email, 13 Oct"). Otie can't book or pay: never offer to.
 If there's no new booking, report "nothing_to_report".
 ${REPORT}`,
 };
