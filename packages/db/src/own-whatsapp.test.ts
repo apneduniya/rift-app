@@ -901,6 +901,19 @@ describe("leaving or being removed ends the links (ADR-0030 §1, §7)", () => {
     ).toEqual({ n: "0" });
   });
 
+  it("after leaving, a family of their own lets them relink; picked groups resume from the cursor", async () => {
+    const r = await linkedRavi();
+    expect((await withUser(db, r.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
+    await withUser(db, r.ravi, (tx) => ensureMyHousehold(tx));
+    expect(await withUser(db, r.ravi, (tx) => ownWaRelink(tx, r.linkId, "qr"))).toBe(r.linkId);
+    const next = await sessionOf(r.linkId);
+    expect(next).not.toBe(r.session);
+    expect(await withSystem(db, (tx) => gwOwnWaLinked(tx, next, r.number))).toBe("linked");
+    expect(await withSystem(db, (tx) => gwOwnWaResume(tx, next))).toEqual([
+      expect.objectContaining({ jid: r.classJid, cursorId: r.kept.waId }),
+    ]);
+  });
+
   it("a co-admin removed by the admin: every link of theirs ends as `removed`", async () => {
     const r = await linkedRavi();
     const second = await link(r.ravi, fakeNumber(), {
