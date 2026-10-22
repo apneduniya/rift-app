@@ -34,12 +34,21 @@ describe("templates", () => {
       "bills-due",
       "trip-page",
     ]);
-    // Report-only for now, and quiet when there's nothing: they never act on their own.
+    // Quiet when there's nothing, and nothing reaches anyone else. Report-only, except the Trip
+    // page routine (ADR-0029), which also files bookings onto the family's own Trip page.
     for (const slug of ["school-mail-calendar", "bills-due", "trip-page", "homework-check"]) {
       const t = template(slug);
       expect(t?.quietIfEmpty).toBe(true);
-      expect(t?.defaultMode).toBe("just_tell_me");
+      expect(t?.defaultMode).toBe(slug === "trip-page" ? "do_it" : "just_tell_me");
+      expect(t?.manifest.recipients).toEqual([]);
     }
+    expect(template("trip-page")?.manifest.capabilities).toEqual([
+      "mail.read",
+      "calendar.read",
+      "memory.read",
+      "note.write",
+      "message.self",
+    ]);
   });
 
   it("every template tells the agent how to report", () => {

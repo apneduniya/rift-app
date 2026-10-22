@@ -122,3 +122,22 @@ export {
   type SchoolStatus,
   senderDomain,
 } from "./school.js";
+export {
+  BOOKING_KINDS,
+  clockText,
+  hasCardNumber,
+  isBooking,
+  moneyText,
+  type PricedItem,
+  toMinor,
+  TRIP_KINDS,
+  TRIP_NEXT,
+  TRIP_STATUS_TEXT,
+  TRIP_STATUSES,
+  tripDates,
+  tripDay,
+  tripItemKey,
+  type TripKind,
+  tripSpent,
+  type TripStatus,
+} from "./trip.js";

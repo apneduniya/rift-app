@@ -162,6 +162,7 @@ describe("after a tool returns outside content, later calls in the turn are tain
     ["Teams", "teams_chats", {}],
     ["Family Week", "family_week_summary", {}],
     ["School", "school_summary", { child: "Aarav" }],
+    ["Trip", "trip_summary", {}],
     ["school portal", "school_portal_read", PORTAL],
   ];
 
