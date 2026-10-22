@@ -115,7 +115,7 @@ const msg = (jid: string, over: Partial<OwnWaIngest> = {}): OwnWaIngest => ({
 const ingest = (session: string, m: OwnWaIngest) =>
   withSystem(db, (tx) => gwOwnWaIngest(tx, session, m));
 
-describe("own WhatsApp tables (ADR-0029)", () => {
+describe("own WhatsApp tables (ADR-0030)", () => {
   it("are not readable or writable by the app role, with or without a user", async () => {
     const maya = await seedUser(adminUrl, "Maya");
     for (const table of [ownWaLinks, ownWaAuth, ownWaChats, ownWaMessages]) {
@@ -147,7 +147,7 @@ describe("own WhatsApp tables (ADR-0029)", () => {
   });
 });
 
-describe("linking (ADR-0029 §1, §4)", () => {
+describe("linking (ADR-0030 §1, §4)", () => {
   it("only parents with a verified number may link; children may not", async () => {
     const f = await family();
     await expect(withUser(db, f.aarav, (tx) => ownWaRequestLink(tx, "qr"))).rejects.toEqual(
@@ -229,7 +229,7 @@ describe("linking (ADR-0029 §1, §4)", () => {
   });
 });
 
-describe("allowlist (ADR-0029 §1, §5)", () => {
+describe("allowlist (ADR-0030 §1, §5)", () => {
   it("stores nothing until a group is picked, then only picked groups, once each", async () => {
     const m = await linkedMaya();
     expect(await ingest(m.session, msg(m.classJid))).toBe(false);
@@ -303,7 +303,7 @@ describe("allowlist (ADR-0029 §1, §5)", () => {
   });
 });
 
-describe("unlink, relink, delete (ADR-0029 §7)", () => {
+describe("unlink, relink, delete (ADR-0030 §7)", () => {
   it("unlink wipes the keys, keeps messages and picks, and marks chats disconnected", async () => {
     const m = await linkedMaya();
     await withUser(db, m.maya, (tx) => ownWaSetPicked(tx, [m.classId, m.swimId]));
@@ -424,7 +424,7 @@ describe("unlink, relink, delete (ADR-0029 §7)", () => {
   });
 });
 
-describe("retention (ADR-0029 §8)", () => {
+describe("retention (ADR-0030 §8)", () => {
   it("deletes old messages, picked or disconnected, and keeps the cursor", async () => {
     const m = await linkedMaya();
     await withUser(db, m.maya, (tx) => ownWaSetPicked(tx, [m.classId, m.swimId]));

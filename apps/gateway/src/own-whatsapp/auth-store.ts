@@ -9,7 +9,7 @@ import {
 } from "@rift/db";
 
 /**
- * The auth state of one personal session (ADR-0029 §3) in `app.own_wa_auth`. Every value is an
+ * The auth state of one personal session (ADR-0030 §3) in `app.own_wa_auth`. Every value is an
  * envelope bound to `{table, session, key}`, so a row copied to another session or key won't
  * decrypt. Plaintext exists only in this process. Once the session is unlinked the database
  * refuses writes; the store then stays quiet (`gone`) instead of failing Baileys' key writes.

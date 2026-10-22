@@ -119,7 +119,7 @@ type Data = {
 };
 const dataOf = (r: ToolResult) => (r.ok ? (r.data as Data) : { groups: [] });
 
-describe("whatsapp_chats_read (ADR-0029 §6)", () => {
+describe("whatsapp_chats_read (ADR-0030 §6)", () => {
   it("returns the picked groups' recent messages, tainted and flagged for the whatsapp-chat fence", async () => {
     const { r, markTainted } = await read(maya, {});
     expect(markTainted).toHaveBeenCalledOnce();

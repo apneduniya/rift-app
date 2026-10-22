@@ -14,7 +14,7 @@ import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { loadOwnWhatsApp, parseAction, runOwnWhatsApp } from "./own-whatsapp";
 
-/** The portal side of "Your own WhatsApp" (ADR-0029): parents only, default none, no keys. */
+/** The portal side of "Your own WhatsApp" (ADR-0030): parents only, default none, no keys. */
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());

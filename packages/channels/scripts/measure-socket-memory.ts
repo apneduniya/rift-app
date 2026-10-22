@@ -1,5 +1,5 @@
 /**
- * Memory floor of an idle Baileys socket, for the personal read-only sessions (ADR-0029 cost).
+ * Memory floor of an idle Baileys socket, for the personal read-only sessions (ADR-0030 cost).
  * Dev only, never deployed, and it never talks to WhatsApp:
  *
  *   pnpm --filter @rift/channels measure-memory            # 50 sockets
@@ -10,7 +10,7 @@
  * waiting for the server's handshake, and reports the RSS and heap growth per socket after a GC.
  * That is a floor: a paired, live session also holds Signal sessions, sender keys for each group,
  * the LID mapping cache and the message retry cache, which this cannot create without a real
- * account (see ADR-0029 for the estimate on top).
+ * account (see ADR-0030 for the estimate on top).
  */
 import { createServer } from "node:http";
 import makeWASocket, { initAuthCreds, makeCacheableSignalKeyStore } from "baileys";

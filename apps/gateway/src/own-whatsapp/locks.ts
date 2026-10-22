@@ -3,7 +3,7 @@ import pg from "pg";
 /**
  * First key of the advisory locks that say "this process runs that personal session" (ASCII
  * "OWNW"); the second key is the session's `lock_no`. Separate from the Otie number's
- * `WA_LEASE_KEY` (ADR-0002 §2) so the two never collide (ADR-0029 §3).
+ * `WA_LEASE_KEY` (ADR-0002 §2) so the two never collide (ADR-0030 §3).
  */
 export const OWN_WA_LEASE_KEY = 0x4f_57_4e_57;
 

@@ -12,7 +12,7 @@ export type UntrustedSource =
   | "tool result"
   /** Otie's own message built from a school portal read's items (their titles are the portal's). */
   | "school portal"
-  /** Messages from a group in a parent's own WhatsApp, read through a linked device (ADR-0029). */
+  /** Messages from a group in a parent's own WhatsApp, read through a linked device (ADR-0030). */
   | "whatsapp chat";
 
 export const escapeUntrusted = (text: string): string =>

@@ -8,7 +8,7 @@ import { sameOrigin } from "@/lib/request";
 const NO_STORE = { "cache-control": "no-store" };
 
 /**
- * "Your own WhatsApp" (ADR-0029), for the Connections page: GET the person's link, the QR or code
+ * "Your own WhatsApp" (ADR-0030), for the Connections page: GET the person's link, the QR or code
  * while pairing (poll every 2–3 s), and their groups; POST one action as JSON:
  * `{action: "link", method: "qr" | "code"}`, `{action: "pick", chatIds}` (the whole set),
  * `{action: "unlink"}`, `{action: "delete", chatId}` (`null` = every chat).

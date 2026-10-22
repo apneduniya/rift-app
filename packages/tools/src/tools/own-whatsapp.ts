@@ -12,7 +12,7 @@ import { formatLocal } from "../time.js";
 import { untrusted } from "./apps/shared.js";
 import { isGroupTurn, PRIVATE_ONLY } from "./common.js";
 
-/** The read tool's name (the ops kill switch, ADR-0029 §11, leaves it out of the tool list). */
+/** The read tool's name (the ops kill switch, ADR-0030 §11, leaves it out of the tool list). */
 export const OWN_WA_TOOL = "whatsapp_chats_read";
 
 /** At most this many messages and characters reach the model; the newest are kept. */
@@ -44,7 +44,7 @@ function pickChat(
 }
 
 /**
- * Messages from the groups a parent picked in their own WhatsApp (ADR-0029 §6): outside content,
+ * Messages from the groups a parent picked in their own WhatsApp (ADR-0030 §6): outside content,
  * so the descriptor taints the turn and the toolhost fences the result as `whatsapp chat`. Only
  * the caller's own groups, only in their private chat with Otie. The model summarises them inside
  * the turn the person started: no box start of its own.

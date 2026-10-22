@@ -170,7 +170,7 @@ export const V1_TOOLS: readonly RiftTool[] = [
 ] as readonly RiftTool[];
 
 /**
- * The tool set the toolhost offers. `ownWhatsApp: false` is the ops kill switch (ADR-0029 §11,
+ * The tool set the toolhost offers. `ownWhatsApp: false` is the ops kill switch (ADR-0030 §11,
  * `OWN_WA_READ=0`): the read tool is left out.
  */
 export const v1Tools = (opts: { ownWhatsApp?: boolean } = {}) =>

@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "./dal.js";
 
 /**
- * "Your own WhatsApp" (ADR-0029). Portal and toolhost functions run in the person's own RLS
+ * "Your own WhatsApp" (ADR-0030). Portal and toolhost functions run in the person's own RLS
  * session (`withUser`); `gw*` functions are the gateway's system paths (`withSystem`). Auth values
  * are ciphertext envelopes the gateway made; this layer never sees plaintext keys.
  */

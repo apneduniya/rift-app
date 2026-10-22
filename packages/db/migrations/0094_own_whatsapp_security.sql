@@ -1,4 +1,4 @@
--- "Your own WhatsApp" (ADR-0029): a parent's own account as a read-only linked device, the groups
+-- "Your own WhatsApp" (ADR-0030): a parent's own account as a read-only linked device, the groups
 -- they picked and those groups' messages. Every table is system-only: RLS forced, no policies, no
 -- table grants. Each caller reaches them only through these functions:
 --   portal (current user):   own_wa_request_link, own_wa_state, own_wa_chats_mine,

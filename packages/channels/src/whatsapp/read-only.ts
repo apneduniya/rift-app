@@ -13,7 +13,7 @@ import { textOf } from "./normalize.js";
 import type { SocketInit } from "./socket.js";
 
 /**
- * A person's OWN WhatsApp, linked as a read-only device (ADR-0029 §2). This is everything the
+ * A person's OWN WhatsApp, linked as a read-only device (ADR-0030 §2). This is everything the
  * gateway can do with such a socket: listen, see who it is, list groups, pair, unlink and close.
  * There is no way to send, react, mark read, show typing, leave a group or ask the phone for
  * history: those methods are not on this object, and the real socket is not reachable from it.

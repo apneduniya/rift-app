@@ -63,7 +63,7 @@ export interface OwnWaSessionOptions {
 }
 
 /**
- * One person's own WhatsApp, linked as a read-only device (ADR-0029). It pairs (QR or code,
+ * One person's own WhatsApp, linked as a read-only device (ADR-0030). It pairs (QR or code,
  * through the portal), checks the account is the person's own number, lists their groups, and
  * stores messages from the groups they picked. That is all: it holds only a
  * `ReadOnlyWhatsAppSocket`, never touches the outbox, turns, `app.messages` or the household box.

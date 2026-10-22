@@ -104,7 +104,7 @@ No warm-window setting changes either figure. The levers are listed below:
    - Don't lower `BOAT_STARTS_PER_DAY` to make room for reads. Below the household's own start rate the rule would hold every window, night included, at 10 minutes. That is the fixed-10 column ($74–76, over the $20 credit) and saves only about 1% of starts, because longer windows barely change starts at this usage.
    - Browser starts are counted (above); still alert on Boat `429` (below).
 
-### Your own WhatsApp (ADR-0029, 2026-10-21)
+### Your own WhatsApp (ADR-0030, 2026-10-21)
 
 Each parent who links their own WhatsApp is one always-on, read-only socket on the gateway, and the groups they pick are stored in Postgres. `node scripts/cost-model.mjs` prints this table (the `ownWa` block in the script):
 
@@ -113,7 +113,7 @@ Each parent who links their own WhatsApp is one always-on, read-only socket on t
 | 50 | 20 | 16 / 100 / 300 MB | 2,400 | 144,000 | 55 MB | yes | $1.82 ($0.04) | 0 |
 | 100 | 40 | 32 / 200 / 600 MB | 4,800 | 288,000 | 110 MB | yes | $3.65 ($0.09) | 0 |
 
-- **KMS moves:** each Signal key write is a `GenerateDataKey` (only unwraps are cached), and a linked account writes keys for every message it receives in any chat (assumed 1,000 a day). A session-scoped data key (one an hour per session) would bring it to cents; not built (ADR-0029 §12).
+- **KMS moves:** each Signal key write is a `GenerateDataKey` (only unwraps are cached), and a linked account writes keys for every message it receives in any chat (assumed 1,000 a day). A session-scoped data key (one an hour per session) would bring it to cents; not built (ADR-0030 §12).
 
 - **Measured:** 0.5–0.8 MB RSS per idle Baileys socket (`pnpm --filter @rift/channels measure-memory -- 200`; a silent local server, no WhatsApp). **Estimated:** 5 MB per live paired session, 15 MB worst case, for Signal sessions, group sender keys and caches. Replace with the gateway's RSS once sessions run.
 - **Assumed:** 80% of users are parents, half link, 4 groups each, 30 messages a group a day, 400 bytes a row; the rest of the stack uses ~2.6 GB of the t4g.medium's 4 GB.

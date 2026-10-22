@@ -18,7 +18,7 @@ import { eq } from "drizzle-orm";
 import QRCode from "qrcode";
 
 /**
- * "Your own WhatsApp" on the portal (ADR-0029). A parent links their own WhatsApp as a read-only
+ * "Your own WhatsApp" on the portal (ADR-0030). A parent links their own WhatsApp as a read-only
  * device and picks the groups Otie may read; default not linked, no groups. Every check is in
  * the database's `own_wa_*` functions; this file only shapes their results for the page and the
  * JSON route (`/api/own-whatsapp`), which the Connections page uses.
@@ -44,7 +44,7 @@ export interface OwnWhatsAppChat {
 export interface OwnWhatsAppView {
   /** Linking is on for this deployment (kill switch). */
   enabled: boolean;
-  /** Only parents (admin, co-admin) may link (ADR-0029 §1). */
+  /** Only parents (admin, co-admin) may link (ADR-0030 §1). */
   canLink: boolean;
   status: OwnWaStatus | "none";
   method: OwnWaMethod | null;

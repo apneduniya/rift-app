@@ -187,7 +187,7 @@ Rules the channel layer enforces ([ADR-0002](../adr/0002-messaging-channel.md), 
 - **Recovery.** Every user has Google sign-in (required) and so a verified email; during a WhatsApp outage Rift emails users and shows a portal banner. There is no web chat in v1, so a ban is an outage until a new number is warmed; moving to it is always user-initiated (one shared number, no standby).
 - **Interactive fallback.** WhatsApp buttons via Baileys are unreliable (RIFT-48 note), so every choice renders as numbered options that also accept free-text replies.
 - **Delivery evidence.** An outbound message is `sent` only on a server ack, and `delivered` only on a delivery receipt. Approvals report "sent" only on evidence (story 05).
-- **A parent's own WhatsApp is not a channel** ([ADR-0029](../adr/0029-read-own-whatsapp-chats.md)). A parent may link their own account as a read-only device and pick groups. The gateway's `OwnWaManager` holds those sockets behind a facade with no send method, stores picked-group messages in `own_wa_messages` (never `messages`, never a turn, never a box wake), and the model reads them on demand through `whatsapp_chats_read`, fenced as `whatsapp chat` and tainting the turn. Unlink wipes the keys and keeps the messages; delete is separate.
+- **A parent's own WhatsApp is not a channel** ([ADR-0030](../adr/0030-read-own-whatsapp-chats.md)). A parent may link their own account as a read-only device and pick groups. The gateway's `OwnWaManager` holds those sockets behind a facade with no send method, stores picked-group messages in `own_wa_messages` (never `messages`, never a turn, never a box wake), and the model reads them on demand through `whatsapp_chats_read`, fenced as `whatsapp chat` and tainting the turn. Unlink wipes the keys and keeps the messages; delete is separate.
 
 ## 6. Runtime flows
 
@@ -498,7 +498,7 @@ erDiagram
     APPROVAL_REQUEST ||--o| ACTION_EXECUTION : "results in"
     USER ||--o{ OUTBOX_MESSAGE : receives
     USER ||--o{ USAGE_EVENT : incurs
-    USER ||--o| OWN_WA_LINK : "links own WhatsApp (ADR-0029)"
+    USER ||--o| OWN_WA_LINK : "links own WhatsApp (ADR-0030)"
     USER ||--o{ OWN_WA_CHAT : "picks groups"
     OWN_WA_CHAT ||--o{ OWN_WA_MESSAGE : "stores (60 days)"
     CONNECTED_ACCOUNT ||--o{ SYNC_STATE : tracks

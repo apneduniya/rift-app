@@ -131,7 +131,7 @@ const gateway = new Gateway({
   ...(waker ? { waker } : {}),
 });
 await gateway.start();
-// Parents' own WhatsApp, read-only (ADR-0029). Each person opts in; OWN_WA_READ=0 is the ops kill
+// Parents' own WhatsApp, read-only (ADR-0030). Each person opts in; OWN_WA_READ=0 is the ops kill
 // switch. Real WhatsApp only: the simulator has no linked devices.
 let ownWa: OwnWaManager | undefined;
 // Retention runs whatever the switch or the driver: stored messages never outlive it.

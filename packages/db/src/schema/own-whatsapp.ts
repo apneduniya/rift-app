@@ -14,7 +14,7 @@ import { app } from "./common.js";
 import { users } from "./identity.js";
 
 /**
- * "Your own WhatsApp" (ADR-0029): a parent's own account linked as a read-only device, the
+ * "Your own WhatsApp" (ADR-0030): a parent's own account linked as a read-only device, the
  * groups they picked, and those groups' messages. Every table is system-only: RLS forced, no
  * policies, no grants. The owner reaches them through `own_wa_*` functions, the gateway through
  * `gw_own_wa_*`, the toolhost through `own_wa_messages_for_me` in the owner's RLS session.

@@ -176,7 +176,7 @@ function expectNoSends(sockets: readonly FakeWhatsApp[]) {
     for (const name of SEND_LIKE) expect(s[name], name).not.toHaveBeenCalled();
 }
 
-describe("own WhatsApp session (ADR-0029)", () => {
+describe("own WhatsApp session (ADR-0030)", () => {
   it("parses the linked account's number", () => {
     expect(accountNumber("99900000001:12@s.whatsapp.net")).toBe("+99900000001");
     expect(accountNumber("900000000000001@lid")).toBeNull();
@@ -354,7 +354,7 @@ describe("own WhatsApp session (ADR-0029)", () => {
   });
 });
 
-describe("PgOwnAuthStore (ADR-0029 §3)", () => {
+describe("PgOwnAuthStore (ADR-0030 §3)", () => {
   it("stores envelopes bound to the session; a copied row won't decrypt", async () => {
     const p = await parent();
     const store = new PgOwnAuthStore(db, p.sessionId, keys);
@@ -388,7 +388,7 @@ describe("PgOwnAuthStore (ADR-0029 §3)", () => {
   });
 });
 
-describe("no send path, structurally (ADR-0029 §2)", () => {
+describe("no send path, structurally (ADR-0030 §2)", () => {
   it("the personal-session code never reaches the outbox, turns, the box or a send method", async () => {
     const dir = new URL(".", import.meta.url).pathname;
     const files = (await readdir(dir)).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));

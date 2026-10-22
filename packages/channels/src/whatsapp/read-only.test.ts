@@ -42,7 +42,7 @@ const SEND_LIKE = [
   "sendPeerDataOperationMessage",
 ] as const;
 
-describe("read-only personal socket (ADR-0029 §2)", () => {
+describe("read-only personal socket (ADR-0030 §2)", () => {
   it("has only the read-only members; no send, receipt, presence or history method", () => {
     const view = readOnlyView(fullSocket());
     expect(Object.keys(view).toSorted()).toEqual([...READ_ONLY_MEMBERS].toSorted());

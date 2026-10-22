@@ -25,7 +25,7 @@ export interface OwnWaManagerOptions {
 }
 
 /**
- * Runs every parent's own WhatsApp session this gateway can lock (ADR-0029 §4). Every few seconds
+ * Runs every parent's own WhatsApp session this gateway can lock (ADR-0030 §4). Every few seconds
  * it reads which sessions should run: it starts the new ones it can lock, and logs out and closes
  * the ones the person unlinked in the portal. It also refreshes each session's picked groups. It
  * never sends, never starts a turn and never wakes a box. Retention runs on its own
@@ -140,7 +140,7 @@ export class OwnWaManager {
 }
 
 /**
- * The retention sweep (ADR-0029 §8): messages older than `days` go, and pairings nobody finished
+ * The retention sweep (ADR-0030 §8): messages older than `days` go, and pairings nobody finished
  * end. Hourly and at start, whatever the kill switch or the driver says, so a pause never keeps
  * other people's messages longer. Returns a stop function.
  */
@@ -164,7 +164,7 @@ export function startOwnWaRetention(opts: {
 }
 
 /**
- * The ops kill switch (ADR-0029 §11): on unless `OWN_WA_READ=0`. Off closes the sockets and hides
+ * The ops kill switch (ADR-0030 §11): on unless `OWN_WA_READ=0`. Off closes the sockets and hides
  * the read tool; links, picks and stored messages stay.
  */
 export const ownWaEnabled = (env: Readonly<Record<string, string | undefined>>): boolean =>

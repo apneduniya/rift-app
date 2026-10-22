@@ -75,9 +75,9 @@ The product is now **Otie** (heyotie.com, portal app.heyotie.com). The locked MV
    - Expired or revoked links get their own page with "Ask for a new invitation", which asks the parent in WhatsApp.
 5. §5 is built as ADR-0021 (household linking by invite link), but the partner signs in to the portal rather than confirming in chat.
 
-## Amendment: a parent's own WhatsApp (ADR-0029, 2026-10-21)
+## Amendment: a parent's own WhatsApp (ADR-0030, 2026-10-21)
 
-This ADR's identity rules are about the person's chat with the **Otie number**. Linking a parent's **own** WhatsApp as a read-only device (ADR-0029) is not an identity step and verifies nothing. It relies on this ADR: the linked account must be the same number the person verified here (reverse OTP), or the gateway logs it out. Otie still never messages anyone first, and that link never sends at all. §7 (secrets never enter through chat) applies: pasted secrets in picked groups are redacted before storage.
+This ADR's identity rules are about the person's chat with the **Otie number**. Linking a parent's **own** WhatsApp as a read-only device (ADR-0030) is not an identity step and verifies nothing. It relies on this ADR: the linked account must be the same number the person verified here (reverse OTP), or the gateway logs it out. Otie still never messages anyone first, and that link never sends at all. §7 (secrets never enter through chat) applies: pasted secrets in picked groups are redacted before storage.
 
 ## References
 

@@ -89,12 +89,12 @@ export const DEFAULTS = {
   staging: 0, // t4g.small office hours + 20 GB gp3 ≈ $6.5 (ADR-0012)
 
   /**
-   * "Your own WhatsApp" (ADR-0029): one read-only linked-device socket per opted-in parent, on
+   * "Your own WhatsApp" (ADR-0030): one read-only linked-device socket per opted-in parent, on
    * the gateway (the shared t4g.medium), and the picked chats' messages in Postgres. No box
    * start per message: the model reads them inside a turn the person already started.
    */
   ownWa: {
-    /** Share of users who are parents (admin, co-admin): only they can link (ADR-0029 §1). */
+    /** Share of users who are parents (admin, co-admin): only they can link (ADR-0030 §1). */
     parentShare: 0.8,
     /** Share of parents who link their own WhatsApp (assumption). */
     optInShare: 0.5,
@@ -165,7 +165,7 @@ export function boxMonth(a, households, users, windowMin) {
   return { perDay, fleetHours, browserHoursMonth, browserCompute, compute, fleetStartsDay };
 }
 
-/** Sessions, gateway memory and stored rows for the personal read-only sessions (ADR-0029). */
+/** Sessions, gateway memory and stored rows for the personal read-only sessions (ADR-0030). */
 export function ownWaMonth(a, users) {
   const o = a.ownWa;
   const sessions = Math.round(users * o.parentShare * o.optInShare);
@@ -259,7 +259,7 @@ function main(argv) {
   out(
     `\nBox compute headroom inside the Boat plan at the busiest row: ${money(a.boat.planUsd - worst)}`,
   );
-  out("\nYour own WhatsApp (ADR-0029): read-only sessions on the gateway, messages in Postgres\n");
+  out("\nYour own WhatsApp (ADR-0030): read-only sessions on the gateway, messages in Postgres\n");
   out(
     "| Users | Sessions | Gateway memory floor / plan / worst (MB) | Messages/day stored | Rows kept | Table size | Fits the server | KMS $/month (with a session data key) | Extra $/month | Box starts |",
   );

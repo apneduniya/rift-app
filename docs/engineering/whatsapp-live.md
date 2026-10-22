@@ -161,14 +161,14 @@ pnpm --filter @rift/gateway wa:unpair   # refuses while a connected gateway hold
 
 `wa:unpair` logs the device out (it disappears from Linked devices) and clears `app.wa_auth`, halt marker included. If WhatsApp can't be reached, it still clears the stored state; remove the device on the phone yourself. Then remove the `WA_DRIVER=baileys` line, or set it back to `sim`.
 
-## A parent's own WhatsApp (read-only, ADR-0029)
+## A parent's own WhatsApp (read-only, ADR-0030)
 
 This is different from everything above: the account is a **parent's own** WhatsApp, linked as one more device, and Otie only reads the groups they pick.
 
 - **Runs with `WA_DRIVER=baileys` only.** The gateway starts `OwnWaManager` next to the Otie number. The simulator has no linked devices, so locally (`sim`) it logs `own whatsapp: not run with the simulator` and does nothing. Tests use a fake socket behind the real read-only facade.
 - **Never pair a real personal account for testing.** Not yours, not a teammate's: it puts that number at ban risk and stores other people's messages. Fictional fixtures only (AGENTS.md).
 - **Kill switch:** `OWN_WA_READ=0` on the gateway, toolhost and portal. On by default. Off closes the sockets with `end` (links stay and resume when it's back on), hides `whatsapp_chats_read`, and makes the portal answer `paused` for link and pick. Unlink and delete still work.
-- **Retention:** `OWN_WA_RETENTION_DAYS` (default 60). The gateway sweeps hourly.
+- **Retention:** `OWN_WA_RETENTION_DAYS` (default 60). The gateway sweeps hourly, even with `OWN_WA_READ=0` or the simulator.
 - **Keys** use the same key provider as the Otie number (`WA_AUTH_KMS_KEY_ID`, or `WA_AUTH_DEV_KEY` locally), in `app.own_wa_auth`, bound to the session id. Every key write is a KMS call (see cost-model.md).
 - **Locks:** one Postgres connection holds every session's advisory lock (`OWN_WA_LEASE_KEY`, "OWNW"). If it drops, every personal session closes and the next poll picks them up again.
 - **What it never does:** send, react, mark read, show typing, leave a group or ask the phone for history. The socket it holds has no such methods. It never creates a chat row, a turn or an outbox row, and never wakes a box.
