@@ -1,0 +1,65 @@
+name: e2e
+
+# The end-to-end suites (not part of `pnpm check`): the Otie UI acceptance run (`pnpm e2e:visual`)
+# and the Vault and school-portal reads (`pnpm e2e:vault`), each in its own job so they run side by
+# side. Both scripts start their own throwaway Postgres in Docker on fixed ports, build what they
+# need and tear everything down. Fictional data only; no secrets are used.
+on:
+  pull_request:
+  push:
+    branches: [launch, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [visual, vault]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Playwright's Chromium, cached by the pinned Playwright version (the portal's @playwright/test
+      # and the browser runner's playwright resolve to the same one). The system libraries are not
+      # in the cache, so install-deps runs every time.
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(pnpm --filter @rift/browser-runner exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm --filter @rift/browser-runner exec playwright install --with-deps chromium
+      # Pull the database image while nothing else runs on the network.
+      - run: docker pull pgvector/pgvector:pg18
+      - name: pnpm e2e:${{ matrix.suite }}
+        run: pnpm e2e:${{ matrix.suite }}
+        env:
+          VISUAL_OUT: ${{ runner.temp }}/otie-visual
+          TMPDIR: ${{ runner.temp }}
+      # Screenshots and side-by-side sheets (visual) or service logs (vault), only when it failed.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/otie-visual
+            ${{ runner.temp }}/otie-vault-e2e-logs
+            apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
