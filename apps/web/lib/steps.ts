@@ -86,9 +86,15 @@ export function currentStep(p: {
   return found ? found[0] : "done";
 }
 
-/** "2 of 9": sign-in is step 1 and the first page (done) is the last. */
-export function stepNumber(role: Role | null, step: Step | "done"): { n: number; of: number } {
+/**
+ * "2 of 9": sign-in is step 1 and the first page (done) is the last. Someone signing in has no
+ * role yet, so `/start` counts the steps of the parent who starts a family.
+ */
+export function stepNumber(
+  role: Role | null,
+  step: Step | "signin" | "done",
+): { n: number; of: number } {
   const steps = stepsFor(role);
   const of = steps.length + 2;
-  return { n: step === "done" ? of : steps.indexOf(step) + 2, of };
+  return { n: step === "signin" ? 1 : step === "done" ? of : steps.indexOf(step) + 2, of };
 }

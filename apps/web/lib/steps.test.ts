@@ -56,5 +56,7 @@ describe("sign-up steps per role", () => {
     expect(stepNumber("admin", "whatsapp")).toEqual({ n: 2, of: 9 });
     expect(stepNumber("admin", "done")).toEqual({ n: 9, of: 9 });
     expect(stepNumber("child", "personality")).toEqual({ n: 3, of: 4 });
+    expect(stepNumber(null, "signin")).toEqual({ n: 1, of: 9 });
+    expect(stepNumber("co_admin", "signin")).toEqual({ n: 1, of: 8 });
   });
 });
