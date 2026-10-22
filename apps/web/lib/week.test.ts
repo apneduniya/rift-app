@@ -108,6 +108,10 @@ describe("Family Week page data", () => {
       owner: { name: "Arjun" },
       canGive: false,
       canTake: false,
+      // On his own calendar, which shares busy/free: what "Make private" would say.
+      mine: true,
+      familyItem: false,
+      calendarSharing: "busy_free",
     });
     // Everyone else sees "Busy".
     const hers = await loadFamilyWeek(db, maya, new Date());
@@ -116,6 +120,12 @@ describe("Family Week page data", () => {
       owner: { name: "Arjun" },
       canGive: false,
       canTake: false,
+      mine: false,
+      calendarSharing: null,
+    });
+    expect(hers?.days.flatMap((d) => d.cards).find((c) => c.title === "Teams call")).toMatchObject({
+      mine: true,
+      calendarSharing: "family_items",
     });
     expect(JSON.stringify(hers)).not.toMatch(/Acme|HQ/);
     expect(week?.flags).toEqual([expect.objectContaining({ kind: "pickup_gap", free: ["Arjun"] })]);
