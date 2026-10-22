@@ -10,12 +10,14 @@ import {
   forgetAccountData,
   forgetProfileAccount,
   forgetSchoolMail,
+  forgetTripMail,
   myWhatsAppLink,
   profileAccountItemCount,
   repointProfileSources,
   repointSchoolMail,
   repointWeekConnection,
   schoolMailItemCount,
+  tripMailItemCount,
   schema,
   setAccountEmail,
   setAccountSharing,
@@ -191,7 +193,12 @@ export async function removeConnection(
     if (gone.some((r) => CALENDARS.has(r.toolkit))) await forgetAccountData(tx, account, ids);
     // Its mailbox is gone: the School page forgets the school mail read from it and the items
     // filed from that mail (ADR-0024), keyed the same way.
-    if (gone.some((r) => MAILBOXES.has(r.toolkit))) await forgetSchoolMail(tx, account, ids);
+    if (gone.some((r) => MAILBOXES.has(r.toolkit))) {
+      await forgetSchoolMail(tx, account, ids);
+      // And the trip items filed from the person's mail (ADR-0029, Adarsh 2026-10-22). A trip
+      // item doesn't record which mailbox it came from, so all of theirs go.
+      await forgetTripMail(tx);
+    }
     const n = await deleteAppAccounts(tx, ids);
     if (n > 0 && n === rows.length) await confirmInChat(tx, userId, account);
     return n;
@@ -201,20 +208,23 @@ export async function removeConnection(
 
 /**
  * How many items Otie stored from this account (the confirm screen says so): its Family Week
- * items (ADR-0022), the School items filed from its school mail (ADR-0024) and what the profile
+ * items (ADR-0022), the School items filed from its school mail (ADR-0024), the trip items filed
+ * from the person's mail when it is a mailbox (ADR-0029) and what the profile
  * scan found in it (ADR-0023); mail and calendars are
  * otherwise read live, and memory facts keep their source message, not the account. Anything new
  * stored per account must be counted here and deleted in `removeConnection`.
  */
 export async function storedItemCount(db: Database, userId: string, account: string) {
   return withUser(db, userId, async (tx) => {
-    const ids = (await appAccounts(tx))
-      .filter((r) => accountLabel(r).toLowerCase() === account.trim().toLowerCase())
-      .map((r) => r.id);
+    const rows = (await appAccounts(tx)).filter(
+      (r) => accountLabel(r).toLowerCase() === account.trim().toLowerCase(),
+    );
+    const ids = rows.map((r) => r.id);
     return (
       (await accountItemCount(tx, account, ids)) +
       (await schoolMailItemCount(tx, account, ids)) +
-      (await profileAccountItemCount(tx, account, ids))
+      (await profileAccountItemCount(tx, account, ids)) +
+      (rows.some((r) => MAILBOXES.has(r.toolkit)) ? await tripMailItemCount(tx) : 0)
     );
   });
 }

@@ -81,6 +81,12 @@ These block the foundation branch, or change what several packages build. The ow
   - The ops kill switch `OWN_WA_READ=0` pauses linking and the read tool; it is on by default.
   - The Connections page wires the JSON route `/api/own-whatsapp` (built 22 Oct on `feat/otie-ui-wiring`, N8 and N9): see ADR-0030 "As built" for the contract and the states. Onboarding (O3) is deferred until Shaurya's WP9 designs.
 
+### 1.3 Settled on 22 Oct 2026
+
+Adarsh approved these on 2026-10-22 (built on `feat/decisions-oct22`). Items marked *prototype default* had no earlier recommendation: they were chosen to match the prototype and are for Adarsh to confirm.
+
+- **Trip page (ADR-0029 Accepted, Adarsh).** The routine's wider `note.write` is accepted; old v1 routines are left as they are; removing a mailbox, or its owner leaving, deletes the trip items filed from that person's mail (all of them: an item doesn't record which mailbox); mail items are labelled "Added by Otie from X's mail or chat"; "Booked" is the model's call in v1; a card number is hidden in the saved text ("•••• 4242") instead of refusing the save.
+
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
@@ -551,7 +557,7 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Family, invite drawer | Age 6 to 17 for a child, 0 to 12 for a profile (#18) | Invites ask only for a name and a role. Profiles keep today's rules: age 0 to 30, school level as free text (the prototype's level list would drop "Sec 2"). | WP3 |
 | Family, invites list | "Copy link" and "Send on WhatsApp" on a waiting invite | Not shown: Otie keeps only a hash of the link. "A link is shown only when it is made. Resend makes a new one, and the old one stops working." The link, Send on WhatsApp and Copy appear right after Make or Resend. | WP3 |
 | Family, member drawer | A parent picks another chat member's colour (F4); Undo after Remove (F11, C4) | Colour is read-only for chat members ("Each person picks their own colour in Settings"); you change your own in Settings; a child profile's colour is in its profile form. No Undo: the confirm dialog says what happens. | WP3 |
-| Connections, remove | "deletes the N items it read within 24 hours" (#6) | "Otie stops reading … now, and the connection is deleted. Otie also deletes the N items it read from it for Family Week." | WP4 |
+| Connections, remove | "deletes the N items it read within 24 hours" (#6) | "Otie stops reading … now, and the connection is deleted. Otie also deletes the N items it saved from it for your family's pages." (Family Week, School, the profile scan and, for a mailbox, trip items from the person's mail; wording widened 2026-10-22) | WP4, feat/decisions-oct22 |
 | Connections, accounts meta | "Read and write · asks before sending" (#3) | "Asks before sending outside the family" (ADR-0010 as built). | WP4 |
 | Connections, AI plan | "85% of this week's use · Resets Monday 9am", "Otie tells you in your chat at 85%" (#7) | No meter. A plan at its limit says "At its limit" and "It hit its limit and is back <time>" (`ai_plans.limited_until`, N13). | WP4 |
 | Connections, AI plan | "Use ChatGPT instead … Your chats and automations move to that plan." (#8) | "Add ChatGPT in Settings" (a second plan; Settings' "Otie uses first" picks the order). A signed-out plan of your own gets "Sign in again" here. | WP4 |

@@ -345,7 +345,7 @@ async function save(tx: Tx, ctx: ToolContext, args: SaveArgs): Promise<ToolResul
   // Code decides provenance: outside content in this turn (or a routine run) means mail.
   const fromMail = ctx.claims.tainted || ctx.claims.run.kind === "automation";
   const who = firstName(me.name) || "Someone";
-  const label = fromMail ? `From ${who}'s booking mail` : `${who} told Otie in chat`;
+  const label = fromMail ? `Added by Otie from ${who}'s mail or chat` : `${who} told Otie in chat`;
 
   if (parent && (changesTrip || !tripId)) {
     tripId = await saveTrip(tx, {

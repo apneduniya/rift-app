@@ -190,6 +190,8 @@ export {
 } from "./school.js";
 export {
   deleteTrip,
+  forgetTripMail,
+  tripMailItemCount,
   removeTripItems,
   saveTrip,
   setTripPick,

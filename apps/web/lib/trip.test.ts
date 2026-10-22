@@ -47,7 +47,7 @@ beforeAll(async () => {
       currency: "SGD",
       travellers: [aarav],
     });
-    await upsertTripItems(tx, id, "mail", "From Maya's booking mail", [
+    await upsertTripItems(tx, id, "mail", "Added by Otie from Maya's mail or chat", [
       {
         externalId: "flight|ref|k7qx2p",
         kind: "flight",

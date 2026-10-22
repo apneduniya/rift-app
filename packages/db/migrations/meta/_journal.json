@@ -736,6 +736,13 @@
       "when": 1792677310214,
       "tag": "0104_week_private_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1792682304652,
+      "tag": "0105_trip_mail_items",
+      "breakpoints": true
     }
   ]
 }

@@ -62,7 +62,7 @@ async function Remove({
             <p>
               Otie stops reading {apps} from this account now, and the connection is deleted.{" "}
               {stored > 0
-                ? `Otie also deletes the ${stored} ${stored === 1 ? "item" : "items"} it read from it for Family Week.`
+                ? `Otie also deletes the ${stored} ${stored === 1 ? "item" : "items"} it saved from it for your family's pages.`
                 : "Otie doesn’t keep a copy of your mail or calendar, so nothing else is left to delete."}
             </p>
             <ul className="list-disc space-y-1 pl-5">

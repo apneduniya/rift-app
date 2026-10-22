@@ -126,7 +126,7 @@ describe("trip tools (ADR-0029)", () => {
     );
     expect(filed).toMatchObject({
       ok: true,
-      data: { source: "From Maya's booking mail" },
+      data: { source: "Added by Otie from Maya's mail or chat" },
     });
     const items = await penangItems();
     expect(items.find((i) => i.kind === "flight")).toMatchObject({
@@ -184,7 +184,7 @@ describe("trip tools (ADR-0029)", () => {
     );
     expect(v2).toMatchObject({
       ok: true,
-      data: { source: "From Maya's booking mail" },
+      data: { source: "Added by Otie from Maya's mail or chat" },
     });
     const v1 = await callTool(
       tools,
