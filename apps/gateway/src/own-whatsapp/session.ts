@@ -294,11 +294,14 @@ export class OwnWaSession {
     const socket = this.socket;
     if (!socket || !this.linked) return;
     const groups = await socket.groupFetchAllParticipating();
-    const chats = Object.values(groups).map((g) => ({
-      jid: g.id,
-      name: g.subject ?? "",
-      size: g.participants?.length ?? g.size ?? null,
-    }));
+    // A community's parent group carries no messages of its own; its sub-groups are listed.
+    const chats = Object.values(groups)
+      .filter((g) => !g.isCommunity)
+      .map((g) => ({
+        jid: g.id,
+        name: g.subject ?? "",
+        size: g.participants?.length ?? g.size ?? null,
+      }));
     await withSystem(this.opts.db, (tx) => gwOwnWaChatsSync(tx, this.sessionId, chats));
   }
 
