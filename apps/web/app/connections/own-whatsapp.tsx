@@ -161,7 +161,16 @@ function chatState(c: OwnWhatsAppChat, timeZone: string): string[] {
   return out;
 }
 
-export function OwnWhatsApp({ initial, timeZone }: { initial: OwnWhatsAppView; timeZone: string }) {
+export function OwnWhatsApp({
+  initial,
+  timeZone,
+  base = "/connections",
+}: {
+  initial: OwnWhatsAppView;
+  timeZone: string;
+  /** The page it sits on; the group picker is `<base>?groups=<phone id>` (sign-up uses it too). */
+  base?: string;
+}) {
   const router = useRouter();
   const [view, setView] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -185,7 +194,7 @@ export function OwnWhatsApp({ initial, timeZone }: { initial: OwnWhatsAppView; t
       const linked = next.phones.find((p) => waiting.current.has(p.id) && p.status === "linked");
       for (const p of next.phones) if (p.status !== "pairing") waiting.current.delete(p.id);
       if (linked) {
-        router.push(`/connections?groups=${linked.id}`, { scroll: false });
+        router.push(`${base}?groups=${linked.id}`, { scroll: false });
         router.refresh();
       }
     }, 2500);
@@ -193,7 +202,7 @@ export function OwnWhatsApp({ initial, timeZone }: { initial: OwnWhatsAppView; t
       gone = true;
       clearTimeout(timer);
     };
-  }, [view, pairing, router]);
+  }, [view, pairing, router, base]);
 
   const act: Act = async (body, done) => {
     setBusy(true);
@@ -250,6 +259,7 @@ export function OwnWhatsApp({ initial, timeZone }: { initial: OwnWhatsAppView; t
             <li key={p.id}>
               <Phone
                 phone={p}
+                base={base}
                 view={view}
                 busy={busy}
                 act={act}
@@ -283,6 +293,7 @@ export function OwnWhatsApp({ initial, timeZone }: { initial: OwnWhatsAppView; t
 /** One linked phone: whose it is, its state, its groups, and what can be done with it. */
 function Phone({
   phone: p,
+  base,
   view,
   busy,
   act,
@@ -290,6 +301,7 @@ function Phone({
   timeZone,
 }: {
   phone: OwnWhatsAppPhone;
+  base: string;
   view: OwnWhatsAppView;
   busy: boolean;
   act: Act;
@@ -364,7 +376,7 @@ function Phone({
 
       <div className="flex flex-wrap items-center gap-2.5">
         {view.enabled && view.canLink && p.status === "linked" ? (
-          <Link href={`/connections?groups=${p.id}`} scroll={false} className={buttonClass.small}>
+          <Link href={`${base}?groups=${p.id}`} scroll={false} className={buttonClass.small}>
             Change groups
           </Link>
         ) : null}
@@ -779,7 +791,15 @@ function Pairing({
  * `#/connections/groups`): the whole set at once; unpicking stops reading and keeps what was
  * saved. Lists the groups that phone is in; right after linking, Otie may still be listing them.
  */
-export function GroupPicker({ phoneId, initial }: { phoneId: string; initial: OwnWhatsAppChat[] }) {
+export function GroupPicker({
+  phoneId,
+  initial,
+  base = "/connections",
+}: {
+  phoneId: string;
+  initial: OwnWhatsAppChat[];
+  base?: string;
+}) {
   const router = useRouter();
   const [chats, setChats] = useState(initial);
   const [chosen, setChosen] = useState(
@@ -809,7 +829,7 @@ export function GroupPicker({ phoneId, initial }: { phoneId: string; initial: Ow
     const r = await send({ action: "pick", linkId: phoneId, chatIds: [...chosen] });
     setBusy(false);
     if (!r.ok) return setMessage(failed(r.reason));
-    router.replace("/connections", { scroll: false });
+    router.replace(base, { scroll: false });
     router.refresh();
   };
 
@@ -868,13 +888,13 @@ export function GroupPicker({ phoneId, initial }: { phoneId: string; initial: Ow
 }
 
 /** The picker's footer buttons (the form is in the drawer's body). */
-export function GroupPickerFooter() {
+export function GroupPickerFooter({ base = "/connections" }: { base?: string }) {
   return (
     <>
       <button type="submit" form="own-wa-groups" className={`${buttonClass.primary} w-auto`}>
         Save
       </button>
-      <Link href="/connections" scroll={false} replace className={buttonClass.quiet}>
+      <Link href={base} scroll={false} replace className={buttonClass.quiet}>
         Cancel
       </Link>
     </>
