@@ -16,6 +16,10 @@ import { Gateway, type GatewayMedia, RecentSenders, replyFirstGate } from "./gat
 import { createAdapter } from "./adapters.js";
 import { DEFAULT_HEALTH_PORT, GatewayStats, healthSnapshot, startHealthServer } from "./health.js";
 import { PgShardLease } from "./whatsapp/lease.js";
+import { authKeyProviderFromEnv } from "./whatsapp/auth-store.js";
+import { makeReadOnlyBaileysSocket } from "@rift/channels";
+import { OwnWaManager, ownWaEnabled, retentionDays } from "./own-whatsapp/manager.js";
+import { PgSessionLocks } from "./own-whatsapp/locks.js";
 import { guardConsole } from "./whatsapp/logging.js";
 
 function required(name: string): string {
@@ -122,6 +126,26 @@ const gateway = new Gateway({
   ...(waker ? { waker } : {}),
 });
 await gateway.start();
+// Parents' own WhatsApp, read-only (ADR-0029). Each person opts in; OWN_WA_READ=0 is the ops kill
+// switch. Real WhatsApp only: the simulator has no linked devices.
+let ownWa: OwnWaManager | undefined;
+if (!ownWaEnabled(process.env)) log("own whatsapp: off (OWN_WA_READ=0)");
+else if (!baileys) log("own whatsapp: not run with the simulator (WA_DRIVER=sim)");
+else {
+  try {
+    ownWa = new OwnWaManager({
+      db,
+      keys: authKeyProviderFromEnv(process.env),
+      socketFactory: makeReadOnlyBaileysSocket,
+      locks: new PgSessionLocks({ connectionString: databaseUrl, log }),
+      log,
+      retentionDays: retentionDays(process.env),
+    });
+    ownWa.start();
+  } catch (error: unknown) {
+    log(`own whatsapp: not starting (${error instanceof Error ? error.message : String(error)})`);
+  }
+}
 const health = await startHealthServer({
   port: Number(process.env["WA_HEALTH_PORT"] ?? DEFAULT_HEALTH_PORT),
   snapshot: () => healthSnapshot(driver, adapter, stats, gateway.sentToday),
@@ -132,8 +156,8 @@ process.stdout.write(
 );
 
 const stop = () => {
-  void gateway
-    .stop()
+  void (ownWa?.stop() ?? Promise.resolve())
+    .then(() => gateway.stop())
     .then(() => health?.close())
     .then(() => turns.close())
     .finally(() => process.exit(0));

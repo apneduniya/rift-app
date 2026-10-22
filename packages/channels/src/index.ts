@@ -72,6 +72,9 @@ export {
   type SelfIdentity,
 } from "./whatsapp/normalize.js";
 export {
+  type CloseAction,
+  classifyClose,
+  disconnectCode,
   type ILogger as WhatsAppLogger,
   makeBaileysSocket,
   type SocketFactory,
@@ -83,6 +86,7 @@ export {
   type OwnWaContent,
   ownWaContent,
   READ_ONLY_MEMBERS,
+  type ReadOnlyMessage,
   type ReadOnlySocketFactory,
   type ReadOnlyWhatsAppSocket,
   readOnlyView,

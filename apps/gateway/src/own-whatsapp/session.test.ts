@@ -1,0 +1,396 @@
+import { EventEmitter } from "node:events";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { uuidv7 } from "@rift/core";
+import { readOnlyView, type ReadOnlySocketFactory } from "@rift/channels";
+import { DevKeyProvider } from "@rift/crypto";
+import {
+  createDatabase,
+  ensureMyHousehold,
+  ownWaChatsMine,
+  ownWaMessagesForMe,
+  ownWaRequestLink,
+  ownWaSetPicked,
+  ownWaState,
+  ownWaUnlink,
+  withUser,
+} from "@rift/db";
+import { seed } from "@rift/db/testing";
+import pg from "pg";
+import { afterAll, describe, expect, inject, it, vi } from "vitest";
+import { PgOwnAuthStore } from "./auth-store.js";
+import { MemorySessionLocks } from "./locks.js";
+import { OwnWaManager } from "./manager.js";
+import { accountNumber } from "./session.js";
+
+const adminUrl = inject("adminUrl");
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+
+const keys = new DevKeyProvider(new Uint8Array(32).fill(9));
+const SEND_LIKE = [
+  "sendMessage",
+  "relayMessage",
+  "readMessages",
+  "sendReceipt",
+  "sendReceipts",
+  "sendPresenceUpdate",
+  "groupLeave",
+  "fetchMessageHistory",
+] as const;
+
+/**
+ * A full Baileys-shaped socket whose send-like methods are spies. The session only ever gets it
+ * through `readOnlyView`, as in production, and the tests check none of them is ever called.
+ */
+class FakeWhatsApp {
+  readonly emitter = new EventEmitter();
+  readonly ev = {
+    on: (e: string, l: (a: never) => void) =>
+      void this.emitter.on(e, l as (...args: unknown[]) => void),
+  };
+  user: { id: string } | undefined;
+  groups: Record<string, { id: string; subject: string; participants: unknown[] }> = {};
+  readonly groupFetchAllParticipating = vi.fn(() => Promise.resolve(this.groups));
+  readonly requestPairingCode = vi.fn(() => Promise.resolve("FAKE1234"));
+  readonly logout = vi.fn(() => Promise.resolve());
+  readonly end = vi.fn();
+  readonly sendMessage = vi.fn();
+  readonly relayMessage = vi.fn();
+  readonly readMessages = vi.fn();
+  readonly sendReceipt = vi.fn();
+  readonly sendReceipts = vi.fn();
+  readonly sendPresenceUpdate = vi.fn();
+  readonly groupLeave = vi.fn();
+  readonly fetchMessageHistory = vi.fn();
+  emit(event: string, arg: unknown): void {
+    this.emitter.emit(event, arg);
+  }
+}
+
+function harness() {
+  const sockets: FakeWhatsApp[] = [];
+  const factory: ReadOnlySocketFactory = () => {
+    const fake = new FakeWhatsApp();
+    sockets.push(fake);
+    // The fake carries only the fields the session reads; Baileys types the rest.
+    return readOnlyView(fake as unknown as Parameters<typeof readOnlyView>[0]);
+  };
+  const lines: string[] = [];
+  const manager = new OwnWaManager({
+    db,
+    keys,
+    socketFactory: factory,
+    locks: new MemorySessionLocks(),
+    log: (l) => lines.push(l),
+    pollMs: 60_000,
+  });
+  const latest = () => {
+    const s = sockets.at(-1);
+    if (!s) throw new Error("no socket yet");
+    return s;
+  };
+  return { manager, sockets, latest, lines };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 30));
+const groupJid = () => `1203630${Math.floor(Math.random() * 1e9)}@g.us`;
+/** Fictional numbers in the unassigned +999 range. */
+const fakeNumber = () => `+9990${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+const jidOf = (e164: string) => `${e164.slice(1)}:7@s.whatsapp.net`;
+
+async function count(query: string, values: unknown[] = []): Promise<number> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    const r = await client.query<{ n: string }>(query, values);
+    return Number(r.rows[0]?.n ?? 0);
+  } finally {
+    await client.end();
+  }
+}
+
+/** A parent with a verified number who asked to link by QR. */
+async function parent() {
+  const userId = uuidv7();
+  const number = fakeNumber();
+  await seed(adminUrl, [
+    [
+      "insert into app.users (id, display_name, time_zone) values ($1, 'Maya', 'Asia/Singapore')",
+      [userId],
+    ],
+    [
+      `insert into app.channel_identities (id, user_id, channel, external_id, verified_at)
+       values ($1, $2, 'whatsapp', $3, now())`,
+      [uuidv7(), userId, number],
+    ],
+  ]);
+  await withUser(db, userId, (tx) => ensureMyHousehold(tx));
+  const sessionId = await withUser(db, userId, (tx) => ownWaRequestLink(tx, "qr"));
+  return { userId, number, sessionId };
+}
+
+const groupMessage = (
+  jid: string,
+  id: string,
+  text: string,
+  at = Math.floor(Date.now() / 1000),
+) => ({
+  key: { remoteJid: jid, id, fromMe: false, participant: "900000000000009@lid" },
+  messageTimestamp: at,
+  pushName: "Priya",
+  message: { conversation: text },
+});
+
+/** Linked, with a class group (picked) and a book club (not picked). */
+async function linked() {
+  const h = harness();
+  const p = await parent();
+  await h.manager.tick();
+  const fake = h.latest();
+  fake.emit("connection.update", { qr: "2@fictional-qr-ref" });
+  await settle();
+  expect((await withUser(db, p.userId, (tx) => ownWaState(tx)))?.pairingQr).toBe(
+    "2@fictional-qr-ref",
+  );
+  const classJid = groupJid();
+  const clubJid = groupJid();
+  fake.groups = {
+    [classJid]: { id: classJid, subject: "Class 3B parents", participants: [{}, {}, {}] },
+    [clubJid]: { id: clubJid, subject: "Book club", participants: [{}] },
+  };
+  fake.user = { id: jidOf(p.number) };
+  fake.emit("connection.update", { connection: "open" });
+  await vi.waitFor(async () => {
+    expect((await withUser(db, p.userId, (tx) => ownWaChatsMine(tx))).length).toBe(2);
+  });
+  const chats = await withUser(db, p.userId, (tx) => ownWaChatsMine(tx));
+  const classId = chats.find((c) => c.name === "Class 3B parents")?.id ?? "";
+  await withUser(db, p.userId, (tx) => ownWaSetPicked(tx, [classId]));
+  await h.manager.tick(Date.now() + 60_000); // refreshes the picked groups
+  return { ...h, ...p, fake, classJid, clubJid, classId };
+}
+
+function expectNoSends(sockets: readonly FakeWhatsApp[]) {
+  for (const s of sockets)
+    for (const name of SEND_LIKE) expect(s[name], name).not.toHaveBeenCalled();
+}
+
+describe("own WhatsApp session (ADR-0029)", () => {
+  it("parses the linked account's number", () => {
+    expect(accountNumber("99900000001:12@s.whatsapp.net")).toBe("+99900000001");
+    expect(accountNumber("900000000000001@lid")).toBeNull();
+    expect(accountNumber(undefined)).toBeNull();
+  });
+
+  it("stores a burst of picked-group messages in Postgres only: no turn, no chat row, no send", async () => {
+    const t = await linked();
+    // Scoped to this person: other test files write chat rows in parallel.
+    const mine = {
+      turns: ["select count(*) as n from app.turns where user_id = $1", [t.userId]],
+      messages: [
+        `select count(*) as n from app.messages m join app.conversations c on c.id = m.conversation_id
+         where c.user_id = $1`,
+        [t.userId],
+      ],
+      outbox: ["select count(*) as n from app.outbox_messages where user_id = $1", [t.userId]],
+      conversations: ["select count(*) as n from app.conversations where user_id = $1", [t.userId]],
+    } as const;
+    const burst = Array.from({ length: 500 }, (_, i) =>
+      groupMessage(t.classJid, `C${i}-${uuidv7()}`, `Reminder ${i}: PE kit`),
+    );
+    t.fake.emit("messages.upsert", { type: "notify", messages: burst });
+    t.fake.emit("messages.upsert", {
+      type: "notify",
+      messages: [groupMessage(t.clubJid, `B-${uuidv7()}`, "Chapter 4 by Sunday")],
+    });
+    await t.manager.session(t.sessionId)?.idle();
+
+    const chats = await withUser(db, t.userId, (tx) => ownWaChatsMine(tx));
+    expect(chats.find((c) => c.name === "Class 3B parents")?.messageCount).toBe(500);
+    expect(chats.find((c) => c.name === "Book club")?.messageCount).toBe(0);
+    for (const [query, values] of Object.values(mine))
+      expect(await count(query, [...values])).toBe(0);
+    expectNoSends(t.sockets);
+    await t.manager.stop();
+  });
+
+  it("redacts pasted secrets before storing", async () => {
+    const t = await linked();
+    t.fake.emit("messages.upsert", {
+      type: "notify",
+      messages: [
+        groupMessage(t.classJid, `S-${uuidv7()}`, "My card is 4111 1111 1111 1111 exp 12/29"),
+      ],
+    });
+    await t.manager.session(t.sessionId)?.idle();
+    const [stored] = await withUser(db, t.userId, (tx) =>
+      ownWaMessagesForMe(tx, { chatId: t.classId, since: new Date(0), limit: 5 }),
+    );
+    expect(stored?.text).not.toContain("4111 1111 1111 1111");
+    await t.manager.stop();
+  });
+
+  it("refuses an account that isn't the person's own number and logs that device out", async () => {
+    const h = harness();
+    const p = await parent();
+    await h.manager.tick();
+    const fake = h.latest();
+    fake.user = { id: jidOf(fakeNumber()) };
+    fake.emit("connection.update", { connection: "open" });
+    await vi.waitFor(async () => {
+      expect(await withUser(db, p.userId, (tx) => ownWaState(tx))).toMatchObject({
+        status: "ended",
+        endReason: "other_account",
+      });
+    });
+    await vi.waitFor(() => expect(fake.logout).toHaveBeenCalled());
+    expect(h.manager.session(p.sessionId)).toBeUndefined();
+    expectNoSends(h.sockets);
+    await h.manager.stop();
+  });
+
+  it("an unlink in the portal logs the device out, wipes keys and keeps the messages", async () => {
+    const t = await linked();
+    t.fake.emit("creds.update", {});
+    t.fake.emit("messages.upsert", {
+      type: "notify",
+      messages: [groupMessage(t.classJid, `U-${uuidv7()}`, "Trip forms due Monday")],
+    });
+    await t.manager.session(t.sessionId)?.idle();
+    await vi.waitFor(async () =>
+      expect(
+        await count("select count(*) as n from app.own_wa_auth where session_id = $1", [
+          t.sessionId,
+        ]),
+      ).toBeGreaterThan(0),
+    );
+
+    await withUser(db, t.userId, (tx) => ownWaUnlink(tx));
+    await t.manager.tick(Date.now() + 120_000);
+
+    expect(t.fake.logout).toHaveBeenCalled();
+    expect(t.manager.session(t.sessionId)).toBeUndefined();
+    await t.manager.stop();
+    expect(
+      await count("select count(*) as n from app.own_wa_auth where session_id = $1", [t.sessionId]),
+    ).toBe(0);
+    const chats = await withUser(db, t.userId, (tx) => ownWaChatsMine(tx));
+    const cls = chats.find((c) => c.id === t.classId);
+    expect(cls?.messageCount).toBe(1);
+    expect(cls?.disconnectedAt).toBeInstanceOf(Date);
+    expectNoSends(t.sockets);
+  });
+
+  it("a relink resumes after the cursor from history sync, without duplicates, and closes the gap", async () => {
+    const t = await linked();
+    const t0 = Math.floor(Date.now() / 1000) - 3_600;
+    const old = groupMessage(t.classJid, `R0-${uuidv7()}`, "Old news", t0);
+    t.fake.emit("messages.upsert", { type: "notify", messages: [old] });
+    await t.manager.session(t.sessionId)?.idle();
+    await withUser(db, t.userId, (tx) => ownWaUnlink(tx));
+    await t.manager.tick(Date.now() + 120_000);
+
+    const next = await withUser(db, t.userId, (tx) => ownWaRequestLink(tx, "qr"));
+    await t.manager.tick(Date.now() + 180_000);
+    const fake = t.latest();
+    fake.user = { id: jidOf(t.number) };
+    fake.emit("connection.update", { connection: "open" });
+    await vi.waitFor(() => expect(t.manager.session(next)?.isLinked).toBe(true));
+    const gap = groupMessage(t.classJid, `R1-${uuidv7()}`, "Sent while unlinked", t0 + 600);
+    fake.emit("messaging-history.set", {
+      messages: [old, gap, groupMessage(t.clubJid, `RB-${uuidv7()}`, "not picked", t0 + 700)],
+    });
+    await t.manager.session(next)?.idle();
+
+    const cls = (await withUser(db, t.userId, (tx) => ownWaChatsMine(tx))).find(
+      (c) => c.id === t.classId,
+    );
+    expect(cls).toMatchObject({
+      messageCount: 2,
+      disconnectedAt: null,
+      gapFrom: null,
+      gapTo: null,
+    });
+    expectNoSends(t.sockets);
+    await t.manager.stop();
+  });
+
+  it("a logout from the phone (401) ends the session like an unlink", async () => {
+    const t = await linked();
+    t.fake.emit("connection.update", {
+      connection: "close",
+      lastDisconnect: { error: { output: { statusCode: 401 } } },
+    });
+    await vi.waitFor(async () => {
+      expect(await withUser(db, t.userId, (tx) => ownWaState(tx))).toMatchObject({
+        status: "ended",
+        endReason: "logged_out",
+      });
+    });
+    expect(t.manager.session(t.sessionId)).toBeUndefined();
+    await t.manager.stop();
+  });
+});
+
+describe("PgOwnAuthStore (ADR-0029 §3)", () => {
+  it("stores envelopes bound to the session; a copied row won't decrypt", async () => {
+    const p = await parent();
+    const store = new PgOwnAuthStore(db, p.sessionId, keys);
+    await store.set({ creds: '{"noiseKey":"private-test-value"}' });
+    expect(await store.get("creds")).toContain("private-test-value");
+    const client = new pg.Client({ connectionString: adminUrl });
+    await client.connect();
+    const ct = (
+      await client.query<{ value_ct: string }>(
+        "select value_ct from app.own_wa_auth where session_id = $1 and key = 'creds'",
+        [p.sessionId],
+      )
+    ).rows[0]?.value_ct;
+    expect(ct).not.toContain("private-test-value");
+    const other = await parent();
+    await client.query(
+      "insert into app.own_wa_auth (session_id, key, value_ct) values ($1, 'creds', $2)",
+      [other.sessionId, ct],
+    );
+    await client.end();
+    await expect(new PgOwnAuthStore(db, other.sessionId, keys).get("creds")).rejects.toThrow();
+  });
+
+  it("goes quiet once the session is unlinked: no key is written back", async () => {
+    const p = await parent();
+    const store = new PgOwnAuthStore(db, p.sessionId, keys);
+    await withUser(db, p.userId, (tx) => ownWaUnlink(tx));
+    await store.set({ creds: "late" });
+    expect(store.gone).toBe(true);
+    expect(await store.get("creds")).toBeNull();
+  });
+});
+
+describe("no send path, structurally (ADR-0029 §2)", () => {
+  it("the personal-session code never reaches the outbox, turns, the box or a send method", async () => {
+    const dir = new URL(".", import.meta.url).pathname;
+    const files = (await readdir(dir)).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+    expect(files.length).toBeGreaterThan(2);
+    for (const f of files) {
+      // Code only: comments may name what the module never does.
+      const src = (await readFile(join(dir, f), "utf8"))
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/.*$/gm, "");
+      for (const banned of [
+        /from "\.\.\/gateway\.js"/,
+        /from "\.\.\/wake\.js"/,
+        /from "\.\.\/enqueue\.js"/,
+        /from "\.\.\/presence\.js"/,
+        /from "\.\.\/media\.js"/,
+        /from "\.\.\/adapters\.js"/,
+        /from "\.\.\/whatsapp\/live-adapter\.js"/,
+        /from "baileys"/,
+        /\bOutboundGate\b|\bPresenceGate\b|\bChannelAdapter\b|\bmakeBaileysSocket\b/,
+        /\bsendMessage\b|\breadMessages\b|\bsendPresenceUpdate\b|\brelayMessage\b/,
+        /\boutbox\b|\benqueueTurn\b|\bforTurn\b|\bBoxWaker\b/i,
+      ])
+        expect(src, `${f} must not match ${String(banned)}`).not.toMatch(banned);
+    }
+  });
+});

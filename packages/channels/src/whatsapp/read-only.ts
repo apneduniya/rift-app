@@ -152,3 +152,6 @@ export function ownWaContent(msg: WAMessage): OwnWaContent | null {
     at: new Date(ts > 0 ? ts * 1000 : Date.now()),
   };
 }
+
+/** A message as the read-only socket delivers it (Baileys' type, so callers need not import it). */
+export type ReadOnlyMessage = WAMessage;
