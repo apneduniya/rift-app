@@ -144,6 +144,13 @@ export const weekItems = app
        */
       calendarColour: text("calendar_colour"),
       calendarColourNote: text("calendar_colour_note"),
+      /**
+       * A family item (ADR-0022 amendment, Adarsh 2026-10-21): set when a handover changes its
+       * owner, so it shows in full to the family whatever its calendar's sharing level, and can be
+       * handed on or back. On this row, which follows the event to its new calendar and event id
+       * after the move. Cleared only by its calendar's owner (`week_make_private`).
+       */
+      familyItem: boolean("family_item").notNull().default(false),
     },
     (t) => [
       uniqueIndex("week_items_source_uq").on(

@@ -16,6 +16,7 @@ import {
   handoverSynced,
   handoverSyncInfo,
   myWeekAsks,
+  makeWeekItemPrivate,
   noteOtieEvent,
   openWeek,
   openWeekHandover,
@@ -183,6 +184,57 @@ async function familyError(run: Promise<unknown>): Promise<string> {
     throw e;
   }
   throw new Error("expected a FamilyError");
+}
+
+/** Maya gives her swim pickup to Arjun; he says yes; it moves to his busy/free calendar. */
+async function handedToArjun() {
+  const f = await family();
+  await chat(f.maya);
+  await chat(f.arjun);
+  await store(f.maya, f.mayaMail, [event("m1", "Swim pickup, Aarav", 8, 9)]);
+  const [item] = await read(f.maya);
+  if (!item) throw new Error("no item");
+  const handoverId = uuidv7();
+  expect(
+    await withUser(db, f.maya, (tx) =>
+      askWeekHandover(tx, {
+        id: handoverId,
+        itemId: item.id,
+        toMemberId: f.arjunMember,
+        outboxId: uuidv7(),
+        payload: {},
+        approvalId: null,
+      }),
+    ),
+  ).toBe("asked");
+  expect(
+    await withSystem(db, (tx) =>
+      answerWeekHandover(tx, {
+        userId: f.arjun,
+        handoverId,
+        yes: true,
+        outboxId: uuidv7(),
+        payload: {},
+      }),
+    ),
+  ).toBe(true);
+  expect(await withSystem(db, (tx) => beginHandoverSync(tx, handoverId))).toBe(true);
+  // The new owner's only calendar is busy/free (the move picks it when there is no other).
+  await withSystem(db, (tx) =>
+    handoverSynced(tx, {
+      handoverId,
+      ok: true,
+      moved: { toolkit: "googlecalendar", account: f.arjunWork, externalId: "n1" },
+    }),
+  );
+  const arjunWeek = [
+    event("n1", "Swim pickup, Aarav", 8, 9),
+    event("a1", "Client call with Acme", 10, 11),
+    // Same title, another event: matched by the event id, so it stays busy.
+    event("a2", "Swim pickup, Aarav", 30, 31),
+  ];
+  await store(f.arjun, f.arjunWork, arjunWeek);
+  return { ...f, item, arjunWeek };
 }
 
 describe("Family Week (ADR-0022)", () => {
@@ -965,5 +1017,204 @@ describe("Family Week (ADR-0022)", () => {
     expect(await store(f.maya, "maya@gone.example.com", [], false, cal)).toBe(null);
     expect(await read(f.maya)).toEqual([]);
     expect(await withUser(db, f.maya, (tx) => weekSources(tx))).toEqual([]);
+  });
+  // Live run 3, finding 1 (ADR-0022 amendment, Adarsh 2026-10-21): a handed-over event stays a
+  // family item, even on a calendar that shares busy/free only.
+  describe("family items", () => {
+    it("shows a taken item in full to the family; the owner's other events stay busy", async () => {
+      const f = await handedToArjun();
+      const kid = await member(f.household, "Aarav", "child", "teal");
+      for (const viewer of [f.maya, kid]) {
+        const items = (await read(viewer)).filter((i) => !i.removedAt);
+        const swim = items.find((i) => i.id === f.item.id);
+        expect(swim).toMatchObject({
+          title: "Swim pickup, Aarav",
+          location: "Pool",
+          busy: false,
+          shared: true,
+          familyItem: true,
+          ownerMemberId: f.arjunMember,
+          sourceMemberId: f.arjunMember,
+        });
+        const others = items.filter((i) => i.sourceMemberId === f.arjunMember && i !== swim);
+        expect(others).toHaveLength(2);
+        for (const o of others)
+          expect(o).toMatchObject({ title: null, busy: true, shared: false, familyItem: false });
+      }
+      // Re-syncs keep it a family item, and a title change shows on the "changed" strip.
+      await store(f.arjun, f.arjunWork, f.arjunWeek);
+      const before = (await read(f.maya)).find((i) => i.id === f.item.id);
+      await store(f.arjun, f.arjunWork, [
+        event("n1", "Swim pickup, Aarav (lane 3)", 8, 9),
+        ...f.arjunWeek.slice(1),
+      ]);
+      const after = (await read(f.maya)).find((i) => i.id === f.item.id);
+      expect(after).toMatchObject({ title: "Swim pickup, Aarav (lane 3)", familyItem: true });
+      expect(after?.changedAt.getTime()).toBeGreaterThan(before?.changedAt.getTime() ?? 0);
+      // Outside the family: still nothing.
+      const outsider = await seedUser(adminUrl, "Olu");
+      expect(await familyError(read(outsider))).toBe("not_allowed");
+      const other = await seedUser(adminUrl, "Lin");
+      await withUser(db, other, (tx) => ensureMyHousehold(tx));
+      expect(await read(other)).toEqual([]);
+      expect(
+        await pgErrorOf(
+          withUser(db, f.arjun, (tx) => tx.execute("update app.week_items set family_item = true")),
+        ),
+      ).toMatch(/permission denied/);
+      // Deleted on his calendar: removed as usual.
+      await store(f.arjun, f.arjunWork, f.arjunWeek.slice(1));
+      expect((await read(f.maya)).find((i) => i.id === f.item.id)?.removedAt).not.toBeNull();
+    });
+
+    it("hands it back from the busy/free calendar, title and covered removal included", async () => {
+      const f = await handedToArjun();
+      const back = uuidv7();
+      const approvalId = await approval(f.arjun, "approved");
+      expect(
+        await withUser(db, f.arjun, (tx) =>
+          askWeekHandover(tx, {
+            id: back,
+            itemId: f.item.id,
+            toMemberId: f.mayaMember,
+            outboxId: uuidv7(),
+            payload: {},
+            approvalId,
+          }),
+        ),
+      ).toBe("asked");
+      expect(await withSystem(db, (tx) => openWeekHandover(tx, f.maya))).toMatchObject({
+        id: back,
+        title: "Swim pickup, Aarav",
+      });
+      // Home's "Asked of you" names it too.
+      expect(await withUser(db, f.maya, (tx) => myWeekAsks(tx))).toEqual([
+        expect.objectContaining({ id: back, title: "Swim pickup, Aarav" }),
+      ]);
+      expect(
+        await withSystem(db, (tx) =>
+          answerWeekHandover(tx, {
+            userId: f.maya,
+            handoverId: back,
+            yes: true,
+            outboxId: uuidv7(),
+            payload: {},
+          }),
+        ),
+      ).toBe(true);
+      expect(await withSystem(db, (tx) => beginHandoverSync(tx, back))).toBe(true);
+      expect(await withSystem(db, (tx) => handoverSyncInfo(tx, back))).toMatchObject({
+        title: "Swim pickup, Aarav",
+        location: "Pool",
+        sourceUserId: f.arjun,
+        externalId: "n1",
+        newUserId: f.maya,
+        approvalId,
+        remove: { userId: f.arjun, account: f.arjunWork, externalId: "n1" },
+      });
+      await withSystem(db, (tx) =>
+        handoverSynced(tx, {
+          handoverId: back,
+          ok: true,
+          moved: { toolkit: "googlecalendar", account: f.mayaMail, externalId: "m2" },
+        }),
+      );
+      await store(f.maya, f.mayaMail, [event("m2", "Swim pickup, Aarav", 8, 9)]);
+      await store(f.arjun, f.arjunWork, f.arjunWeek);
+      const swim = (await read(f.arjun)).filter((i) => i.id === f.item.id);
+      expect(swim).toEqual([
+        expect.objectContaining({
+          ownerMemberId: f.mayaMember,
+          sourceMemberId: f.mayaMember,
+          familyItem: true,
+          shared: true,
+        }),
+      ]);
+    });
+
+    it('"Give it" from the busy/free calendar covers the removal like a shared one', async () => {
+      const f = await handedToArjun();
+      const take = uuidv7();
+      expect(
+        await withUser(db, f.maya, (tx) =>
+          askWeekHandover(tx, {
+            id: take,
+            itemId: f.item.id,
+            toMemberId: f.mayaMember,
+            outboxId: uuidv7(),
+            payload: {},
+          }),
+        ),
+      ).toBe("asked");
+      expect(await withSystem(db, (tx) => openWeekHandover(tx, f.arjun))).toMatchObject({
+        id: take,
+        take: true,
+        title: "Swim pickup, Aarav",
+      });
+      await withSystem(db, (tx) =>
+        answerWeekHandover(tx, {
+          userId: f.arjun,
+          handoverId: take,
+          yes: true,
+          outboxId: uuidv7(),
+          payload: {},
+        }),
+      );
+      expect(await withSystem(db, (tx) => beginHandoverSync(tx, take))).toBe(true);
+      const info = await withSystem(db, (tx) => handoverSyncInfo(tx, take));
+      expect(info?.answerApprovalId).toBeTruthy();
+      expect(info?.remove).toMatchObject({ userId: f.arjun, externalId: "n1" });
+    });
+
+    it("lets only the calendar's owner make it private again", async () => {
+      const f = await handedToArjun();
+      const open = uuidv7();
+      await withUser(db, f.maya, (tx) =>
+        askWeekHandover(tx, {
+          id: open,
+          itemId: f.item.id,
+          toMemberId: f.mayaMember,
+          outboxId: uuidv7(),
+          payload: {},
+        }),
+      );
+      // Maya gave it, but it's on Arjun's calendar now.
+      expect(await withUser(db, f.maya, (tx) => makeWeekItemPrivate(tx, f.item.id))).toBe(
+        "not_found",
+      );
+      expect(await withUser(db, f.arjun, (tx) => makeWeekItemPrivate(tx, f.item.id))).toBe(
+        "private",
+      );
+      expect(await withUser(db, f.arjun, (tx) => makeWeekItemPrivate(tx, f.item.id))).toBe(
+        "not_family",
+      );
+      expect((await read(f.maya)).find((i) => i.id === f.item.id)).toMatchObject({
+        title: null,
+        busy: true,
+        shared: false,
+        familyItem: false,
+      });
+      expect((await read(f.arjun)).find((i) => i.id === f.item.id)).toMatchObject({
+        title: "Swim pickup, Aarav",
+        busy: false,
+        shared: false,
+      });
+      // The open ask expired, and it can't be handed over again.
+      expect(await withSystem(db, (tx) => openWeekHandover(tx, f.arjun))).toBeNull();
+      expect(
+        await withUser(db, f.maya, (tx) =>
+          askWeekHandover(tx, {
+            id: uuidv7(),
+            itemId: f.item.id,
+            toMemberId: f.mayaMember,
+            outboxId: uuidv7(),
+            payload: {},
+          }),
+        ),
+      ).toBe("busy_item");
+      // A later read keeps it private.
+      await store(f.arjun, f.arjunWork, f.arjunWeek);
+      expect((await read(f.maya)).find((i) => i.id === f.item.id)?.busy).toBe(true);
+    });
   });
 });
