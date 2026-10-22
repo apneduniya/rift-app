@@ -79,7 +79,7 @@ These block the foundation branch, or change what several packages build. The ow
   - **Parents only** link their own WhatsApp as a **read-only** linked device (no send path), and pick the **groups** Otie may read. Default: not linked, no groups. One-to-one chats aren't offered.
   - **Unlink keeps the data**: the keys are wiped, saved messages stay and those chats show "disconnected <date>"; a relink resumes after each chat's cursor. **Delete** (one chat or all) is a separate action.
   - The ops kill switch `OWN_WA_READ=0` pauses linking and the read tool; it is on by default.
-  - The Connections page wires the JSON route `/api/own-whatsapp` (built 22 Oct on `feat/otie-ui-wiring`, N8 and N9): see ADR-0030 "As built" for the contract and the states. Onboarding (O3) is deferred until Shaurya's WP9 designs.
+  - The Connections page wires the JSON route `/api/own-whatsapp` (built 22 Oct on `feat/otie-ui-wiring`, N8 and N9): see ADR-0030 "As built" for the contract and the states. Onboarding (O3) is wired on the accounts step (22 Oct, `feat/otie-ui-onboarding`, WP9).
 
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
@@ -434,16 +434,16 @@ The prototype's "1 of 9" order matches our admin order: sign-in (`/start`) → w
 
 | ID | Prototype | Bucket | Ours / what it needs |
 |---|---|---|---|
-| O1 | 1 Sign in: "Start your family space", Continue with Google or Microsoft, "Signed in as …" | a | `/start` (`SignInButtons`, also email) |
-| O2 | 3 Accounts: Gmail and Calendar, Outlook and Teams rows, Connect | a | `/start/accounts`: `shareAccount` → `setConnectionSharing`; `finishAccounts` → `finishAccountsStep` |
-| O3 | 3 Accounts: "Your WhatsApp · Class, swim, tuition, family · Link" | c | C7. API built (ADR-0030). **Deferred**: waits for Shaurya's WP9 designs; today the step says picking groups comes later. Parents only |
-| O4 | 6 How should I talk to you (Direct, Warm, Playful), Recommended, and the otter changes outfit | b | `/start/personality`: `choosePersonality` → `savePersonality`. "Recommended" is fixed today (D8, §6). |
-| O5 | 6 Your colour on the family calendar (swatches) | a | Same page. Palette per D3. |
-| O6 | 7 Bring in your family: co-admin and child invites, child profile, "Send links on WhatsApp" | a | `/start/family` (`FamilyView`; `finishFamily` → `finishFamilyStep`). Links are shared one by one from the parent's own WhatsApp (§6). |
-| O7 | 8 School logins: portal, username, password in the page, "Save to Vault" | a | `/start/school` → `/vault/add?return=/start/school`. The password is typed only on the vault-service form (ADR-0025). |
-| O8 | Profile card filling in on the right (name, accounts, talks, colour, family, school) | b | Data from `getProgress`, `listConnections`, `getSettings`, `getFamily` and `loadVault`. New presentational component. |
-| O9 | Film motion: line drawing, word reveal, otter pose springs, bubble | a | §2.3 (CSS only) |
-| O10 | Film layout at 1920×1080, with no phone layout | a | §2.4 responsive rebuild |
+| O1 | 1 Sign in: "Start your family space", Continue with Google or Microsoft, "Signed in as …" | a | `/start` (`SignInButtons`, also email). **Ported** (WP9): the film frame, Otie peeking with "Hi, I'm Otie." and the empty card. No "Signed in as": signing in moves on to step 2 |
+| O2 | 3 Accounts: Gmail and Calendar, Outlook and Teams rows, Connect | a | `/start/accounts`: `shareAccount` → `setConnectionSharing`; `finishAccounts` → `finishAccountsStep`. **Ported** (WP9): connected accounts and the "Add" rows as cards, Otie with the mail |
+| O3 | 3 Accounts: "Your WhatsApp · Class, swim, tuition, family · Link" | c | C7. **Wired** (WP9, 22 Oct): "Your WhatsApp groups (optional)" on `/start/accounts`, parents only (admin and co-admin; children never reach the step), while the kill switch is on. The Connections component itself (`OwnWhatsApp`, now with a `base` page): whose phone, QR or code, then the picker `/start/accounts?groups=<phone id>` (`GroupPicker`). No consent screen (Adarsh, 22 Oct). Optional: Continue still needs only a mail or calendar account. Not a step of its own (that would need a new `onboarding_step` value, a migration) |
+| O4 | 6 How should I talk to you (Direct, Warm, Playful), Recommended, and the otter changes outfit | b | `/start/personality`: `choosePersonality` → `savePersonality`. "Recommended" is fixed today (D8, §6). **Ported** (WP9): `OptionCard`s; Otie's outfit and line (the style's `STYLE_COPY` sample) follow the checked radio in CSS (`:has()`), Study buddy in the school outfit |
+| O5 | 6 Your colour on the family calendar (swatches) | a | Same page. Palette per D3. **Ported** (WP9): `Swatches` (a taken colour says whose); the disc behind Otie takes the checked colour |
+| O6 | 7 Bring in your family: co-admin and child invites, child profile, "Send links on WhatsApp" | a | `/start/family` (`FamilyView`; `finishFamily` → `finishFamilyStep`). Links are shared one by one from the parent's own WhatsApp (§6). WP3's page, still on `Screen`: moving it into the frame is a wrapper swap (`StartFrame`, `SignUpCard`) for its owner. Its "Send on WhatsApp" is already one `wa.me` link per invite, right after Make or Resend (§6.1) |
+| O7 | 8 School logins: portal, username, password in the page, "Save to Vault" | a | `/start/school` → `/vault/add?return=/start/school`. The password is typed only on the vault-service form (ADR-0025). WP7's page, still on `Screen` (same wrapper swap as O6) |
+| O8 | Profile card filling in on the right (name, accounts, talks, colour, family, school) | b | **Built** (WP9): `SignUpCard` (app/start/_components) over `StartCard`: name and sign-in email, then a row per thing behind them: WhatsApp (chat with Otie), Gmail · Calendar, Outlook · Teams (`getProgress().apps`), WhatsApp groups (picked count, `loadOwnWhatsApp`, parents), the AI plan, Talks and Colour (once past personality), Family (avatars, `getFamily`). No city (we don't have one) and no School row yet (WP7's step). A strip of pills under the form below 1100 px |
+| O9 | Film motion: line drawing, word reveal, otter pose springs, bubble | a | §2.3 (CSS only). **Ported** (WP9): the existing `otie-rule-*`, `otie-words`, `otie-rise`, `otie-pop` and `otie-in` classes; no new keyframes |
+| O10 | Film layout at 1920×1080, with no phone layout | a | §2.4 responsive rebuild. **Ported** (WP9): `StartFrame` (app/_components/onboarding.tsx), one card in the DOM moved by grid areas; the step label is `stepNumber` (`"signin"` added for `/start`) |
 
 ### 4.15 Journeys that cross pages (screen-map.md)
 
@@ -478,7 +478,7 @@ Rows from §4.1 to §4.15. The two half-built features are split, with one row i
 | C4 | **Undo beyond own-calendar changes** (H9, A7, F11, U6; Redo; mail "please ignore" note; booking cancel) | Today: `action_executions.undo` inverses for calendar add and move only, 24 h (`undoAction`). Needs soft-delete windows for member removal and automation removal, an approval re-open, and no undo for sent mail (by design). | ADR-0010 undo section | Shaurya: copy says what can be undone |
 | C5 | **A parent recolours another chat member** (F4) | A check in `saveSettings`/db for the household admin | ADR-0021 (a member owns their colour) | Adarsh |
 | C6 | Study buddy outfit and lines (S7, T1, O4 for children) | Asset and copy only | — | D8 (Shaurya) |
-| C7 | **Your own WhatsApp** linked device and **chats Otie may read** (`/connections/groups`; N8, N9, O3, W14c) | **Built (backend, API)**: a per-parent read-only linked-device session, a group allowlist per person (default none), messages stored in Postgres (not read in the box per message), unlink that keeps data, delete, the `whatsapp_chats_read` tool. **Connections UI wired** 22 Oct (N8, N9; feat/otie-ui-wiring). **Not built**: onboarding (O3, waits for WP9's designs) | [ADR-0030](../adr/0030-read-own-whatsapp-chats.md) (Accepted 2026-10-21); ADR-0002 §8 and ADR-0015 amended; threat model T33–T37 | D5 settled |
+| C7 | **Your own WhatsApp** linked device and **chats Otie may read** (`/connections/groups`; N8, N9, O3, W14c) | **Built (backend, API)**: a per-parent read-only linked-device session, a group allowlist per person (default none), messages stored in Postgres (not read in the box per message), unlink that keeps data, delete, the `whatsapp_chats_read` tool. **Connections UI wired** 22 Oct (N8, N9; feat/otie-ui-wiring). Onboarding (O3) wired 22 Oct (WP9, `feat/otie-ui-onboarding`) | [ADR-0030](../adr/0030-read-own-whatsapp-chats.md) (Accepted 2026-10-21); ADR-0002 §8 and ADR-0015 amended; threat model T33–T37 | D5 settled |
 | C8 | **AI plan "use left"** meter and the 85% warning (N12) | Usage from the provider's subscription (not exposed for Claude or ChatGPT plans as far as we know; needs research). Only `ai_plans.limitedUntil` exists. | ADR-0005 | Shaurya: replace with N13 |
 | C9 | **Family plans table** with other members' plan use and "Remind X" (N15) | A cross-member status read for parents (status only, never chats), a reminder message through the outbox to someone who has already messaged Otie (ADR-0002) | ADR-0021 (what parents may see) | Adarsh: plan-sharing rules |
 | C10 | **Per-page sharing**: "Who can open each page", "Not shared with you", "Shared with" on Trip (F12, G5, R6) | A page-share table and checks inside `app_private` live-page functions. Today Family Week is family-wide and School is parents plus that child. | ADR-0022 amendment | Adarsh |
@@ -503,7 +503,7 @@ Each line gives the prototype copy, then what is true today.
 6. **Connections remove:** "deletes the N items it read **within 24 hours**". `removeConnection` deletes **now**. Also "Items you already shared stay on the family calendar **until you remove them**". Ours: they stay on the family calendar.
 7. **Connections plan:** "85% of this week's use · Resets Monday 9am" and "Otie tells you in your chat at 85%". No usage data (C8).
 8. **Connections plan:** "Use ChatGPT instead … Your chats and automations move to that plan." Ours adds a second plan and lets you choose which Otie uses first.
-9. **Connections:** "Your own WhatsApp … Otie reads only the chats you pick" and the "4 groups" in onboarding. Built, groups only (D5 settled, ADR-0030); Connections wired 22 Oct, onboarding not yet. Say "groups", not "chats".
+9. **Connections:** "Your own WhatsApp … Otie reads only the chats you pick" and the "4 groups" in onboarding. Built, groups only (D5 settled, ADR-0030); Connections and onboarding wired 22 Oct. Say "groups", not "chats".
 10. **Family plans:** "Remind Arjun", and seeing each member's use. Not built (C9).
 11. **Settings:** "Delete my account and data … Otie deletes what it read within 24 hours." Not built (C11).
 12. **Settings:** "Backup email: If WhatsApp is down, the same message and link go to your email." Stored only; sending isn't built.
@@ -586,6 +586,17 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Trip, bookings and days | "Book", "Book · S$60", "Review and say yes", "Waiting for your yes" (C2) | No Book button. Statuses only: "Booked", "Not booked yet", "No booking needed", "Cancelled". A parent sees once: "Otie doesn't book or pay yet. Book it yourself, then forward the confirmation email to Otie and it shows up here." | Trip (ADR-0029) |
 | Trip, Shared with | Per-person switches, "Only the people you pick can open this page." (#17, C10) | "Everyone in your family can open this page. Booking references show only to parents and whoever forwarded them." | Trip (ADR-0029) |
 | Trip, Budget | "Booked so far. Hawker dinner and the gardens are free." | "Booked so far." plus how many priced things aren't booked, and that prices in another currency aren't counted | Trip (ADR-0029) |
+| Sign-up, every step | "Save progress and exit" | "Finish later": it signs out, and signing in again resumes at this step. What the person picked on the current screen is saved only by Continue, so it doesn't say "save" | WP9 |
+| Sign-up, progress | "1 of 9" on every screen (#20) | From `stepNumber` per role: admin 9 steps, co-admin 8, child 4 (`/start` counts the admin's) | WP9 |
+| Sign-up, sign in (step 1) | "Sign in once. Otie sets up the rest." | "Sign in once. Then Otie walks you through the rest, one step at a time." (the steps still need the person) | WP9 |
+| Sign-up, accounts | "Otie reads and writes. It asks before it sends, books or pays." (#3) | "Otie reads and writes. It asks before it sends mail outside the family, invites people or books." (as Approvals, WP2) | WP9 |
+| Sign-up, accounts, your WhatsApp (O3) | "Your WhatsApp · Class, swim, tuition, family · Link"; card "WhatsApp · 4 groups" (#9) | "Your WhatsApp groups (optional)", "Class, swim, tuition and family groups. Skip it if you like: you can link a phone any time in Connections.", then the Connections flow and its wording (rows above). The card counts the groups actually picked | WP9 |
+| Sign-up, personality | "Picked from how you write your mail. Each person chooses their own." (#14) | "Each person chooses their own. It only changes your own chat with Otie." "Recommended" stays fixed (direct for parents, Study buddy for children); "You can change both later in Settings." | WP9 |
+| Sign-up, personality, Otie's line | "PTM Fri 4pm. Booked." per style | Each style's `STYLE_COPY` sample (the lines the chat and Settings use), not a booking | WP9 |
+| Sign-up, family | "Send links on WhatsApp" (one button, #19) | Not ported here (WP3's page): each invite keeps its own "Send on WhatsApp" (one `wa.me` link, from the parent's own WhatsApp) right after Make or Resend. Otie never messages anyone first | WP9 (recorded), WP3 |
+| Sign-up, done | "Your Family Week page is on its way: Otie sends the link in your chat as soon as it's ready." (ours, before WP5) | "Carry on in WhatsApp. Family Week is ready to open: it shows the family's week from the calendars you connected." with a Family Week link | WP9 |
+| Landing | "It asks before it sends, books or pays." (ours) | "It asks before it sends mail outside the family, invites people or books." | WP9 |
+| Sign in | "Sign in to see this page" / "Otie pages are only for family members." | "Welcome back" / "Sign in the way you did when you set up Otie." (it is also the plain sign-in page), with email as a third way in | WP9 |
 
 ---
 
@@ -741,8 +752,15 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 **Status (2026-10-22, `feat/otie-ui-wiring`):** three finished backends are wired into the UI.
 - **Trip (S3, H5):** a nav entry per trip that isn't over yet (undated trips count) and a Home tile per trip; the Trip page passes `trip:<id>`.
 - **Family items (ADR-0022 amendment):** the Family Week drawer's "Family item" badge and "Make private", a new signed portal action `week_make_private` run by the toolhost as the viewer.
-- **Your own WhatsApp (N8, N9; ADR-0030):** on Connections, parents only (a former parent sees a delete-only view), over `GET`/`POST /api/own-whatsapp`; any phone, several per parent, child phones shared with both parents (22 Oct); the picker is `/connections?groups=<phone id>`. **O3 (onboarding) is deferred** until Shaurya's WP9 designs.
+- **Your own WhatsApp (N8, N9; ADR-0030):** on Connections, parents only (a former parent sees a delete-only view), over `GET`/`POST /api/own-whatsapp`; any phone, several per parent, child phones shared with both parents (22 Oct); the picker is `/connections?groups=<phone id>`. O3 (onboarding) was deferred to WP9 and is wired there (status below).
 - `visual.spec.ts` seeds Maya's linked WhatsApp and a family item, and adds `/connections?groups=1` and `/p/week?item=<family item>`. No migration.
+
+**Status (2026-10-22, `feat/otie-ui-onboarding`):** WP9 (sign-up and the ways in) is ported to Shaurya's onboarding design (PR #17, final for now per Adarsh, 22 Oct; the reference copy already matched its head `1c8a311`).
+- **Film frame** (`app/_components/onboarding.tsx`): `StartFrame` (top bar with the progress from `stepNumber` and "Finish later", the form column, and on wide screens the card, Otie on its disc and its line), `StartCard` and `SignUpCard` (O8), and `GatePage`/`GateCard` (the portal's gate: `PageHead` with Otie and one glass card).
+- **Ported:** `/start`, `/start/whatsapp`, `/start/accounts` (with O3), `/start/ai`, `/start/profile`, `/start/personality`, `/start/sharing`, `/start/done` and `/` in the frame; `/signin`, `/signin/email`, `/join/[token]` (all states) and `/left` as gate cards; `/profile` on `AppShell` with `PageHead`. The §7 screens with "new design needed" use the film's frame and the §7 poses (phone, think, mail, celebrate, wave); they still go on Shaurya's review sheet.
+- **Not here:** `/start/family` and `/start/school` stay on `Screen` (WP3 and WP7 own them); the flow switches frames for those two steps until their owners swap the wrapper.
+- **O3** is wired (row above, ADR-0030 "As built"). `OwnWhatsApp`, `GroupPicker` and `GroupPickerFooter` take a `base` page (default `/connections`), so there is one copy.
+- `visual.spec.ts` seeds one person per sign-up step (`seedSignUp`, Priya's own WhatsApp linked for O3, an invite to the Lee family) and adds every sign-up route, `/start/accounts?groups=`, `/signin/email`, `/join/:invite` and `/left`. No migration.
 
 Out of scope until decided: Book and pay (C2), per-page sharing (C10), delete account (C11).
 
