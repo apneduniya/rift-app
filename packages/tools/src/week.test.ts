@@ -932,3 +932,170 @@ describe("Family Week refresh while an account is removed", () => {
     ]);
   });
 });
+
+/** A Google event in two days at `h`:00 UTC, as the fake calendars below list it. */
+const ev = (id: string, summary: string, h: number) => ({
+  id,
+  summary,
+  start: { dateTime: day(2, h) },
+  end: { dateTime: day(2, h, 30) },
+});
+
+// Live run 3, finding 1 (ADR-0022 amendment, Adarsh 2026-10-21): Daniel's only calendar shares
+// busy/free. A pickup handed to him moves onto it and stays a family item, so he can hand it back.
+describe("Family Week: a handed-over event stays a family item", () => {
+  it("hands it to a busy/free calendar, shows it in full, and hands it back", async () => {
+    const mei = await seedUser(adminUrl, "Mei Lim");
+    const daniel = await seedUser(adminUrl, "Daniel Lim");
+    const home = await withUser(db, mei, (tx) => ensureMyHousehold(tx));
+    const danielMember = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, user_id, role, colour) values ($1, $2, $3, 'co_admin', 'sky')",
+        [danielMember, home, daniel],
+      ],
+    ]);
+    const MEI_CAL = "mei@example.com";
+    const DANIEL_CAL = "daniel@example.com";
+    for (const [user, email, sharing] of [
+      [mei, MEI_CAL, "family_items"],
+      [daniel, DANIEL_CAL, "busy_free"],
+    ] as const)
+      await seed(adminUrl, [
+        [
+          `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+           values ($1, $2, 'composio', $3, $4, 'googlecalendar', $3, $5, '{}')`,
+          [uuidv7(), user, `ca_${uuidv7()}`, email, sharing],
+        ],
+      ]);
+    const meiChat = await chatFor(mei, "+99922240001");
+    const danielChat = await chatFor(daniel, "+99922240002");
+
+    // Two calendars that really change: create adds, delete removes, list reads back.
+    const cals: Record<string, ReturnType<typeof ev>[]> = {
+      [MEI_CAL]: [ev("swim", "Aarav swim pickup", 8)],
+      [DANIEL_CAL]: [ev("golf", "Golf with clients", 10)],
+    };
+    let made = 0;
+    const accounts: Record<string, AppAccount[]> = {
+      [mei]: [
+        { label: MEI_CAL, provider: "google", toolkit: "googlecalendar", sharing: "family_items" },
+      ],
+      [daniel]: [
+        { label: DANIEL_CAL, provider: "google", toolkit: "googlecalendar", sharing: "busy_free" },
+      ],
+    };
+    const apps: AppsClient = {
+      accounts: async (userId, toolkits) =>
+        (accounts[userId] ?? []).filter((a) => toolkits.includes(a.toolkit)),
+      async execute(_userId, action, args, account): Promise<AppResult> {
+        const cal = cals[account ?? ""] ?? [];
+        const a = args as { summary?: string; event_id?: string };
+        if (action === "GOOGLECALENDAR_EVENTS_LIST") return { ok: true, data: { items: cal } };
+        if (action === "GOOGLECALENDAR_CREATE_EVENT") {
+          const id = `moved-${++made}`;
+          cal.push(ev(id, String(a.summary), 8));
+          return { ok: true, data: { id } };
+        }
+        if (action === "GOOGLECALENDAR_EVENTS_GET") {
+          const found = cal.find((e) => e.id === a.event_id);
+          return found
+            ? { ok: true, data: { ...found, attendees: [] } }
+            : { ok: false, error: "404" };
+        }
+        if (action === "GOOGLECALENDAR_DELETE_EVENT") {
+          cals[account ?? ""] = cal.filter((e) => e.id !== a.event_id);
+          return { ok: true, data: {} };
+        }
+        if (action === "GOOGLECALENDAR_COLORS_GET") return { ok: true, data: { event: PALETTE } };
+        if (action === "GOOGLECALENDAR_PATCH_EVENT") return { ok: true, data: { id: "patched" } };
+        return { ok: false, error: `no fake for ${action}` };
+      },
+    };
+    const readAs = (user: string) =>
+      withUser(db, user, (tx) =>
+        weekItems(tx, new Date(now.getTime() - 864e5), new Date(now.getTime() + 9 * 864e5)),
+      ).then((items) => items.filter((i) => !i.removedAt));
+
+    /** `from` asks on a card, says yes; `answerer` takes it; the job moves it. */
+    async function handOver(
+      from: { user: string; chat: string },
+      itemId: string,
+      to: string,
+      answerer: string,
+    ) {
+      const asked = await callTool(
+        tools,
+        "family_week_ask_handover",
+        { item_id: itemId, to },
+        ctx(from.user, from.chat, apps),
+      );
+      expect(asked, JSON.stringify(asked)).toMatchObject({
+        ok: true,
+        data: { needs_approval: true },
+      });
+      const approvalId = asked.ok ? (asked.data as { approval_id: string }).approval_id : "";
+      expect(
+        await callTool(
+          tools,
+          "approval_answer",
+          { approval_id: approvalId, answer: "yes" },
+          ctx(from.user, from.chat, apps, [said("yes")]),
+        ),
+      ).toMatchObject({ ok: true, data: { approved: true } });
+      const open = await withSystem(db, (tx) => openWeekHandover(tx, answerer));
+      expect(open?.title).toBe("Aarav swim pickup");
+      await withSystem(db, (tx) =>
+        answerWeekHandover(tx, {
+          userId: answerer,
+          handoverId: open?.id ?? "",
+          yes: true,
+          outboxId: uuidv7(),
+          payload: {},
+        }),
+      );
+      const cardsBefore = await approvalCards(from.chat);
+      expect(await syncHandover({ db, apps, run: jobRun(apps) }, open?.id ?? "")).toBe("moved");
+      // The asker's one yes covered removing it from their own calendar: no second card.
+      expect(await approvalCards(from.chat)).toBe(cardsBefore);
+      await refreshFamilyWeek(db, apps, home, new Date());
+    }
+
+    await refreshFamilyWeek(db, apps, home, new Date());
+    const swim = (await readAs(mei)).find((i) => i.title === "Aarav swim pickup");
+    if (!swim) throw new Error("no swim");
+
+    // Mei gives it to Daniel: it moves onto his busy/free calendar.
+    await handOver({ user: mei, chat: meiChat }, swim.id, "Daniel", daniel);
+    expect(cals[MEI_CAL]?.map((e) => e.id)).toEqual([]);
+    expect(cals[DANIEL_CAL]?.map((e) => e.id)).toEqual(["golf", "moved-1"]);
+    const meiView = await readAs(mei);
+    expect(meiView).toHaveLength(2);
+    // The family sees it in full; his golf stays a busy block.
+    expect(meiView.find((i) => i.id === swim.id)).toMatchObject({
+      title: "Aarav swim pickup",
+      busy: false,
+      shared: true,
+      familyItem: true,
+      ownerMemberId: danielMember,
+    });
+    expect(meiView.find((i) => i.id !== swim.id)).toMatchObject({ title: null, busy: true });
+    const summary = await callTool(tools, "family_week_summary", {}, ctx(mei, meiChat, apps));
+    expect(JSON.stringify(summary)).toContain("Aarav swim pickup");
+    expect(JSON.stringify(summary)).not.toContain("Golf");
+
+    // Daniel hands it back (refused in live run 3): it moves back to Mei's calendar.
+    await handOver({ user: daniel, chat: danielChat }, swim.id, "Mei", mei);
+    expect(cals[DANIEL_CAL]?.map((e) => e.id)).toEqual(["golf"]);
+    expect(cals[MEI_CAL]?.map((e) => e.id)).toEqual(["moved-2"]);
+    const back = await readAs(daniel);
+    expect(back.filter((i) => i.title === "Aarav swim pickup")).toEqual([
+      expect.objectContaining({
+        id: swim.id,
+        familyItem: true,
+        sourceMemberId: expect.any(String),
+      }),
+    ]);
+    expect(back.find((i) => i.id === swim.id)?.ownerMemberId).not.toBe(danielMember);
+  });
+});
