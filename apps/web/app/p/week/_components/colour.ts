@@ -94,14 +94,5 @@ const DIM = [
 
 export const dimFor = (index: number): string => DIM[index] ?? "";
 
-/** The prototype's colour names, for the drawer's "Owner" chip. */
-export const COLOUR_NAME: Record<string, string> = {
-  sky: "Blue",
-  teal: "Green",
-  gold: "Amber",
-  plum: "Plum",
-  coral: "Coral",
-  sage: "Sage",
-  cinnamon: "Cinnamon",
-  rose: "Rose",
-};
+/** The drawer's "Owner" chip uses the one shared map of colour names (`@/lib/style`). */
+export { COLOUR_NAME } from "@/lib/style";

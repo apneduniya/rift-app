@@ -32,8 +32,8 @@ export const COLOUR_NAME: Record<MemberColour, string> = {
   sage: "Sage",
   coral: "Coral",
   plum: "Plum",
-  sky: "Sky",
-  teal: "Teal",
-  gold: "Gold",
+  sky: "Blue",
+  teal: "Green",
+  gold: "Amber",
   rose: "Rose",
 };

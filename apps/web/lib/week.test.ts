@@ -9,6 +9,8 @@ import {
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { COLOUR_NAME as WEEK_COLOUR_NAME } from "../app/p/week/_components/colour";
+import { COLOUR_NAME } from "./style";
 import { findCard, loadFamilyWeek, peekFamilyWeek } from "./week";
 
 /** The Family Week page's data (ADR-0022): who sees what, the strip, flags. Fictional people. */
@@ -238,5 +240,24 @@ describe("member colours", () => {
     const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
     for (const [name, hex] of Object.entries(MEMBER_COLOUR_HEX))
       expect(css).toContain(`--color-member-${name}-text: ${hex};`);
+  });
+
+  it("are named as the prototype names them, everywhere (D3 names, 2026-10-22)", () => {
+    // One map for Settings, Family, onboarding and the Family Week drawer.
+    expect(WEEK_COLOUR_NAME).toBe(COLOUR_NAME);
+    const proto = readFileSync(
+      new URL("../../../docs/design/otie-ui-prototype/portal-data.js", import.meta.url),
+      "utf8",
+    );
+    const fill: Partial<Record<keyof typeof COLOUR_NAME, string>> = {
+      sky: "#3a74c9",
+      teal: "#2e9466",
+      gold: "#c97a26",
+      plum: "#a8509a",
+      coral: "#E58C75",
+      sage: "#A2AA8C",
+    };
+    for (const [enumName, hex] of Object.entries(fill))
+      expect(proto).toContain(`['${hex}', '${COLOUR_NAME[enumName as keyof typeof fill]}']`);
   });
 });

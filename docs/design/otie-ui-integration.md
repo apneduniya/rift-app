@@ -65,6 +65,8 @@ These block the foundation branch, or change what several packages build. The ow
 
   **The calendar colours don't change.** Google colours are picked from `MEMBER_COLOUR_HEX` (@rift/core) by nearest match. With the new fills, cinnamon and gold would both land on Google's Tangerine. So `MEMBER_COLOUR_HEX` keeps the earlier AA shades, which are now the portal's `--color-member-*-text` tokens (coloured text on white cards). A test in `apps/web/lib/week.test.ts` keeps the two in step, and every member still gets a distinct Google colour and Outlook preset (ADR-0022).
 
+  **Names (2026-10-22, prototype default):** the swatches say Blue, Green and Amber for `sky`, `teal` and `gold`, as the prototype does; the rest keep their enum name. One map (`COLOUR_NAME` in `apps/web/lib/style.ts`) serves every page.
+
   Member colour is never the only cue: the owner's name is always shown, which covers the light fills' low non-text contrast on the canvas.
 - **Focus ring and grey text.** The focus ring and switch fill use `#0E7DB8` (4.5:1 on white, and above 3:1 on the canvas). 13px muted text uses `#6F6964` instead of `#78716C` (4.2:1 on the canvas).
 - **Drawers.** Search params on existing pages (§2.1, §3).
@@ -88,6 +90,8 @@ Adarsh approved these on 2026-10-22 (built on `feat/decisions-oct22`). Items mar
 - **Trip page (ADR-0029 Accepted, Adarsh).** The routine's wider `note.write` is accepted; old v1 routines are left as they are; removing a mailbox, or its owner leaving, deletes the trip items filed from that person's mail (all of them: an item doesn't record which mailbox); mail items are labelled "Added by Otie from X's mail or chat"; "Booked" is the model's call in v1; a card number is hidden in the saved text ("•••• 4242") instead of refusing the save.
 
 - **Website choices (Adarsh), already as built.** The own-WhatsApp kill switch shows "paused" to people who already linked, and their groups can't be changed while it is paused (ADR-0030 §11; `apps/web/lib/own-whatsapp.test.ts`). Undated trips count as upcoming, and every trip that isn't over is listed, with no cap (ADR-0029; `apps/web/lib/trip.test.ts`). "Make private" is portal-only (ADR-0022 amendment).
+
+- **Member colour names** (*prototype default*). Sky, Teal and Gold are shown as the prototype's Blue, Green and Amber, everywhere: Settings, Family, onboarding and the Family Week drawer now share one map (`COLOUR_NAME`, `apps/web/lib/style.ts`). The enum names and calendar colours don't change.
 
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
