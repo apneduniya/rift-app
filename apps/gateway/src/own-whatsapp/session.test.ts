@@ -7,6 +7,7 @@ import { DevKeyProvider } from "@rift/crypto";
 import {
   createDatabase,
   ensureMyHousehold,
+  leaveMyFamily,
   ownWaChatsMine,
   ownWaMessagesForMe,
   ownWaRequestLink,
@@ -279,6 +280,36 @@ describe("own WhatsApp session (ADR-0030)", () => {
     const cls = chats.find((c) => c.id === t.classId);
     expect(cls?.messageCount).toBe(1);
     expect(cls?.disconnectedAt).toBeInstanceOf(Date);
+    expectNoSends(t.sockets);
+  });
+
+  it("leaving the family logs the device out on the next poll, like an unlink", async () => {
+    const t = await linked();
+    t.fake.emit("creds.update", {});
+    t.fake.emit("messages.upsert", {
+      type: "notify",
+      messages: [groupMessage(t.classJid, `L-${uuidv7()}`, "Sports day is Friday")],
+    });
+    await t.manager.session(t.sessionId)?.idle();
+
+    // Alone in the family, so leaving closes it.
+    expect((await withUser(db, t.userId, (tx) => leaveMyFamily(tx, null))).outcome).toBe("closed");
+    await t.manager.tick(Date.now() + 120_000);
+
+    expect(t.fake.logout).toHaveBeenCalled();
+    expect(t.fake.end).toHaveBeenCalled();
+    expect(t.manager.session(t.sessionId)).toBeUndefined();
+    await t.manager.stop();
+    expect(
+      await count("select count(*) as n from app.own_wa_auth where session_id = $1", [t.sessionId]),
+    ).toBe(0);
+    expect(await withUser(db, t.userId, (tx) => ownWaState(tx))).toMatchObject({
+      status: "ended",
+      endReason: "left_household",
+    });
+    expect(
+      await count("select count(*) as n from app.own_wa_messages where user_id = $1", [t.userId]),
+    ).toBe(1);
     expectNoSends(t.sockets);
   });
 

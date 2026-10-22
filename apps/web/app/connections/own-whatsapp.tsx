@@ -87,6 +87,16 @@ function ended(view: OwnWhatsAppView, timeZone: string): { chip: string; text: s
         chip: "Unlinked",
         text: `It was logged out from your phone's Linked devices${at}. Otie stopped reading.`,
       };
+    case "left_household":
+      return {
+        chip: "Unlinked",
+        text: `It was unlinked when you left your family on Otie${at}. Otie stopped reading.`,
+      };
+    case "removed":
+      return {
+        chip: "Unlinked",
+        text: `It was unlinked when you were removed from your family on Otie${at}. Otie stopped reading.`,
+      };
     default:
       return { chip: "Unlinked", text: `You unlinked it${at}. Otie stopped reading.` };
   }

@@ -1,8 +1,15 @@
 import { uuidv7 } from "@rift/core";
 import { sql } from "drizzle-orm";
+import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
 import { withSystem, withUser } from "./dal.js";
+import {
+  createHouseholdInvite,
+  leaveMyFamily,
+  redeemHouseholdInvite,
+  removeHouseholdMember,
+} from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import {
   gwOwnWaAuthGet,
@@ -459,5 +466,182 @@ describe("retention (ADR-0030 §8)", () => {
       status: "ended",
       endReason: "pair_expired",
     });
+  });
+});
+
+/** One row through the superuser (tests read tables the app role can't). */
+async function adminRow<T>(query: string, values: unknown[]): Promise<T | undefined> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    return (await client.query(query, values)).rows[0] as T | undefined;
+  } finally {
+    await client.end();
+  }
+}
+
+const memberIdOf = async (userId: string) =>
+  (
+    await adminRow<{ id: string }>("select id from app.household_members where user_id = $1", [
+      userId,
+    ])
+  )?.id ?? "";
+
+/** A linked session for `userId` (a parent with a verified `number`). */
+async function linkOwn(userId: string, number: string): Promise<string> {
+  const session = await withUser(db, userId, (tx) => ownWaRequestLink(tx, "qr"));
+  expect(await withSystem(db, (tx) => gwOwnWaLinked(tx, session, number))).toBe("linked");
+  return session;
+}
+
+/** Ravi (co-admin) linked, the class group picked, one message stored, keys written. */
+async function linkedRavi() {
+  const f = await family();
+  const session = await linkOwn(f.ravi, f.raviNumber);
+  const classJid = groupJid();
+  await withSystem(db, (tx) =>
+    gwOwnWaChatsSync(tx, session, [{ jid: classJid, name: "Class 3B parents", size: 38 }]),
+  );
+  const [chat] = await withUser(db, f.ravi, (tx) => ownWaChatsMine(tx));
+  await withUser(db, f.ravi, (tx) => ownWaSetPicked(tx, [chat?.id ?? ""]));
+  await withSystem(db, (tx) => gwOwnWaAuthSet(tx, session, new Map([["creds", "ct"]])));
+  const kept = msg(classJid, { sentAt: new Date(Date.now() - 60_000) });
+  expect(await ingest(session, kept)).toBe(true);
+  return { ...f, session, classJid, kept };
+}
+
+/** Ended exactly as an unlink, for `reason`: keys gone, chat disconnected, messages and cursor kept. */
+async function expectEndedLikeUnlink(
+  r: { ravi: string; session: string; classJid: string; kept: OwnWaIngest },
+  reason: string,
+) {
+  expect(await withUser(db, r.ravi, (tx) => ownWaState(tx))).toMatchObject({
+    status: "ended",
+    endReason: reason,
+  });
+  expect((await withSystem(db, (tx) => gwOwnWaAuthGet(tx, r.session, ["creds"]))).size).toBe(0);
+  expect(
+    (await withSystem(db, (tx) => gwOwnWaSessions(tx))).some((s) => s.sessionId === r.session),
+  ).toBe(false);
+  expect(
+    await withSystem(db, (tx) => gwOwnWaAuthSet(tx, r.session, new Map([["creds", "x"]]))),
+  ).toBe(false);
+  expect(await ingest(r.session, msg(r.classJid))).toBe(false);
+  const chat = await adminRow<{
+    picked: boolean;
+    disconnected_at: Date | null;
+    cursor_id: string | null;
+    gap_from: Date | null;
+    n: string;
+  }>(
+    `select c.picked, c.disconnected_at, c.cursor_id, c.gap_from,
+            (select count(*) from app.own_wa_messages m where m.chat_id = c.id) as n
+     from app.own_wa_chats c where c.user_id = $1 and c.jid = $2`,
+    [r.ravi, r.classJid],
+  );
+  expect(chat).toMatchObject({ picked: true, cursor_id: r.kept.waId, n: "1" });
+  expect(chat?.disconnected_at).toBeInstanceOf(Date);
+  expect(chat?.gap_from).toBeInstanceOf(Date);
+  const audit = await adminRow<{ data: unknown }>(
+    `select data from app.audit_events where user_id = $1 and type = 'own_wa.unlinked'
+     order by id desc limit 1`,
+    [r.ravi],
+  );
+  expect(audit?.data).toEqual({ reason });
+}
+
+async function inviteTo(admin: string, role: "child" | "co_admin"): Promise<string> {
+  const hash = `${uuidv7()}${uuidv7()}`;
+  await withUser(db, admin, (tx) =>
+    createHouseholdInvite(tx, {
+      id: uuidv7(),
+      tokenHash: hash,
+      role,
+      inviteeName: "Kiran",
+      memberId: null,
+      ttlSeconds: 3600,
+    }),
+  );
+  return hash;
+}
+
+/** Someone alone in a family of their own (so its admin), with a linked WhatsApp. */
+async function loneLinkedParent(name: string) {
+  const who = await seedUser(adminUrl, name);
+  await withUser(db, who, (tx) => ensureMyHousehold(tx));
+  const session = await linkOwn(who, await verify(who));
+  return { who, session };
+}
+
+describe("leaving or being removed ends the link (ADR-0030 §1, §7)", () => {
+  it("a co-admin who leaves: unlinked as `left_household`, messages kept, can't relink", async () => {
+    const r = await linkedRavi();
+    expect((await withUser(db, r.ravi, (tx) => leaveMyFamily(tx, null))).outcome).toBe("left");
+    await expectEndedLikeUnlink(r, "left_household");
+    await expect(withUser(db, r.ravi, (tx) => ownWaRequestLink(tx, "qr"))).rejects.toEqual(
+      new OwnWaError("not_allowed"),
+    );
+    // What was kept still ages out at 60 days.
+    await seed(adminUrl, [
+      ["update app.own_wa_messages set sent_at = '2000-01-01' where user_id = $1", [r.ravi]],
+    ]);
+    await withSystem(db, (tx) => gwOwnWaPurge(tx, 60));
+    expect(
+      await adminRow("select count(*) as n from app.own_wa_messages where user_id = $1", [r.ravi]),
+    ).toEqual({ n: "0" });
+  });
+
+  it("a co-admin removed by the admin: unlinked as `removed`, can't relink", async () => {
+    const r = await linkedRavi();
+    const member = await memberIdOf(r.ravi);
+    expect((await withUser(db, r.maya, (tx) => removeHouseholdMember(tx, member))).ok).toBe(true);
+    await expectEndedLikeUnlink(r, "removed");
+    await expect(withUser(db, r.ravi, (tx) => ownWaRequestLink(tx, "code"))).rejects.toEqual(
+      new OwnWaError("not_allowed"),
+    );
+  });
+
+  it("an admin who hands over and leaves is unlinked; the new admin's link stays", async () => {
+    const r = await linkedRavi();
+    await linkOwn(r.maya, r.mayaNumber);
+    const raviMember = await memberIdOf(r.ravi);
+    expect((await withUser(db, r.maya, (tx) => leaveMyFamily(tx, raviMember))).outcome).toBe(
+      "left",
+    );
+    expect(await withUser(db, r.maya, (tx) => ownWaState(tx))).toMatchObject({
+      status: "ended",
+      endReason: "left_household",
+    });
+    expect(await withUser(db, r.ravi, (tx) => ownWaState(tx))).toMatchObject({ status: "linked" });
+  });
+
+  it("an admin alone who closes the family is unlinked as `left_household`", async () => {
+    const lone = await loneLinkedParent("Lone");
+    expect((await withUser(db, lone.who, (tx) => leaveMyFamily(tx, null))).outcome).toBe("closed");
+    expect(await withUser(db, lone.who, (tx) => ownWaState(tx))).toMatchObject({
+      status: "ended",
+      endReason: "left_household",
+    });
+  });
+
+  it("joining another family as a child ends a lone parent's link; as co-admin it stays", async () => {
+    const host = await seedUser(adminUrl, "Host");
+    await withUser(db, host, (tx) => ensureMyHousehold(tx));
+    const child = await loneLinkedParent("Kiran");
+    const asChild = await inviteTo(host, "child");
+    expect(
+      (await withUser(db, child.who, (tx) => redeemHouseholdInvite(tx, asChild))).outcome,
+    ).toBe("joined");
+    expect(await withUser(db, child.who, (tx) => ownWaState(tx))).toMatchObject({
+      status: "ended",
+      endReason: "left_household",
+    });
+
+    const co = await loneLinkedParent("Lee");
+    const asCo = await inviteTo(host, "co_admin");
+    expect((await withUser(db, co.who, (tx) => redeemHouseholdInvite(tx, asCo))).outcome).toBe(
+      "joined",
+    );
+    expect(await withUser(db, co.who, (tx) => ownWaState(tx))).toMatchObject({ status: "linked" });
   });
 });

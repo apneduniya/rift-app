@@ -1,0 +1,2 @@
+ALTER TABLE "app"."own_wa_links" DROP CONSTRAINT "own_wa_links_end_reason";--> statement-breakpoint
+ALTER TABLE "app"."own_wa_links" ADD CONSTRAINT "own_wa_links_end_reason" CHECK ("app"."own_wa_links"."end_reason" is null or "app"."own_wa_links"."end_reason" in ('unlinked', 'logged_out', 'forbidden', 'other_account', 'pair_expired', 'left_household', 'removed'));

@@ -51,7 +51,15 @@ const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 export type OwnWaStatus = "pairing" | "linked" | "ended";
 export type OwnWaMethod = "qr" | "code";
 export type OwnWaEndReason =
-  "unlinked" | "logged_out" | "forbidden" | "other_account" | "pair_expired";
+  | "unlinked"
+  | "logged_out"
+  | "forbidden"
+  | "other_account"
+  | "pair_expired"
+  /** They left their family (or closed it), or joined another: no longer a parent there. */
+  | "left_household"
+  /** A parent removed them from the family. */
+  | "removed";
 
 export interface OwnWaState {
   status: OwnWaStatus;

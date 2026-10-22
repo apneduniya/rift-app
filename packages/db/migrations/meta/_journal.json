@@ -680,6 +680,20 @@
       "when": 1792641047679,
       "tag": "0096_own_whatsapp_security",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1792665768428,
+      "tag": "0097_own_wa_end_on_leave",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1792665801691,
+      "tag": "0098_own_wa_end_on_leave_security",
+      "breakpoints": true
     }
   ]
 }

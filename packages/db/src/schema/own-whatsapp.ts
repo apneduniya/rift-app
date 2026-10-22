@@ -51,7 +51,7 @@ export const ownWaLinks = app
       check("own_wa_links_method", sql`${t.method} in ('qr', 'code')`),
       check(
         "own_wa_links_end_reason",
-        sql`${t.endReason} is null or ${t.endReason} in ('unlinked', 'logged_out', 'forbidden', 'other_account', 'pair_expired')`,
+        sql`${t.endReason} is null or ${t.endReason} in ('unlinked', 'logged_out', 'forbidden', 'other_account', 'pair_expired', 'left_household', 'removed')`,
       ),
     ],
   )
