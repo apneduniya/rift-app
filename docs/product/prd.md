@@ -134,7 +134,7 @@ Rift handles the everyday asks people send any personal agent, using memory and 
 | GN-1 | Answer questions and help think things through (plans, comparisons, explanations), using what Rift knows about the user where relevant. | P0 |
 | GN-2 | Reminders, to-dos and lists from natural language ("remind me Sunday 8pm to pay the maid", "add milk and eggs"), one-off and recurring. | P0 |
 | GN-3 | Notes and "remember this" (where the car is parked, a gift idea, a passport expiry), retrievable later in plain words. | P0 |
-| GN-4 | Plan and draft: trip outlines, weekend plans, message or email drafts (sending is always approval-gated). | P0 |
+| GN-4 | Plan and draft: trip outlines, weekend plans, message or email drafts (sending is always approval-gated). A trip lives on the family's Trip page (`/p/trip/<id>`, ADR-0029), filled from booking mail and chat; Otie doesn't book or pay in v1. | P0 |
 | GN-5 | Look things up on the web and cite sources. | P1 |
 | GN-6 | Lifestyle tracking by photo, voice or text — e.g. a meal photo (estimates labelled as estimates, at most one clarifying question), a workout, a habit — with dated entries that can be corrected; missing logs are never treated as zero. | P1 |
 | GN-7 | Weekly review of anything the user asked Rift to track, in plain words. | P1 |

@@ -115,7 +115,7 @@ Option A. Option B is the upgrade path if evals show injected booking mail reach
   - an automation run with the v2 manifest is allowed, and with the v1 manifest the save is set aside;
   - card numbers are refused, a child's pick works, the summary is fenced, and group turns are refused.
 - `packages/tools/src/turn-taint.test.ts`: `trip_summary` taints the turn.
-- `apps/web/lib/pages.test.ts`: the route's headers, proxy matcher and return page, and that `/p/<token>` keeps its own headers.
+- `apps/web/lib/live-routes.test.ts`: the route's headers, proxy matcher and return page, and that `/p/<token>` keeps its own headers. `apps/web/lib/trip.test.ts`: the page data per viewer, and private for another family, a made-up id and a malformed one.
 - `apps/web/e2e/visual.spec.ts`: the route at three widths under the production CSP.
 
 Revisit if families ask to share a trip outside the family (a token page, ADR-0022), or when money arrives (C2).

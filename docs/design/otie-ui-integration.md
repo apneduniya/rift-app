@@ -38,7 +38,7 @@ These block the foundation branch, or change what several packages build. The ow
 | D1 | **Brand tokens** (Adarsh) | The prototype is a warm-grey canvas `#F1F0EC` with near-black ink `#1C1917`, a sky accent `#38B6F0`/`#0E7DB8`, black buttons and white cards. Accepted **ADR-0011** records the Otie rebrand as Espresso, Cinnamon, Cream, Sage, Paper and Coral (`globals.css`, heyotie.com/brand). An Accepted ADR wins over code and docs. | **Settled 20 Oct**, see §1.1 |
 | D2 | **Fonts and licence** (Adarsh) | The prototype uses Inter and Instrument Serif. Both are **SIL OFL 1.1**. Conventions §7 allows MIT, Apache-2.0, BSD, ISC, PostgreSQL and MPL-2.0; "anything else needs an ADR". ADR-0011 says Geist was kept because the demo's Manrope is OFL. But Geist is also OFL 1.1, so that reasoning is already inconsistent. `next/font` solves the CSP problem (§2.3), not the licence one. `pnpm check:licences` reads only npm dependencies, so it won't catch this. | **Settled 20 Oct**, see §1.1 |
 | D3 | **Member colour palette** (Shaurya, Adarsh) | The prototype has **6** hex colours: Blue `#3a74c9`, Green `#2e9466`, Amber `#c97a26`, Plum `#a8509a`, Coral `#E58C75` and Sage `#A2AA8C`. The DB enum `member_colour` has **8** names (cinnamon, sage, coral, plum, sky, teal, gold, rose), each AA as text on white and written onto Google and Outlook events (ADR-0021, ADR-0022). White initials on the prototype's Coral (2.5:1), Sage (2.4:1), Amber (3.3:1) and Green (3.8:1) fail AA. | **Settled 20 Oct**, see §1.1 |
-| D4 | **Trip page in MVP?** (Adarsh, Shaurya) | screen-map.md calls Family Week, School and Trip "the three jobs" (6D). The repo has no trip model at all. Book and pay depend on money, which is "later" per the scope and ADR-0010. | (1) Leave Trip out of this integration and hide it from the nav. (2) Write a Trip ADR now, without Book or pay. |
+| D4 | **Trip page in MVP?** (Adarsh, Shaurya) | screen-map.md calls Family Week, School and Trip "the three jobs" (6D). The repo has no trip model at all. Book and pay depend on money, which is "later" per the scope and ADR-0010. | **Settled 21 Oct**, see §1.1 |
 | D5 | **Reading your own WhatsApp chats** (Adarsh) | The prototype's "Your own WhatsApp" links the person's own account as a linked device and lets them pick the chats Otie may read (`/connections/groups`). ADR-0002 and ADR-0015 cover an Otie-owned number only. This is a new trust boundary: personal session keys and third parties' messages. | It needs its own ADR and a threat-model update before any UI. Until then: hide it, or show "coming later". |
 | D6 | **Copy that over-promises** (Shaurya) | See §6. The biggest are: "You can undo anything for 24 hours", plan "use left" with an 85% warning, Book and pay in Approvals and Vault, delete account "within 24 hours", and "Picked from how you write your mail". | Shaurya rules on each line. Our default is to say what the product does today. |
 | D7 | **Children and parent-only pages** (Adarsh) | The prototype blocks children from Approvals, Family and Vault ("Only parents can open this"). Today children can open `/approvals` and `/family` (read-only), and `/vault` shows them one line. | (1) Keep today's access and only restyle. (2) Hide those pages from children's nav and show the "Only parents" gate. This is UI only; access stays server-side. |
@@ -71,7 +71,9 @@ These block the foundation branch, or change what several packages build. The ow
 - **D9 Demo emails.** The reference copy was scrubbed to `example.com` addresses, and three review sheets were regenerated (see the [design README](README.md)).
 - **D10 Branch.** The foundation work is on `feat/otie-ui-foundation`, from `launch`. The stale `feat/otie-foundation` is left alone.
 
-**Still open, for the user and Shaurya:** D4 (Trip), D5 (own WhatsApp and `/connections/groups`), D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
+- **D4 Trip (21 Oct, Adarsh).** Option (2): build the Trip page for v1, without Book or pay. Recorded as [ADR-0029](../adr/0029-trip-page.md) and built on `feat/trip-page`: `/p/trip/[id]` with its own header entry, proxy matcher and return page (`?next=trip-<uuid>`), the trip model (trip, travellers, bookings and day items, picks, budget), `trip_summary` and `trip_save`, and the "Trip page from booking mail" routine at v2. No Book button, no per-page sharing (C10). The nav entry (S3) and Home's Trip tile (H5) are wired by the shell and Home packages.
+
+**Still open, for the user and Shaurya:** D5 (own WhatsApp and `/connections/groups`), D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
 
@@ -196,7 +198,7 @@ What the prototype does, and what happens to it under that policy:
 | `#/settings` | `/settings` | Leave stays `/settings/leave` |
 | `#/p/week`, `#/p/week/:item` | `/p/week`, `/p/week?item=<id>` | `?item` is lost after sign-in, because `?next=week` is a name, not a URL. That's acceptable. |
 | `#/p/school/:child` | `/p/school/[child]` | Links in chats: unchanged. Our `child` key comes from `childKeys` (@rift/core), not the first name. |
-| `#/p/trip/:id` | none (C1) | If built: `/p/trip/[id]` plus headers, matcher and return page |
+| `#/p/trip/:id` | `/p/trip/[id]`, `/p/trip/[id]?item=<id>` | The id is a UUID. Header entry, proxy matcher and return page (`?next=trip-<uuid>`) added with a test (`lib/live-routes.test.ts`) |
 | `#/signin` | `/signin` (and `/signin/email`) | |
 | `index.html?step=1..5` | `/start`, `/start/accounts`, `/start/personality`, `/start/family`, `/start/school` | Steps are server-decided (`requireStep`) |
 
@@ -212,7 +214,7 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 |---|---|---|---|
 | S1 | Sidebar with groups: Home, Approvals (count) · Live pages · Family | a | Replaces `AppNav` (`app/_components/app-nav.tsx`). The count comes from `listApprovals`. **AppNav is missing on `/family` and `/p/*` today**; the shell adds it there. |
 | S2 | Nav lists one "School · <child>" per child, and "My school" for a child | b | `schoolChildren` (db/school.ts) via `loadSchoolPage`/a small `listSchoolChildren` read |
-| S3 | Nav "Penang trip" | c | C1 |
+| S3 | Nav "Penang trip" | c | C1. The page exists (ADR-0029); the nav entry needs `trip:${string}` in `ShellKey` and a read of upcoming trips (`tripList`, @rift/db). The page passes a key that highlights nothing until then. |
 | S4 | "Me" card: name, role, family | a | `getProgress`/`getFamily` (lib/onboarding.ts, lib/family.ts) |
 | S5 | Phone top bar (menu, wordmark, approvals bell with badge) and bottom tab bar (Home, Week, School, Approvals or Settings, More) | a | Same data as S1 and S2 |
 | S6 | Page head: eyebrow, serif title, subtitle, actions, Otie pose and speech bubble with reserved space | a | New `PageHead` component (§8.4) |
@@ -229,7 +231,7 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 | H2 | **Today**: this person's calendar items on a timeline with a "now" line | b | `weekItems(tx, from, to)` (db/week.ts) through `loadFamilyWeek` (lib/week.ts), filtered to the viewer's items for today, plus `todayItems` (lib/activity.ts) for reminders and routines. Today, Home shows only reminders and routines. |
 | H3 | **Tomorrow** (own items, and gaps for parents) | b | Same as H2 for tomorrow. Pickup gaps from `weekFlags` (@rift/core). |
 | H4 | **Your live pages**: Week tile (mini grid, "N changes since you looked"), School tiles (due and late, login-check chip) | b | Week: `weekItems`, plus a **read-only** peek at `week_views`. `openWeek` marks the week as seen, so a non-marking read function is needed. School: `loadSchoolPage` (lib/school.ts). Today only a Family Week link is shown. |
-| H5 | Trip tile with budget meter | c | C1 |
+| H5 | Trip tile with budget meter | c | C1. Data exists: `tripList`, and `loadTripPage` (lib/trip.ts) for the budget (`view.budget`) and the hotel status. |
 | H6 | **Asked of you**: handover asks to this person, with "Take it" and "Not this time" | b | Read: `openWeekHandover(tx, userId)` (db/week.ts; granted to `rift_app`, returns the newest open ask). Answer: `answerWeekHandover` exists but is gateway-only. The portal needs a new **portal-action op** `week_handover_answer` (packages/core `PortalAction`, apps/toolhost) because the portal never acts itself (ADR-0010). For a list rather than only the newest ask, a list variant of the function is needed. |
 | H7 | **Waiting for your yes**: approval cards with Yes and No inline | b | `listApprovals` (lib/activity.ts) and `answerApproval` (app/approvals/actions.ts → `askToolhost` op `approval`). Today Home shows links only. |
 | H8 | **What Otie did** with Undo (calendar add or move on your own calendar, 24 h) | a | `recentActions` and `UndoButton` → `undoAction` (op `undo`) → `undoAction` (packages/tools/src/actions.ts) |
@@ -397,13 +399,13 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 
 | ID | Prototype | Bucket | Ours / what it needs |
 |---|---|---|---|
-| R1 | Short version, dates, travellers, Share | c | C1 |
-| R2 | Flights and stay: booked, waiting, not booked, reference | c | C1, C2 |
-| R3 | Day by day, one pick each | c | C1 |
-| R4 | Budget meter | c | C1, C2 |
-| R5 | Book → Approvals | c | C2 |
-| R6 | Shared with (toggles) | c | C10 |
-| R7 | States: loading, all booked; children see status without Book | c | C1 |
+| R1 | Short version, dates, travellers, Share | c | C1, built (ADR-0029): summary, dates and who goes. No Share (C10). |
+| R2 | Flights and stay: booked, waiting, not booked, reference | c | C1, built: Booked, Not booked yet, No booking needed, Cancelled; the reference for parents and whoever forwarded it. No "waiting" (C2). |
+| R3 | Day by day, one pick each | c | C1, built (picks set in chat). |
+| R4 | Budget meter | c | C1, built: a native `<meter>` of booked prices in the budget's currency. |
+| R5 | Book → Approvals | c | C2. Not built: a parent sees "Otie doesn't book or pay yet…" (§6.1). |
+| R6 | Shared with (toggles) | c | C10. Not built: "Everyone in your family can open this page." |
+| R7 | States: loading, all booked; children see status without Book | c | C1, built: loading skeleton, "Everything's booked" line and pose, children see statuses and no references. |
 
 ### 4.13 Sign-in, gates and not found
 
@@ -462,7 +464,7 @@ Rows from §4.1 to §4.15. The two half-built features are split, with one row i
 
 | # | Feature (rows) | Backend needed | ADR | Decision |
 |---|---|---|---|---|
-| C1 | **Trip page** (S3, H5, R1 to R7, J1) | Trip model (trip, travellers, bookings, day items, picks, budget) in the ADR-0022 page model. Extraction from booking mail (the prototype's "Trip page from booking mail" automation). Fixed URL `/p/trip/[id]` with headers, matcher and return page. | ADR-0022 amendment (third live page) | D4 |
+| C1 | **Trip page** (S3, H5, R1 to R7, J1) | Trip model (trip, travellers, bookings, day items, picks, budget) in the ADR-0022 page model. Extraction from booking mail (the prototype's "Trip page from booking mail" automation). Fixed URL `/p/trip/[id]` with headers, matcher and return page. | [ADR-0029](../adr/0029-trip-page.md) (and an ADR-0022 "As built" note) | Built 21 Oct (feat/trip-page), without Book or pay; nav (S3) and Home tile (H5) pending |
 | C2 | **Book and pay** with merchant, amount, card and cancellation (A3, A6, R2, R4, R5, H history "Paid") | A payment capability (none exists; `booking.create` only), structured approval fields, a vault `may_do` beyond `read`, payment provider and PCI scope, cancellation flows. "Money is later" (scope). | ADR-0010 matrix rows, ADR-0017/0025 vault use, a new payments ADR | Keep out of v1 |
 | C3 | **Accept a calendar invite** as an approval kind (A4) | A calendar-RSVP tool and capability (`calendar.invite` is for sending invites) | ADR-0010 matrix row | Shaurya: drop or keep |
 | C4 | **Undo beyond own-calendar changes** (H9, A7, F11, U6; Redo; mail "please ignore" note; booking cancel) | Today: `action_executions.undo` inverses for calendar add and move only, 24 h (`undoAction`). Needs soft-delete windows for member removal and automation removal, an approval re-open, and no undo for sent mail (by design). | ADR-0010 undo section | Shaurya: copy says what can be undone |
@@ -514,7 +516,7 @@ Each line gives the prototype copy, then what is true today.
 27. **Family Week:** "Updated 5 min ago, from every connected calendar, school portal **and chat**." Calendars and Otie-added events only (C15).
 28. **Automations:** "When school mail arrives", "Every month", "Who hears about it", "say it in your own words" (in the portal). Daily and weekly only; free text goes through chat (C12).
 29. **Automations:** "You can add it again later" with Undo. There's no undo; you can add it again from suggestions.
-30. **Trip:** everything (C1). It should not be linked from Home or the nav until D4.
+30. **Trip:** built without Book or pay (D4, ADR-0029). "Book", "Waiting for your yes", "Shared with" and "Only the people you pick can open this page" are not shown; see §6.1.
 
 ### 6.1 Ported wording (until D6 is settled)
 
@@ -566,6 +568,9 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Login check, expired | "Ask Otie to try again" button (#24) | No button: "Ask Otie again in your chat when you're ready, and it will try … once more." | WP7 |
 | Vault drawer and login check, who has the link | "Otie asked Maya on WhatsApp", "Otie sends it only to the person who saved this login" (K7) | Per viewer (`vault_items_mine.check_by`, migration 0089). The parent it was sent to: "Otie sent you the link in your chat." with Do the check. The saver it wasn't sent to: "Otie sent the link to <name>. You saved this login, so you can do it here too." (ADR-0025). Any other parent: "Login check sent to <name>.", no link. A check goes to the saver, or to the asker when the saver has no chat with Otie | WP7, fix/vault-check-recipient |
 | Login check, done | "The same news is in your WhatsApp chat." | Left out (the read's message goes to whoever asked, not always the checker) | WP7 |
+| Trip, bookings and days | "Book", "Book · S$60", "Review and say yes", "Waiting for your yes" (C2) | No Book button. Statuses only: "Booked", "Not booked yet", "No booking needed", "Cancelled". A parent sees once: "Otie doesn't book or pay yet. Book it yourself, then forward the confirmation email to Otie and it shows up here." | Trip (ADR-0029) |
+| Trip, Shared with | Per-person switches, "Only the people you pick can open this page." (#17, C10) | "Everyone in your family can open this page. Booking references show only to parents and whoever forwarded them." | Trip (ADR-0029) |
+| Trip, Budget | "Booked so far. Hawker dinner and the gardens are free." | "Booked so far." plus how many priced things aren't booked, and that prices in another currency aren't counted | Trip (ADR-0029) |
 
 ---
 
@@ -718,6 +723,6 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 - Backend additions: `myWhatsAppLink` (packages/db), `myWhatsApp` in lib/connections, `limitedUntil` on `PlanView`, and `fixTarget`/`needsYou` in `lib/automations.ts`. No migration.
 - `/reconnect/[token]` and `/connected` are gate cards inside `Screen`. They are reached from chat links without a session, so they stay off the shell.
 
-Out of scope until decided: Trip (C1, D4), Book and pay (C2), own WhatsApp and groups (C7, D5), per-page sharing (C10), delete account (C11).
+Out of scope until decided: Book and pay (C2), own WhatsApp and groups (C7, D5), per-page sharing (C10), delete account (C11).
 
 Order inside a package: tokens-only restyle → layout to the prototype → states → (b) additions, each as its own Conventional Commit with `pnpm check` green.
