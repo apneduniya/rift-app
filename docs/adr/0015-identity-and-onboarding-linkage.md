@@ -77,7 +77,7 @@ The product is now **Otie** (heyotie.com, portal app.heyotie.com). The locked MV
 
 ## Amendment: a parent's own WhatsApp (ADR-0030, 2026-10-21)
 
-This ADR's identity rules are about the person's chat with the **Otie number**. Linking a parent's **own** WhatsApp as a read-only device (ADR-0030) is not an identity step and verifies nothing. It relies on this ADR: the linked account must be the same number the person verified here (reverse OTP), or the gateway logs it out. Otie still never messages anyone first, and that link never sends at all. §7 (secrets never enter through chat) applies: pasted secrets in picked groups are redacted before storage.
+This ADR's identity rules are about the person's chat with the **Otie number**. Linking a parent's **own** WhatsApp as a read-only device (ADR-0030) is not an identity step and verifies nothing. It first relied on this ADR (the linked account had to be the number the person verified here). Since 2026-10-22 (Adarsh, ADR-0030 §1) a parent may link any phone they have in hand, so it no longer depends on the verified number: only Otie's own number and an account already live in Otie are refused. Otie still never messages anyone first, and that link never sends at all. §7 (secrets never enter through chat) applies: pasted secrets in picked groups are redacted before storage.
 
 ## References
 

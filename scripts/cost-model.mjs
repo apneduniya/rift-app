@@ -96,8 +96,14 @@ export const DEFAULTS = {
   ownWa: {
     /** Share of users who are parents (admin, co-admin): only they can link (ADR-0030 §1). */
     parentShare: 0.8,
-    /** Share of parents who link their own WhatsApp (assumption). */
+    /** Share of parents who link a WhatsApp (assumption). */
     optInShare: 0.5,
+    /**
+     * Phones each of those parents links (ADR-0030 as amended 2026-10-22: any phone, no limit).
+     * The base table assumes 1; `multiPhone` prints the 2-3 phones a parent scenario.
+     */
+    phonesPerParent: 1,
+    multiPhone: [2, 3],
     /**
      * Memory per live session, MB. `floor` is measured (packages/channels/scripts/
      * measure-socket-memory.ts: 0.5–0.8 MB RSS for an idle socket, 2026-10-21); `plan` and
@@ -164,7 +170,7 @@ export function boxMonth(a, households, users, windowMin) {
 /** Sessions, gateway memory and stored rows for the personal read-only sessions (ADR-0030). */
 export function ownWaMonth(a, users) {
   const o = a.ownWa;
-  const sessions = Math.round(users * o.parentShare * o.optInShare);
+  const sessions = Math.round(users * o.parentShare * o.optInShare * o.phonesPerParent);
   const mem = Object.fromEntries(Object.entries(o.memMb).map(([k, mb]) => [k, sessions * mb]));
   const msgsDay = sessions * o.chatsPerSession * o.msgsPerChatDay;
   const rows = msgsDay * o.retentionDays;
@@ -214,7 +220,15 @@ export function model(a) {
       });
     }
   const ownWa = a.usersList.map((users) => ({ users, ...ownWaMonth(a, users) }));
-  return { fixedTotal, exceptions, rows, ownWa };
+  // Parents linking 2-3 phones each (their own, a child's, a work phone).
+  const ownWaMulti = a.ownWa.multiPhone.flatMap((phones) =>
+    a.usersList.map((users) => ({
+      users,
+      phones,
+      ...ownWaMonth({ ...a, ownWa: { ...a.ownWa, phonesPerParent: phones } }, users),
+    })),
+  );
+  return { fixedTotal, exceptions, rows, ownWa, ownWaMulti };
 }
 
 function set(obj, path, value) {
@@ -257,13 +271,22 @@ function main(argv) {
     "| Users | Sessions | Gateway memory floor / plan / worst (MB) | Messages/day stored | Rows kept | Table size | Fits the server | KMS $/month (one data key per session) | Extra $/month | Box starts |",
   );
   out("|---|---|---|---|---|---|---|---|---|---|");
-  for (const w of m.ownWa)
+  const ownRow = (w, lead) =>
     out(
-      `| ${w.users} | ${w.sessions} | ${w.mem.floor.toFixed(0)} / ${w.mem.plan.toFixed(0)} / ${w.mem.worst.toFixed(0)} | ` +
+      `| ${lead} | ${w.sessions} | ${w.mem.floor.toFixed(0)} / ${w.mem.plan.toFixed(0)} / ${w.mem.worst.toFixed(0)} | ` +
         `${w.msgsDay.toLocaleString("en")} | ${w.rows.toLocaleString("en")} | ${w.storedMb.toFixed(0)} MB | ` +
-        `${w.fits ? `yes (${w.headroomMb} MB free)` : "no"} | ${money(w.kmsUsd)} | ` +
+        `${w.fits ? `yes (${w.headroomMb} MB free)` : "**no**"} | ${money(w.kmsUsd)} | ` +
         `${money(w.extraUsd)} | ${w.boxStarts} |`,
     );
+  for (const w of m.ownWa) ownRow(w, w.users);
+  out(
+    "\nParents linking 2-3 phones each (any phone, no limit since 2026-10-22): each phone is one more socket\n",
+  );
+  out(
+    "| Users, phones per linking parent | Sessions | Gateway memory floor / plan / worst (MB) | Messages/day stored | Rows kept | Table size | Fits the server | KMS $/month | Extra $/month | Box starts |",
+  );
+  out("|---|---|---|---|---|---|---|---|---|---|");
+  for (const w of m.ownWaMulti) ownRow(w, `${w.users}, ${w.phones}`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main(process.argv.slice(2));

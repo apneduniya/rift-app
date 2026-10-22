@@ -106,7 +106,7 @@ No warm-window setting changes either figure. The levers are listed below:
 
 ### Your own WhatsApp (ADR-0030, 2026-10-21)
 
-Each parent who links their own WhatsApp is one always-on, read-only socket on the gateway, and the groups they pick are stored in Postgres. `node scripts/cost-model.mjs` prints this table (the `ownWa` block in the script):
+Each WhatsApp a parent links is one always-on, read-only socket on the gateway, and the groups they pick are stored in Postgres. `node scripts/cost-model.mjs` prints this table (the `ownWa` block in the script):
 
 | Users | Sessions | Gateway memory floor / plan / worst | Messages stored a day | Rows kept (60 days) | Table size | Fits the server | KMS $/month (one data key per session) | Box starts |
 |---|---|---|---|---|---|---|---|---|
@@ -119,6 +119,18 @@ Each parent who links their own WhatsApp is one always-on, read-only socket on t
 - **Assumed:** 80% of users are parents, half link, 4 groups each, 30 messages a group a day, 400 bytes a row; the rest of the stack uses ~2.6 GB of the t4g.medium's 4 GB.
 - **No box starts.** Messages are stored, never turned into turns; the model reads them inside a conversation the parent started.
 - **Breaks the budget only if** live sessions measure above ~37 MB each at 40 sessions: then the server needs a t4g.large (+$31). Try `--set ownWa.memMb.worst=40`.
+
+**Several phones per parent** (Adarsh, 2026-10-22: any phone, no limit; ADR-0030 §1, §10). Each linked phone is one more always-on socket (5–15 MB). The script prints a second table for parents who link 2 or 3 phones each (their own, a child's, a work phone), same assumptions otherwise (`--set ownWa.multiPhone=2,3`):
+
+| Users, phones per linking parent | Sessions | Gateway memory floor / plan / worst | Messages stored a day | Rows kept | Table size | Fits the server | Extra $/month |
+|---|---|---|---|---|---|---|---|
+| 50, 2 | 40 | 32 / 200 / 600 MB | 4,800 | 288,000 | 110 MB | yes | $0.00 |
+| 100, 2 | 80 | 64 / 400 / 1,200 MB | 9,600 | 576,000 | 220 MB | yes | $0.01 (KMS) |
+| 50, 3 | 60 | 48 / 300 / 900 MB | 7,200 | 432,000 | 165 MB | yes | $0.01 (KMS) |
+| 100, 3 | 120 | 96 / 600 / 1,800 MB | 14,400 | 864,000 | 330 MB | **no** | **$30.96** (t4g.large) |
+
+- At 100 users with 3 phones per linking parent, the worst case (15 MB a session) no longer fits next to the stack: the t4g.large is +$31 a month, which **breaks the ~$60–70 budget**. At the planning figure (5 MB) it still fits; the break-even is ~12.5 MB a session at 120 sessions (~18.7 MB at 80).
+- **The watch is `/health`** on the gateway: `ownWhatsApp: {sessions, linked}` (numbers only) beside the process RSS. Alert when RSS minus the baseline, divided by `sessions`, passes ~12 MB, or when `sessions` passes 80 on the shared t4g.medium. There is no per-parent limit to fall back on (accepted risk, ADR-0030 §10).
 
 ### Boat's billing increment
 

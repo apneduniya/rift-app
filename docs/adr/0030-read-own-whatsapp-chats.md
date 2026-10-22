@@ -1,7 +1,7 @@
 # ADR-0030: Read the chats a parent picks from their own WhatsApp, through a read-only linked device
 
-- **Status:** Accepted 2026-10-21 (Adarsh). The **legal check** (PDPA Singapore, DPDP India, WhatsApp's terms for the person's own account) is still pending: [Q26](../open-questions.md).
-- **Date:** 2026-10-21
+- **Status:** Accepted 2026-10-21 (Adarsh). **Amended 2026-10-22 (Adarsh): any phone, no limit, whose phone, child phones shared between parents** (§1, §6, §7, §10, "As built"). The **legal check** (PDPA Singapore, DPDP India, WhatsApp's terms for the linked account) is still pending: [Q26](../open-questions.md).
+- **Date:** 2026-10-21; amended 2026-10-22
 - **Deciders:** Adarsh (D5 in the [Otie UI mapping](../design/otie-ui-integration.md), 2026-10-21)
 - **Notion record:** to be logged; narrows DEC-16 (personal WhatsApp linking) to reading only
 - **Related:** ADR-0002 §8 (amended here), ADR-0007, ADR-0010 §4, ADR-0015 (amended here), ADR-0016 §8, ADR-0017 (pasted secrets), ADR-0021, ADR-0022 (C15), RIFT-30 (personal linking spike)
@@ -43,7 +43,15 @@
 ### 1. Who and what
 
 - **Parents only** (`admin`, `co_admin`, ADR-0021). Children and child profiles can't link. That follows the existing role rules (only parents connect accounts, onboarding step 3, and the Vault), and children's data under DPDP s.9 (T15, Q10).
-- The linked account **must be the person's own verified number**, the one Otie knows from their reverse-OTP link (ADR-0015). After pairing, the gateway compares the account's number with it. On a mismatch it logs the device out, wipes the keys and reports `other_account`. Nobody can link someone else's phone to their Otie.
+- ~~The linked account must be the person's own verified number~~ (superseded 2026-10-22). **Any phone** (Adarsh, 2026-10-22): a parent may link **any WhatsApp account they have in hand**, not only their own verified number, and **as many as they like** (no limit). There is no number check after pairing any more; the old `other_account` end reason stays readable for rows ended that way. Still refused at pairing, ending that link with its keys wiped:
+  - **Otie's own number** (`otie_number`; the gateway knows it from `WA_RIFT_NUMBER`);
+  - an account **already linked and live anywhere in Otie** (`already_linked`; found by a SHA-256 of the account's number, kept on the link only while it is linked).
+- **Whose phone** (Adarsh, 2026-10-22). At link time the parent says whose phone it is: **"Mine"**, **a child in this family** (a picker of the family's child members and child profiles), or **"Someone else"**. Every link may have an optional label ("Work phone", "Aarav's phone"), up to 40 characters. Both are stored on the link.
+- **Who sees and reads a link** (Adarsh, 2026-10-22):
+  - a **child's phone** is shared with **both parents** (every admin and co-admin) of the family it was linked in: they can see it, read it, pick its groups, unlink it and delete what it saved. Only the parent who linked it relinks it (re-pairing needs the phone in hand);
+  - every other link ("Mine", "Someone else") stays **private to the parent who linked it**;
+  - **children never read any of these**, their own phone included.
+- **Pairing code.** The code method needs the number of the account being linked, so the parent types it. It must be E.164 with its country code (checked in the portal and the database). It is kept only until the link is made or ends (cleared at `linked` and at every end, at most the 5-minute pairing window), returned only to the gateway while that code pairing waits, never to the portal, and never logged. QR needs no number.
 - **Groups only in v1.** One-to-one chats are not listed or read. The list comes from `groupFetchAllParticipating`. Never listed: Otie's own number, groups the Otie number is already in (the gateway already reads those under ADR-0002 §7), and announcement-only community parents.
 - **Allowlist, default none.** A group is read only after the person picks it. The gateway drops messages from other chats in memory, before anything is stored. The database function that stores a message refuses a chat that isn't picked, so the allowlist holds even if the gateway is wrong.
 
@@ -67,10 +75,10 @@
 
 ### 4. Pairing (portal and gateway, through Postgres)
 
-1. The parent asks to link in the portal (QR, or a pairing code for their verified number). `own_wa_request_link` resets their row to `pairing` with a new session id.
+1. The parent asks to link in the portal (QR, or a pairing code for the number they type; since 2026-10-22 any phone, §1). `own_wa_request_link` adds a new link row in `pairing` with a new session id; `own_wa_relink` re-pairs one of their ended links (§7).
 2. The gateway's session manager polls `gw_own_wa_sessions` (every 5 s). It opens a socket for each `pairing` and `linked` session it can lease.
 3. It writes the QR string or the 8-character code to the owner's row with a 60-second expiry (`gw_own_wa_pairing`). The portal polls `own_wa_state`, which only the owner can read, and draws the QR. Pairing stops after 3 minutes with nothing scanned (`pair_expired`).
-4. On `pair-success`, the gateway checks the account number (§1), then `gw_own_wa_linked` stores `linked`, clears the QR and code, and returns the person's picked chats with their cursors.
+4. On `pair-success`, the gateway refuses Otie's own number, then `gw_own_wa_linked` refuses an account already live in Otie (§1), or stores `linked`, clears the QR, code and typed number, and resumes that link's picked chats from their cursors.
 5. The gateway lists the groups (`gw_own_wa_chats_sync`): names and sizes only, no participants. It refreshes the list on group updates and every 6 hours.
 
 ### 5. Ingest: Postgres only, no box, no turn
@@ -83,13 +91,15 @@
 
 ### 6. Reading: a tool, fenced and tainted
 
-- **`whatsapp_chats_read`** (`packages/tools`) returns the recent messages of the caller's own picked or disconnected groups: one group by name or all, the last 1–7 days, capped at 300 messages and 24,000 characters, newest kept. Each group has its name, `picked`/`disconnected <date>`, and a possible gap (§7).
+- **`whatsapp_chats_read`** (`packages/tools`) returns the recent messages of the picked or disconnected groups the caller may read: one group by name or all, the last 1–7 days, capped at 300 messages and 24,000 characters, newest kept. Each group has its name, **which phone it came from** (the link's label, else "your phone", or "<child>'s phone"; 2026-10-22), `picked`/`disconnected <date>`, and a possible gap (§7). A name that matches the same group on two phones returns both.
 - Descriptor: `untrusted("apps.read")`. It is automatic (reading the person's own data), and `runTool` marks the turn tainted before it runs, so no standing grant applies to an outward action later in the turn (ADR-0010 §4, as built). The toolhost fences the result as `<untrusted source="whatsapp chat">…</untrusted>` (`UntrustedSource` in `@rift/core`).
-- **Private chat only** (group turns get `PRIVATE_ONLY`). Only the caller's own chats, through `own_wa_messages_for_me` in their RLS session. A co-admin can't read the admin's groups, and the reverse.
+- **Private chat only** (group turns get `PRIVATE_ONLY`). Through `own_wa_messages_for_me` in the caller's RLS session: **the caller's own links, plus the family's child-phone links if the caller is a parent** (Adarsh, 2026-10-22). A co-admin can't read the admin's "Mine" or "Someone else" phones, and the reverse. **Children read nothing**, not even their own phone; a former parent (now a child in another family) reads nothing but can still delete (§7).
 - The model summarises inside a turn the person already started ("anything from the class group?"), so reading costs no extra box start.
 - **Feeding Family Week and School (C15) is deferred.** When built, it runs inside the existing week refresh or the daily summary run in batches (one pass over the day's messages per family), never per message, and never as a new routine with its own starts. Whatever it adds to a family page carries the source label ("WhatsApp: Class 3B parents").
 
-### 7. Unlink, relink, delete (Adarsh, 2026-10-21)
+### 7. Unlink, relink, delete (Adarsh, 2026-10-21; per link since 2026-10-22)
+
+**Per link** (Adarsh, 2026-10-22). Everything below applies to one linked phone: chats, messages, cursors, gaps, keys and the session's data key hang off the link, not the person. Unlinking one phone leaves the others live. **Relink** re-pairs a specific ended link (the linker only): a new session id and a new data key on the same link, so its picked groups resume from their cursors; a child's phone can't be relinked once that child has left. **Delete** on a phone erases its saved messages; on an ended phone it also removes the phone from the list. A child's phone may be unlinked and deleted by either parent.
 
 | Action | Session keys | Stored messages | Picked chats | Items already on family pages |
 |---|---|---|---|---|
@@ -110,6 +120,8 @@
 - **Deletion timing.** Deletes run at once, in one transaction. Backups keep deleted rows until they age out: the WAL archive and base backups on S3 are under Object Lock for **14 days** (ADR-0012 v1), and the daily EBS snapshots are kept 7 days (cost-model.md). So erased messages leave the live database at once and the backups **within 14 days**. The privacy notice says so.
 - Removing the person's account (ADR-0015 §8, `users` delete) cascades to every table here.
 - **Leaving or being removed ends the link** (Adarsh, 2026-10-22). Linking is for parents (§1), so when a parent leaves or closes their family, is removed from it, or leaves a family of their own to join another as a child, their session ends in the same transaction, exactly as an unlink: keys wiped, picked chats `disconnected` with the gap from then, messages and cursors kept (retention still applies). The audit event is `own_wa.unlinked` with reason `left_household` or `removed`, and the portal shows that reason. The gateway's poll then logs the device out, as after an unlink. No function demotes a parent today; one added later must do the same.
+- **Every link the person made ends** (2026-10-22), child phones included: their session keys go with them. The other parent still sees an ended child phone and may delete what it saved. **A child's phone also ends when that child leaves the family or is removed** (`child_left`), whoever linked it.
+- **Former parents can still delete** (2026-10-22). Someone who has saved messages or ended links, and is no longer a parent (for example, they left and joined another family as a child), sees a delete-only view of their own links on Connections: no reading, picking or linking.
 
 ### 8. Retention and privacy (PDPA, DPDP)
 
@@ -138,6 +150,12 @@
 - **Session keys** can read everything the person's account receives, not just picked groups. Mitigations: §3, KMS, gateway-only, no logs, and the allowlist drop before storage. A compromised gateway could read all of it while the session lives: that's T33.
 - **Breakage.** WhatsApp protocol changes can break Baileys for both the Otie number and these sessions.
 
+**Accepted by Adarsh, 2026-10-22 (any phone, no limit, child phones), legal check pending:**
+
+- **A parent can read another adult's groups** (a spouse's, a relative's) if they have that phone in hand long enough to scan the QR or type the code. Otie doesn't check whose account it is; the "whose phone" answer is the parent's word. Mitigations: linking shows on that phone under Linked devices like any other device, and its owner can log it out there (which ends the link, `logged_out`); an account can be live only once in Otie (`already_linked`); "Someone else" links stay private to the linker. Same ban risk (above) for that account.
+- **A child's phone carries children's data** (DPDP s.9; T15, Q10): the child's own groups and other children's messages in them. The linking parent is taken as the consenting parent. That is **pending the legal check (Q26)**. Mitigations: children never read; only the family's parents see it; it ends when the child leaves or is removed; same 60-day retention, delete and fencing as every link.
+- **No limit, so gateway memory grows with every link.** Each linked phone is one always-on socket, planned at 5 MB and up to 15 MB. If parents link 2–3 phones each, 100 users can reach 120 sessions and 1.8 GB worst case, which no longer fits beside the stack on the t4g.medium. A t4g.large is +$31 a month, which breaks the ~$60–70 budget (§12, cost-model.md). **The watch is `/health`** (`ownWhatsApp: {sessions, linked}`, numbers only) beside the process RSS.
+
 ### 11. Ops kill switch
 
 `OWN_WA_READ` (gateway, toolhost and portal). **Enabled by default**; `OWN_WA_READ=0` is for emergencies (a protocol break, a ban wave). It stops the gateway opening personal sockets (open ones are closed with `end`, never `logout`, so they resume when it's turned back on), hides the read tool, and the portal says linking is paused. Stored data and choices are kept. It is not a product gate: each person still decides for themself.
@@ -159,12 +177,15 @@ Each linked person is one always-on socket on the gateway (the shared t4g.medium
 - **Memory, disk, Boat: no line moves.** It fits the existing server, adds no vendor, and adds 0 Boat starts. Reads happen inside turns the person starts. The decryption CPU (every message the account receives, not just picked groups) is negligible.
 - **KMS: about $0.00–0.01 a month** (2026-10-22, §3). A linked account writes Signal keys for every message it receives in every chat, not only picked groups (assumed 1,000 a day for a busy parent). With one data key per session these are sealed locally; KMS sees one `GenerateDataKey` per pairing and one `Decrypt` per session start (about 32 requests a session a month, assuming a gateway restart a day). As first built, each write was a `GenerateDataKey`: +$1.82 a month at 50 users and +$3.65 at 100, on a 50-user stack already ~$2.50 over the soft ceiling.
 - **When it would cost money:** if live sessions measure above ~37 MB each at 40 sessions, or the stack's own use grows, the server needs a t4g.large (+$31 a month), which breaks the budget. The cost-model prints this, with "Fits the server" turning "no".
+- **Several phones per parent** (2026-10-22, no limit): the cost model's second table has parents linking 2 or 3 phones each. At 100 users and 3 phones, 120 sessions are 1.8 GB worst case: "no", +$31 a month. At 2 phones (80 sessions) it fits. See §10 for the watch.
 
 ### 13. Out of scope (later, each a separate decision)
 
 One-to-one chats; media; sending anything (DEC-16's replies); `fetchMessageHistory` for holes; feeding Family Week and School (C15, designed in §6); the Connections page UI (another package wires it to the API in `apps/web/lib/own-whatsapp.ts`).
 
 ## As built (feat/own-whatsapp-read, 2026-10-22)
+
+First built one link per person, for their own number only; where the next section ("any phone") differs, it wins.
 
 - **Database** (migrations 0095–0096; `packages/db/src/own-whatsapp.ts`, README "Your own WhatsApp"): `own_wa_links` (one row per person; new `session_id` per pairing; `lock_no`), `own_wa_auth`, `own_wa_chats` (pick, `disconnected_at`, cursor, gap), `own_wa_messages`. All system-only. Portal functions `own_wa_request_link`, `own_wa_state`, `own_wa_chats_mine`, `own_wa_set_picked`, `own_wa_unlink`, `own_wa_forget`; toolhost `own_wa_messages_for_me`; gateway `gw_own_wa_*`. Migrations numbered after launch's 0094; other branches may add migrations too, so renumber on merge.
 - **Read-only socket** (`packages/channels/src/whatsapp/read-only.ts`): `readOnlyView` copies `ev.on`, `user`, `groupFetchAllParticipating`, `requestPairingCode`, `logout`, `end` into a frozen object; `makeReadOnlyBaileysSocket` builds the real socket behind it (`markOnlineOnConnect: false`, `syncFullHistory: false`, history types `INITIAL_BOOTSTRAP` and `RECENT` only). `ownWaContent` turns a group message into text, delete or edit.
@@ -179,7 +200,19 @@ One-to-one chats; media; sending anything (DEC-16's replies); `fetchMessageHisto
 - **Connections page** (`apps/web/app/connections/own-whatsapp.tsx`, 2026-10-22 on `feat/otie-ui-wiring`; N8 and N9 wired, O3 deferred): in the WhatsApp card, for parents only. The first state is read on the server (`loadOwnWhatsApp`); after that the component uses the route and polls `GET` every 2.5 s only while `pairing`. Link goes straight to the choice of QR or code (no consent screen since 2026-10-22, §8), then the QR or code with the Linked devices steps. On `linked` it opens the picker, `/connections?groups=1` (a drawer, the whole set saved at once). It draws the end reasons, each saved group's "Disconnected <date>" and "may be missing" stretch, Unlink (says what was saved stays) and "Delete" per group or all, each confirmed (deleted now, out of backups within 14 days). **Kill switch off:** the section is hidden unless the person still has a link or saved messages; then it shows "paused" with only Unlink and Delete, which still work (§11).
 - **Session data key** (migrations 0099–0100; `@rift/crypto` `SessionDataKey`; `apps/gateway/src/own-whatsapp/auth-store.ts`): `own_wa_links.auth_key`; `gw_own_wa_auth_key_get` and `gw_own_wa_auth_key_set` (keeps the first key a session gets, never replaces it, refused once the session ended); `own_wa_end` and `own_wa_request_link` clear it. `OwnWaSession` resolves it once per start (`sessionAuthKey`), not per reconnect, and destroys it on stop. `PgOwnAuthStore` reads version 1 and 2 envelopes and writes version 2.
 - **Tests:** `packages/db/src/own-whatsapp.test.ts` (no grants, parents only, own number, allowlist in SQL, unlink keeps data, relink resume and gap, delete, retention), `packages/channels/src/whatsapp/read-only.test.ts` (no send members, type-level and at runtime), `apps/gateway/src/own-whatsapp/session.test.ts` (500-message burst: 0 turns, chat rows, outbox rows or conversations, no send-like call; secrets redacted; other account refused; portal unlink logs out and keeps messages; relink history without duplicates; 401; envelopes bound to the session; a source scan of the module), `packages/tools/src/own-whatsapp.test.ts` (taint, `whatsapp chat` fence, private only, own groups only, disconnected label, kill switch), `apps/web/lib/own-whatsapp.test.ts`.
-- **Not built:** onboarding (O3, deferred until the WP9 designs); feeding Family Week and School (C15); `/health` counts; one-to-one chats; simulator support for linked devices; anything that sends.
+- **Not built:** onboarding (O3, deferred until the WP9 designs); feeding Family Week and School (C15); one-to-one chats; simulator support for linked devices; anything that sends.
+
+## As built: any phone, many per parent (feat/own-wa-any-phone, 2026-10-22, Adarsh's decisions of that day)
+
+- **Fix first:** `redeem_household_invite` (migration 0101, body from 0098) ran its `role_taken` and `unknown` checks after deleting the person's own lone membership and unsharing their plan; those early returns still committed the delete, leaving a lone parent in no family with their WhatsApp linked. Every refusal now comes before any change (DB tests for both paths).
+- **Database** (migrations 0102–0103): `own_wa_links` has its own `id` (kept across relinks; `session_id` is still new per pairing), `user_id` (the linker, many rows each), `whose` (`mine`, `child`, `other`; existing rows became `mine`), `child_member_id` (`household_members.id`, set null if the member goes), `household_id` (the family it was linked in), `label` (≤ 40), `pairing_number` (E.164, only until linked or ended) and `account_hash` (SHA-256 of the account's number, only while linked; a partial unique index on live links). `own_wa_chats.link_id` (unique per link and group). End reasons added: `already_linked`, `otie_number`, `child_left`.
+  - Portal: `own_wa_request_link(method, whose, child, label, number)` (returns the link id), `own_wa_relink(link, method, number)` (linker only; a new session and no data key), `own_wa_links_mine` (replaces `own_wa_state`; QR and code only to the linker), `own_wa_children`, `own_wa_chats_mine` (with `link_id`), `own_wa_set_picked(link, chats)`, `own_wa_unlink(link)`, `own_wa_forget(link, chat)` (all of an ended link removes the link), `own_wa_can_read`. Who sees a link: `own_wa_visible_links` (the linker; and the family's parents for a child's phone). `no_number` is gone: no verified number of one's own is needed.
+  - Toolhost: `own_wa_messages_for_me(chats[], since, limit)`, parents only, over the visible links.
+  - Gateway: `gw_own_wa_sessions` returns the link id and the typed number (code pairings only); `gw_own_wa_linked` refuses `already_linked` (also on the unique-index race) and no longer compares numbers; every `gw_own_wa_*` joins chats by link. `own_wa_end_link` ends one link; `own_wa_end` ends all of a person's; `own_wa_end_child` ends a child's phone links from `end_household_membership` (copied from 0098).
+- **Gateway:** no number check; Otie's own number (`WA_RIFT_NUMBER`) is refused on open (`otie_number`) and the device logged out; an `already_linked` answer logs that device out too. A code pairing uses `pairingNumber`. Sessions are still keyed by session id, so several per parent need no change. **`/health`** has `ownWhatsApp: {sessions, linked}` from `OwnWaManager.counts()` (numbers only; `null` when they don't run here).
+- **Tool:** each group carries `phone` (label, "your phone", "<child>'s phone", "another phone"); a name matching the same group on two phones returns both; children and former parents get the not-linked answer.
+- **Portal** (`/api/own-whatsapp`, `apps/web/lib/own-whatsapp.ts`, Connections): `GET` → `{enabled, canLink, children: [{id, name}], phones: [{id, whose, childId, childName, label, title, mine, linkedBy, status, method, qrSvg, pairingCode, pairingExpiresAt, linkedAt, endedAt, endReason, chats}]}`. `POST` actions: `link` (`method`, `whose`, `childId`, `label`, `number`), `relink` (`linkId`, `method`, `number`), `pick` (`linkId`, `chatIds`), `unlink` (`linkId`), `delete` (`linkId`, `chatId` or null). New refusals: `bad_number`, `unknown_link`, `unknown_child`, `bad_label`. The picker is `/connections?groups=<phone id>`. Connections ("Linked WhatsApp") lists every phone with whose it is, its label, its status, its groups, Change groups, Link again (linker only), Unlink and Delete, and "Link another WhatsApp" (whose phone, an optional name, then QR or a code with the number). The other parent sees the family's child phones. Paused works per phone. Someone who is no longer a parent but has links or saved messages gets a delete-only view.
+- **Tests:** DB (many links per person; a child's phone shared with both parents, not children; "Mine" private; `already_linked`; per-link unlink, relink, delete; leaving ends all of a person's links; a child leaving ends their phone's links; former parents delete but don't read; migration 0102 turns existing rows into `mine`), gateway (no number check, `already_linked`, Otie's number, several sessions per parent and `counts()`, the typed number used for a code and never logged, `/health` counts; the no-send and no-box-per-message tests unchanged), tool (phone labels, child phones for both parents, none for children), web (unit, and the visual run with a second phone and a child's phone seeded).
 
 ## Consequences
 
@@ -189,7 +222,7 @@ One-to-one chats; media; sending anything (DEC-16's replies); `fetchMessageHisto
 
 ## Validation
 
-- `/health` (not built yet; `OwnWaManager.counts()` has the numbers): personal sessions running and linked; sessions ended `forbidden` (403) or `logged_out` (401) from `audit_events`; messages stored per day. Alert on any `forbidden`.
+- `/health` (built 2026-10-22: `ownWhatsApp: {sessions, linked}`): linked-phone sessions running and linked, beside the process RSS (no per-parent limit, so this is the memory watch, §10); sessions ended `forbidden` (403) or `logged_out` (401) from `audit_events`; messages stored per day. Alert on any `forbidden`, and when RSS per session passes ~12 MB or sessions pass 80 on the t4g.medium.
 - Revisit if: any person's number is banned while linked; the measured RSS per session passes 20 MB; Q26 rules out storing third parties' messages (then: summaries only with no raw text, or drop it).
 
 ## References
