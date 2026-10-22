@@ -108,12 +108,12 @@ No warm-window setting changes either figure. The levers are listed below:
 
 Each parent who links their own WhatsApp is one always-on, read-only socket on the gateway, and the groups they pick are stored in Postgres. `node scripts/cost-model.mjs` prints this table (the `ownWa` block in the script):
 
-| Users | Sessions | Gateway memory floor / plan / worst | Messages stored a day | Rows kept (60 days) | Table size | Fits the server | KMS $/month (with a session data key) | Box starts |
+| Users | Sessions | Gateway memory floor / plan / worst | Messages stored a day | Rows kept (60 days) | Table size | Fits the server | KMS $/month (one data key per session) | Box starts |
 |---|---|---|---|---|---|---|---|---|
-| 50 | 20 | 16 / 100 / 300 MB | 2,400 | 144,000 | 55 MB | yes | $1.82 ($0.04) | 0 |
-| 100 | 40 | 32 / 200 / 600 MB | 4,800 | 288,000 | 110 MB | yes | $3.65 ($0.09) | 0 |
+| 50 | 20 | 16 / 100 / 300 MB | 2,400 | 144,000 | 55 MB | yes | $0.00 (≈ $0.002) | 0 |
+| 100 | 40 | 32 / 200 / 600 MB | 4,800 | 288,000 | 110 MB | yes | $0.00 (≈ $0.004) | 0 |
 
-- **KMS moves:** each Signal key write is a `GenerateDataKey` (only unwraps are cached), and a linked account writes keys for every message it receives in any chat (assumed 1,000 a day). A session-scoped data key (one an hour per session) would bring it to cents; not built (ADR-0030 §12).
+- **KMS stays flat** (2026-10-22): each session has one data key for its whole life (ADR-0030 §3): one `GenerateDataKey` when it pairs, one `Decrypt` each time a gateway starts it (a restart a day assumed: about 32 requests a session a month). Signal key writes, about 1,000 a day for a busy parent, are sealed locally with that key. Before this, each write was a `GenerateDataKey`: $1.82 a month at 50 users, $3.65 at 100.
 
 - **Measured:** 0.5–0.8 MB RSS per idle Baileys socket (`pnpm --filter @rift/channels measure-memory -- 200`; a silent local server, no WhatsApp). **Estimated:** 5 MB per live paired session, 15 MB worst case, for Signal sessions, group sender keys and caches. Replace with the gateway's RSS once sessions run.
 - **Assumed:** 80% of users are parents, half link, 4 groups each, 30 messages a group a day, 400 bytes a row; the rest of the stack uses ~2.6 GB of the t4g.medium's 4 GB.

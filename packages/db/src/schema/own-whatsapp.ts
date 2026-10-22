@@ -44,6 +44,12 @@ export const ownWaLinks = app
       linkedAt: timestamp("linked_at", { withTimezone: true }),
       endedAt: timestamp("ended_at", { withTimezone: true }),
       endReason: text("end_reason"),
+      /**
+       * The session's data key, wrapped by KMS (`{k, w}` JSON; ADR-0030 §3). One per session, made
+       * by the gateway at its first start; every `own_wa_auth` value is sealed with it locally.
+       * Cleared with the keys at unlink and on a new pairing.
+       */
+      authKey: text("auth_key"),
       updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [
@@ -58,9 +64,10 @@ export const ownWaLinks = app
   .enableRLS();
 
 /**
- * Baileys creds and Signal keys of one personal session, one row per key. `value_ct` is an
- * `@rift/crypto` envelope bound to `{table: "own_wa_auth", session, key}`; plaintext exists only
- * in the gateway's memory. Wiped at unlink.
+ * Baileys creds and Signal keys of one personal session, one row per key. `value_ct` is sealed
+ * with the session's data key (`own_wa_links.auth_key`) and bound to
+ * `{table: "own_wa_auth", session, key}`; rows from before session keys are per-record
+ * envelopes. Plaintext exists only in the gateway's memory. Wiped at unlink.
  */
 export const ownWaAuth = app
   .table(

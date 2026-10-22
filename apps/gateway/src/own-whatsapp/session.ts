@@ -10,7 +10,7 @@ import {
   type ReadOnlySocketFactory,
   type ReadOnlyWhatsAppSocket,
 } from "@rift/channels";
-import type { KeyProvider } from "@rift/crypto";
+import type { KeyProvider, SessionDataKey } from "@rift/crypto";
 import {
   type Database,
   gwOwnWaChatsSync,
@@ -29,7 +29,7 @@ import {
 } from "@rift/db";
 import { scrubSecrets } from "../secrets.js";
 import { quietBaileysLogger } from "../whatsapp/logging.js";
-import { PgOwnAuthStore } from "./auth-store.js";
+import { PgOwnAuthStore, sessionAuthKey } from "./auth-store.js";
 
 /** How long a QR string or pairing code is shown in the portal. */
 const QR_TTL_MS = 60_000;
@@ -72,6 +72,8 @@ export interface OwnWaSessionOptions {
 export class OwnWaSession {
   private socket: ReadOnlyWhatsAppSocket | undefined;
   private store: PgOwnAuthStore | undefined;
+  /** The session's data key, unwrapped once at start and kept for the socket's life. */
+  private authKey: SessionDataKey | undefined;
   private stopped = false;
   private linked = false;
   private codeRequested = false;
@@ -123,6 +125,8 @@ export class OwnWaSession {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     if (this.groupTimer) clearTimeout(this.groupTimer);
+    this.authKey?.destroy();
+    this.authKey = undefined;
     const socket = this.socket;
     this.socket = undefined;
     if (!socket) return;
@@ -152,7 +156,19 @@ export class OwnWaSession {
 
   private async connect(): Promise<void> {
     if (this.stopped) return;
-    this.store = new PgOwnAuthStore(this.opts.db, this.sessionId, this.opts.keys);
+    if (!this.authKey) {
+      // One unwrap (or, at the first start, one new key) per session start, not per reconnect.
+      const key = await sessionAuthKey(this.opts.db, this.sessionId, this.opts.keys);
+      if (!key) {
+        this.say("gone");
+        await this.stop("close");
+        this.opts.onEnded();
+        return;
+      }
+      if (this.stopped) return key.destroy();
+      this.authKey = key;
+    }
+    this.store = new PgOwnAuthStore(this.opts.db, this.sessionId, this.opts.keys, this.authKey);
     const { state, saveCreds } = await createAuthState(this.store);
     const socket = this.opts.socketFactory({
       auth: state,

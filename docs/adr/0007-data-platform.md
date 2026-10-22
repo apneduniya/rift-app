@@ -24,7 +24,7 @@ Rift stores highly personal data: chats, email-derived facts, calendars, health 
 - **Tenancy:** every user-owned row has `user_id`. Group-scoped memory rows (facts, entities, episodes from a WhatsApp group) have no owner and are scoped by `group_id` plus membership (ADR-0008). RLS policies use `current_setting('app.user_id')` set per transaction by the DAL. Household-shared rows are visible to members when `visibility = 'household'`. Application roles cannot bypass RLS; only the migration role can.
 - **Encryption:**
   - At rest: EBS (v1) / RDS (later) and S3 encryption with KMS keys.
-  - Application-level envelope encryption for OAuth refresh tokens and Baileys auth state: per-record data key (AES-256-GCM) wrapped by a KMS key; ciphertext + wrapped key stored; plaintext only in memory.
+  - Application-level envelope encryption for OAuth refresh tokens and Baileys auth state: per-record data key (AES-256-GCM) wrapped by a KMS key; ciphertext + wrapped key stored; plaintext only in memory. One exception, for cost: a parent's own WhatsApp session (ADR-0030 §3) seals its Signal keys with one data key per session, wrapped by KMS and stored once on the session's row.
 - **Media:** S3 bucket with SSE-KMS, private, presigned URLs (≤5 min) for portal display; lifecycle expiry for raw voice notes after transcription (default 30 days, configurable).
 - **Source documents:** email bodies and forwards stored as untrusted documents with retention limits; deleted with the account.
 - **Search:** pgvector (HNSW) + Postgres full-text search, combined by reciprocal rank fusion.

@@ -13,6 +13,8 @@ import {
 import { ensureMyHousehold } from "./identity.js";
 import {
   gwOwnWaAuthGet,
+  gwOwnWaAuthKeyGet,
+  gwOwnWaAuthKeySet,
   gwOwnWaAuthSet,
   gwOwnWaChatsSync,
   gwOwnWaEdit,
@@ -643,5 +645,30 @@ describe("leaving or being removed ends the link (ADR-0030 §1, §7)", () => {
       "joined",
     );
     expect(await withUser(db, co.who, (tx) => ownWaState(tx))).toMatchObject({ status: "linked" });
+  });
+});
+
+describe("session data key (ADR-0030 §3)", () => {
+  it("one per session, never replaced; gone at unlink and absent from a new pairing", async () => {
+    const m = await linkedMaya();
+    const key = (session: string) => withSystem(db, (tx) => gwOwnWaAuthKeyGet(tx, session));
+    const set = (session: string, k: string) =>
+      withSystem(db, (tx) => gwOwnWaAuthKeySet(tx, session, k));
+    const first = '{"k":"dev-local","w":"first"}';
+    expect(await key(m.session)).toBeNull();
+    expect(await set(m.session, first)).toBe(first);
+    // A second gateway start racing the first gets the stored key, not its own.
+    expect(await set(m.session, '{"k":"dev-local","w":"second"}')).toBe(first);
+    expect(await key(m.session)).toBe(first);
+
+    await withUser(db, m.maya, (tx) => ownWaUnlink(tx));
+    expect(await key(m.session)).toBeNull();
+    expect(await set(m.session, '{"k":"dev-local","w":"late"}')).toBeNull();
+    expect(
+      await adminRow("select auth_key from app.own_wa_links where session_id = $1", [m.session]),
+    ).toEqual({ auth_key: null });
+
+    const next = await withUser(db, m.maya, (tx) => ownWaRequestLink(tx, "qr"));
+    expect(await key(next)).toBeNull();
   });
 });

@@ -116,18 +116,14 @@ export const DEFAULTS = {
     /** The next instance up if the sessions don't fit: t4g.large, +$0.0424/h. */
     upsizeUsd: 0.0424 * 730,
     /**
-     * Signal key writes per session per day. Each one is a KMS GenerateDataKey today (the caching
-     * provider caches unwraps only), and a linked account writes keys for every message it
-     * receives, in every chat, not just picked groups. 1,000 is an assumption for a busy parent.
+     * KMS requests per session a month. Each session has one data key for its whole life
+     * (ADR-0030 §3): one GenerateDataKey when it pairs, then one Decrypt each time a gateway
+     * starts it (a deploy or restart a day assumed, plus a relink). Signal key writes (about
+     * 1,000 a day for a busy parent) are sealed locally and cost nothing.
      */
-    keyWritesPerSessionDay: 1000,
+    kmsCallsPerSessionMonth: 32,
     /** KMS: $0.03 per 10,000 requests; the first 20,000 a month are free (shared with the rest). */
     kmsPer10k: 0.03,
-    /**
-     * Requests left after a session-scoped data key (one GenerateDataKey per session an hour,
-     * the key name in the envelope's AAD): the mitigation, not built.
-     */
-    keyWritesCachedPerSessionDay: 24,
   },
 };
 
@@ -175,9 +171,7 @@ export function ownWaMonth(a, users) {
   const storedMb = (rows * o.bytesPerMsg) / 1024 / 1024;
   const headroomMb = o.serverMb - o.stackMb;
   const fits = mem.worst + storedMb / 10 < headroomMb; // ~10% of the table hot in shared buffers
-  const kms = (perDay) => ((sessions * perDay * a.daysPerMonth) / 10_000) * o.kmsPer10k;
-  const kmsUsd = kms(o.keyWritesPerSessionDay);
-  const kmsCachedUsd = kms(o.keyWritesCachedPerSessionDay);
+  const kmsUsd = ((sessions * o.kmsCallsPerSessionMonth) / 10_000) * o.kmsPer10k;
   return {
     sessions,
     mem,
@@ -187,7 +181,6 @@ export function ownWaMonth(a, users) {
     headroomMb,
     fits,
     kmsUsd,
-    kmsCachedUsd,
     extraUsd: (fits ? 0 : o.upsizeUsd) + kmsUsd,
     boxStarts: 0,
   };
@@ -261,14 +254,14 @@ function main(argv) {
   );
   out("\nYour own WhatsApp (ADR-0030): read-only sessions on the gateway, messages in Postgres\n");
   out(
-    "| Users | Sessions | Gateway memory floor / plan / worst (MB) | Messages/day stored | Rows kept | Table size | Fits the server | KMS $/month (with a session data key) | Extra $/month | Box starts |",
+    "| Users | Sessions | Gateway memory floor / plan / worst (MB) | Messages/day stored | Rows kept | Table size | Fits the server | KMS $/month (one data key per session) | Extra $/month | Box starts |",
   );
   out("|---|---|---|---|---|---|---|---|---|---|");
   for (const w of m.ownWa)
     out(
       `| ${w.users} | ${w.sessions} | ${w.mem.floor.toFixed(0)} / ${w.mem.plan.toFixed(0)} / ${w.mem.worst.toFixed(0)} | ` +
         `${w.msgsDay.toLocaleString("en")} | ${w.rows.toLocaleString("en")} | ${w.storedMb.toFixed(0)} MB | ` +
-        `${w.fits ? `yes (${w.headroomMb} MB free)` : "no"} | ${money(w.kmsUsd)} (${money(w.kmsCachedUsd)}) | ` +
+        `${w.fits ? `yes (${w.headroomMb} MB free)` : "no"} | ${money(w.kmsUsd)} | ` +
         `${money(w.extraUsd)} | ${w.boxStarts} |`,
     );
 }

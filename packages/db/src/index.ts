@@ -212,6 +212,8 @@ export { waAuthClear, waAuthDelete, waAuthGet, waAuthSet } from "./wa-auth.js";
 export {
   gwOwnWaAuthDelete,
   gwOwnWaAuthGet,
+  gwOwnWaAuthKeyGet,
+  gwOwnWaAuthKeySet,
   gwOwnWaAuthSet,
   gwOwnWaChatsSync,
   gwOwnWaEdit,

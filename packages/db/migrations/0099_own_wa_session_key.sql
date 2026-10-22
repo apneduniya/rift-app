@@ -1,0 +1,1 @@
+ALTER TABLE "app"."own_wa_links" ADD COLUMN "auth_key" text;

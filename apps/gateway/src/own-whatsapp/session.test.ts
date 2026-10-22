@@ -3,7 +3,13 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { uuidv7 } from "@rift/core";
 import { readOnlyView, type ReadOnlySocketFactory } from "@rift/channels";
-import { DevKeyProvider } from "@rift/crypto";
+import {
+  type DataKey,
+  DevKeyProvider,
+  type EncryptionContext,
+  encrypt,
+  type KeyProvider,
+} from "@rift/crypto";
 import {
   createDatabase,
   ensureMyHousehold,
@@ -19,7 +25,7 @@ import {
 import { seed } from "@rift/db/testing";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it, vi } from "vitest";
-import { PgOwnAuthStore } from "./auth-store.js";
+import { PgOwnAuthStore, sessionAuthKey } from "./auth-store.js";
 import { MemorySessionLocks } from "./locks.js";
 import { OwnWaManager } from "./manager.js";
 import { accountNumber } from "./session.js";
@@ -69,18 +75,45 @@ class FakeWhatsApp {
   }
 }
 
-function harness() {
+/**
+ * Counts, per session, the calls that are KMS requests in production. A manager also starts the
+ * sessions other tests left linked, so each test counts only its own.
+ */
+class CountingKeys implements KeyProvider {
+  private readonly calls: { kind: "generate" | "unwrap"; session: string | undefined }[] = [];
+  generateDataKey(context: EncryptionContext): Promise<DataKey> {
+    this.calls.push({ kind: "generate", session: context["session"] });
+    return keys.generateDataKey(context);
+  }
+  unwrapDataKey(wrapped: Uint8Array, keyId: string, context: EncryptionContext) {
+    this.calls.push({ kind: "unwrap", session: context["session"] });
+    return keys.unwrapDataKey(wrapped, keyId, context);
+  }
+  of(session: string): { generated: number; unwrapped: number } {
+    const mine = this.calls.filter((c) => c.session === session);
+    return {
+      generated: mine.filter((c) => c.kind === "generate").length,
+      unwrapped: mine.filter((c) => c.kind === "unwrap").length,
+    };
+  }
+}
+
+type AuthInit = Parameters<ReadOnlySocketFactory>[0]["auth"];
+
+function harness(provider: KeyProvider = keys) {
   const sockets: FakeWhatsApp[] = [];
-  const factory: ReadOnlySocketFactory = () => {
+  const auths: AuthInit[] = [];
+  const factory: ReadOnlySocketFactory = ({ auth }) => {
     const fake = new FakeWhatsApp();
     sockets.push(fake);
+    auths.push(auth);
     // The fake carries only the fields the session reads; Baileys types the rest.
     return readOnlyView(fake as unknown as Parameters<typeof readOnlyView>[0]);
   };
   const lines: string[] = [];
   const manager = new OwnWaManager({
     db,
-    keys,
+    keys: provider,
     socketFactory: factory,
     locks: new MemorySessionLocks(),
     log: (l) => lines.push(l),
@@ -91,10 +124,9 @@ function harness() {
     if (!s) throw new Error("no socket yet");
     return s;
   };
-  return { manager, sockets, latest, lines };
+  return { manager, sockets, auths, latest, lines };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30));
 const groupJid = () => `1203630${Math.floor(Math.random() * 1e9)}@g.us`;
 /** Fictional numbers in the unassigned +999 range. */
 const fakeNumber = () => `+9990${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
@@ -150,9 +182,10 @@ async function linked() {
   await h.manager.tick();
   const fake = h.latest();
   fake.emit("connection.update", { qr: "2@fictional-qr-ref" });
-  await settle();
-  expect((await withUser(db, p.userId, (tx) => ownWaState(tx)))?.pairingQr).toBe(
-    "2@fictional-qr-ref",
+  await vi.waitFor(async () =>
+    expect((await withUser(db, p.userId, (tx) => ownWaState(tx)))?.pairingQr).toBe(
+      "2@fictional-qr-ref",
+    ),
   );
   const classJid = groupJid();
   const clubJid = groupJid();
@@ -267,6 +300,10 @@ describe("own WhatsApp session (ADR-0030)", () => {
       ).toBeGreaterThan(0),
     );
 
+    const wrappedKey =
+      "select count(*) as n from app.own_wa_links where session_id = $1 and auth_key is not null";
+    expect(await count(wrappedKey, [t.sessionId])).toBe(1);
+
     await withUser(db, t.userId, (tx) => ownWaUnlink(tx));
     await t.manager.tick(Date.now() + 120_000);
 
@@ -276,6 +313,7 @@ describe("own WhatsApp session (ADR-0030)", () => {
     expect(
       await count("select count(*) as n from app.own_wa_auth where session_id = $1", [t.sessionId]),
     ).toBe(0);
+    expect(await count(wrappedKey, [t.sessionId])).toBe(0);
     const chats = await withUser(db, t.userId, (tx) => ownWaChatsMine(tx));
     const cls = chats.find((c) => c.id === t.classId);
     expect(cls?.messageCount).toBe(1);
@@ -385,37 +423,132 @@ describe("own WhatsApp session (ADR-0030)", () => {
   });
 });
 
+/** The session's data key, as a gateway start resolves it. */
+async function authKey(sessionId: string) {
+  const key = await sessionAuthKey(db, sessionId, keys);
+  if (!key) throw new Error("session gone");
+  return key;
+}
+
+async function adminQuery<T>(query: string, values: unknown[]): Promise<T[]> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    return (await client.query(query, values)).rows as T[];
+  } finally {
+    await client.end();
+  }
+}
+
 describe("PgOwnAuthStore (ADR-0030 §3)", () => {
+  it("a burst of key writes costs one GenerateDataKey and no unwrap; a restart, one unwrap", async () => {
+    const counting = new CountingKeys();
+    const h = harness(counting);
+    const p = await parent();
+    await h.manager.tick();
+    expect(counting.of(p.sessionId)).toEqual({ generated: 1, unwrapped: 0 });
+
+    const auth = h.auths.at(-1);
+    if (!auth) throw new Error("no socket yet");
+    for (let round = 0; round < 20; round++) {
+      const sessions: Record<string, { record: string }> = {};
+      for (let i = 0; i < 25; i++) sessions[`${round}-${i}@lid`] = { record: `r${round}-${i}` };
+      // Plain stand-ins for Signal session records: the store serialises whatever it is given.
+      await auth.keys.set({ session: sessions } as unknown as Parameters<typeof auth.keys.set>[0]);
+      h.latest().emit("creds.update", {});
+    }
+    await vi.waitFor(async () =>
+      expect(
+        await count("select count(*) as n from app.own_wa_auth where session_id = $1", [
+          p.sessionId,
+        ]),
+      ).toBe(501),
+    );
+    expect(counting.of(p.sessionId)).toEqual({ generated: 1, unwrapped: 0 });
+    const rows = await adminQuery<{ value_ct: string }>(
+      "select value_ct from app.own_wa_auth where session_id = $1",
+      [p.sessionId],
+    );
+    expect(rows.every((r) => (JSON.parse(r.value_ct) as { v: number }).v === 2)).toBe(true);
+    expect(rows.some((r) => r.value_ct.includes("r0-0"))).toBe(false);
+    await h.manager.stop(); // close: the link and its key stay
+
+    const again = harness(counting);
+    await again.manager.tick();
+    const read = await again.auths.at(-1)?.keys.get("session", ["0-0@lid"] as never[]);
+    expect(read).toEqual({ "0-0@lid": { record: "r0-0" } });
+    expect(counting.of(p.sessionId)).toEqual({ generated: 1, unwrapped: 1 });
+    await again.manager.stop();
+  });
+
   it("stores envelopes bound to the session; a copied row won't decrypt", async () => {
     const p = await parent();
-    const store = new PgOwnAuthStore(db, p.sessionId, keys);
+    const store = new PgOwnAuthStore(db, p.sessionId, keys, await authKey(p.sessionId));
     await store.set({ creds: '{"noiseKey":"private-test-value"}' });
     expect(await store.get("creds")).toContain("private-test-value");
-    const client = new pg.Client({ connectionString: adminUrl });
-    await client.connect();
-    const ct = (
-      await client.query<{ value_ct: string }>(
-        "select value_ct from app.own_wa_auth where session_id = $1 and key = 'creds'",
-        [p.sessionId],
-      )
-    ).rows[0]?.value_ct;
+    const [row] = await adminQuery<{ value_ct: string }>(
+      "select value_ct from app.own_wa_auth where session_id = $1 and key = 'creds'",
+      [p.sessionId],
+    );
+    const ct = row?.value_ct;
     expect(ct).not.toContain("private-test-value");
     const other = await parent();
-    await client.query(
-      "insert into app.own_wa_auth (session_id, key, value_ct) values ($1, 'creds', $2)",
+    await adminQuery(
+      "insert into app.own_wa_auth (session_id, key, value_ct) values ($1, 'creds', $2), ($1, 'keys/x', $2)",
       [other.sessionId, ct],
     );
-    await client.end();
-    await expect(new PgOwnAuthStore(db, other.sessionId, keys).get("creds")).rejects.toThrow();
+    const otherStore = new PgOwnAuthStore(
+      db,
+      other.sessionId,
+      keys,
+      await authKey(other.sessionId),
+    );
+    await expect(otherStore.get("creds")).rejects.toThrow();
+    // Same session, another key name: refused too.
+    await adminQuery(
+      "insert into app.own_wa_auth (session_id, key, value_ct) values ($1, 'keys/x', $2)",
+      [p.sessionId, ct],
+    );
+    await expect(store.get("keys/x")).rejects.toThrow();
+  });
+
+  it("still reads rows written in the per-record format; rewrites them in the new one", async () => {
+    const p = await parent();
+    const context = { table: "own_wa_auth", session: p.sessionId, key: "creds" };
+    await adminQuery(
+      "insert into app.own_wa_auth (session_id, key, value_ct) values ($1, 'creds', $2)",
+      [p.sessionId, await encrypt(keys, '{"old":"format"}', context)],
+    );
+    const store = new PgOwnAuthStore(db, p.sessionId, keys, await authKey(p.sessionId));
+    expect(await store.get("creds")).toBe('{"old":"format"}');
+    await store.set({ creds: '{"new":"format"}' });
+    const [row] = await adminQuery<{ value_ct: string }>(
+      "select value_ct from app.own_wa_auth where session_id = $1 and key = 'creds'",
+      [p.sessionId],
+    );
+    expect((JSON.parse(row?.value_ct ?? "{}") as { v: number }).v).toBe(2);
+    expect(await store.get("creds")).toBe('{"new":"format"}');
+  });
+
+  it("keeps one key per session: a second start gets the same key, a new pairing a new one", async () => {
+    const p = await parent();
+    const first = await authKey(p.sessionId);
+    const sealed = first.encrypt("x", { k: "1" });
+    expect((await authKey(p.sessionId)).decrypt(sealed, { k: "1" })).toBe("x");
+    const next = await withUser(db, p.userId, (tx) => ownWaRequestLink(tx, "code"));
+    await expect(authKey(next).then((k) => k.decrypt(sealed, { k: "1" }))).rejects.toThrow();
+    // The old session ended with the new pairing: its key is gone.
+    expect(await sessionAuthKey(db, p.sessionId, keys)).toBeNull();
   });
 
   it("goes quiet once the session is unlinked: no key is written back", async () => {
     const p = await parent();
-    const store = new PgOwnAuthStore(db, p.sessionId, keys);
+    const store = new PgOwnAuthStore(db, p.sessionId, keys, await authKey(p.sessionId));
     await withUser(db, p.userId, (tx) => ownWaUnlink(tx));
     await store.set({ creds: "late" });
     expect(store.gone).toBe(true);
     expect(await store.get("creds")).toBeNull();
+    expect(await sessionAuthKey(db, p.sessionId, keys)).toBeNull();
   });
 });
 

@@ -233,6 +233,29 @@ export async function gwOwnWaAuthSet(
   return r.rows[0]?.["ok"] === true;
 }
 
+/** The session's wrapped data key (ADR-0030 §3), or null: none yet, or not pairing or linked. */
+export async function gwOwnWaAuthKeyGet(tx: Tx, sessionId: string): Promise<string | null> {
+  const r = await tx.execute(
+    sql`select app_private.gw_own_wa_auth_key_get(${sessionId}::uuid) as k`,
+  );
+  return str(r.rows[0]?.["k"]);
+}
+
+/**
+ * Keeps a newly made wrapped key unless the session has one already (never replaced). Returns
+ * the session's key, which may be another one than `wrapped`, or null when the session ended.
+ */
+export async function gwOwnWaAuthKeySet(
+  tx: Tx,
+  sessionId: string,
+  wrapped: string,
+): Promise<string | null> {
+  const r = await tx.execute(
+    sql`select app_private.gw_own_wa_auth_key_set(${sessionId}::uuid, ${wrapped}) as k`,
+  );
+  return str(r.rows[0]?.["k"]);
+}
+
 export async function gwOwnWaAuthDelete(
   tx: Tx,
   sessionId: string,
