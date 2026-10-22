@@ -327,6 +327,9 @@ function LoginRow({
             Do the login check
           </Link>
         ) : null}
+        {l.needsCheck && l.checkBy ? (
+          <span className="text-[13px] text-muted">Login check sent to {l.checkBy}</span>
+        ) : null}
       </span>
       <span
         className="col-start-3 row-start-1 flex items-center desk:col-start-auto desk:row-start-auto"
@@ -470,9 +473,13 @@ function LoginDrawer({
                 ) : undefined
               }
             >
-              {l.openCheckId
-                ? "Otie sent the check link to a parent's chat. Do it here if it was sent to you."
-                : "Otie sent the link to the parent who saved this login, or to the one who asked for the read."}
+              {l.checkBy
+                ? l.openCheckId
+                  ? `Otie sent the link to ${l.checkBy}. You saved this login, so you can do it here too.`
+                  : `Login check sent to ${l.checkBy}.`
+                : l.openCheckId
+                  ? "Otie sent you the link in your chat."
+                  : "Ask Otie in chat to read it again for a new link."}
             </Banner>
           </div>
         ) : null}

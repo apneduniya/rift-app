@@ -10,6 +10,7 @@ import {
   forgetAccountData,
   forgetProfileAccount,
   forgetSchoolMail,
+  myWhatsAppLink,
   profileAccountItemCount,
   repointProfileSources,
   repointSchoolMail,
@@ -19,6 +20,7 @@ import {
   setAccountEmail,
   setAccountSharing,
   type Tx,
+  type WhatsAppLink,
   withUser,
 } from "@rift/db";
 import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
@@ -247,6 +249,8 @@ export interface PlanView {
   /** The person's own plan, or one a parent shares with the family. */
   own: boolean;
   shared: boolean;
+  /** At its limit until then (ADR-0005); null when it isn't, or the time has passed. */
+  limitedUntil: Date | null;
 }
 
 const PLAN_NAMES = { claude: "Claude", codex: "ChatGPT" } as const;
@@ -265,6 +269,7 @@ export async function listPlans(db: Database, userId: string): Promise<PlanView[
       planType: p.planType,
       own: p.ownerUserId === userId,
       shared: p.sharedWithHousehold,
+      limitedUntil: p.limitedUntil && p.limitedUntil.getTime() > Date.now() ? p.limitedUntil : null,
     }))
     .toSorted((a, b) => Number(b.own) - Number(a.own) || a.provider.localeCompare(b.provider));
 }
@@ -417,4 +422,9 @@ export async function settleNewConnection(
   await withUser(db, userId, (tx) => setAccountEmail(tx, row.id, email));
   await retireReplaced(db, connector, userId, externalAccountId);
   return email;
+}
+
+/** The person's WhatsApp link for Connections: the last 4 digits and since when, or null. */
+export async function myWhatsApp(db: Database, userId: string): Promise<WhatsAppLink | null> {
+  return withUser(db, userId, (tx) => myWhatsAppLink(tx, userId));
 }

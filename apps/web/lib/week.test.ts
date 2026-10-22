@@ -9,7 +9,7 @@ import {
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { loadFamilyWeek } from "./week";
+import { findCard, loadFamilyWeek, peekFamilyWeek } from "./week";
 
 /** The Family Week page's data (ADR-0022): who sees what, the strip, flags. Fictional people. */
 const adminUrl = inject("adminUrl");
@@ -149,11 +149,77 @@ describe("Family Week page data", () => {
     const later = await loadFamilyWeek(db, arjun, new Date());
     const moved = later?.days.flatMap((d) => d.cards).find((c) => c.id === swim?.id);
     expect(moved).toMatchObject({ owner: { name: "Ethan" }, was: { name: "Maya" } });
-    expect(later?.changes).toContainEqual(
-      expect.stringMatching(/^Now Ethan's: “Swim pickup, Ethan”/),
+    expect(later?.changes).toContainEqual({
+      text: expect.stringMatching(/^Now Ethan's: “Swim pickup, Ethan”/),
+      itemId: swim?.id,
+    });
+    // A child profile can't do a pickup: the flag opens that item.
+    expect(later?.flags).toContainEqual(
+      expect.objectContaining({
+        text: expect.stringContaining("needs a grown-up"),
+        itemId: swim?.id,
+      }),
     );
-    // A child profile can't do a pickup.
-    expect(later?.flags.some((f) => f.text.includes("needs a grown-up"))).toBe(true);
+    expect(later && findCard(later, swim?.id ?? "")?.flag?.kind).toBe("pickup_gap");
+  });
+
+  it("lets Home peek without recording a look: own items, gaps for parents, asks for you", async () => {
+    await seed(adminUrl, [
+      [
+        "update app.week_views set seen_at = now() - interval '2 hours', previous_seen_at = null where user_id = $1",
+        [maya],
+      ],
+      [
+        "insert into app.conversations (id, channel, external_chat_id, user_id, last_message_at) values ($1, 'whatsapp', '+99915550101', $2, now())",
+        [uuidv7(), maya],
+      ],
+    ]);
+    const peek = await peekFamilyWeek(db, maya, new Date());
+    expect(peek?.me).toMatchObject({ name: "Maya", me: true });
+    expect(peek?.days).toHaveLength(7);
+    // Her own items: the Teams call (the pickup is Ethan's now). Seeded for tomorrow in UTC,
+    // which is today or tomorrow in her zone depending on the hour the test runs.
+    const own = [...(peek?.today ?? []), ...(peek?.tomorrow ?? [])].map((c) => c.title);
+    expect(own).toEqual(["Teams call"]);
+    // The pickup gap shows on Home only when it is tomorrow (it's on the same day as the call).
+    expect(peek?.gaps.map((g) => g.card.title)).toEqual(
+      peek?.tomorrow.length ? ["Swim pickup, Ethan"] : [],
+    );
+    expect(peek?.unseen).toBeGreaterThan(0);
+    expect(peek?.asks).toEqual([]);
+    // Nothing recorded: opening the page still compares with the look two hours ago.
+    const opened = await loadFamilyWeek(db, maya, new Date());
+    expect(opened?.changes.length).toBeGreaterThan(0);
+    // Arjun (no family items of his own) asks to take the Teams call: it's on Maya's Home.
+    const call = opened?.days.flatMap((d) => d.cards).find((c) => c.title === "Teams call");
+    const arjunMember = opened?.people.find((p) => p.name === "Arjun")?.id ?? "";
+    expect(
+      await withUser(db, arjun, (tx) =>
+        askWeekHandover(tx, {
+          id: uuidv7(),
+          itemId: call?.id ?? "",
+          toMemberId: arjunMember,
+          outboxId: uuidv7(),
+          payload: {},
+        }),
+      ),
+    ).toBe("asked");
+    const after = await peekFamilyWeek(db, maya, new Date());
+    expect(after?.asks).toEqual([
+      expect.objectContaining({
+        itemId: call?.id,
+        title: "Teams call",
+        take: true,
+        askerName: "Arjun",
+        asker: expect.objectContaining({ name: "Arjun" }),
+      }),
+    ]);
+    const week = await loadFamilyWeek(db, arjun, new Date());
+    expect(week && findCard(week, call?.id ?? "")?.ask).toMatchObject({
+      to: { name: "Arjun" },
+      waitingFor: { name: "Maya" },
+      mine: false,
+    });
   });
 });
 

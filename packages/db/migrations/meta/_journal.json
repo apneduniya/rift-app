@@ -624,6 +624,20 @@
       "when": 1792533620398,
       "tag": "0088_vault_activity_item",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1792536047513,
+      "tag": "0089_vault_check_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1792638490837,
+      "tag": "0090_week_portal_reads",
+      "breakpoints": true
     }
   ]
 }

@@ -263,15 +263,91 @@ export async function openWeekHandover(tx: Tx, userId: string): Promise<OpenHand
   };
 }
 
-/** Gateway: the person's yes or no; tells the asker with `payload`. False if no longer open. */
+/**
+ * Gateway and toolhost: the person's yes or no; tells the asker with `payload`. False if no
+ * longer open. `via`: where it was answered (chat, or the portal's Asked of you), recorded on the
+ * approval a "Give it" makes.
+ */
 export async function answerWeekHandover(
   tx: Tx,
-  input: { userId: string; handoverId: string; yes: boolean; outboxId: string; payload: unknown },
+  input: {
+    userId: string;
+    handoverId: string;
+    yes: boolean;
+    outboxId: string;
+    payload: unknown;
+    via?: "chat" | "portal";
+  },
 ): Promise<boolean> {
   const r = await tx.execute(
-    sql`select app_private.week_answer_handover(${input.userId}::uuid, ${input.handoverId}::uuid, ${input.yes}, ${input.outboxId}::uuid, ${JSON.stringify(input.payload)}::jsonb) as ok`,
+    sql`select app_private.week_answer_handover(${input.userId}::uuid, ${input.handoverId}::uuid, ${input.yes}, ${input.outboxId}::uuid, ${JSON.stringify(input.payload)}::jsonb, ${input.via ?? "chat"}::app.grant_via) as ok`,
   );
   return r.rows[0]?.["ok"] === true;
+}
+
+/** An open ask waiting for the current user's yes (Home "Asked of you"). */
+export interface MyWeekAsk {
+  id: string;
+  itemId: string;
+  /** Null while the item's account isn't shared with the family. */
+  title: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  allDay: boolean;
+  /** The owner when it was asked. */
+  fromName: string | null;
+  askedBy: string | null;
+  askerName: string | null;
+  /** The new owner if they say yes (the current user, unless `take`). */
+  toName: string | null;
+  /** The current user is the owner and `toName` asked to take it ("Give it" / "Keep it"). */
+  take: boolean;
+}
+
+/** Current user: every open ask waiting for their yes, newest first (at most 20). */
+export async function myWeekAsks(tx: Tx): Promise<MyWeekAsk[]> {
+  const r = await guarded(tx.execute(sql`select * from app_private.week_my_asks()`));
+  return r.rows.map((row) => ({
+    id: row["id"] as string,
+    itemId: row["item_id"] as string,
+    title: (row["title"] as string | null) ?? null,
+    startsAt: new Date(row["starts_at"] as string),
+    endsAt: new Date(row["ends_at"] as string),
+    allDay: row["all_day"] === true,
+    fromName: (row["from_name"] as string | null) ?? null,
+    askedBy: (row["asked_by"] as string | null) ?? null,
+    askerName: (row["asker_name"] as string | null) ?? null,
+    toName: (row["to_name"] as string | null) ?? null,
+    take: row["take"] === true,
+  }));
+}
+
+/** An open ask on one of the family's items (Family Week "asked Arjun"). */
+export interface WeekOpenAsk {
+  id: string;
+  itemId: string;
+  toMemberId: string;
+  /** Whose yes it waits for: the new owner, or the current owner for an "I'll take it". */
+  answerMemberId: string;
+  askerMemberId: string | null;
+}
+
+/** Current user: the open asks on their family's items, newest first. */
+export async function weekOpenAsks(tx: Tx): Promise<WeekOpenAsk[]> {
+  const r = await guarded(tx.execute(sql`select * from app_private.week_open_asks()`));
+  return r.rows.map((row) => ({
+    id: row["id"] as string,
+    itemId: row["item_id"] as string,
+    toMemberId: row["to_member_id"] as string,
+    answerMemberId: row["answer_member_id"] as string,
+    askerMemberId: (row["asker_member_id"] as string | null) ?? null,
+  }));
+}
+
+/** Current user: when they last opened Family Week, without recording a view (Home). */
+export async function weekLastSeen(tx: Tx): Promise<Date | null> {
+  const r = await guarded(tx.execute(sql`select app_private.week_last_seen() as seen`));
+  return date(r.rows[0]?.["seen"]);
 }
 
 /** Worker: families whose week is due a refresh, claimed for a few minutes. */

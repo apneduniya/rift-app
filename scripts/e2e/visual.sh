@@ -11,15 +11,17 @@
 #   VISUAL_OUT=/tmp/x pnpm e2e:visual     # elsewhere
 #   KEEP=1 pnpm e2e:visual                # leave it running (stop: scripts/e2e/visual.sh down)
 #   SKIP_BUILD=1 pnpm e2e:visual          # reuse the last build
+#   VISUAL_PG_PORT=55451 VISUAL_WEB_PORT=3112 VISUAL_PG_NAME=otie-visual-b pnpm e2e:visual
+#                                         # a second run beside another (its own ports and container)
 #
 # Needs Docker and Playwright's Chromium (pnpm --filter @rift/web exec playwright install chromium).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 E2E=$ROOT/.e2e-visual
-PG_NAME=otie-visual-e2e-pg
-PG_PORT=55441
-WEB_PORT=3102
+PG_NAME=${VISUAL_PG_NAME:-otie-visual-e2e-pg}
+PG_PORT=${VISUAL_PG_PORT:-55441}
+WEB_PORT=${VISUAL_WEB_PORT:-3102}
 
 down() {
   if [ -f "$E2E/web.pid" ]; then

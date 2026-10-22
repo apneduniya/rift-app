@@ -284,7 +284,14 @@ describe("plans and removing an account", () => {
       }),
     );
     expect(await listPlans(db, maya)).toEqual([
-      { id: planId, provider: "claude", planType: "max", own: true, shared: false },
+      {
+        id: planId,
+        provider: "claude",
+        planType: "max",
+        own: true,
+        shared: false,
+        limitedUntil: null,
+      },
     ]);
     expect(await setPlanSharing(db, maya, planId, true)).toBe(true);
     expect((await listPlans(db, maya))[0]?.shared).toBe(true);

@@ -42,7 +42,8 @@ export interface Automation {
   /** Weekly routines: the day; null = every day. */
   day: Day | null;
   schedule: string;
-  lastRun: { at: Date; outcome: string | null } | null;
+  /** `reason`: for a blocked run, what the person must do (the run's own words). */
+  lastRun: { at: Date; outcome: string | null; reason: string | null } | null;
   managed: boolean;
 }
 
@@ -97,12 +98,13 @@ export async function listAutomations(
             routineId: schema.routineRuns.routineId,
             at: schema.routineRuns.scheduledFor,
             outcome: schema.routineRuns.outcome,
+            reason: schema.routineRuns.reason,
           })
           .from(schema.routineRuns)
           .where(inArray(schema.routineRuns.routineId, ids))
           .orderBy(desc(schema.routineRuns.scheduledFor))
       : [];
-    const last = new Map<string, { at: Date; outcome: string | null }>();
+    const last = new Map<string, { at: Date; outcome: string | null; reason: string | null }>();
     for (const run of runs) if (!last.has(run.routineId)) last.set(run.routineId, run);
 
     const automations: Automation[] = [];
@@ -267,4 +269,43 @@ export async function removeAutomation(db: Database, userId: string, id: string)
       .where(eq(schema.routines.id, r.id)),
   );
   return true;
+}
+
+/**
+ * Where "Fix it" goes for a run that didn't work (integration doc §4.8 U2). Only when the cause is
+ * certain from the person's own state: their AI plan is signed out or missing (every run needs it),
+ * or, for a blocked run, one of their accounts needs signing in again. The run's own reason is
+ * model-written text, so it is shown as text and never used to pick a link.
+ */
+export function fixTarget(
+  outcome: string | null,
+  state: { planNeedsYou: boolean; accountNeedsYou: boolean },
+): string | null {
+  if (outcome !== "blocked" && outcome !== "failed" && outcome !== "interrupted") return null;
+  if (state.planNeedsYou) return "/connections";
+  if (outcome === "blocked" && state.accountNeedsYou) return "/connections";
+  return null;
+}
+
+/** What "Fix it" needs to know: is a plan or an account of theirs waiting for a sign-in? */
+export async function needsYou(
+  db: Database,
+  userId: string,
+): Promise<{ planNeedsYou: boolean; accountNeedsYou: boolean }> {
+  return withUser(db, userId, async (tx) => {
+    const plans = await tx
+      .select({ owner: schema.aiPlans.ownerUserId, status: schema.aiPlans.status })
+      .from(schema.aiPlans)
+      .where(ne(schema.aiPlans.status, "removed"));
+    const accounts = await tx
+      .select({ status: schema.connectedAccounts.status })
+      .from(schema.connectedAccounts)
+      .where(eq(schema.connectedAccounts.userId, userId));
+    const usable = plans.some((p) => p.status === "connected");
+    const signedOut = plans.some((p) => p.owner === userId && p.status === "signed_out");
+    return {
+      planNeedsYou: !usable || signedOut,
+      accountNeedsYou: accounts.some((a) => a.status !== "ok"),
+    };
+  });
 }

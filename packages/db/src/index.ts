@@ -15,6 +15,7 @@ export {
   type LinkOutcome,
   linkWhatsApp,
   myLinkFailure,
+  myWhatsAppLink,
   redeemEmailCode,
   redeemLinkCode,
   resolveAuthIdentity,
@@ -23,6 +24,7 @@ export {
   signInIdentity,
   type SignInOutcome,
   touchWebSession,
+  type WhatsAppLink,
 } from "./identity.js";
 export * as schema from "./schema/index.js";
 export {
@@ -130,6 +132,8 @@ export {
   type HandoverSyncInfo,
   handoverSyncInfo,
   handoverSynced,
+  myWeekAsks,
+  type MyWeekAsk,
   noteOtieEvent,
   type OpenHandover,
   openWeek,
@@ -141,7 +145,10 @@ export {
   type WeekEventInput,
   type WeekItemRow,
   weekItems,
+  weekLastSeen,
   weekMemberReachable,
+  type WeekOpenAsk,
+  weekOpenAsks,
   weekRefreshed,
   weekRefreshMembers,
   type WeekSourceRow,
