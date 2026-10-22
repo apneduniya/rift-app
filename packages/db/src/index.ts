@@ -135,6 +135,7 @@ export {
   myWeekAsks,
   type MyWeekAsk,
   makeWeekItemPrivate,
+  weekPrivateNotice,
   type MakePrivate,
   noteOtieEvent,
   type OpenHandover,
@@ -189,6 +190,8 @@ export {
 } from "./school.js";
 export {
   deleteTrip,
+  forgetTripMail,
+  tripMailItemCount,
   removeTripItems,
   saveTrip,
   setTripPick,

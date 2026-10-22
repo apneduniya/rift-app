@@ -2,11 +2,12 @@ import { uuidv7 } from "@rift/core";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
 import { type Tx, withUser } from "./dal.js";
-import { FamilyError } from "./family.js";
+import { FamilyError, removeHouseholdMember } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 import {
   deleteTrip,
+  forgetTripMail,
   removeTripItems,
   saveTrip,
   setTripPick,
@@ -14,6 +15,7 @@ import {
   type TripItemInput,
   tripItems,
   tripList,
+  tripMailItemCount,
   tripTravellers,
   tripView,
   upsertTripItems,
@@ -93,7 +95,7 @@ async function penang(f: Awaited<ReturnType<typeof family>>) {
       currency: "SGD",
       travellers: [f.mayaMember, f.arjunMember, f.aarav, f.ethan],
     });
-    await upsertTripItems(tx, id, "mail", "From Maya's booking mail", [flight]);
+    await upsertTripItems(tx, id, "mail", "Added by Otie from Maya's mail or chat", [flight]);
     await upsertTripItems(tx, id, "chat", "Maya told Otie in chat", [hill]);
     return id;
   });
@@ -161,7 +163,7 @@ describe("Trip page (ADR-0029)", () => {
     expect(items.map((i) => i.title)).toEqual([flight.title, hill.title]);
     expect(items[0]).toMatchObject({
       source: "mail",
-      sourceLabel: "From Maya's booking mail",
+      sourceLabel: "Added by Otie from Maya's mail or chat",
       priceMinor: 82_800,
       mine: false,
     });
@@ -210,14 +212,17 @@ describe("Trip page (ADR-0029)", () => {
       atTime: "08:40",
       priceMinor: 83_000,
       source: "mail",
-      sourceLabel: "From Maya's booking mail",
+      sourceLabel: "Added by Otie from Maya's mail or chat",
     });
     // A chat item read again from mail becomes mail.
     await withUser(db, f.arjun, (tx) =>
-      upsertTripItems(tx, id, "mail", "From Arjun's booking mail", [hill]),
+      upsertTripItems(tx, id, "mail", "Added by Otie from Arjun's mail or chat", [hill]),
     );
     const again = await withUser(db, f.maya, (tx) => tripItems(tx, id));
-    expect(again[1]).toMatchObject({ source: "mail", sourceLabel: "From Arjun's booking mail" });
+    expect(again[1]).toMatchObject({
+      source: "mail",
+      sourceLabel: "Added by Otie from Arjun's mail or chat",
+    });
     expect((await withUser(db, f.maya, (tx) => tripView(tx, id))).revision).toBeGreaterThan(
       before.revision,
     );
@@ -275,5 +280,38 @@ describe("Trip page (ADR-0029)", () => {
     const list = await withUser(db, f.maya, (tx) => tripList(tx));
     expect(list.map((t) => t.id)).not.toContain(old);
     expect(list.map((t) => t.title)).toContain("Next trip");
+  });
+
+  it("deletes a person's mail items when they remove a mailbox or leave (Adarsh, 2026-10-22)", async () => {
+    const f = await family();
+    const id = await penang(f);
+    const stay: TripItemInput = {
+      externalId: "stay|ref|gd1",
+      kind: "stay",
+      title: "Gurney Drive hotel",
+      status: "booked",
+      reference: "GD1",
+    };
+    const fileArjunsStay = () =>
+      withUser(db, f.arjun, (tx) =>
+        upsertTripItems(tx, id, "mail", "Added by Otie from Arjun's mail or chat", [stay]),
+      );
+    await fileArjunsStay();
+    const titles = async () =>
+      (await withUser(db, f.maya, (tx) => tripItems(tx, id))).map((i) => i.title).toSorted();
+    expect(await titles()).toEqual([flight.title, stay.title, hill.title].toSorted());
+    // Arjun removes a mailbox: his one item from mail goes, Maya's mail and chat items stay.
+    expect(await withUser(db, f.arjun, (tx) => tripMailItemCount(tx))).toBe(1);
+    const before = (await withUser(db, f.maya, (tx) => tripView(tx, id))).revision;
+    expect(await withUser(db, f.arjun, (tx) => forgetTripMail(tx))).toBe(1);
+    expect(await withUser(db, f.arjun, (tx) => tripMailItemCount(tx))).toBe(0);
+    expect(await titles()).toEqual([flight.title, hill.title].toSorted());
+    expect((await withUser(db, f.maya, (tx) => tripView(tx, id))).revision).toBeGreaterThan(before);
+    // Filed again, then he is removed from the family: it goes with him.
+    await fileArjunsStay();
+    await withUser(db, f.maya, (tx) => removeHouseholdMember(tx, f.arjunMember));
+    expect(await titles()).toEqual([flight.title, hill.title].toSorted());
+    // Maya's own count is her mail item only.
+    expect(await withUser(db, f.maya, (tx) => tripMailItemCount(tx))).toBe(1);
   });
 });

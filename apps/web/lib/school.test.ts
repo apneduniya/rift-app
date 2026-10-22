@@ -11,7 +11,15 @@ import {
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { addFeed, loadSchoolPage, portalCheckHint, removeFeed, schoolSettings } from "./school";
+import pg from "pg";
+import {
+  addFeed,
+  loadSchoolPage,
+  portalCheckHint,
+  removeFeed,
+  schoolSettings,
+  schoolTile,
+} from "./school";
 
 /** The School page's data (ADR-0024): who sees which child, groups, sources. Fictional people. */
 const adminUrl = inject("adminUrl");
@@ -181,6 +189,45 @@ describe("loadSchoolPage", () => {
     if (page.kind !== "page") throw new Error("expected a page");
     const all = Object.values(page.view.sections).flat();
     expect(all.filter((c) => c.isNew).map((c) => c.title)).toEqual(["Maths WA2"]);
+  });
+
+  it("gives Home's tile its counts without asking for a refresh (2026-10-22)", async () => {
+    const requested = async () => {
+      const c = new pg.Client({ connectionString: adminUrl });
+      await c.connect();
+      try {
+        const r = await c.query(
+          "select p.refresh_requested_at from app.live_pages p join app.household_members m on m.household_id = p.household_id where m.id = $1 and p.kind = 'school'",
+          [aarav],
+        );
+        return r.rows[0]?.refresh_requested_at ?? null;
+      } finally {
+        await c.end();
+      }
+    };
+    await seed(adminUrl, [
+      [
+        "update app.live_pages p set refresh_requested_at = null from app.household_members m where m.id = $1 and p.household_id = m.household_id and p.kind = 'school'",
+        [aarav],
+      ],
+    ]);
+    const page = await loadSchoolPage(db, maya, "aarav", new Date(), { refresh: false });
+    if (page.kind !== "page") throw new Error("expected a page");
+    expect(await requested()).toBeNull();
+    expect(schoolTile(page.view)).toEqual({
+      due: 1,
+      late: 1,
+      status: expect.stringMatching(/^(Not updated yet|Updated .+)$/),
+    });
+    // A portal waiting for a login check says so instead.
+    const waiting = {
+      ...page.view,
+      portals: [{ label: "SLS", needsCheck: true, checkId: null, checkBy: null, lastRead: null }],
+    };
+    expect(schoolTile(waiting).status).toBe("SLS needs a login check");
+    // Opening the page itself still asks for one.
+    await loadSchoolPage(db, maya, "aarav", new Date());
+    expect(await requested()).not.toBeNull();
   });
 
   it("is private to anyone outside the family, and for unknown keys", async () => {

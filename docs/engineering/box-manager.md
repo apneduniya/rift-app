@@ -88,6 +88,16 @@ Previous template: **`otie-box-v3`** (2026-10-18; 2.15 GB; built on `small`; box
 
 Existing boxes keep their old image. To move a household to a new template, run the re-fork step from ADR-0016 §6a (not built yet).
 
+### Template renewal before launch (Adarsh, 2026-10-22)
+
+Recorded from the recommendation after live run 3 (2026-10-21), which Adarsh accepted: switch dev to the new template now, and build the move for existing households before launch. Docs only; nothing about the infrastructure changes here.
+
+- **Dev:** done. `BOAT_TEMPLATE=otie-box-v4` since 2026-10-21. Dev households made before that stay on `otie-box-v3`; they are test data, so they are not moved.
+- **Until the re-fork exists:** a template change reaches only households created after it. Don't change `BOAT_TEMPLATE` in an environment with real households unless it is acceptable for the existing ones to stay on their old image. Never delete a template any live box was made from.
+- **What "renewal" is:** ADR-0016 §6a's re-fork. The box manager makes a new box from the current `BOAT_TEMPLATE`, carries over only the workspace folder, swaps the household's box row to it, and deletes the old box. Sign-ins live outside the workspace folder. How members keep or redo their AI plan sign-in across a re-fork is decided when it is built (the `missing` branch today loses every sign-in).
+- **Before launch it must be built and checked:** the re-fork itself, recording which template each box was made from, and a live renewal check that moves a household from `otie-box-v3` to `otie-box-v4` on Boat with fictional data. The check passes only if the workspace survives, nothing of the old box is left (sign-ins included, as run 3's snapshot finding requires), and every member can use Otie afterwards. It is in run 3's results table as the failed row "Template renewal".
+- **The first real households start on the newest template.** Create production households only after `BOAT_TEMPLATE` points at the release template, so that no real household needs a renewal before the re-fork ships.
+
 ## Operating
 
 - **Look up a box:** `select id, household_id, driver, external_id, status, endpoint, last_used_at from app.boxes where household_id = …` (as the migration role; the app role has no access). Never select `secret_envelope` into logs or tickets.

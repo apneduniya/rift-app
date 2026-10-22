@@ -11,6 +11,7 @@ import {
   acceptInvite,
   askForNewInvite,
   cleanInviteToken,
+  getFamily,
   inviteMember,
   joinUrl,
   removeMember,
@@ -18,6 +19,7 @@ import {
   revokeInvite,
   saveProfile,
 } from "@/lib/family";
+import { PROFILE_AGE, sameChild } from "@/lib/family-rules";
 import { removeSignInsAfter } from "@/lib/leave";
 import { allowAttempt, cleanName, getProgress, pathFor } from "@/lib/onboarding";
 
@@ -33,7 +35,13 @@ async function signedIn(): Promise<string> {
 }
 
 export type InviteState =
-  { ok: true; name: string; link: string; message: string } | { ok: false; error: string | null };
+  | { ok: true; name: string; link: string; message: string }
+  | {
+      ok: false;
+      error: string | null;
+      /** A child with this first name is already in the family: the form offers "anyway". */
+      duplicate?: string;
+    };
 
 const REASONS: Record<string, string> = {
   not_allowed: "Only the family's admin can do that.",
@@ -74,6 +82,16 @@ export async function invite(_prev: InviteState, formData: FormData): Promise<In
   });
   const name = input.success ? cleanName(input.data.name) : null;
   if (!input.success || !name) return { ok: false, error: "Tell us their first name." };
+  // A new child (not a profile getting a phone) with a name already in the family: warn once.
+  if (input.data.role === "child" && !input.data.memberId) {
+    const dup = await duplicateOf(userId, name, formData);
+    if (dup)
+      return {
+        ok: false,
+        duplicate: name,
+        error: `${dup} is already in your family. If ${name} is the same child, open their profile and use "has a phone now", so they keep one School page. If it's a different child, choose Invite anyway.`,
+      };
+  }
   try {
     const { token } = await inviteMember(db(), userId, {
       role: input.data.role,
@@ -87,6 +105,18 @@ export async function invite(_prev: InviteState, formData: FormData): Promise<In
 }
 
 const Id = z.uuid();
+
+/**
+ * The duplicate-child warning (live run 3; Adarsh, 2026-10-22): the name of a child already in
+ * the family (or invited) with this first name, unless the parent already chose "anyway" for
+ * this same name (`confirmDuplicate`). A warning only: two children may share a name.
+ */
+async function duplicateOf(userId: string, name: string, formData: FormData) {
+  const confirmed = formData.get("confirmDuplicate");
+  if (typeof confirmed === "string" && confirmed.toLowerCase() === name.toLowerCase()) return null;
+  const family = await getFamily(db(), userId);
+  return family ? sameChild(name, family) : null;
+}
 
 /** A new link for an invite (the old one stops working). */
 export async function resend(inviteId: unknown, name: unknown): Promise<InviteState> {
@@ -150,7 +180,10 @@ export async function revokeForm(formData: FormData): Promise<void> {
 const Profile = z.object({
   id: z.uuid().optional(),
   name: z.string(),
-  age: z.coerce.number().int().min(0).max(30).optional(),
+  // A profile is for a young child without a phone: 0 to 12, as the prototype asks (2026-10-22,
+  // for Adarsh to confirm). Older children get their own chat through an invite. The database
+  // still allows 0 to 30, so profiles saved before keep their age until they are next edited.
+  age: z.coerce.number().int().min(PROFILE_AGE.min).max(PROFILE_AGE.max).optional(),
   schoolLevel: z.string().trim().max(40).optional(),
   colour: z.enum(MEMBER_COLOURS as [string, ...string[]]).optional(),
 });
@@ -158,6 +191,8 @@ const Profile = z.object({
 export interface ProfileState {
   ok: boolean;
   error: string | null;
+  /** A child with this first name is already in the family: the form offers "anyway". */
+  duplicate?: string;
 }
 
 /** Add or edit a young child's profile (no phone, no sign-in; the parents manage it). */
@@ -173,8 +208,19 @@ export async function saveChildProfile(
     schoolLevel: formData.get("schoolLevel") || undefined,
     colour: formData.get("colour") || undefined,
   });
+  if (!input.success && input.error.issues.some((i) => i.path[0] === "age"))
+    return { ok: false, error: PROFILE_AGE.error };
   const name = input.success ? cleanName(input.data.name) : null;
   if (!input.success || !name) return { ok: false, error: "Tell us their first name." };
+  if (!input.data.id) {
+    const dup = await duplicateOf(userId, name, formData);
+    if (dup)
+      return {
+        ok: false,
+        duplicate: name,
+        error: `${dup} is already in your family. If it's a different child, choose Add anyway.`,
+      };
+  }
   try {
     await saveProfile(db(), userId, {
       id: input.data.id ?? null,

@@ -544,13 +544,53 @@ export async function weekColourDone(
 export type MakePrivate = "private" | "not_family" | "not_found";
 
 /**
+ * What the line to the previous owner says when the current user makes this family item private
+ * (Adarsh, 2026-10-22): its title and time, the maker's first name and the previous owner's time
+ * zone. Null when nobody would be told (not their calendar, not a family item, or the previous
+ * owner is a profile, the maker, gone, or has never messaged Otie).
+ */
+export async function weekPrivateNotice(
+  tx: Tx,
+  itemId: string,
+): Promise<{
+  title: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  allDay: boolean;
+  makerName: string | null;
+  timeZone: string;
+} | null> {
+  const r = await guarded(
+    tx.execute(sql`select * from app_private.week_private_notice(${itemId}::uuid)`),
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    title: (row["title"] as string | null) ?? null,
+    startsAt: new Date(row["starts_at"] as string),
+    endsAt: new Date(row["ends_at"] as string),
+    allDay: Boolean(row["all_day"]),
+    makerName: (row["maker_name"] as string | null) || null,
+    timeZone: (row["time_zone"] as string | null) ?? "Asia/Singapore",
+  };
+}
+
+/**
  * Current user, the calendar's owner: a family item on their calendar goes back to that
  * calendar's sharing level (ADR-0022 amendment, 2026-10-21); open asks for it expire.
- * `not_found`: no such item on one of their own calendars.
+ * `not_found`: no such item on one of their own calendars. `notice`: the line for the previous
+ * owner (from `weekPrivateNotice`), sent through the outbox only if the database still finds
+ * them reachable (2026-10-22).
  */
-export async function makeWeekItemPrivate(tx: Tx, itemId: string): Promise<MakePrivate> {
+export async function makeWeekItemPrivate(
+  tx: Tx,
+  itemId: string,
+  notice: { outboxId: string; payload: Record<string, unknown> } | null = null,
+): Promise<MakePrivate> {
   const r = await guarded(
-    tx.execute(sql`select app_private.week_make_private(${itemId}::uuid) as outcome`),
+    tx.execute(
+      sql`select app_private.week_make_private(${itemId}::uuid, ${notice?.outboxId ?? null}::uuid, ${notice ? JSON.stringify(notice.payload) : null}::jsonb) as outcome`,
+    ),
   );
   return r.rows[0]?.["outcome"] as MakePrivate;
 }

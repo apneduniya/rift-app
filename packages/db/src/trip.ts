@@ -295,3 +295,22 @@ export async function removeTripItems(
 export async function deleteTrip(tx: Tx, tripId: string): Promise<void> {
   await guarded(tx.execute(sql`select app_private.trip_delete(${tripId}::uuid)`));
 }
+
+/**
+ * Current user: how many trip items in their family were filed from their mail (ADR-0029,
+ * Adarsh 2026-10-22). The Connections remove screen counts them for any mailbox, because a trip
+ * item doesn't record which mailbox it came from.
+ */
+export async function tripMailItemCount(tx: Tx): Promise<number> {
+  const r = await tx.execute(sql`select app_private.trip_mail_item_count() as n`);
+  return Number(r.rows[0]?.["n"] ?? 0);
+}
+
+/**
+ * Current user, removing a mailbox: deletes the trip items filed from their mail now. Returns how
+ * many went. Leaving or being removed from the family does the same in the database.
+ */
+export async function forgetTripMail(tx: Tx): Promise<number> {
+  const r = await tx.execute(sql`select app_private.trip_forget_mail() as n`);
+  return Number(r.rows[0]?.["n"] ?? 0);
+}

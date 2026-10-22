@@ -124,7 +124,10 @@ describe("trip tools (ADR-0029)", () => {
       { trip: "Penang", items: [flight] },
       ctx(maya, { tainted: true }),
     );
-    expect(filed).toMatchObject({ ok: true, data: { source: "From Maya's booking mail" } });
+    expect(filed).toMatchObject({
+      ok: true,
+      data: { source: "Added by Otie from Maya's mail or chat" },
+    });
     const items = await penangItems();
     expect(items.find((i) => i.kind === "flight")).toMatchObject({
       source: "mail",
@@ -136,18 +139,32 @@ describe("trip tools (ADR-0029)", () => {
     expect(items.find((i) => i.kind === "activity")?.source).toBe("chat");
   });
 
-  it("refuses card numbers anywhere", async () => {
+  it("hides card numbers in what it saves instead of refusing (Adarsh, 2026-10-22)", async () => {
     const r = await callTool(
       tools,
       "trip_save",
       {
         trip: "Penang",
-        items: [{ kind: "stay", title: "Hotel", detail: "Paid with 4242 4242 4242 4242" }],
+        summary: "Deposit on 4242 4242 4242 4242",
+        items: [
+          {
+            kind: "stay",
+            title: "Hotel 4242424242424242",
+            detail: "Paid with 4242 4242 4242 4242",
+            reference: "4242-4242-4242-4242",
+          },
+        ],
       },
       ctx(maya),
     );
-    expect(r.ok).toBe(false);
-    expect(JSON.stringify(await penangItems())).not.toContain("4242");
+    expect(r.ok).toBe(true);
+    const saved = JSON.stringify(await penangItems());
+    expect(saved).not.toMatch(/4242[ -]?4242/);
+    expect(saved).toContain("Paid with •••• 4242");
+    const trips = await withUser(db, maya, (tx) => tripList(tx));
+    const penang = JSON.stringify(trips.find((t) => t.title === "Penang"));
+    expect(penang).toContain("Deposit on •••• 4242");
+    expect(penang).not.toMatch(/4242[ -]?4242/);
   });
 
   it("lets the routine file with the v2 manifest; a v1 routine's save is set aside", async () => {
@@ -165,7 +182,10 @@ describe("trip tools (ADR-0029)", () => {
       { trip: "Penang", items: [stay] },
       ctx(maya, { run: run("do_it"), tainted: true }, V2),
     );
-    expect(v2).toMatchObject({ ok: true, data: { source: "From Maya's booking mail" } });
+    expect(v2).toMatchObject({
+      ok: true,
+      data: { source: "Added by Otie from Maya's mail or chat" },
+    });
     const v1 = await callTool(
       tools,
       "trip_save",

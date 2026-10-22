@@ -1,6 +1,6 @@
 import {
   clockText,
-  hasCardNumber,
+  hideCardNumbers,
   isBooking,
   moneyText,
   toMinor,
@@ -200,9 +200,11 @@ export const tripSummary = riftTool({
   },
 });
 
-const noCard = (s: string) => !hasCardNumber(s);
-const text = (max: number) =>
-  z.string().min(1).max(max).refine(noCard, "Never store card numbers.");
+// Card numbers are hidden in what is saved (`hideCardNumbers`, Adarsh 2026-10-22), not refused:
+// done in the run, not as a zod transform, so the input schema still converts to JSON Schema.
+const text = (max: number) => z.string().min(1).max(max);
+const hide = <T extends string | undefined>(s: T): T =>
+  (s === undefined ? s : hideCardNumbers(s)) as T;
 
 const ItemArg = z.strictObject({
   kind: z
@@ -225,21 +227,29 @@ const ItemArg = z.strictObject({
 });
 type ItemArg = z.infer<typeof ItemArg>;
 
-const toInput = (i: ItemArg): TripItemInput => ({
-  externalId: tripItemKey(i),
-  kind: i.kind,
-  title: i.title.trim(),
-  detail: i.detail ?? null,
-  day: i.day ?? null,
-  atTime: i.time ?? null,
-  endDay: i.end_day ?? null,
-  endTime: i.end_time ?? null,
-  status: i.status ?? null,
-  reference: i.reference?.trim() ?? null,
-  priceMinor: i.price === undefined ? null : toMinor(i.price),
-  currency: i.currency ?? null,
-  cancelBy: i.cancel_by ?? null,
-});
+const toInput = (raw: ItemArg): TripItemInput => {
+  const i = {
+    ...raw,
+    title: hide(raw.title),
+    detail: hide(raw.detail),
+    reference: hide(raw.reference),
+  };
+  return {
+    externalId: tripItemKey(i),
+    kind: i.kind,
+    title: i.title.trim(),
+    detail: i.detail ?? null,
+    day: i.day ?? null,
+    atTime: i.time ?? null,
+    endDay: i.end_day ?? null,
+    endTime: i.end_time ?? null,
+    status: i.status ?? null,
+    reference: i.reference?.trim() ?? null,
+    priceMinor: i.price === undefined ? null : toMinor(i.price),
+    currency: i.currency ?? null,
+    cancelBy: i.cancel_by ?? null,
+  };
+};
 
 /** A family member by first name (or full name). */
 function member(family: readonly FamilyMemberRow[], name: string): FamilyMemberRow | undefined {
@@ -335,15 +345,15 @@ async function save(tx: Tx, ctx: ToolContext, args: SaveArgs): Promise<ToolResul
   // Code decides provenance: outside content in this turn (or a routine run) means mail.
   const fromMail = ctx.claims.tainted || ctx.claims.run.kind === "automation";
   const who = firstName(me.name) || "Someone";
-  const label = fromMail ? `From ${who}'s booking mail` : `${who} told Otie in chat`;
+  const label = fromMail ? `Added by Otie from ${who}'s mail or chat` : `${who} told Otie in chat`;
 
   if (parent && (changesTrip || !tripId)) {
     tripId = await saveTrip(tx, {
       id: tripId,
-      title: args.title ?? null,
+      title: args.title === undefined ? null : hideCardNumbers(args.title),
       startsOn: args.starts ?? null,
       endsOn: args.ends ?? null,
-      summary: args.summary ?? null,
+      summary: args.summary === undefined ? null : hideCardNumbers(args.summary),
       budgetMinor: args.budget ? toMinor(args.budget.amount) : null,
       currency: args.budget?.currency ?? null,
       travellers: travellers ?? (tripId ? null : [me.id]),

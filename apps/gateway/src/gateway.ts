@@ -14,12 +14,12 @@ import type { BoxEndpoint, BoxNeed } from "@rift/box-manager";
 import {
   connectLinkUrl,
   findLinkCodes,
+  handoverAnswerMessages,
   HANDOVER_ASK,
   HANDOVER_TAKE_ASK,
   looksLikeLinkMessage,
   type StoredMedia,
   uuidv7,
-  whenText,
 } from "@rift/core";
 import {
   answerInviteRenewal,
@@ -186,10 +186,6 @@ export const LINK_REPLIES = {
 
 /** Flow E6: the question the portal queues ("Arjun tried an invite that expired. …"). */
 const RENEWAL_ASK = "tried an invite that expired";
-
-/** A first name for a message, or a stand-in. */
-const firstName = (name: string | null, fallback: string): string =>
-  name?.trim().split(/\s+/)[0] || fallback;
 
 /** Flow E6: how long a re-sent invite link lasts. */
 const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -744,18 +740,9 @@ export class Gateway {
       if (!last?.includes(open.take ? HANDOVER_TAKE_ASK : HANDOVER_ASK)) return false;
     }
     const yes = yesLabel || yesShort;
-    const to = firstName(open.toName, "They");
-    const asker = firstName(open.askerName, "them");
-    const owner = firstName(open.fromName, asker);
-    const title = open.title ?? "it";
-    const when = whenText(open, open.timeZone);
-    const told = open.take
-      ? yes
-        ? `${owner} gave you “${title}” (${when}). It's in your colour on Family Week now.`
-        : `${owner} is keeping “${title}” (${when}).`
-      : yes
-        ? `${to} took “${title}” (${when}). It's in ${to}'s colour on Family Week now.`
-        : `${to} can't take “${title}” (${when}). It stays with ${owner}.`;
+    // One wording for the chat and the portal's "Asked of you" (@rift/core).
+    const words = handoverAnswerMessages(open, yes, open.timeZone);
+    const told = words.told;
     const answered = await withSystem(db, (tx) =>
       answerWeekHandover(tx, {
         userId,
@@ -767,13 +754,8 @@ export class Gateway {
     );
     if (!answered) return false;
     this.acknowledge(event, false);
-    const reply = open.take
-      ? yes
-        ? `Done. “${title}” is ${to}'s now, in ${to}'s colour on Family Week. I told ${to}.\n${this.portalUrl("/p/week")}`
-        : `Okay, it stays yours. I told ${to}.`
-      : yes
-        ? `Done. “${title}” is yours now, in your colour on Family Week. I told ${asker}.\n${this.portalUrl("/p/week")}`
-        : `Okay. I told ${asker} you can't take it.`;
+    // In chat, a yes also links the page.
+    const reply = yes ? `${words.reply}\n${this.portalUrl("/p/week")}` : words.reply;
     await this.reply(this.privateTo(event), { text: reply }, `${event.messageId}:week-handover`);
     return true;
   }

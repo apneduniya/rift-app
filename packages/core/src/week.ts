@@ -242,3 +242,18 @@ export const MEMBER_COLOUR_HEX = {
   rose: "#a3415f",
 } as const;
 export type MemberColourName = keyof typeof MEMBER_COLOUR_HEX;
+
+/**
+ * "Make private" (Adarsh, 2026-10-22): the one line the previous owner gets in their own chat, so
+ * an item they handed over doesn't quietly turn into "busy" on their page. Names are full names
+ * or null.
+ */
+export function madePrivateMessage(
+  item: { title: string | null; startsAt: Date; endsAt: Date; allDay: boolean },
+  makerName: string | null,
+  timeZone: string,
+): string {
+  const who = firstOr(makerName, "Someone");
+  const title = item.title ?? "an event";
+  return `${who} made “${title}” (${whenText(item, timeZone)}) private. It's no longer a family item, so Family Week shows it the way ${who}'s calendar is shared.`;
+}

@@ -106,7 +106,7 @@ test("Flow A, then Flow C: a parent starts the family and a child joins", async 
   await expect(kid.getByText("Friendly study buddy")).toBeVisible();
   // Maya's colour is taken.
   await expect(kid.getByRole("radio", { name: /Coral/ })).toBeDisabled();
-  await kid.getByRole("radio", { name: "Gold" }).check();
+  await kid.getByRole("radio", { name: "Amber" }).check();
   await kid.getByRole("button", { name: "Continue" }).click();
   await expect(kid.getByRole("heading", { name: /You.re all set, Aarav/ })).toBeVisible();
 

@@ -161,6 +161,11 @@
 
 `OWN_WA_READ` (gateway, toolhost and portal). **Enabled by default**; `OWN_WA_READ=0` is for emergencies (a protocol break, a ban wave). It stops the gateway opening personal sockets (open ones are closed with `end`, never `logout`, so they resume when it's turned back on), hides the read tool, and the portal says linking is paused. Stored data and choices are kept. It is not a product gate: each person still decides for themself.
 
+**Decided (Adarsh, 2026-10-22), as built:**
+- **People who already linked see "paused".** While the switch is off, Connections shows them a paused state, with Unlink and Delete still working. A parent with nothing linked or saved sees no section at all (`ownWhatsAppShown`).
+- **Groups can't be changed while paused.** `pick` answers `paused`, like `link` and `relink` (`runOwnWhatsApp`). Unlink and delete are the only actions that still run.
+- Both are pinned by `apps/web/lib/own-whatsapp.test.ts` ("paused" refusals and the paused view).
+
 ### 12. Cost (2026-10-21, `node scripts/cost-model.mjs`)
 
 Each linked person is one always-on socket on the gateway (the shared t4g.medium, ADR-0012 v1).

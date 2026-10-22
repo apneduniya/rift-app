@@ -81,6 +81,7 @@ export {
   HANDOVER_ASK,
   HANDOVER_TAKE_ASK,
   handoverAnswerMessages,
+  madePrivateMessage,
   handoverAskMessage,
   handoverTakeMessage,
   isPickup,
@@ -126,7 +127,7 @@ export {
 export {
   BOOKING_KINDS,
   clockText,
-  hasCardNumber,
+  hideCardNumbers,
   isBooking,
   moneyText,
   type PricedItem,

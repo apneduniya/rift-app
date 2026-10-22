@@ -3,6 +3,7 @@
 import { Link2, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
+import { PROFILE_AGE } from "@/lib/family-rules";
 import { COLOUR_NAME } from "@/lib/style";
 import { Segmented, Swatches } from "../../_components/controls";
 import { CopyButton } from "../../_components/copy-button";
@@ -114,8 +115,15 @@ export function InviteDrawerForm({
         </p>
       </div>
       {!state.ok && state.error ? <Notice role="alert">{state.error}</Notice> : null}
+      {!state.ok && state.duplicate ? (
+        <input type="hidden" name="confirmDuplicate" value={state.duplicate} />
+      ) : null}
       <button type="submit" className={buttonClass.smallDark} disabled={pending}>
-        {pending ? "Making the link…" : "Make the invite link"}
+        {pending
+          ? "Making the link…"
+          : !state.ok && state.duplicate
+            ? "Invite anyway"
+            : "Make the invite link"}
       </button>
     </form>
   );
@@ -256,8 +264,11 @@ export function ProfileForm({
           <input
             id={`page-${p}`}
             name="age"
+            type="number"
             inputMode="numeric"
-            pattern="[0-9]{1,2}"
+            min={PROFILE_AGE.min}
+            max={PROFILE_AGE.max}
+            aria-describedby={`page-${p}-hint`}
             defaultValue={member?.age ?? ""}
             className={`${inputClass} mt-1.5`}
           />
@@ -276,6 +287,10 @@ export function ProfileForm({
           />
         </div>
       </div>
+      <p id={`page-${p}-hint`} className="-mt-2 text-[13px] text-muted">
+        Use an age from {PROFILE_AGE.min} to {PROFILE_AGE.max}. A child with a phone gets their own
+        chat: invite them instead.
+      </p>
       <fieldset>
         <legend className={labelClass}>Colour</legend>
         <div className="mt-1">
@@ -294,13 +309,16 @@ export function ProfileForm({
         </p>
       </fieldset>
       {state.error && <Notice role="alert">{state.error}</Notice>}
+      {state.duplicate ? (
+        <input type="hidden" name="confirmDuplicate" value={state.duplicate} />
+      ) : null}
       {state.ok && !closeTo && (
         <p role="status" className="text-[14px] text-ok">
           Saved.
         </p>
       )}
       <button className={buttonClass.smallDark} disabled={pending}>
-        {member ? "Save profile" : "Add profile"}
+        {member ? "Save profile" : state.duplicate ? "Add anyway" : "Add profile"}
       </button>
     </form>
   );

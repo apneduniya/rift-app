@@ -354,9 +354,23 @@ describe("toolhost /portal", () => {
     const ballet = (await withUser(db, priya, (tx) => weekItems(tx, ...window))).find(
       (i) => i.title === "Ballet pickup",
     );
-    // Handed over onto this busy/free calendar earlier: a family item (ADR-0022 amendment).
+    // Handed over onto this busy/free calendar earlier, by Dev: a family item (ADR-0022
+    // amendment). Dev has messaged Otie (his number is verified), so he can be told.
+    const devChat = uuidv7();
+    const devNumber = `+9992${Math.floor(Math.random() * 1e8)}`;
     await seed(adminUrl, [
-      ["update app.week_items set family_item = true where id = $1", [ballet?.id]],
+      [
+        "update app.week_items set family_item = true, previous_owner_member_id = $2, owner_changed_at = now() where id = $1",
+        [ballet?.id, devMember],
+      ],
+      [
+        "insert into app.conversations (id, channel, external_chat_id, user_id, last_message_at) values ($1, 'whatsapp', $2, $3, now())",
+        [devChat, devNumber, dev],
+      ],
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), dev, devNumber],
+      ],
     ]);
     const handoverId = uuidv7();
     expect(
@@ -391,9 +405,20 @@ describe("toolhost /portal", () => {
     expect(await makePrivate(priya)).toEqual({
       ok: true,
       message:
-        "Done. Your family sees it the way that calendar is shared again. Open asks for it were cancelled.",
+        "Done. Your family sees it the way that calendar is shared again. Open asks for it were cancelled. Otie told the person who had it before.",
     });
     expect(await makePrivate(priya)).toEqual({ ok: true, message: "It's already private." });
+    // One line in Dev's own chat, once (Adarsh, 2026-10-22).
+    const told = await withUser(db, dev, (tx) =>
+      tx
+        .select({ payload: schema.outboxMessages.payload })
+        .from(schema.outboxMessages)
+        .where(eq(schema.outboxMessages.conversationId, devChat)),
+    );
+    expect(told).toHaveLength(1);
+    expect((told[0]?.payload as { text: string } | undefined)?.text).toMatch(
+      /^Priya made “Ballet pickup” \(.+\) private\. It's no longer a family item/,
+    );
     const after = (await withUser(db, priya, (tx) => weekItems(tx, ...window))).find(
       (i) => i.id === ballet?.id,
     );

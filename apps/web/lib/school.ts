@@ -156,6 +156,8 @@ export async function loadSchoolPage(
   userId: string,
   key: string,
   now: Date,
+  /** Home's tile reads without asking for a refresh: only opening the page does (portal reads cost VM starts). */
+  opts: { refresh?: boolean } = {},
 ): Promise<SchoolPage> {
   return withUser(db, userId, async (tx) => {
     const family = await myFamily(tx);
@@ -175,7 +177,7 @@ export async function loadSchoolPage(
     const feeds = await schoolFeeds(tx, child.memberId);
     const refreshing =
       !state.refreshedAt || now.getTime() - state.refreshedAt.getTime() > SCHOOL_STALE_MS;
-    if (refreshing) await requestSchoolRefresh(tx);
+    if (refreshing && opts.refresh !== false) await requestSchoolRefresh(tx);
     const parent = me.role === "admin" || me.role === "co_admin";
 
     const portal = await schoolPortalEntries(tx, child.memberId);
@@ -304,6 +306,22 @@ export async function loadSchoolPage(
       },
     };
   });
+}
+
+/**
+ * Home's School tile (prototype: "1 due · 1 late", and "SLS needs a login check" or "Updated …"),
+ * from the stored page: counts of what is due this week and what is late, then the first portal
+ * waiting for a login check, else when it was last updated. Chosen 2026-10-22 to match the
+ * prototype, for Adarsh to confirm.
+ */
+export function schoolTile(view: SchoolView): { due: number; late: number; status: string } {
+  const check = view.portals.find((x) => x.needsCheck);
+  const updated = view.updated.replace(/^updated/, "Updated").replace(/^not/, "Not");
+  return {
+    due: view.sections.dueThisWeek.length,
+    late: view.sections.late.length,
+    status: check ? `${check.label} needs a login check` : updated,
+  };
 }
 
 /** "Refresh": the worker reads the family's school sources within a minute. */
