@@ -19,6 +19,8 @@ import { type KeyProvider } from "@rift/crypto";
 import {
   answerWeekHandover,
   type Database,
+  FamilyError,
+  makeWeekItemPrivate,
   myWeekAsks,
   schema,
   schoolRefreshed,
@@ -143,7 +145,8 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
 
   /**
    * The portal acting for a signed-in person (ADR-0010 §4, as built 2026-10-18): Yes or No on an
-   * approval, Undo of a recorded action, or a Family Week handover. The signed token names only the person, the row and
+   * approval, Undo of a recorded action, a Family Week handover, or making a family item private
+   * again. The signed token names only the person, the row and
    * the answer; everything else is loaded here under their RLS and goes through the same code
    * (and policy) as the chat. Replies `{ ok, message }`.
    */
@@ -186,6 +189,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     }
 
     if (action.op === "week_handover_answer") return answerHandover(action);
+    if (action.op === "week_make_private") return makePrivate(action.itemId);
 
     const conversationId = await withUser(opts.db, userId, async (tx) => {
       const [c] = await tx
@@ -263,6 +267,28 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
         }),
       );
       return answered ? send(true, words.reply) : send(false, gone);
+    }
+
+    /**
+     * Family Week's "Make private" (ADR-0022 amendment, 2026-10-21): a family item on the
+     * person's own calendar goes back to that calendar's sharing level, and open asks for it
+     * expire. Run as the person (their RLS); the database lets only the calendar's owner do it.
+     * Nobody is messaged. No model, no approval: it narrows what the family sees.
+     */
+    async function makePrivate(itemId: string): Promise<void> {
+      const outcome = await withUser(opts.db, userId, (tx) =>
+        makeWeekItemPrivate(tx, itemId),
+      ).catch((error: unknown) => {
+        if (error instanceof FamilyError) return "not_found" as const;
+        throw error;
+      });
+      if (outcome === "private")
+        return send(
+          true,
+          "Done. Your family sees it the way that calendar is shared again. Open asks for it were cancelled.",
+        );
+      if (outcome === "not_family") return send(true, "It's already private.");
+      return send(false, "Only the person whose calendar it's on can make it private.");
     }
   }
 

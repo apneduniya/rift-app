@@ -2,7 +2,7 @@ import { CalendarDays, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { WeekCard, WeekView } from "@/lib/week";
 import { Drawer } from "../../../_components/drawer";
-import { Banner, buttonClass, MemberAvatar, Notice } from "../../../_components/ui";
+import { Banner, buttonClass, MemberAvatar, Notice, StatusChip } from "../../../_components/ui";
 import { COLOUR_NAME, tone } from "./colour";
 import {
   AnswerButtons,
@@ -11,12 +11,16 @@ import {
   HandoverStatus,
   OwnerPick,
 } from "./handover";
+import { MakePrivate } from "./make-private";
 
 /**
  * One item (`/p/week?item=<id>`, prototype `#/p/week/:item`): owner and colour, "was Maya's",
  * where it came from, a clash, and the handover: an open ask ("Waiting for Arjun", or the
  * viewer's own answer when it waits for them), else "Ask someone to take it" for its owner or a
  * parent, and "Take it from Maya". There is no "Cancel the ask" (integration doc C14).
+ *
+ * A handed-over item is a "Family item" (ADR-0022 amendment, 2026-10-21): the family sees it in
+ * full whatever its calendar shares. Whoever's calendar it is on can make it private again.
  */
 export function ItemDrawer({
   week,
@@ -59,6 +63,17 @@ export function ItemDrawer({
 
   const body = (
     <div className="grid gap-5">
+      {card.familyItem ? (
+        <div className="grid gap-2.5">
+          <p className="flex flex-wrap items-center gap-2.5">
+            <StatusChip tone="sky">Family item</StatusChip>
+            <span className="text-[13px] text-muted">
+              It was handed over, so the family sees it in full.
+            </span>
+          </p>
+          {handovers && card.mine ? <MakePrivate card={card} /> : null}
+        </div>
+      ) : null}
       <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[14px]">
         <dt className="text-muted">Owner</dt>
         <dd className="min-w-0 font-semibold">

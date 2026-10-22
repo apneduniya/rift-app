@@ -70,3 +70,16 @@ export async function answerAsk(handover: unknown, answer: unknown): Promise<Por
   // No refresh here: the answer is shown first, then the page refreshes (AnswerButtons).
   return r;
 }
+
+/**
+ * "Make private" on a family item on the viewer's own calendar (ADR-0022 amendment, 2026-10-21):
+ * it goes back to that calendar's sharing level and open asks for it are cancelled. The toolhost
+ * runs it as the viewer; the database lets only the calendar's owner do it.
+ */
+export async function makeItemPrivate(item: unknown): Promise<PortalActionResult> {
+  const userId = await signedIn();
+  const itemId = Id.safeParse(item);
+  if (!itemId.success) return { ok: false, message: "That didn't work. Reload the page." };
+  // No refresh here: the answer is shown first, then the page refreshes (MakePrivate).
+  return askToolhost(userId, { op: "week_make_private", itemId: itemId.data });
+}

@@ -91,6 +91,18 @@ export interface WeekCard {
   /** The clash or pickup gap it is part of ("Needs a look"). */
   flag: WeekFlagView | null;
   ask: WeekAsk | null;
+  /**
+   * A family item (ADR-0022 amendment, 2026-10-21): it was handed over, so the family sees it in
+   * full whatever its calendar's sharing level.
+   */
+  familyItem: boolean;
+  /** It is on one of the viewer's own calendars (only they can make a family item private). */
+  mine: boolean;
+  /**
+   * For the viewer's own items: how that calendar is shared, so "Make private" can say what the
+   * family will see (busy/free: "busy" again; family items: still in full). Null for others'.
+   */
+  calendarSharing: "family_items" | "busy_free" | null;
 }
 
 export interface WeekDay {
@@ -166,6 +178,12 @@ async function readWeek(tx: Tx, userId: string, now: Date) {
   const end = days.at(-1)?.end ?? now;
   const all = await weekItems(tx, start, end);
   const asks = await weekOpenAsks(tx);
+  // The viewer's own calendars' sharing levels (their own rows, under RLS).
+  const A = schema.connectedAccounts;
+  const accounts = await tx
+    .select({ toolkit: A.toolkit, email: A.email, sharing: A.sharing })
+    .from(A)
+    .where(eq(A.userId, userId));
   const people: WeekPerson[] = family.map((m) => ({
     id: m.id,
     name: first(m.name),
@@ -173,13 +191,14 @@ async function readWeek(tx: Tx, userId: string, now: Date) {
     colour: m.colour,
     me: m.id === me.id,
   }));
-  return { family, me, zone, days, all, asks, people };
+  const sharing = new Map(accounts.map((a) => [`${a.toolkit}|${a.email}`, a.sharing]));
+  return { family, me, zone, days, all, asks, people, sharing };
 }
 
 type Read = NonNullable<Awaited<ReturnType<typeof readWeek>>>;
 
 /** Cards, flags and days from a read: the same for the page and Home. */
-function shape({ me, zone, days, all, asks, people }: Read, now: Date) {
+function shape({ me, zone, days, all, asks, people, sharing }: Read, now: Date) {
   const byId = new Map(people.map((p) => [p.id, p]));
   const person = (id: string): WeekPerson =>
     byId.get(id) ?? { id, name: "Someone", role: "child", colour: null, me: false };
@@ -250,6 +269,9 @@ function shape({ me, zone, days, all, asks, people }: Read, now: Date) {
       (parent || person(i.ownerMemberId).role !== "child_profile"),
     flag: flagOf.get(i.id) ?? null,
     ask: askOf.get(i.id) ?? null,
+    familyItem: i.familyItem,
+    mine: i.mine,
+    calendarSharing: i.mine ? (sharing.get(`${i.toolkit}|${i.account}`) ?? null) : null,
   });
 
   const weekDaysView: WeekDay[] = days.map((d, n) => ({

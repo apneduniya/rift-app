@@ -72,6 +72,27 @@ describe("portal action tokens", () => {
     }
   });
 
+  it("round-trips making a Family Week item private, one well-formed item only", () => {
+    const t = signPortalAction(USER, { op: "week_make_private", itemId: ID }, KEY, NOW);
+    expect(verifyPortalAction(t, KEY, NOW)).toEqual({
+      op: "week_make_private",
+      itemId: ID,
+      userId: USER,
+      exp: NOW + PORTAL_ACTION_TTL_MS,
+    });
+    for (const claims of [
+      { op: "week_make_private", itemId: "x" },
+      { op: "week_make_private" },
+      { op: "week_make_private", itemId: 7 },
+    ]) {
+      const b = Buffer.from(JSON.stringify({ ...claims, userId: USER, exp: NOW + 1 })).toString(
+        "base64url",
+      );
+      const sig = createHmac("sha256", KEY).update("portal-action.").update(b).digest();
+      expect(verifyPortalAction(`${b}.${sig.toString("base64url")}`, KEY, NOW)).toBeNull();
+    }
+  });
+
   it("refuses expired, forged, tampered and other-purpose tokens", () => {
     const t = signPortalAction(USER, { op: "approval", approvalId: ID, answer: "no" }, KEY, NOW);
     expect(verifyPortalAction(t, KEY, NOW + PORTAL_ACTION_TTL_MS + 1)).toBeNull();

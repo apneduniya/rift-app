@@ -6,7 +6,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * portal checks the session, then signs exactly which approval, recorded action, Family Week item
  * or ask and what to do; the toolhost loads everything else from the database under that user's
  * RLS and re-checks the policy. Short-lived, and harmless to replay: answers, undos and asks are
- * idempotent.
+ * idempotent (making an item private twice finds it already private).
  * Format: base64url(JSON claims) "." base64url(HMAC-SHA256 over "portal-action." + body).
  */
 export type PortalAction =
@@ -15,7 +15,12 @@ export type PortalAction =
   /** Family Week "Give to …" or, with their own member id, "I'll take it". */
   | { op: "week_handover"; itemId: string; toMemberId: string }
   /** An open Family Week ask waiting for this person's yes ("Take it" / "Not this time"). */
-  | { op: "week_handover_answer"; handoverId: string; answer: "yes" | "no" };
+  | { op: "week_handover_answer"; handoverId: string; answer: "yes" | "no" }
+  /**
+   * "Make private" on a family item on the viewer's own calendar (ADR-0022 amendment,
+   * 2026-10-21): it goes back to that calendar's sharing level and open asks for it expire.
+   */
+  | { op: "week_make_private"; itemId: string };
 
 export type PortalActionClaims = PortalAction & {
   userId: string;
@@ -85,6 +90,11 @@ export function verifyPortalAction(
     if (typeof handoverId !== "string" || !UUID.test(handoverId)) return null;
     if (answer !== "yes" && answer !== "no") return null;
     return { op, handoverId, answer, userId, exp };
+  }
+  if (op === "week_make_private") {
+    const { itemId } = c;
+    if (typeof itemId !== "string" || !UUID.test(itemId)) return null;
+    return { op, itemId, userId, exp };
   }
   return null;
 }

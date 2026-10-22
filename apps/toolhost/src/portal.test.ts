@@ -4,6 +4,7 @@ import {
   askWeekHandover,
   createDatabase,
   ensureMyHousehold,
+  myWeekAsks,
   recordInbound,
   schema,
   storeWeekAccount,
@@ -311,6 +312,108 @@ describe("toolhost /portal", () => {
         .where(eq(schema.approvalRequests.tool, "family_week_answer_handover")),
     );
     expect(card).toMatchObject({ state: "executed", decidedVia: "portal" });
+  });
+
+  it("makes a family item private for its calendar's owner only, and cancels open asks", async () => {
+    const adminUrl = inject("adminUrl");
+    const household = await withUser(db, priya, (tx) => ensureMyHousehold(tx));
+    const dev = await seedUser(adminUrl, "Dev Rao"); // Priya's son, with his own chat
+    const devMember = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, user_id, role, colour) values ($1, $2, $3, 'child', 'rose')",
+        [devMember, household, dev],
+      ],
+      [
+        `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+         values ($1, $2, 'composio', 'ca_pt_cal3', 'priya.cal3@example.com', 'googlecalendar', 'ca_pt_cal3', 'busy_free', '{}')`,
+        [uuidv7(), priya],
+      ],
+    ]);
+    const start = new Date(Date.now() + 4 * 864e5);
+    const window = [new Date(Date.now() - 864e5), new Date(Date.now() + 8 * 864e5)] as const;
+    await withUser(db, priya, (tx) =>
+      storeWeekAccount(tx, {
+        toolkit: "googlecalendar",
+        account: "priya.cal3@example.com",
+        from: window[0],
+        to: window[1],
+        ok: true,
+        events: [
+          {
+            id: "pt-ballet",
+            title: "Ballet pickup",
+            location: null,
+            startsAt: start,
+            endsAt: new Date(start.getTime() + 3_600_000),
+            allDay: false,
+          },
+        ],
+      }),
+    );
+    const ballet = (await withUser(db, priya, (tx) => weekItems(tx, ...window))).find(
+      (i) => i.title === "Ballet pickup",
+    );
+    // Handed over onto this busy/free calendar earlier: a family item (ADR-0022 amendment).
+    await seed(adminUrl, [
+      ["update app.week_items set family_item = true where id = $1", [ballet?.id]],
+    ]);
+    const handoverId = uuidv7();
+    expect(
+      await withUser(db, dev, (tx) =>
+        askWeekHandover(tx, {
+          id: handoverId,
+          itemId: ballet?.id ?? "",
+          toMemberId: devMember,
+          outboxId: uuidv7(),
+          payload: { text: "Dev would like to take it" },
+        }),
+      ),
+    ).toBe("asked");
+    expect((await withUser(db, priya, (tx) => myWeekAsks(tx))).map((a) => a.id)).toContain(
+      handoverId,
+    );
+    const makePrivate = (user: string) =>
+      post(
+        base,
+        signPortalAction(
+          user,
+          { op: "week_make_private", itemId: ballet?.id ?? "" },
+          KEY,
+          Date.now(),
+        ),
+      ).then((x) => x.json());
+    // Not his calendar: refused, and nothing changes.
+    expect(await makePrivate(dev)).toEqual({
+      ok: false,
+      message: "Only the person whose calendar it's on can make it private.",
+    });
+    expect(await makePrivate(priya)).toEqual({
+      ok: true,
+      message:
+        "Done. Your family sees it the way that calendar is shared again. Open asks for it were cancelled.",
+    });
+    expect(await makePrivate(priya)).toEqual({ ok: true, message: "It's already private." });
+    const after = (await withUser(db, priya, (tx) => weekItems(tx, ...window))).find(
+      (i) => i.id === ballet?.id,
+    );
+    expect(after).toMatchObject({ familyItem: false, shared: false });
+    // Dev sees it as busy again, and his ask is gone.
+    const seen = (await withUser(db, dev, (tx) => weekItems(tx, ...window))).find(
+      (i) => i.id === ballet?.id,
+    );
+    expect(seen).toMatchObject({ busy: true, title: null });
+    // The ask waited for Priya's yes; it is no longer open.
+    const open = await withUser(db, priya, (tx) => myWeekAsks(tx));
+    expect(open.map((a) => a.id)).not.toContain(handoverId);
+    // An item that isn't anyone's here: refused in the same words.
+    const stranger = signPortalAction(
+      priya,
+      { op: "week_make_private", itemId: uuidv7() },
+      KEY,
+      Date.now(),
+    );
+    expect(await post(base, stranger).then((x) => x.json())).toMatchObject({ ok: false });
   });
 
   it("answers an undo of something that can't be undone in plain words", async () => {
