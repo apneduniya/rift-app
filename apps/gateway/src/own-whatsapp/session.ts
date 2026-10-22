@@ -42,7 +42,8 @@ const MAX_TEXT = 4_000;
 
 /**
  * The linked account's number as E.164 ("6581234567:12@s.whatsapp.net" → "+6581234567"). Only
- * compared, exactly, with the person's verified number in the database, so it is not validated.
+ * compared, exactly, with Otie's own number here and (hashed) with the accounts already live in
+ * the database, so it is not validated. Never logged.
  */
 export function accountNumber(jid: string | undefined): string | null {
   const match = /^(\d{6,15})(?::\d+)?@s\.whatsapp\.net$/.exec(jid ?? "");
@@ -55,7 +56,12 @@ export interface OwnWaSessionOptions {
   keys: KeyProvider;
   socketFactory: ReadOnlySocketFactory;
   log: (line: string) => void;
-  /** The session is over for good (unlinked, logged out, another account, pairing timed out). */
+  /** Otie's own numbers (E.164): never linked as a parent's phone (`otie_number`). */
+  otieNumbers?: readonly string[];
+  /**
+   * The session is over for good (unlinked, logged out, already linked elsewhere, Otie's number,
+   * pairing timed out).
+   */
   onEnded: () => void;
   now?: () => number;
   pairTimeoutMs?: number;
@@ -63,9 +69,9 @@ export interface OwnWaSessionOptions {
 }
 
 /**
- * One person's own WhatsApp, linked as a read-only device (ADR-0030). It pairs (QR or code,
- * through the portal), checks the account is the person's own number, lists their groups, and
- * stores messages from the groups they picked. That is all: it holds only a
+ * One WhatsApp a parent linked as a read-only device (ADR-0030; any phone they have in hand). It
+ * pairs (QR or code, through the portal), refuses Otie's own number and an account already live
+ * in Otie, lists the account's groups, and stores messages from the groups picked. That is all: it holds only a
  * `ReadOnlyWhatsAppSocket`, never touches the outbox, turns, `app.messages` or the household box.
  * Nothing it handles is logged beyond the session's short id and an event name.
  */
@@ -226,10 +232,10 @@ export class OwnWaSession {
       );
       return;
     }
-    if (this.codeRequested || !row.ownNumber) return;
+    if (this.codeRequested || !row.pairingNumber) return;
     this.codeRequested = true;
-    // Pairing by code goes to the person's own verified number only.
-    const code = await socket.requestPairingCode(row.ownNumber.replace(/\D/g, ""));
+    // Pairing by code goes to the number the parent typed (cleared once linked; never logged).
+    const code = await socket.requestPairingCode(row.pairingNumber.replace(/\D/g, ""));
     await withSystem(db, (tx) =>
       gwOwnWaPairing(tx, this.sessionId, {
         qr: null,
@@ -245,12 +251,23 @@ export class OwnWaSession {
       this.markReady?.();
       return;
     }
+    if (this.opts.otieNumbers?.includes(number)) {
+      // Otie's own number is never a parent's phone: end the link, log this device out.
+      this.say("refused: Otie's own number");
+      this.markReady?.();
+      await withSystem(this.opts.db, (tx) => gwOwnWaEnded(tx, this.sessionId, "otie_number")).catch(
+        () => undefined,
+      );
+      await this.stop("logout");
+      this.opts.onEnded();
+      return;
+    }
     const result = await withSystem(this.opts.db, (tx) =>
       gwOwnWaLinked(tx, this.sessionId, number),
     );
     if (result !== "linked") {
-      // Someone else's account, or unlinked meanwhile: log the device out and stop.
-      this.say(result === "other_account" ? "refused: not the person's own number" : "gone");
+      // Already linked and live in Otie, or unlinked meanwhile: log this device out and stop.
+      this.say(result === "already_linked" ? "refused: already linked in Otie" : "gone");
       this.markReady?.();
       await this.stop("logout");
       this.opts.onEnded();

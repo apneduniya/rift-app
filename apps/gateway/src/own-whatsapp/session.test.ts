@@ -15,10 +15,11 @@ import {
   ensureMyHousehold,
   leaveMyFamily,
   ownWaChatsMine,
+  ownWaLinksMine,
   ownWaMessagesForMe,
+  ownWaRelink,
   ownWaRequestLink,
   ownWaSetPicked,
-  ownWaState,
   ownWaUnlink,
   withUser,
 } from "@rift/db";
@@ -100,6 +101,9 @@ class CountingKeys implements KeyProvider {
 
 type AuthInit = Parameters<ReadOnlySocketFactory>[0]["auth"];
 
+/** Otie's own number in these tests (fictional, +999). */
+const OTIE_NUMBER = "+99900000000";
+
 function harness(provider: KeyProvider = keys) {
   const sockets: FakeWhatsApp[] = [];
   const auths: AuthInit[] = [];
@@ -117,6 +121,7 @@ function harness(provider: KeyProvider = keys) {
     socketFactory: factory,
     locks: new MemorySessionLocks(),
     log: (l) => lines.push(l),
+    otieNumbers: [OTIE_NUMBER],
     pollMs: 60_000,
   });
   const latest = () => {
@@ -159,9 +164,24 @@ async function parent() {
     ],
   ]);
   await withUser(db, userId, (tx) => ensureMyHousehold(tx));
-  const sessionId = await withUser(db, userId, (tx) => ownWaRequestLink(tx, "qr"));
-  return { userId, number, sessionId };
+  const linkId = await withUser(db, userId, (tx) =>
+    ownWaRequestLink(tx, { method: "qr", whose: "mine" }),
+  );
+  return { userId, number, linkId, sessionId: await sessionOf(linkId) };
 }
+
+/** The link's current session id (new at every pairing). */
+async function sessionOf(linkId: string): Promise<string> {
+  const [row] = await adminQuery<{ session_id: string }>(
+    "select session_id from app.own_wa_links where id = $1",
+    [linkId],
+  );
+  return row?.session_id ?? "";
+}
+
+/** The link as its linker sees it in the portal. */
+const stateOf = async (userId: string, linkId: string) =>
+  (await withUser(db, userId, (tx) => ownWaLinksMine(tx))).find((l) => l.id === linkId);
 
 const groupMessage = (
   jid: string,
@@ -183,9 +203,7 @@ async function linked() {
   const fake = h.latest();
   fake.emit("connection.update", { qr: "2@fictional-qr-ref" });
   await vi.waitFor(async () =>
-    expect((await withUser(db, p.userId, (tx) => ownWaState(tx)))?.pairingQr).toBe(
-      "2@fictional-qr-ref",
-    ),
+    expect((await stateOf(p.userId, p.linkId))?.pairingQr).toBe("2@fictional-qr-ref"),
   );
   const classJid = groupJid();
   const clubJid = groupJid();
@@ -200,7 +218,7 @@ async function linked() {
   });
   const chats = await withUser(db, p.userId, (tx) => ownWaChatsMine(tx));
   const classId = chats.find((c) => c.name === "Class 3B parents")?.id ?? "";
-  await withUser(db, p.userId, (tx) => ownWaSetPicked(tx, [classId]));
+  await withUser(db, p.userId, (tx) => ownWaSetPicked(tx, p.linkId, [classId]));
   await h.manager.tick(Date.now() + 60_000); // refreshes the picked groups
   return { ...h, ...p, fake, classJid, clubJid, classId };
 }
@@ -259,27 +277,103 @@ describe("own WhatsApp session (ADR-0030)", () => {
     });
     await t.manager.session(t.sessionId)?.idle();
     const [stored] = await withUser(db, t.userId, (tx) =>
-      ownWaMessagesForMe(tx, { chatId: t.classId, since: new Date(0), limit: 5 }),
+      ownWaMessagesForMe(tx, { chatIds: [t.classId], since: new Date(0), limit: 5 }),
     );
     expect(stored?.text).not.toContain("4111 1111 1111 1111");
     await t.manager.stop();
   });
 
-  it("refuses an account that isn't the person's own number and logs that device out", async () => {
+  it("links any phone: no check against the parent's own number", async () => {
     const h = harness();
     const p = await parent();
     await h.manager.tick();
     const fake = h.latest();
-    fake.user = { id: jidOf(fakeNumber()) };
+    fake.user = { id: jidOf(fakeNumber()) }; // not the parent's verified number
+    fake.emit("connection.update", { connection: "open" });
+    await vi.waitFor(() => expect(h.manager.session(p.sessionId)?.isLinked).toBe(true));
+    expect(await stateOf(p.userId, p.linkId)).toMatchObject({ status: "linked", endReason: null });
+    expect(fake.logout).not.toHaveBeenCalled();
+    expectNoSends(h.sockets);
+    await h.manager.stop();
+  });
+
+  it("refuses Otie's own number and logs that device out", async () => {
+    const h = harness();
+    const p = await parent();
+    await h.manager.tick();
+    const fake = h.latest();
+    fake.user = { id: jidOf(OTIE_NUMBER) };
     fake.emit("connection.update", { connection: "open" });
     await vi.waitFor(async () => {
-      expect(await withUser(db, p.userId, (tx) => ownWaState(tx))).toMatchObject({
+      expect(await stateOf(p.userId, p.linkId)).toMatchObject({
         status: "ended",
-        endReason: "other_account",
+        endReason: "otie_number",
       });
     });
     await vi.waitFor(() => expect(fake.logout).toHaveBeenCalled());
     expect(h.manager.session(p.sessionId)).toBeUndefined();
+    expectNoSends(h.sockets);
+    await h.manager.stop();
+  });
+
+  it("runs several sessions for one parent; an account already live is refused (`already_linked`)", async () => {
+    const h = harness();
+    const p = await parent();
+    const second = await withUser(db, p.userId, (tx) =>
+      ownWaRequestLink(tx, { method: "qr", whose: "other", label: "Work phone" }),
+    );
+    const third = await withUser(db, p.userId, (tx) =>
+      ownWaRequestLink(tx, { method: "qr", whose: "other" }),
+    );
+    await h.manager.tick();
+    // Sessions start in link order: these three are the newest.
+    const [a, b, c] = h.sockets.slice(-3);
+    if (!a || !b || !c) throw new Error("sessions not started");
+    const work = fakeNumber();
+    a.user = { id: jidOf(p.number) };
+    b.user = { id: jidOf(work) };
+    c.user = { id: jidOf(work) }; // the work phone again
+    a.emit("connection.update", { connection: "open" });
+    b.emit("connection.update", { connection: "open" });
+    await vi.waitFor(() => expect(h.manager.session(p.sessionId)?.isLinked).toBe(true));
+    const secondSession = await sessionOf(second);
+    await vi.waitFor(() => expect(h.manager.session(secondSession)?.isLinked).toBe(true));
+    expect(h.manager.counts().linked).toBe(2);
+    expect(h.manager.counts().sessions).toBeGreaterThanOrEqual(3);
+
+    c.emit("connection.update", { connection: "open" });
+    await vi.waitFor(async () =>
+      expect(await stateOf(p.userId, third)).toMatchObject({
+        status: "ended",
+        endReason: "already_linked",
+      }),
+    );
+    await vi.waitFor(() => expect(c.logout).toHaveBeenCalled());
+    expect(a.logout).not.toHaveBeenCalled();
+    expect(b.logout).not.toHaveBeenCalled();
+    expect(await stateOf(p.userId, second)).toMatchObject({
+      status: "linked",
+      label: "Work phone",
+    });
+    expect(h.manager.counts().linked).toBe(2);
+    expectNoSends(h.sockets);
+    await h.manager.stop();
+    expect(h.manager.counts()).toEqual({ sessions: 0, linked: 0 });
+  });
+
+  it("pairs by code with the number the parent typed", async () => {
+    const h = harness();
+    const p = await parent();
+    const number = fakeNumber();
+    await withUser(db, p.userId, (tx) => ownWaRelink(tx, p.linkId, "code", number));
+    await h.manager.tick();
+    const fake = h.latest();
+    fake.emit("connection.update", { qr: "2@fictional-qr-ref" });
+    await vi.waitFor(() => expect(fake.requestPairingCode).toHaveBeenCalledWith(number.slice(1)));
+    await vi.waitFor(async () =>
+      expect((await stateOf(p.userId, p.linkId))?.pairingCode).toBe("FAKE1234"),
+    );
+    expect(h.lines.join("\n")).not.toContain(number.slice(1));
     expectNoSends(h.sockets);
     await h.manager.stop();
   });
@@ -304,7 +398,7 @@ describe("own WhatsApp session (ADR-0030)", () => {
       "select count(*) as n from app.own_wa_links where session_id = $1 and auth_key is not null";
     expect(await count(wrappedKey, [t.sessionId])).toBe(1);
 
-    await withUser(db, t.userId, (tx) => ownWaUnlink(tx));
+    await withUser(db, t.userId, (tx) => ownWaUnlink(tx, t.linkId));
     await t.manager.tick(Date.now() + 120_000);
 
     expect(t.fake.logout).toHaveBeenCalled();
@@ -341,7 +435,7 @@ describe("own WhatsApp session (ADR-0030)", () => {
     expect(
       await count("select count(*) as n from app.own_wa_auth where session_id = $1", [t.sessionId]),
     ).toBe(0);
-    expect(await withUser(db, t.userId, (tx) => ownWaState(tx))).toMatchObject({
+    expect(await stateOf(t.userId, t.linkId)).toMatchObject({
       status: "ended",
       endReason: "left_household",
     });
@@ -357,10 +451,13 @@ describe("own WhatsApp session (ADR-0030)", () => {
     const old = groupMessage(t.classJid, `R0-${uuidv7()}`, "Old news", t0);
     t.fake.emit("messages.upsert", { type: "notify", messages: [old] });
     await t.manager.session(t.sessionId)?.idle();
-    await withUser(db, t.userId, (tx) => ownWaUnlink(tx));
+    await withUser(db, t.userId, (tx) => ownWaUnlink(tx, t.linkId));
     await t.manager.tick(Date.now() + 120_000);
 
-    const next = await withUser(db, t.userId, (tx) => ownWaRequestLink(tx, "qr"));
+    // Relink that phone: a new session on the same link.
+    await withUser(db, t.userId, (tx) => ownWaRelink(tx, t.linkId, "qr"));
+    const next = await sessionOf(t.linkId);
+    expect(next).not.toBe(t.sessionId);
     await t.manager.tick(Date.now() + 180_000);
     const fake = t.latest();
     fake.user = { id: jidOf(t.number) };
@@ -413,7 +510,7 @@ describe("own WhatsApp session (ADR-0030)", () => {
       lastDisconnect: { error: { output: { statusCode: 401 } } },
     });
     await vi.waitFor(async () => {
-      expect(await withUser(db, t.userId, (tx) => ownWaState(tx))).toMatchObject({
+      expect(await stateOf(t.userId, t.linkId)).toMatchObject({
         status: "ended",
         endReason: "logged_out",
       });
@@ -535,7 +632,8 @@ describe("PgOwnAuthStore (ADR-0030 §3)", () => {
     const first = await authKey(p.sessionId);
     const sealed = first.encrypt("x", { k: "1" });
     expect((await authKey(p.sessionId)).decrypt(sealed, { k: "1" })).toBe("x");
-    const next = await withUser(db, p.userId, (tx) => ownWaRequestLink(tx, "code"));
+    await withUser(db, p.userId, (tx) => ownWaRelink(tx, p.linkId, "code", fakeNumber()));
+    const next = await sessionOf(p.linkId);
     await expect(authKey(next).then((k) => k.decrypt(sealed, { k: "1" }))).rejects.toThrow();
     // The old session ended with the new pairing: its key is gone.
     expect(await sessionAuthKey(db, p.sessionId, keys)).toBeNull();
@@ -544,7 +642,7 @@ describe("PgOwnAuthStore (ADR-0030 §3)", () => {
   it("goes quiet once the session is unlinked: no key is written back", async () => {
     const p = await parent();
     const store = new PgOwnAuthStore(db, p.sessionId, keys, await authKey(p.sessionId));
-    await withUser(db, p.userId, (tx) => ownWaUnlink(tx));
+    await withUser(db, p.userId, (tx) => ownWaUnlink(tx, p.linkId));
     await store.set({ creds: "late" });
     expect(store.gone).toBe(true);
     expect(await store.get("creds")).toBeNull();

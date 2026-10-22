@@ -29,7 +29,7 @@ export interface ReadOnlyWhatsAppSocket {
   readonly user: Contact | undefined;
   /** Every group the account is in (names and sizes are all the gateway keeps). */
   groupFetchAllParticipating(): Promise<{ [jid: string]: GroupMetadata }>;
-  /** Pairing by code, for the person's own number only (the gateway checks the account after). */
+  /** Pairing by code, for the number the parent typed (the account being linked). */
   requestPairingCode(phoneNumber: string): Promise<string>;
   /** Unlinks this device from the account. Only for unlink. */
   logout(msg?: string): Promise<void>;

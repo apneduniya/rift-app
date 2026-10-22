@@ -11,28 +11,44 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { app } from "./common.js";
-import { users } from "./identity.js";
+import { householdMembers, households, users } from "./identity.js";
 
 /**
- * "Your own WhatsApp" (ADR-0030): a parent's own account linked as a read-only device, the
+ * "Your own WhatsApp" (ADR-0030): WhatsApp accounts a parent links as read-only devices, the
  * groups they picked, and those groups' messages. Every table is system-only: RLS forced, no
- * policies, no grants. The owner reaches them through `own_wa_*` functions, the gateway through
- * `gw_own_wa_*`, the toolhost through `own_wa_messages_for_me` in the owner's RLS session.
+ * policies, no grants. People reach them through `own_wa_*` functions, the gateway through
+ * `gw_own_wa_*`, the toolhost through `own_wa_messages_for_me` in the caller's RLS session.
  */
 
 /**
- * One row per person who ever asked to link. `session_id` is new at every pairing: the auth
- * state and its encryption context are bound to it. `lock_no` is the session's advisory-lock
- * number (one gateway per session). The QR string and the pairing code are short-lived (60 s)
- * and readable only by the owner.
+ * One row per linked phone (Adarsh, 2026-10-22: any phone a parent has in hand, no limit). The
+ * parent who linked it (`user_id`) owns it. `whose` says whose phone it is: `mine`, a `child` of
+ * the family (`child_member_id`; with `household_id`, both parents may then see, read and manage
+ * it), or `other`; `label` is the parent's own name for it. `session_id` is new at every pairing
+ * (a relink keeps the row): the auth state and its encryption context are bound to it. `lock_no`
+ * is the session's advisory-lock number (one gateway per session). The QR string, the pairing
+ * code and the number typed for a code are short-lived and readable only by the linker.
+ * `account_hash` (SHA-256 of the linked account's number) is kept only while linked, so one
+ * account can't be live twice (`already_linked`).
  */
 export const ownWaLinks = app
   .table(
     "own_wa_links",
     {
-      userId: uuid("user_id")
+      id: uuid("id")
         .primaryKey()
+        .default(sql`uuidv7()`),
+      userId: uuid("user_id")
+        .notNull()
         .references(() => users.id, { onDelete: "cascade" }),
+      whose: text("whose").notNull().default("mine"),
+      /** The child whose phone it is (`whose = 'child'`); null once that member is gone. */
+      childMemberId: uuid("child_member_id").references(() => householdMembers.id, {
+        onDelete: "set null",
+      }),
+      /** The family the link was made in: a child's phone is shared with its parents. */
+      householdId: uuid("household_id").references(() => households.id, { onDelete: "set null" }),
+      label: text("label"),
       sessionId: uuid("session_id").notNull().unique(),
       lockNo: integer("lock_no").generatedAlwaysAsIdentity().notNull(),
       status: text("status").notNull(),
@@ -40,6 +56,10 @@ export const ownWaLinks = app
       pairingQr: text("pairing_qr"),
       pairingCode: text("pairing_code"),
       pairingExpiresAt: timestamp("pairing_expires_at", { withTimezone: true }),
+      /** The number typed for a pairing code (E.164), only until linked or ended. Never logged. */
+      pairingNumber: text("pairing_number"),
+      /** SHA-256 (hex) of the linked account's number, only while linked. */
+      accountHash: text("account_hash"),
       requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
       linkedAt: timestamp("linked_at", { withTimezone: true }),
       endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -55,10 +75,21 @@ export const ownWaLinks = app
     (t) => [
       check("own_wa_links_status", sql`${t.status} in ('pairing', 'linked', 'ended')`),
       check("own_wa_links_method", sql`${t.method} in ('qr', 'code')`),
+      check("own_wa_links_whose", sql`${t.whose} in ('mine', 'child', 'other')`),
+      check("own_wa_links_child", sql`${t.childMemberId} is null or ${t.whose} = 'child'`),
+      check(
+        "own_wa_links_label",
+        sql`${t.label} is null or char_length(${t.label}) between 1 and 40`,
+      ),
       check(
         "own_wa_links_end_reason",
-        sql`${t.endReason} is null or ${t.endReason} in ('unlinked', 'logged_out', 'forbidden', 'other_account', 'pair_expired', 'left_household', 'removed')`,
+        sql`${t.endReason} is null or ${t.endReason} in ('unlinked', 'logged_out', 'forbidden', 'other_account', 'pair_expired', 'left_household', 'removed', 'already_linked', 'otie_number', 'child_left')`,
       ),
+      index("own_wa_links_user_idx").on(t.userId),
+      index("own_wa_links_household_idx").on(t.householdId),
+      uniqueIndex("own_wa_links_account_live_uq")
+        .on(t.accountHash)
+        .where(sql`${t.status} = 'linked'`),
     ],
   )
   .enableRLS();
@@ -83,7 +114,7 @@ export const ownWaAuth = app
   .enableRLS();
 
 /**
- * A group in the person's own WhatsApp. `picked`: Otie may read it. `disconnected_at`: no longer
+ * A group on one linked phone (`link_id`; the same group on two phones is two rows). `picked`: Otie may read it. `disconnected_at`: no longer
  * read (unlinked, or unpicked) but what was stored stays. The cursor is the newest stored
  * message, so a relink resumes after it; `gap_from`/`gap_to` is a stretch that may be missing.
  */
@@ -94,9 +125,13 @@ export const ownWaChats = app
       id: uuid("id")
         .primaryKey()
         .default(sql`uuidv7()`),
+      /** The linker (the link's `user_id`). */
       userId: uuid("user_id")
         .notNull()
         .references(() => users.id, { onDelete: "cascade" }),
+      linkId: uuid("link_id")
+        .notNull()
+        .references(() => ownWaLinks.id, { onDelete: "cascade" }),
       jid: text("jid").notNull(),
       name: text("name").notNull(),
       size: integer("size"),
@@ -111,7 +146,8 @@ export const ownWaChats = app
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [
-      uniqueIndex("own_wa_chats_user_jid_uq").on(t.userId, t.jid),
+      uniqueIndex("own_wa_chats_link_jid_uq").on(t.linkId, t.jid),
+      index("own_wa_chats_user_idx").on(t.userId),
       check("own_wa_chats_group", sql`${t.jid} like '%@g.us'`),
     ],
   )

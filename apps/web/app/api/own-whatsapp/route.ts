@@ -8,10 +8,12 @@ import { sameOrigin } from "@/lib/request";
 const NO_STORE = { "cache-control": "no-store" };
 
 /**
- * "Your own WhatsApp" (ADR-0030), for the Connections page: GET the person's link, the QR or code
- * while pairing (poll every 2–3 s), and their groups; POST one action as JSON:
- * `{action: "link", method: "qr" | "code"}`, `{action: "pick", chatIds}` (the whole set),
- * `{action: "unlink"}`, `{action: "delete", chatId}` (`null` = every chat).
+ * Linked WhatsApp (ADR-0030), for the Connections page: GET every phone the person may see, each
+ * with its QR or code while pairing (poll every 2–3 s) and its groups; POST one action as JSON:
+ * `{action: "link", method: "qr" | "code", whose: "mine" | "child" | "other", childId, label,
+ * number}` (`number` for a code only; never logged), `{action: "relink", linkId, method, number}`,
+ * `{action: "pick", linkId, chatIds}` (the whole set), `{action: "unlink", linkId}`,
+ * `{action: "delete", linkId, chatId}` (`null` = every chat on that phone).
  */
 export async function GET(): Promise<NextResponse> {
   const userId = await currentUserId();

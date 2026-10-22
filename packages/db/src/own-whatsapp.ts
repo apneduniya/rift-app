@@ -50,23 +50,43 @@ const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
 export type OwnWaStatus = "pairing" | "linked" | "ended";
 export type OwnWaMethod = "qr" | "code";
+/** Whose phone a link is (ADR-0030, Adarsh 2026-10-22). */
+export type OwnWaWhose = "mine" | "child" | "other";
 export type OwnWaEndReason =
   | "unlinked"
   | "logged_out"
   | "forbidden"
+  /** Old rows only: until 2026-10-22 only the person's own number could link. */
   | "other_account"
   | "pair_expired"
   /** They left their family (or closed it), or joined another: no longer a parent there. */
   | "left_household"
   /** A parent removed them from the family. */
-  | "removed";
+  | "removed"
+  /** That WhatsApp account is already linked and live in Otie. */
+  | "already_linked"
+  /** That was Otie's own number. */
+  | "otie_number"
+  /** The child whose phone it is left the family or was removed. */
+  | "child_left";
 
-export interface OwnWaState {
+/** One linked phone the current user may see (their own, or a child's phone of their family). */
+export interface OwnWaLink {
+  id: string;
+  whose: OwnWaWhose;
+  childMemberId: string | null;
+  /** The child's name now; null for other phones, or once the child has gone. */
+  childName: string | null;
+  label: string | null;
+  /** The current user linked it (only the linker relinks, and sees the QR or code). */
+  mine: boolean;
+  /** The linker's name. */
+  linkedBy: string;
   status: OwnWaStatus;
   method: OwnWaMethod;
-  /** The QR string to draw, only while fresh (60 s). */
+  /** The QR string to draw, only to the linker and only while fresh (60 s). */
   pairingQr: string | null;
-  /** The 8-character pairing code, only while fresh. */
+  /** The 8-character pairing code, only to the linker and only while fresh. */
   pairingCode: string | null;
   pairingExpiresAt: Date | null;
   linkedAt: Date | null;
@@ -74,8 +94,14 @@ export interface OwnWaState {
   endReason: OwnWaEndReason | null;
 }
 
+export interface OwnWaChild {
+  memberId: string;
+  name: string;
+}
+
 export interface OwnWaChat {
   id: string;
+  linkId: string;
   name: string;
   size: number | null;
   picked: boolean;
@@ -88,6 +114,7 @@ export interface OwnWaChat {
 
 export interface OwnWaMessage {
   chatId: string;
+  linkId: string;
   chatName: string;
   picked: boolean;
   disconnectedAt: Date | null;
@@ -101,17 +128,58 @@ export interface OwnWaMessage {
 
 // ---- Portal (current user) ----
 
-/** Starts pairing; parents with a verified WhatsApp number only. Returns the new session id. */
-export async function ownWaRequestLink(tx: Tx, method: OwnWaMethod): Promise<string> {
-  const r = await ownWa(tx.execute(sql`select app_private.own_wa_request_link(${method}) as s`));
-  return r.rows[0]?.["s"] as string;
+/** What a parent says when linking another phone. */
+export interface OwnWaLinkRequest {
+  method: OwnWaMethod;
+  whose: OwnWaWhose;
+  /** The child (`household_members.id`) when `whose` is `child`. */
+  childMemberId?: string | null;
+  label?: string | null;
+  /** The account's number (E.164) for a pairing code; kept only until linked. Never logged. */
+  number?: string | null;
 }
 
-export async function ownWaState(tx: Tx): Promise<OwnWaState | null> {
-  const r = await tx.execute(sql`select * from app_private.own_wa_state()`);
-  const row = r.rows[0];
-  if (!row) return null;
-  return {
+/**
+ * Links another phone (parents only; any WhatsApp they have in hand, no limit). Returns the new
+ * link's id. Refusals: `not_allowed`, `bad_whose`, `unknown_child`, `bad_label`, `bad_number`.
+ */
+export async function ownWaRequestLink(tx: Tx, req: OwnWaLinkRequest): Promise<string> {
+  const r = await ownWa(
+    tx.execute(
+      sql`select app_private.own_wa_request_link(${req.method}, ${req.whose}, ${req.childMemberId ?? null}::uuid, ${req.label ?? null}, ${req.number ?? null}) as l`,
+    ),
+  );
+  return r.rows[0]?.["l"] as string;
+}
+
+/**
+ * Re-pairs one of the current user's links: a new session (and data key); its picked groups
+ * resume from their cursors once linked. Refusals: `not_allowed`, `unknown_link`,
+ * `unknown_child` (that child has left), `bad_number`.
+ */
+export async function ownWaRelink(
+  tx: Tx,
+  linkId: string,
+  method: OwnWaMethod,
+  number: string | null = null,
+): Promise<string> {
+  const r = await ownWa(
+    tx.execute(sql`select app_private.own_wa_relink(${linkId}::uuid, ${method}, ${number}) as l`),
+  );
+  return r.rows[0]?.["l"] as string;
+}
+
+/** The links the current user may see: their own first, then their family's child phones. */
+export async function ownWaLinksMine(tx: Tx): Promise<OwnWaLink[]> {
+  const r = await tx.execute(sql`select * from app_private.own_wa_links_mine()`);
+  return r.rows.map((row) => ({
+    id: row["id"] as string,
+    whose: row["whose"] as OwnWaWhose,
+    childMemberId: str(row["child_member_id"]),
+    childName: str(row["child_name"]),
+    label: str(row["label"]),
+    mine: row["mine"] === true,
+    linkedBy: row["linked_by"] as string,
     status: row["status"] as OwnWaStatus,
     method: row["method"] as OwnWaMethod,
     pairingQr: str(row["pairing_qr"]),
@@ -120,13 +188,30 @@ export async function ownWaState(tx: Tx): Promise<OwnWaState | null> {
     linkedAt: date(row["linked_at"]),
     endedAt: date(row["ended_at"]),
     endReason: str(row["end_reason"]) as OwnWaEndReason | null,
-  };
+  }));
 }
 
+/** The children (members and profiles) of the current parent's family, for "whose phone". */
+export async function ownWaChildren(tx: Tx): Promise<OwnWaChild[]> {
+  const r = await tx.execute(sql`select * from app_private.own_wa_children()`);
+  return r.rows.map((row) => ({
+    memberId: row["member_id"] as string,
+    name: row["name"] as string,
+  }));
+}
+
+/** Whether the current user may read saved messages: parents only; children never. */
+export async function ownWaCanRead(tx: Tx): Promise<boolean> {
+  const r = await tx.execute(sql`select app_private.own_wa_can_read() as ok`);
+  return r.rows[0]?.["ok"] === true;
+}
+
+/** The groups of every link the current user may see. */
 export async function ownWaChatsMine(tx: Tx): Promise<OwnWaChat[]> {
   const r = await tx.execute(sql`select * from app_private.own_wa_chats_mine()`);
   return r.rows.map((row) => ({
     id: row["id"] as string,
+    linkId: row["link_id"] as string,
     name: row["name"] as string,
     size: row["size"] === null ? null : Number(row["size"]),
     picked: row["picked"] === true,
@@ -138,38 +223,58 @@ export async function ownWaChatsMine(tx: Tx): Promise<OwnWaChat[]> {
   }));
 }
 
-/** The whole set of picked groups (default none). Returns how many are picked. */
-export async function ownWaSetPicked(tx: Tx, chatIds: readonly string[]): Promise<number> {
+/** One link's whole set of picked groups (default none). Returns how many are picked. */
+export async function ownWaSetPicked(
+  tx: Tx,
+  linkId: string,
+  chatIds: readonly string[],
+): Promise<number> {
   const r = await ownWa(
-    tx.execute(sql`select app_private.own_wa_set_picked(${uuidArray(chatIds)}) as n`),
+    tx.execute(
+      sql`select app_private.own_wa_set_picked(${linkId}::uuid, ${uuidArray(chatIds)}) as n`,
+    ),
   );
   return Number(r.rows[0]?.["n"] ?? 0);
 }
 
-/** Unlinks: keys wiped, messages kept, chats disconnected. The ended session id, if there was one. */
-export async function ownWaUnlink(tx: Tx): Promise<string | null> {
-  const r = await ownWa(tx.execute(sql`select app_private.own_wa_unlink() as s`));
+/**
+ * Unlinks one phone: keys wiped, messages kept, chats disconnected. The ended session id, if it
+ * was live.
+ */
+export async function ownWaUnlink(tx: Tx, linkId: string): Promise<string | null> {
+  const r = await ownWa(tx.execute(sql`select app_private.own_wa_unlink(${linkId}::uuid) as s`));
   return str(r.rows[0]?.["s"]);
 }
 
-/** Deletes saved messages from one chat, or every chat (`null`). Returns how many. */
-export async function ownWaForget(tx: Tx, chatId: string | null): Promise<number> {
-  const r = await ownWa(tx.execute(sql`select app_private.own_wa_forget(${chatId}::uuid) as n`));
+/**
+ * Deletes one phone's saved messages from one chat, or every chat (`null`; an ended link then goes
+ * too). Returns how many messages.
+ */
+export async function ownWaForget(tx: Tx, linkId: string, chatId: string | null): Promise<number> {
+  const r = await ownWa(
+    tx.execute(sql`select app_private.own_wa_forget(${linkId}::uuid, ${chatId}::uuid) as n`),
+  );
   return Number(r.rows[0]?.["n"] ?? 0);
 }
 
 // ---- Toolhost (current user) ----
 
-/** The caller's own stored messages since a time, newest first (at most 500). */
+/**
+ * Stored messages the caller may read (their own links, and their family's child phones if they
+ * are a parent; nothing for children) since a time, newest first (at most 500). `chatIds: null`
+ * is every chat.
+ */
 export async function ownWaMessagesForMe(
   tx: Tx,
-  opts: { chatId: string | null; since: Date; limit: number },
+  opts: { chatIds: readonly string[] | null; since: Date; limit: number },
 ): Promise<OwnWaMessage[]> {
+  const chats = opts.chatIds === null ? sql`null::uuid[]` : uuidArray(opts.chatIds);
   const r = await tx.execute(
-    sql`select * from app_private.own_wa_messages_for_me(${opts.chatId}::uuid, ${opts.since.toISOString()}::timestamptz, ${opts.limit})`,
+    sql`select * from app_private.own_wa_messages_for_me(${chats}, ${opts.since.toISOString()}::timestamptz, ${opts.limit})`,
   );
   return r.rows.map((row) => ({
     chatId: row["chat_id"] as string,
+    linkId: row["link_id"] as string,
     chatName: row["chat_name"] as string,
     picked: row["picked"] === true,
     disconnectedAt: date(row["disconnected_at"]),
@@ -185,25 +290,30 @@ export async function ownWaMessagesForMe(
 // ---- Gateway (system) ----
 
 export interface OwnWaSessionRow {
+  linkId: string;
   userId: string;
   sessionId: string;
   lockNo: number;
   status: "pairing" | "linked";
   method: OwnWaMethod;
-  /** The person's verified number (E.164): the only account that may link. */
-  ownNumber: string | null;
+  /**
+   * The number the parent typed for a pairing code (E.164), only while a code pairing waits.
+   * Never logged.
+   */
+  pairingNumber: string | null;
   requestedAt: Date;
 }
 
 export async function gwOwnWaSessions(tx: Tx): Promise<OwnWaSessionRow[]> {
   const r = await tx.execute(sql`select * from app_private.gw_own_wa_sessions()`);
   return r.rows.map((row) => ({
+    linkId: row["link_id"] as string,
     userId: row["user_id"] as string,
     sessionId: row["session_id"] as string,
     lockNo: Number(row["lock_no"]),
     status: row["status"] as "pairing" | "linked",
     method: row["method"] as OwnWaMethod,
-    ownNumber: str(row["own_number"]),
+    pairingNumber: str(row["pairing_number"]),
     requestedAt: date(row["requested_at"]) as Date,
   }));
 }
@@ -278,9 +388,12 @@ export async function gwOwnWaPairing(
   return r.rows[0]?.["ok"] === true;
 }
 
-export type OwnWaLinkResult = "linked" | "other_account" | "gone";
+export type OwnWaLinkResult = "linked" | "already_linked" | "gone";
 
-/** Pairing finished with this account number (E.164). */
+/**
+ * Pairing finished with this account number (E.164). Any account links, unless it is already
+ * linked and live in Otie (`already_linked`: this link ends).
+ */
 export async function gwOwnWaLinked(
   tx: Tx,
   sessionId: string,
@@ -387,7 +500,7 @@ export async function gwOwnWaEdit(
 export async function gwOwnWaEnded(
   tx: Tx,
   sessionId: string,
-  reason: "logged_out" | "forbidden" | "pair_expired",
+  reason: "logged_out" | "forbidden" | "pair_expired" | "otie_number",
 ): Promise<boolean> {
   const r = await tx.execute(
     sql`select app_private.gw_own_wa_ended(${sessionId}::uuid, ${reason}) as ok`,

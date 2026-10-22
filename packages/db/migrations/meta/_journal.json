@@ -715,6 +715,20 @@
       "when": 1792667813843,
       "tag": "0101_redeem_invite_checks_first",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1792668023974,
+      "tag": "0102_own_wa_links_per_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1792668050554,
+      "tag": "0103_own_wa_links_per_phone_security",
+      "breakpoints": true
     }
   ]
 }

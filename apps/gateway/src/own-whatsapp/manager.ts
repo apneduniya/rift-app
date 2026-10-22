@@ -18,6 +18,8 @@ export interface OwnWaManagerOptions {
   socketFactory: ReadOnlySocketFactory;
   locks: SessionLocks;
   log: (line: string) => void;
+  /** Otie's own numbers (E.164), refused as a parent's phone. */
+  otieNumbers?: readonly string[];
   pollMs?: number;
   pickedMs?: number;
   /** Tests build sessions with their own clock or backoff. */
@@ -25,9 +27,9 @@ export interface OwnWaManagerOptions {
 }
 
 /**
- * Runs every parent's own WhatsApp session this gateway can lock (ADR-0030 §4). Every few seconds
- * it reads which sessions should run: it starts the new ones it can lock, and logs out and closes
- * the ones the person unlinked in the portal. It also refreshes each session's picked groups. It
+ * Runs every linked-phone session this gateway can lock (ADR-0030 §4; a parent may link several).
+ * Every few seconds it reads which sessions should run: it starts the new ones it can lock, and
+ * logs out and closes the ones unlinked in the portal. It also refreshes each session's picked groups. It
  * never sends, never starts a turn and never wakes a box. Retention runs on its own
  * (`startOwnWaRetention`), even when the kill switch is off.
  */
@@ -133,6 +135,7 @@ export class OwnWaManager {
         keys: this.opts.keys,
         socketFactory: this.opts.socketFactory,
         log: this.opts.log,
+        ...(this.opts.otieNumbers ? { otieNumbers: this.opts.otieNumbers } : {}),
         onEnded,
       })
     );

@@ -7,6 +7,7 @@ import {
   gwOwnWaChatsSync,
   gwOwnWaIngest,
   gwOwnWaLinked,
+  gwOwnWaSessions,
   ownWaChatsMine,
   ownWaRequestLink,
   ownWaSetPicked,
@@ -144,9 +145,9 @@ const ROUTES: Route[] = [
     ported: true,
   },
   {
-    // "Your own WhatsApp" (ADR-0030, N9): the group picker over the seeded linked phone.
+    // Linked WhatsApp (ADR-0030, N9): the group picker over Maya's own seeded phone.
     name: "connections-groups",
-    path: "/connections?groups=1",
+    path: "/connections?groups=:ownlink",
     proto: "portal.html#/connections/groups",
     signedIn: true,
     ported: true,
@@ -895,14 +896,18 @@ async function seedTrip(session: string): Promise<void> {
 }
 
 /**
- * Maya's own WhatsApp (ADR-0030), linked through the same database functions the portal and the
- * gateway use: five groups listed, three read, one she stopped reading (saved messages kept),
- * and one with a stretch that may be missing after a pause. Fictional groups and senders.
+ * Linked WhatsApp (ADR-0030), through the same database functions the portal and the gateway
+ * use. Maya's own phone: five groups listed, three read, one she stopped reading (saved messages
+ * kept), and one with a stretch that may be missing after a pause. Her work phone (a second link,
+ * labelled), and Aarav's phone, linked by Arjun, which Maya sees as the other parent. Fictional
+ * groups, senders and numbers (+999). The picker route opens Maya's own phone (`:ownlink`).
  */
 async function seedOwnWhatsApp(session: string): Promise<void> {
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
   let maya = "";
+  let arjun = "";
+  let aaravMember = "";
   try {
     const [me] = (
       await admin.query("select s.user_id from app.web_sessions s where s.token_hash = $1", [
@@ -910,13 +915,40 @@ async function seedOwnWhatsApp(session: string): Promise<void> {
       ])
     ).rows;
     maya = me.user_id;
+    const members = (
+      await admin.query(
+        `select m.id, m.user_id, m.role, u.display_name from app.household_members m
+         left join app.users u on u.id = m.user_id
+         where m.household_id = (select household_id from app.household_members where user_id = $1)`,
+        [maya],
+      )
+    ).rows as Array<{ id: string; user_id: string | null; role: string; display_name: string }>;
+    arjun = members.find((m) => m.role === "co_admin")?.user_id ?? "";
+    aaravMember = members.find((m) => m.display_name === "Aarav Tan")?.id ?? "";
   } finally {
     await admin.end();
   }
   const { db, pool } = createDatabase(appUrl ?? "");
+  /** A link by `userId`, paired with a fictional account; returns its session id. */
+  const linkPhone = async (
+    userId: string,
+    req: Parameters<typeof ownWaRequestLink>[1],
+    account: string,
+  ) => {
+    const linkId = await withUser(db, userId, (tx) => ownWaRequestLink(tx, req));
+    const sessionId =
+      (await withSystem(db, (tx) => gwOwnWaSessions(tx))).find((s) => s.linkId === linkId)
+        ?.sessionId ?? "";
+    await withSystem(db, (tx) => gwOwnWaLinked(tx, sessionId, account));
+    return { linkId, sessionId };
+  };
   try {
-    const sessionId = await withUser(db, maya, (tx) => ownWaRequestLink(tx, "qr"));
-    await withSystem(db, (tx) => gwOwnWaLinked(tx, sessionId, MAYA.phone));
+    const { linkId, sessionId } = await linkPhone(
+      maya,
+      { method: "qr", whose: "mine" },
+      MAYA.phone,
+    );
+    WEEK_IDS["ownlink"] = linkId;
     const groups = [
       ["2B parents", 31],
       ["Swim parents", 18],
@@ -934,7 +966,7 @@ async function seedOwnWhatsApp(session: string): Promise<void> {
     const chats = await withUser(db, maya, (tx) => ownWaChatsMine(tx));
     const id = (name: string) => chats.find((c) => c.name === name)?.id ?? "";
     await withUser(db, maya, (tx) =>
-      ownWaSetPicked(tx, [id("2B parents"), id("Swim parents"), id("Mr Goh tuition")]),
+      ownWaSetPicked(tx, linkId, [id("2B parents"), id("Swim parents"), id("Mr Goh tuition")]),
     );
     const said: Array<[number, string, string, number]> = [
       [0, "Ms Lim", "PE kit on Friday, and the zoo form is due Monday.", 26],
@@ -955,7 +987,45 @@ async function seedOwnWhatsApp(session: string): Promise<void> {
       );
     // She stopped reading the tuition group (kept, disconnected) and picked her family's.
     await withUser(db, maya, (tx) =>
-      ownWaSetPicked(tx, [id("2B parents"), id("Swim parents"), id("Tan family")]),
+      ownWaSetPicked(tx, linkId, [id("2B parents"), id("Swim parents"), id("Tan family")]),
+    );
+    // A second phone of Maya's, and Aarav's phone linked by Arjun (both parents see it).
+    const extra = async (
+      userId: string,
+      req: Parameters<typeof ownWaRequestLink>[1],
+      group: string,
+      n: number,
+      line: [string, string],
+    ) => {
+      const l = await linkPhone(userId, req, `+9996${Math.floor(Math.random() * 1e7)}`);
+      await withSystem(db, (tx) =>
+        gwOwnWaChatsSync(tx, l.sessionId, [{ jid: jid(n), name: group, size: 12 }]),
+      );
+      const [chat] = (await withUser(db, userId, (tx) => ownWaChatsMine(tx))).filter(
+        (c) => c.linkId === l.linkId,
+      );
+      await withUser(db, userId, (tx) => ownWaSetPicked(tx, l.linkId, [chat?.id ?? ""]));
+      await withSystem(db, (tx) =>
+        gwOwnWaIngest(tx, l.sessionId, {
+          jid: jid(n),
+          waId: `visual-${uuidv7()}`,
+          sender: line[0],
+          fromMe: false,
+          text: line[1],
+          sentAt: new Date(Date.now() - 5 * 3_600_000),
+        }),
+      );
+    };
+    await extra(maya, { method: "qr", whose: "other", label: "Work phone" }, "Office carpool", 5, [
+      "Wei Ling",
+      "I can drive on Wednesday.",
+    ]);
+    await extra(
+      arjun,
+      { method: "qr", whose: "child", childMemberId: aaravMember },
+      "Sec 2 class",
+      6,
+      ["Mrs Ong", "Science test moved to Monday."],
     );
     // The swim group was paused for a day: messages then may be missing.
     const gapAdmin = new pg.Client({ connectionString: adminUrl });

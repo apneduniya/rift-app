@@ -68,6 +68,7 @@ try {
   log(`gateway: not starting: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 }
+const riftNumber = process.env["WA_RIFT_NUMBER"] ?? "+99900000000";
 const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"));
 // Attachments go to the household box the person's turns run in (ADR-0014 as built), so the
 // gateway resolves and starts boxes like the worker does (same BOX_MODE and box secret key).
@@ -108,7 +109,7 @@ const gateway = new Gateway({
   codeHashKey: required("CODE_HASH_KEY"),
   enqueueTurn: turns.enqueue,
   recentSenders,
-  riftNumber: process.env["WA_RIFT_NUMBER"] ?? "+99900000000",
+  riftNumber,
   links: {
     setupUrl: process.env["SIGNUP_URL"] ?? "http://localhost:3000/start",
     supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@otie.example.com",
@@ -146,6 +147,8 @@ else {
       socketFactory: makeReadOnlyBaileysSocket,
       locks: new PgSessionLocks({ connectionString: databaseUrl, log }),
       log,
+      // A parent may link any phone, but never Otie's own number.
+      otieNumbers: [riftNumber],
     });
     ownWa.start();
   } catch (error: unknown) {

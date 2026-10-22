@@ -9,6 +9,7 @@ import {
   gwOwnWaChatsSync,
   gwOwnWaIngest,
   gwOwnWaLinked,
+  gwOwnWaSessions,
   ownWaChatsMine,
   ownWaRequestLink,
   ownWaSetPicked,
@@ -457,7 +458,12 @@ describe("own WhatsApp reads (ADR-0030 §6)", () => {
   it("fence the result as whatsapp chat at the MCP boundary and taint the turn", async () => {
     const userId = claims.userId;
     await withUser(db, userId, (tx) => ensureMyHousehold(tx));
-    const session = await withUser(db, userId, (tx) => ownWaRequestLink(tx, "qr"));
+    const linkId = await withUser(db, userId, (tx) =>
+      ownWaRequestLink(tx, { method: "qr", whose: "mine" }),
+    );
+    const session =
+      (await withSystem(db, (tx) => gwOwnWaSessions(tx))).find((s) => s.linkId === linkId)
+        ?.sessionId ?? "";
     await withSystem(db, (tx) => gwOwnWaLinked(tx, session, PHONE));
     const jid = "120363000000000777@g.us";
     await withSystem(db, (tx) =>
@@ -467,6 +473,7 @@ describe("own WhatsApp reads (ADR-0030 §6)", () => {
     await withUser(db, userId, (tx) =>
       ownWaSetPicked(
         tx,
+        linkId,
         chats.map((c) => c.id),
       ),
     );

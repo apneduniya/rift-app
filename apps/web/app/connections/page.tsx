@@ -56,8 +56,11 @@ const PROVIDERS: Array<{ id: Provider; product: string; logo: [string, number, n
  * person's mail and calendar accounts with status, what the family sees, reconnect and remove
  * (with a confirm page); the AI plan their turns run on, own or shared, with "Sign in again" for
  * a signed-out plan of theirs and the time a plan at its limit is back; their WhatsApp number
- * (last 4 digits only); and, for parents, "Your own WhatsApp" (ADR-0030, N8): link it read-only,
- * pick the groups Otie may read (`?groups=1`, N9), unlink, and delete what was saved.
+ * (last 4 digits only); and, for parents, linked WhatsApp (ADR-0030, N8): link any phone they
+ * have in hand read-only (theirs, a child's, someone else's; as many as they like), pick the
+ * groups Otie may read on each (`?groups=<phone id>`, N9), unlink, and delete what was saved. A
+ * child's phone shows for both parents. Someone who is no longer a parent still sees their old
+ * phones to delete what was saved.
  *
  * Not built, so not shown (§5): how much of a plan is used (C8), other members' plans and
  * "Remind" (C9).
@@ -98,7 +101,6 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
   } catch {
     // Composio unreachable: show what we last knew.
   }
-  const parent = p.role === "admin" || p.role === "co_admin";
   const [plans, mine, wa, timeZone, shell, sp, own] = await Promise.all([
     listPlans(db(), p.userId),
     myPlans(db(), p.userId),
@@ -106,9 +108,14 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
     userTimeZone(db(), p.userId),
     loadShell(db(), p, now),
     searchParams,
-    parent ? loadOwnWhatsApp(db(), p.userId) : null,
+    // Everyone: parents link; anyone who once did keeps a delete-only view of it.
+    loadOwnWhatsApp(db(), p.userId),
   ]);
   const ownShown = ownWhatsAppShown(own);
+  const pickFor =
+    typeof sp["groups"] === "string" && ownShown
+      ? (ownShown.phones.find((ph) => ph.id === sp["groups"]) ?? null)
+      : null;
   const removed = typeof sp["removed"] === "string" ? sp["removed"] : null;
   const failedApp = APP_CATALOG.find((a) => a.id === sp["app"])?.name ?? "That account";
   const notice =
@@ -326,23 +333,25 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
           </div>
         </div>
       </div>
-      {sp["groups"] === "1" && ownShown ? (
-        ownShown.status === "linked" && ownShown.enabled ? (
+      {typeof sp["groups"] === "string" && ownShown ? (
+        pickFor?.status === "linked" && ownShown.enabled && ownShown.canLink ? (
           <Drawer
-            eyebrow="WhatsApp"
+            eyebrow={`WhatsApp · ${pickFor.title}`}
             title="Groups Otie may read"
             sub="Otie reads only these. It never posts in them."
             closeHref="/connections"
             footer={<GroupPickerFooter />}
           >
-            <GroupPicker initial={ownShown.chats} />
+            <GroupPicker phoneId={pickFor.id} initial={pickFor.chats} />
           </Drawer>
         ) : (
           <Drawer eyebrow="WhatsApp" title="Groups Otie may read" closeHref="/connections">
             <p className="text-ink-2">
-              {ownShown.enabled
-                ? "Link your WhatsApp first, then pick the groups Otie may read."
-                : "Reading your own WhatsApp is paused for now, so groups can't be picked."}
+              {!ownShown.enabled
+                ? "Reading linked WhatsApp is paused for now, so groups can't be picked."
+                : !ownShown.canLink
+                  ? "Only a parent can pick the groups Otie reads."
+                  : "Link that phone first, then pick the groups Otie may read."}
             </p>
           </Drawer>
         )
