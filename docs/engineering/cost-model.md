@@ -147,7 +147,7 @@ Measured on Boat (ADR-0025 §5, 2026-10-18): a read keeps its VM 12–23 s and t
 
 ### Alerting
 
-**Built (2026-10-22): CloudWatch alarms to SNS email** ([infra/alarms.yaml](../../infra/alarms.yaml), [ops-runbook.md](ops-runbook.md#alerting)). It covers own-WhatsApp 403, the Otie number's 403, halt and disconnect, gateway and toolhost health, box start failures, migration failure and gateway memory. 10 custom metrics (7 from a minute probe on the server, 3 from log filters) and 11 alarms (12 alarm metrics). The free tier (10 metrics, 10 alarm metrics, 5 GB logs per account) leaves **≈ $0.20 a month** per environment; ≈ $4.20 without it. SNS email is free up to 1,000 a month. No new vendor.
+**Built (2026-10-22): CloudWatch alarms to SNS email** ([infra/alarms.yaml](../../infra/alarms.yaml), [ops-runbook.md](ops-runbook.md#alerting)). It covers own-WhatsApp 403, the Otie number's 403, halt and disconnect, gateway and toolhost health, box start failures, migration failure and gateway memory. 10 custom metrics (7 from a minute probe on the server, 3 from log filters) and 11 alarms (12 alarm metrics). The free tier (10 metrics, 10 alarm metrics, 5 GB logs per account) leaves **≈ $0.20 a month** per environment; ≈ $4.20 without it. The CloudWatch agent's CPU, memory and disk metrics (ADR-0012) are custom metrics too, so with it add ≈ $1–1.50. SNS email is free up to 1,000 a month. No new vendor.
 
 **Still recommended for the rest (not built): $0.**
 - **Sentry Developer** for errors, with one cron monitor.

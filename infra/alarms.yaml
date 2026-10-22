@@ -49,6 +49,10 @@ Parameters:
     Default: 12
     Description: Gateway memory per linked-phone session that alarms (ADR-0030 measure ~12 MB)
 
+# Staging is stopped outside working hours (ADR-0012), so there a silent probe is not an alarm.
+Conditions:
+  IsProd: !Equals [!Ref Environment, prod]
+
 Resources:
   AlertTopic:
     Type: AWS::SNS::Topic
@@ -171,7 +175,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub otie-${Environment}-otie-number-disconnected
-      AlarmDescription: Gateway /health says connected=false for 2 minutes (or the probe stopped reporting). Runbook "Otie number disconnected".
+      AlarmDescription: Gateway /health says connected=false for 2 minutes (or, in prod, the probe stopped reporting). Runbook "Otie number disconnected".
       Namespace: !Sub Otie/${Environment}
       MetricName: GatewayConnected
       Statistic: Minimum
@@ -180,7 +184,7 @@ Resources:
       DatapointsToAlarm: 2
       Threshold: 1
       ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
+      TreatMissingData: !If [IsProd, breaching, missing]
       AlarmActions: [!Ref AlertTopic]
       OKActions: [!Ref AlertTopic]
 
@@ -189,7 +193,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub otie-${Environment}-gateway-unhealthy
-      AlarmDescription: The gateway's /health did not answer for 2 minutes (or the probe stopped reporting). Runbook "Gateway or toolhost unhealthy".
+      AlarmDescription: The gateway's /health did not answer for 2 minutes (or, in prod, the probe stopped reporting). Runbook "Gateway or toolhost unhealthy".
       Namespace: !Sub Otie/${Environment}
       MetricName: GatewayHealthy
       Statistic: Minimum
@@ -198,7 +202,7 @@ Resources:
       DatapointsToAlarm: 2
       Threshold: 1
       ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
+      TreatMissingData: !If [IsProd, breaching, missing]
       AlarmActions: [!Ref AlertTopic]
       OKActions: [!Ref AlertTopic]
 
@@ -207,7 +211,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub otie-${Environment}-toolhost-unhealthy
-      AlarmDescription: The toolhost's /health did not answer for 2 minutes (or the probe stopped reporting). Runbook "Gateway or toolhost unhealthy".
+      AlarmDescription: The toolhost's /health did not answer for 2 minutes (or, in prod, the probe stopped reporting). Runbook "Gateway or toolhost unhealthy".
       Namespace: !Sub Otie/${Environment}
       MetricName: ToolhostHealthy
       Statistic: Minimum
@@ -216,7 +220,7 @@ Resources:
       DatapointsToAlarm: 2
       Threshold: 1
       ComparisonOperator: LessThanThreshold
-      TreatMissingData: breaching
+      TreatMissingData: !If [IsProd, breaching, missing]
       AlarmActions: [!Ref AlertTopic]
       OKActions: [!Ref AlertTopic]
 

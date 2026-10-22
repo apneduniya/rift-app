@@ -58,15 +58,15 @@ The probe ([infra/probe/otie-probe.sh](../../infra/probe/otie-probe.sh)) runs ev
 | `own-whatsapp-forbidden` | any linked phone ends with 403 | Own WhatsApp forbidden |
 | `otie-number-forbidden` | the Otie number halts with 403 | Otie number banned |
 | `otie-number-halted` | the Otie number halts (401, 440 or 403) | Otie number disconnected |
-| `otie-number-disconnected` | `connected` is false for 2 minutes, or the probe is silent | Otie number disconnected |
-| `gateway-unhealthy`, `toolhost-unhealthy` | `/health` doesn't answer for 2 minutes, or the probe is silent | Gateway or toolhost unhealthy |
+| `otie-number-disconnected` | `connected` is false for 2 minutes, or (prod) the probe is silent | Otie number disconnected |
+| `gateway-unhealthy`, `toolhost-unhealthy` | `/health` doesn't answer for 2 minutes, or (prod) the probe is silent | Gateway or toolhost unhealthy |
 | `box-start-failures` | 3 or more turns in 15 minutes fail because the box wouldn't start | Box failing to start |
 | `migration-failed` | a migration run exits non-zero | Migration failed |
 | `gateway-memory` | gateway above `GatewayMemoryAlarmMiB` (default 1024) for 5 minutes | Gateway memory |
 | `own-whatsapp-sessions` | more than 80 linked-phone sessions on the gateway (ADR-0030, t4g.medium) | Gateway memory |
 | `own-whatsapp-memory-per-session` | (memory − idle baseline) / sessions above 12 MiB for 15 minutes, only with 20 or more sessions | Gateway memory |
 
-Health alarms treat a silent probe as failing, so a dead probe or server pages too. The OK email for those tells you when it recovered.
+In prod, the health alarms treat a silent probe as failing, so a dead probe or server pages too. Staging is stopped outside working hours (ADR-0012), so there a silent probe leaves them unchanged. The OK email for those tells you when it recovered.
 
 ### Set up once (needs a person with AWS access)
 
