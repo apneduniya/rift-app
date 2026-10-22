@@ -62,7 +62,7 @@ const IGNORED_FIELDS = [
 ] as const satisfies readonly (keyof Content)[];
 
 /** First non-empty text; `||` because decoded protos may carry "" rather than null. */
-function textOf(content: Content): string {
+export function textOf(content: Content): string {
   return (
     content.conversation ||
     content.extendedTextMessage?.text ||

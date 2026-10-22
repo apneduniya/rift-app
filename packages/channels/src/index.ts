@@ -78,3 +78,12 @@ export {
   type SocketInit,
   type WhatsAppSocket,
 } from "./whatsapp/socket.js";
+export {
+  makeReadOnlyBaileysSocket,
+  type OwnWaContent,
+  ownWaContent,
+  READ_ONLY_MEMBERS,
+  type ReadOnlySocketFactory,
+  type ReadOnlyWhatsAppSocket,
+  readOnlyView,
+} from "./whatsapp/read-only.js";
