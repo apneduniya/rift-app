@@ -18,6 +18,7 @@ import {
   revokeInvite,
   saveProfile,
 } from "@/lib/family";
+import { PROFILE_AGE } from "@/lib/family-rules";
 import { removeSignInsAfter } from "@/lib/leave";
 import { allowAttempt, cleanName, getProgress, pathFor } from "@/lib/onboarding";
 
@@ -150,7 +151,10 @@ export async function revokeForm(formData: FormData): Promise<void> {
 const Profile = z.object({
   id: z.uuid().optional(),
   name: z.string(),
-  age: z.coerce.number().int().min(0).max(30).optional(),
+  // A profile is for a young child without a phone: 0 to 12, as the prototype asks (2026-10-22,
+  // for Adarsh to confirm). Older children get their own chat through an invite. The database
+  // still allows 0 to 30, so profiles saved before keep their age until they are next edited.
+  age: z.coerce.number().int().min(PROFILE_AGE.min).max(PROFILE_AGE.max).optional(),
   schoolLevel: z.string().trim().max(40).optional(),
   colour: z.enum(MEMBER_COLOURS as [string, ...string[]]).optional(),
 });
@@ -173,6 +177,8 @@ export async function saveChildProfile(
     schoolLevel: formData.get("schoolLevel") || undefined,
     colour: formData.get("colour") || undefined,
   });
+  if (!input.success && input.error.issues.some((i) => i.path[0] === "age"))
+    return { ok: false, error: PROFILE_AGE.error };
   const name = input.success ? cleanName(input.data.name) : null;
   if (!input.success || !name) return { ok: false, error: "Tell us their first name." };
   try {

@@ -3,6 +3,7 @@
 import { Link2, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
+import { PROFILE_AGE } from "@/lib/family-rules";
 import { COLOUR_NAME } from "@/lib/style";
 import { Segmented, Swatches } from "../../_components/controls";
 import { CopyButton } from "../../_components/copy-button";
@@ -256,8 +257,11 @@ export function ProfileForm({
           <input
             id={`page-${p}`}
             name="age"
+            type="number"
             inputMode="numeric"
-            pattern="[0-9]{1,2}"
+            min={PROFILE_AGE.min}
+            max={PROFILE_AGE.max}
+            aria-describedby={`page-${p}-hint`}
             defaultValue={member?.age ?? ""}
             className={`${inputClass} mt-1.5`}
           />
@@ -276,6 +280,10 @@ export function ProfileForm({
           />
         </div>
       </div>
+      <p id={`page-${p}-hint`} className="-mt-2 text-[13px] text-muted">
+        Use an age from {PROFILE_AGE.min} to {PROFILE_AGE.max}. A child with a phone gets their own
+        chat: invite them instead.
+      </p>
       <fieldset>
         <legend className={labelClass}>Colour</legend>
         <div className="mt-1">

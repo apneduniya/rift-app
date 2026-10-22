@@ -93,6 +93,8 @@ Adarsh approved these on 2026-10-22 (built on `feat/decisions-oct22`). Items mar
 
 - **Member colour names** (*prototype default*). Sky, Teal and Gold are shown as the prototype's Blue, Green and Amber, everywhere: Settings, Family, onboarding and the Family Week drawer now share one map (`COLOUR_NAME`, `apps/web/lib/style.ts`). The enum names and calendar colours don't change.
 
+- **Age rules, §6 #18** (*prototype default*). A child profile takes an age from 0 to 12, in the form and the server action; the database still allows 0 to 30, so older saved profiles keep their age until edited. Not built: the prototype's age (6 to 17) on a child's invite. Storing it needs an invite column and changes to creating, resending, renewing and redeeming invites, so invites still ask only for a name and a role.
+
 **Still open, for the user and Shaurya:** D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
@@ -524,7 +526,7 @@ Each line gives the prototype copy, then what is true today.
 15. **Settings, for a child:** Warm is offered. Children get Direct, Study buddy and Playful (D8).
 16. **Settings colour:** "on Family Week **and the family calendar**". True for events without guests only (ADR-0022 skips events with guests).
 17. **Family:** "Who can open each page", "A parent can share it from Family and access", "Only the people you pick can open this page". There is no per-page sharing (C10).
-18. **Family invite:** age 6 to 17 for a child with a phone, and 0 to 12 for a profile. Our child-profile form allows 0 to 30, and invites don't ask for an age. Please give the rule.
+18. **Family invite:** age 6 to 17 for a child with a phone, and 0 to 12 for a profile. Since 2026-10-22 the child-profile form allows 0 to 12, as the prototype does (§1.3). Invites don't ask for an age yet.
 19. **Onboarding family:** "Send links on WhatsApp" (one button for everyone). Each link is shared from the parent's own WhatsApp (wa.me), one at a time. Otie never messages someone who hasn't messaged it first (ADR-0002, ADR-0015).
 20. **Onboarding progress:** "1 of 9". The step count depends on role: admin 7 steps after sign-in, plus done; co-admin 6; child 2. The label should come from `stepNumber`.
 21. **Vault:** "Logins **and cards** Otie uses", "Add a login or card", "a card so it can pay after your yes", Book and Pay. Read-only school logins only (ADR-0025).
@@ -560,7 +562,7 @@ Where a ported screen would show one of the lines above, it says what is built. 
 | Family Week, changes strip | "Mark as seen" (C14) | Not shown: opening the page marks it as seen | WP5 |
 | Family Week, a calendar failed | "Otie tries again in 15 minutes." (#25 style) | "Those items are as they were at the last good read." with "Try now" (asks for a refresh) | WP5 |
 | Family, head | "Who is in the Tan family, their colours, and who can open each page." (#17) | "Who is in your family, and everyone's colour." No "Who can open each page" panel or per-member page switches (C10). | WP3 |
-| Family, invite drawer | Age 6 to 17 for a child, 0 to 12 for a profile (#18) | Invites ask only for a name and a role. Profiles keep today's rules: age 0 to 30, school level as free text (the prototype's level list would drop "Sec 2"). | WP3 |
+| Family, invite drawer | Age 6 to 17 for a child, 0 to 12 for a profile (#18) | Profiles take an age from 0 to 12, as the prototype (2026-10-22, prototype default; "Use an age from 0 to 12. A child with a phone gets their own chat: invite them instead."). Invites still ask only for a name and a role: an invite has no age yet. School level stays free text (the prototype's level list would drop "Sec 2"). | WP3, feat/decisions-oct22 |
 | Family, invites list | "Copy link" and "Send on WhatsApp" on a waiting invite | Not shown: Otie keeps only a hash of the link. "A link is shown only when it is made. Resend makes a new one, and the old one stops working." The link, Send on WhatsApp and Copy appear right after Make or Resend. | WP3 |
 | Family, member drawer | A parent picks another chat member's colour (F4); Undo after Remove (F11, C4) | Colour is read-only for chat members ("Each person picks their own colour in Settings"); you change your own in Settings; a child profile's colour is in its profile form. No Undo: the confirm dialog says what happens. | WP3 |
 | Connections, remove | "deletes the N items it read within 24 hours" (#6) | "Otie stops reading … now, and the connection is deleted. Otie also deletes the N items it saved from it for your family's pages." (Family Week, School, the profile scan and, for a mailbox, trip items from the person's mail; wording widened 2026-10-22) | WP4, feat/decisions-oct22 |
