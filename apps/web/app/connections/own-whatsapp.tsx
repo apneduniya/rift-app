@@ -356,8 +356,9 @@ function DeleteWords({ count, children }: { count: number; children: ReactNode }
 }
 
 /**
- * "Link your WhatsApp": the consent first (ADR-0030 §8: what Otie reads, other people's messages
- * kept 60 days, the ban risk, how to unlink and delete), and QR or a code.
+ * "Link your WhatsApp": straight to the choice of QR or a code. There is no consent screen
+ * (Adarsh, 2026-10-22): linking is optional and the person does it themself. What Otie reads,
+ * the 60 days, the ban risk, and unlink and delete are in the privacy notice and help.
  */
 function LinkButton({
   again,
@@ -373,32 +374,14 @@ function LinkButton({
     <ConfirmDialog
       trigger={again ? "Link again" : "Link your WhatsApp"}
       triggerClassName={buttonClass.smallDark}
-      title="Link your own WhatsApp"
-      confirmLabel="I understand, link it"
+      title="Link your WhatsApp"
+      confirmLabel="Link"
       action={() => onLink(method)}
     >
-      <ul className="list-disc space-y-1.5 pl-5 text-[14px]">
-        <li>
-          Otie joins as a linked device that only reads. It never sends, reacts, or marks anything
-          as read.
-        </li>
-        <li>
-          It reads only the groups you pick, starting with none. One-to-one chats aren&rsquo;t
-          offered.
-        </li>
-        <li>
-          Other people&rsquo;s messages in those groups are saved for 60 days, so Otie can answer
-          you about them.
-        </li>
-        <li>
-          WhatsApp doesn&rsquo;t allow unofficial apps and can ban a number that uses one. Otie only
-          reads, which lowers the risk, but it&rsquo;s your number and your choice.
-        </li>
-        <li>
-          Unlink here or on your phone at any time. What Otie saved stays until you delete it here,
-          one group or all.
-        </li>
-      </ul>
+      <p>
+        Otie shows a QR code to scan, or a code to type, in WhatsApp on your phone under Linked
+        devices. Then you pick the groups Otie may read.
+      </p>
       <div className="pt-2">
         <Segmented
           label="How to link"
