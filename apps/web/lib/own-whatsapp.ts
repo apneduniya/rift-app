@@ -94,6 +94,18 @@ export async function loadOwnWhatsApp(db: Database, userId: string): Promise<Own
   };
 }
 
+/**
+ * Whether Connections shows "Your own WhatsApp": parents only (§1). While the ops kill switch is
+ * off it is hidden, unless the person still has a link or saved messages: unlink and delete keep
+ * working then, so they can always stop and erase (§11).
+ */
+export function ownWhatsAppShown(view: OwnWhatsAppView | null): OwnWhatsAppView | null {
+  if (!view?.canLink) return null;
+  if (view.enabled) return view;
+  const live = view.status === "linked" || view.status === "pairing";
+  return live || view.chats.some((c) => c.savedMessages > 0) ? view : null;
+}
+
 /** What the person asked for, as the JSON route takes it. */
 export type OwnWhatsAppAction =
   | { action: "link"; method: OwnWaMethod }

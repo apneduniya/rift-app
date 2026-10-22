@@ -18,9 +18,11 @@ import { connector } from "@/lib/connector";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { mayConnectOwnPlan, maySharePlan, syncAppStatuses } from "@/lib/onboarding";
+import { loadOwnWhatsApp, ownWhatsAppShown } from "@/lib/own-whatsapp";
 import { loadShell } from "@/lib/shell";
 import { formatWhen } from "@/lib/when";
 import { AppShell } from "../_components/app-shell";
+import { Drawer } from "../_components/drawer";
 import { say } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
 import {
@@ -33,6 +35,7 @@ import {
   StatusChip,
 } from "../_components/ui";
 import { SettingsPlanRow } from "../settings/plan-rows";
+import { GroupPicker, GroupPickerFooter, OwnWhatsApp } from "./own-whatsapp";
 import { ConnectionRow, PlanShareToggle } from "./rows";
 
 export const metadata: Metadata = { title: "Connections" };
@@ -53,10 +56,11 @@ const PROVIDERS: Array<{ id: Provider; product: string; logo: [string, number, n
  * person's mail and calendar accounts with status, what the family sees, reconnect and remove
  * (with a confirm page); the AI plan their turns run on, own or shared, with "Sign in again" for
  * a signed-out plan of theirs and the time a plan at its limit is back; their WhatsApp number
- * (last 4 digits only).
+ * (last 4 digits only); and, for parents, "Your own WhatsApp" (ADR-0030, N8): link it read-only,
+ * pick the groups Otie may read (`?groups=1`, N9), unlink, and delete what was saved.
  *
- * Not built, so not shown (§5): reading your own WhatsApp chats (C7, D5), how much of a plan is
- * used (C8), other members' plans and "Remind" (C9).
+ * Not built, so not shown (§5): how much of a plan is used (C8), other members' plans and
+ * "Remind" (C9).
  */
 export default function ConnectionsPage(props: PageProps<"/connections">) {
   return (
@@ -94,14 +98,17 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
   } catch {
     // Composio unreachable: show what we last knew.
   }
-  const [plans, mine, wa, timeZone, shell, sp] = await Promise.all([
+  const parent = p.role === "admin" || p.role === "co_admin";
+  const [plans, mine, wa, timeZone, shell, sp, own] = await Promise.all([
     listPlans(db(), p.userId),
     myPlans(db(), p.userId),
     myWhatsApp(db(), p.userId),
     userTimeZone(db(), p.userId),
     loadShell(db(), p, now),
     searchParams,
+    parent ? loadOwnWhatsApp(db(), p.userId) : null,
   ]);
+  const ownShown = ownWhatsAppShown(own);
   const removed = typeof sp["removed"] === "string" ? sp["removed"] : null;
   const failedApp = APP_CATALOG.find((a) => a.id === sp["app"])?.name ?? "That account";
   const notice =
@@ -310,10 +317,36 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
                   {wa ? `Talks to Otie · since ${sinceDate(wa.since, timeZone)}` : "Talks to Otie"}
                 </p>
               </div>
+              {ownShown ? (
+                <div className="mt-4 border-t border-line/70 pt-4">
+                  <OwnWhatsApp initial={ownShown} timeZone={timeZone} />
+                </div>
+              ) : null}
             </Card>
           </div>
         </div>
       </div>
+      {sp["groups"] === "1" && ownShown ? (
+        ownShown.status === "linked" && ownShown.enabled ? (
+          <Drawer
+            eyebrow="WhatsApp"
+            title="Groups Otie may read"
+            sub="Otie reads only these. It never posts in them."
+            closeHref="/connections"
+            footer={<GroupPickerFooter />}
+          >
+            <GroupPicker initial={ownShown.chats} />
+          </Drawer>
+        ) : (
+          <Drawer eyebrow="WhatsApp" title="Groups Otie may read" closeHref="/connections">
+            <p className="text-ink-2">
+              {ownShown.enabled
+                ? "Link your WhatsApp first, then pick the groups Otie may read."
+                : "Reading your own WhatsApp is paused for now, so groups can't be picked."}
+            </p>
+          </Drawer>
+        )
+      ) : null}
     </AppShell>
   );
 }

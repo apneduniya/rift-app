@@ -12,7 +12,13 @@ import {
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
-import { loadOwnWhatsApp, parseAction, runOwnWhatsApp } from "./own-whatsapp";
+import {
+  loadOwnWhatsApp,
+  type OwnWhatsAppView,
+  ownWhatsAppShown,
+  parseAction,
+  runOwnWhatsApp,
+} from "./own-whatsapp";
 
 /** The portal side of "Your own WhatsApp" (ADR-0030): parents only, default none, no keys. */
 const adminUrl = inject("adminUrl");
@@ -137,6 +143,44 @@ describe("Your own WhatsApp on the portal", () => {
     });
     expect((await runOwnWhatsApp(db, maya, { action: "unlink" })).ok).toBe(true);
     expect((await runOwnWhatsApp(db, maya, { action: "delete", chatId: null })).ok).toBe(true);
+  });
+
+  it("shows on Connections for parents; paused, only while there is something to stop or erase", () => {
+    const base: OwnWhatsAppView = {
+      enabled: true,
+      canLink: true,
+      status: "none",
+      method: null,
+      qrSvg: null,
+      pairingCode: null,
+      pairingExpiresAt: null,
+      linkedAt: null,
+      endedAt: null,
+      endReason: null,
+      chats: [],
+    };
+    const chat = {
+      id: "c",
+      name: "Class 3B parents",
+      size: 30,
+      picked: false,
+      disconnectedAt: null,
+      gap: null,
+      lastMessageAt: null,
+    };
+    expect(ownWhatsAppShown(null)).toBeNull();
+    expect(ownWhatsAppShown({ ...base, canLink: false })).toBeNull();
+    expect(ownWhatsAppShown(base)).toBe(base);
+    const paused = { ...base, enabled: false };
+    expect(ownWhatsAppShown(paused)).toBeNull();
+    expect(ownWhatsAppShown({ ...paused, status: "ended" })).toBeNull();
+    expect(
+      ownWhatsAppShown({ ...paused, status: "ended", chats: [{ ...chat, savedMessages: 0 }] }),
+    ).toBeNull();
+    expect(ownWhatsAppShown({ ...paused, status: "linked" })).not.toBeNull();
+    expect(
+      ownWhatsAppShown({ ...paused, status: "ended", chats: [{ ...chat, savedMessages: 4 }] }),
+    ).not.toBeNull();
   });
 
   it("accepts only the four actions, with well-formed ids", () => {
