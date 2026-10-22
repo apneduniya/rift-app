@@ -48,19 +48,27 @@ export function clockText(hhmm: string): string {
   return m === 0 ? `${hour}${suffix}` : `${hour}:${String(m).padStart(2, "0")}${suffix}`;
 }
 
+/**
+ * Symbols families in Singapore and India read without doubt ("$" alone could be any dollar).
+ * Anything else is the ISO code ("EUR 120").
+ */
+const MONEY_PREFIX: Record<string, string> = {
+  SGD: "S$",
+  USD: "US$",
+  MYR: "RM ",
+  INR: "₹",
+  GBP: "£",
+  EUR: "€",
+};
+
 /** "S$828", "RM 60.50": whole units when there are no cents. */
 export function moneyText(minor: number, currency: string): string {
   const whole = minor % 100 === 0;
-  try {
-    return new Intl.NumberFormat("en-SG", {
-      style: "currency",
-      currency,
-      minimumFractionDigits: whole ? 0 : 2,
-      maximumFractionDigits: whole ? 0 : 2,
-    }).format(minor / 100);
-  } catch {
-    return `${currency} ${(minor / 100).toFixed(whole ? 0 : 2)}`;
-  }
+  const amount = new Intl.NumberFormat("en-GB", {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  }).format(minor / 100);
+  return `${MONEY_PREFIX[currency] ?? `${currency} `}${amount}`;
 }
 
 /** Amount as people say it ("828", "60.5") → minor units, or null. */

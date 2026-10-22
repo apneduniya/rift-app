@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { uuidv7 } from "@rift/core";
-import { createDatabase, recordInbound, withSystem } from "@rift/db";
+import { createDatabase, recordInbound, tripItems, withSystem, withUser } from "@rift/db";
 import { type AppsClient, callTool, type ToolContext, v1Tools } from "@rift/tools";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import pg from "pg";
@@ -126,6 +126,21 @@ const ROUTES: Route[] = [
     name: "school",
     path: "/p/school/aarav",
     proto: "portal.html#/p/school/aarav",
+    signedIn: true,
+    ported: true,
+  },
+  {
+    // `:trip` and `:tripitem` are filled in once the trip is seeded (ADR-0029).
+    name: "trip",
+    path: "/p/trip/:trip",
+    proto: "portal.html#/p/trip/penang",
+    signedIn: true,
+    ported: true,
+  },
+  {
+    name: "trip-item",
+    path: "/p/trip/:trip?item=:tripitem",
+    proto: null,
     signedIn: true,
     ported: true,
   },
@@ -711,10 +726,139 @@ async function seedSchoolAndVault(session: string): Promise<void> {
   }
 }
 
+/**
+ * The prototype's Penang trip (ADR-0029), filed by the real tool code as Maya: the flight from
+ * her booking mail (a tainted turn, so code labels it mail), the hotel not booked yet, and the
+ * days with Aarav's pick. Ids go into WEEK_IDS for the routes.
+ */
+async function seedTrip(session: string): Promise<void> {
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  let maya = "";
+  try {
+    const [me] = (
+      await admin.query("select s.user_id from app.web_sessions s where s.token_hash = $1", [
+        createHash("sha256").update(session).digest("hex"),
+      ])
+    ).rows;
+    maya = me.user_id;
+  } finally {
+    await admin.end();
+  }
+  const { db, pool } = createDatabase(appUrl ?? "");
+  try {
+    const day = (n: number) => sgt(n, 12).slice(0, 10);
+    const ctx = (tainted: boolean): ToolContext => ({
+      db,
+      claims: {
+        userId: maya,
+        turnId: uuidv7(),
+        conversationId: uuidv7(),
+        scope: { kind: "private" },
+        tainted,
+        run: { kind: "interactive" },
+      },
+      now: new Date(),
+      timeZone: "Asia/Singapore",
+      triggers: [],
+      receipts: [],
+      portalUrl: "http://localhost",
+    });
+    const tools = v1Tools();
+    const made = await callTool(
+      tools,
+      "trip_save",
+      {
+        title: "Penang",
+        starts: day(10),
+        ends: day(12),
+        summary: "Two nights by Gurney Drive, Penang Hill on Sunday, home on Monday evening.",
+        budget: { amount: 2400, currency: "SGD" },
+        travellers: ["everyone"],
+        items: [
+          {
+            kind: "meal",
+            title: "Gurney Drive hawker dinner",
+            day: day(10),
+            time: "19:00",
+            status: "free",
+          },
+          {
+            kind: "activity",
+            title: "Penang Hill funicular",
+            day: day(11),
+            time: "09:30",
+            price: 60,
+            currency: "SGD",
+          },
+          {
+            kind: "activity",
+            title: "Botanic Gardens and the monkeys",
+            day: day(11),
+            time: "14:00",
+            status: "free",
+          },
+          {
+            kind: "activity",
+            title: "Street art walk, George Town",
+            day: day(11),
+            time: "17:00",
+            status: "free",
+          },
+          {
+            kind: "stay",
+            title: "Penang hotel, 2 rooms",
+            detail: "2 nights",
+            day: day(10),
+            end_day: day(12),
+            price: 684,
+            currency: "SGD",
+            cancel_by: day(3),
+          },
+        ],
+        picks: [{ traveller: "Aarav", item: "Penang Hill funicular" }],
+      },
+      ctx(false),
+    );
+    if (!made.ok) throw new Error(`trip seed: ${made.error}`);
+    const flight = await callTool(
+      tools,
+      "trip_save",
+      {
+        trip: "Penang",
+        items: [
+          {
+            kind: "flight",
+            title: "Singapore to Penang, and back",
+            detail: "4 seats",
+            day: day(10),
+            time: "08:40",
+            end_day: day(12),
+            end_time: "19:10",
+            status: "booked",
+            reference: "K7QX2P",
+            price: 828,
+            currency: "SGD",
+          },
+        ],
+      },
+      ctx(true),
+    );
+    if (!flight.ok) throw new Error(`trip seed: ${flight.error}`);
+    const link = String((made.data as { page?: string }).page ?? "");
+    WEEK_IDS["trip"] = link.split("/").at(-1) ?? "";
+    const items = await withUser(db, maya, (tx) => tripItems(tx, WEEK_IDS["trip"] ?? ""));
+    WEEK_IDS["tripitem"] = items.find((i) => i.kind === "flight")?.id ?? "";
+  } finally {
+    await pool.end();
+  }
+}
+
 let token = "";
 test.beforeAll(async () => {
   token = await seedFamily();
   await seedSchoolAndVault(token);
+  await seedTrip(token);
   mkdirSync(OUT, { recursive: true });
 });
 
@@ -733,7 +877,7 @@ for (const r of ROUTES)
       const page = await context.newPage();
       const problems = await watch(page);
       await page.goto(
-        r.path.replace(/:(\w+)/, (_, k: string) => WEEK_IDS[k] ?? ""),
+        r.path.replace(/:(\w+)/g, (_, k: string) => WEEK_IDS[k] ?? ""),
         {
           waitUntil: "networkidle",
         },

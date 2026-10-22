@@ -147,9 +147,12 @@ function Booking({ view, card }: { view: TripView; card: TripCard }) {
 }
 
 function DayItem({ view, card }: { view: TripView; card: TripCard }) {
+  // Phones: the status goes under the title, so long titles keep their width.
   return (
-    <article className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3">
-      <span className="text-[13px] font-semibold text-ink-2 tabular-nums">{card.time ?? ""}</span>
+    <article className="grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 tab:grid-cols-[4.5rem_minmax(0,1fr)_auto]">
+      <span className="self-start pt-0.5 text-[13px] font-semibold text-ink-2 tabular-nums tab:self-center tab:pt-0">
+        {card.time ?? ""}
+      </span>
       <div className="min-w-0">
         <h4 className="font-semibold">
           <Link href={itemHref(view, card)} scroll={false} className="hover:underline">
@@ -163,7 +166,9 @@ function DayItem({ view, card }: { view: TripView; card: TripCard }) {
           </p>
         ) : null}
       </div>
-      <Status card={card} />
+      <div className="col-start-2 tab:col-start-3 tab:row-start-1">
+        <Status card={card} />
+      </div>
     </article>
   );
 }

@@ -23,8 +23,10 @@ describe("Trip page helpers (ADR-0029)", () => {
   });
 
   it("formats money and converts amounts", () => {
-    expect(moneyText(82_800, "SGD")).toMatch(/828$/);
-    expect(moneyText(6_050, "MYR")).toMatch(/60\.50$/);
+    expect(moneyText(82_800, "SGD")).toBe("S$828");
+    expect(moneyText(6_050, "MYR")).toBe("RM 60.50");
+    expect(moneyText(240_000, "SGD")).toBe("S$2,400");
+    expect(moneyText(12_000, "JPY")).toBe("JPY 120");
     expect(toMinor(60.5)).toBe(6_050);
     expect(toMinor(-1)).toBeNull();
   });
