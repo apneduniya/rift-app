@@ -39,7 +39,7 @@ async function Done() {
   return (
     <StartFrame
       step={p.status === "onboarding" ? stepNumber(p.role, "done") : undefined}
-      exit
+      exit={p.status === "onboarding"}
       pose="celebrate"
       line={first ? `That's everything, ${first}. See you in WhatsApp.` : "That's everything."}
       card={<SignUpCard p={p} />}

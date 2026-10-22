@@ -211,7 +211,7 @@ export function StartFrame({
           aria-live="polite"
           className="flex min-w-0 items-end justify-end gap-2 border-b border-hairline px-5 pt-2 [grid-area:otie] tab:px-8 desk:relative desk:min-h-[420px] desk:items-start desk:justify-start desk:border-0 desk:px-0"
         >
-          <div className="mb-6 min-w-0 flex-1 tab:max-w-[360px] desk:absolute desk:bottom-[min(440px,62%)] desk:left-[8%] desk:mb-0 desk:w-[300px] desk:max-w-none desk:flex-none">
+          <div className="relative z-[2] mb-6 min-w-0 flex-1 tab:max-w-[360px] desk:absolute desk:bottom-[min(440px,62%)] desk:left-[8%] desk:mb-0 desk:w-[300px] desk:max-w-none desk:flex-none">
             <Says line={line} talk={talk} />
           </div>
           <span
