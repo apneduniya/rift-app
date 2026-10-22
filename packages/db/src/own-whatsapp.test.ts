@@ -648,6 +648,106 @@ describe("leaving or being removed ends the link (ADR-0030 §1, §7)", () => {
   });
 });
 
+/** A lone linked parent with a shared AI plan: everything a redeem could wrongly change. */
+async function loneWithPlan(name: string) {
+  const lone = await loneLinkedParent(name);
+  const member = await adminRow<{ id: string; household_id: string; role: string }>(
+    "select id, household_id, role from app.household_members where user_id = $1",
+    [lone.who],
+  );
+  await seed(adminUrl, [
+    [
+      `insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household)
+       values ($1, $2, $3, 'claude', 'connected', true)`,
+      [uuidv7(), lone.who, member?.household_id],
+    ],
+    [
+      "insert into app.own_wa_auth (session_id, key, value_ct) values ($1, 'creds', 'ct')",
+      [lone.session],
+    ],
+  ]);
+  return { ...lone, member };
+}
+
+async function expectUntouched(l: Awaited<ReturnType<typeof loneWithPlan>>) {
+  expect(
+    await adminRow("select id, household_id, role from app.household_members where user_id = $1", [
+      l.who,
+    ]),
+  ).toEqual(l.member);
+  expect(
+    await adminRow(
+      "select household_id, shared_with_household from app.ai_plans where owner_user_id = $1",
+      [l.who],
+    ),
+  ).toEqual({ household_id: l.member?.household_id, shared_with_household: true });
+  expect(
+    await adminRow("select status, end_reason from app.own_wa_links where session_id = $1", [
+      l.session,
+    ]),
+  ).toEqual({ status: "linked", end_reason: null });
+  expect(
+    await adminRow("select count(*) as n from app.own_wa_auth where session_id = $1", [l.session]),
+  ).toEqual({ n: "1" });
+}
+
+describe("a refused invite changes nothing (redeem_household_invite checks first)", () => {
+  it("`role_taken`: the lone parent keeps their family and their link", async () => {
+    const host = await seedUser(adminUrl, "Host");
+    const household = await withUser(db, host, (tx) => ensureMyHousehold(tx));
+    const asCo = await inviteTo(host, "co_admin");
+    // The family gets a co-admin after the invite was sent.
+    const other = await seedUser(adminUrl, "Dev");
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, user_id, role) values ($1, $2, $3, 'co_admin')",
+        [uuidv7(), household, other],
+      ],
+    ]);
+    const lone = await loneWithPlan("Lee");
+    expect((await withUser(db, lone.who, (tx) => redeemHouseholdInvite(tx, asCo))).outcome).toBe(
+      "role_taken",
+    );
+    await expectUntouched(lone);
+  });
+
+  it("`unknown`: a child profile already claimed leaves the lone parent as they were", async () => {
+    const host = await seedUser(adminUrl, "Host");
+    const household = await withUser(db, host, (tx) => ensureMyHousehold(tx));
+    const profile = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', 'Mira')",
+        [profile, household],
+      ],
+    ]);
+    const hash = `${uuidv7()}${uuidv7()}`;
+    await withUser(db, host, (tx) =>
+      createHouseholdInvite(tx, {
+        id: uuidv7(),
+        tokenHash: hash,
+        role: "child",
+        inviteeName: "Mira",
+        memberId: profile,
+        ttlSeconds: 3600,
+      }),
+    );
+    // Someone else claimed the profile meanwhile.
+    const claimer = await seedUser(adminUrl, "Mira");
+    await seed(adminUrl, [
+      [
+        "update app.household_members set user_id = $2, role = 'child', display_name = null where id = $1",
+        [profile, claimer],
+      ],
+    ]);
+    const lone = await loneWithPlan("Kiran");
+    expect((await withUser(db, lone.who, (tx) => redeemHouseholdInvite(tx, hash))).outcome).toBe(
+      "unknown",
+    );
+    await expectUntouched(lone);
+  });
+});
+
 describe("session data key (ADR-0030 §3)", () => {
   it("one per session, never replaced; gone at unlink and absent from a new pairing", async () => {
     const m = await linkedMaya();

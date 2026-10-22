@@ -708,6 +708,13 @@
       "when": 1792666113764,
       "tag": "0100_own_wa_session_key_security",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1792667813843,
+      "tag": "0101_redeem_invite_checks_first",
+      "breakpoints": true
     }
   ]
 }
