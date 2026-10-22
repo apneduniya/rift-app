@@ -39,7 +39,7 @@ These block the foundation branch, or change what several packages build. The ow
 | D2 | **Fonts and licence** (Adarsh) | The prototype uses Inter and Instrument Serif. Both are **SIL OFL 1.1**. Conventions §7 allows MIT, Apache-2.0, BSD, ISC, PostgreSQL and MPL-2.0; "anything else needs an ADR". ADR-0011 says Geist was kept because the demo's Manrope is OFL. But Geist is also OFL 1.1, so that reasoning is already inconsistent. `next/font` solves the CSP problem (§2.3), not the licence one. `pnpm check:licences` reads only npm dependencies, so it won't catch this. | **Settled 20 Oct**, see §1.1 |
 | D3 | **Member colour palette** (Shaurya, Adarsh) | The prototype has **6** hex colours: Blue `#3a74c9`, Green `#2e9466`, Amber `#c97a26`, Plum `#a8509a`, Coral `#E58C75` and Sage `#A2AA8C`. The DB enum `member_colour` has **8** names (cinnamon, sage, coral, plum, sky, teal, gold, rose), each AA as text on white and written onto Google and Outlook events (ADR-0021, ADR-0022). White initials on the prototype's Coral (2.5:1), Sage (2.4:1), Amber (3.3:1) and Green (3.8:1) fail AA. | **Settled 20 Oct**, see §1.1 |
 | D4 | **Trip page in MVP?** (Adarsh, Shaurya) | screen-map.md calls Family Week, School and Trip "the three jobs" (6D). The repo has no trip model at all. Book and pay depend on money, which is "later" per the scope and ADR-0010. | (1) Leave Trip out of this integration and hide it from the nav. (2) Write a Trip ADR now, without Book or pay. |
-| D5 | **Reading your own WhatsApp chats** (Adarsh) | The prototype's "Your own WhatsApp" links the person's own account as a linked device and lets them pick the chats Otie may read (`/connections/groups`). ADR-0002 and ADR-0015 cover an Otie-owned number only. This is a new trust boundary: personal session keys and third parties' messages. | It needs its own ADR and a threat-model update before any UI. Until then: hide it, or show "coming later". |
+| D5 | **Reading your own WhatsApp chats** (Adarsh) | The prototype's "Your own WhatsApp" links the person's own account as a linked device and lets them pick the chats Otie may read (`/connections/groups`). ADR-0002 and ADR-0015 cover an Otie-owned number only. This is a new trust boundary: personal session keys and third parties' messages. | **Settled 21 Oct**, see §1.2 |
 | D6 | **Copy that over-promises** (Shaurya) | See §6. The biggest are: "You can undo anything for 24 hours", plan "use left" with an 85% warning, Book and pay in Approvals and Vault, delete account "within 24 hours", and "Picked from how you write your mail". | Shaurya rules on each line. Our default is to say what the product does today. |
 | D7 | **Children and parent-only pages** (Adarsh) | The prototype blocks children from Approvals, Family and Vault ("Only parents can open this"). Today children can open `/approvals` and `/family` (read-only), and `/vault` shows them one line. | (1) Keep today's access and only restyle. (2) Hide those pages from children's nav and show the "Only parents" gate. This is UI only; access stays server-side. |
 | D8 | **Personality for children** (Shaurya) | The prototype offers children Direct, Warm and Playful. We offer them Direct, Study buddy and Playful (`STYLES_FOR`). There is no Study buddy otter outfit. | Ask Shaurya for an outfit and lines for Study buddy, or map it to an existing pose. |
@@ -71,7 +71,15 @@ These block the foundation branch, or change what several packages build. The ow
 - **D9 Demo emails.** The reference copy was scrubbed to `example.com` addresses, and three review sheets were regenerated (see the [design README](README.md)).
 - **D10 Branch.** The foundation work is on `feat/otie-ui-foundation`, from `launch`. The stale `feat/otie-foundation` is left alone.
 
-**Still open, for the user and Shaurya:** D4 (Trip), D5 (own WhatsApp and `/connections/groups`), D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
+### 1.2 Settled on 21 Oct 2026 (Adarsh)
+
+- **D5 Own WhatsApp.** Built behind the API, per person, as [ADR-0029](../adr/0029-read-own-whatsapp-chats.md) (Accepted 2026-10-21, legal check Q26 pending):
+  - **Parents only** link their own WhatsApp as a **read-only** linked device (no send path), and pick the **groups** Otie may read. Default: not linked, no groups. One-to-one chats aren't offered.
+  - **Unlink keeps the data**: the keys are wiped, saved messages stay and those chats show "disconnected <date>"; a relink resumes after each chat's cursor. **Delete** (one chat or all) is a separate action.
+  - The ops kill switch `OWN_WA_READ=0` pauses linking and the read tool; it is on by default.
+  - The Connections page (WP4) wires the JSON route `/api/own-whatsapp`: see ADR-0029 "As built" for the contract and the states to draw. Until then the page shows what it shows today.
+
+**Still open, for the user and Shaurya:** D4 (Trip), D6 (the §6 copy lines), D7 (children's access to Approvals and Family) and D8 (children's personality).
 
 **Until D6 is settled:** when a ported screen would show a §6 line, it uses wording that matches what is built, and the change is logged in §6.1.
 
@@ -187,7 +195,7 @@ What the prototype does, and what happens to it under that policy:
 | `#/family` | `/family` | |
 | `#/family/:member`, `/family/invite`, `/family/add` | `/family?member=<id>`, `/family?invite=1`, `/family?add=child` | Drawers as search params |
 | `#/connections` | `/connections` | |
-| `#/connections/groups` | none (C7) | If built: `/connections?groups=1` |
+| `#/connections/groups` | none (C7; API built, ADR-0029) | `/connections?groups=1`, from `GET/POST /api/own-whatsapp` |
 | `#/vault` | `/vault` | |
 | `#/vault/add` | `/vault/add` (existing page) | Keep the page and its direct post to the vault origin |
 | `#/vault/:id`, `#/vault/:id/edit` | `/vault?item=<id>`, `/vault/add?replace=<id>` (existing) | |
@@ -285,8 +293,8 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 | N5 | Remove with a confirm, item count, "deletes what it read" | a | `/connections/remove` page and `removeAccount` → `removeConnection`. Deletion is immediate, so the copy changes (§6). |
 | N6 | Add a Google or Microsoft account | a | Existing add rows |
 | N7 | WhatsApp: "Your number, ending 4567 · since 16 Oct", Linked | b | `p.whatsappLinked` today. Last 4 digits and date from `channel_identities` (`externalId`, `verifiedAt`; the owner can select it under RLS) through a small read function. |
-| N8 | **Your own WhatsApp**: linked device, chips for the chats Otie reads, Change chats, Unlink | c | C7 |
-| N9 | `/connections/groups` (pick chats Otie may read) | c | C7 |
+| N8 | **Your own WhatsApp**: linked device, chips for the chats Otie reads, Change chats, Unlink | c | C7. Backend and API built (ADR-0029); the page isn't wired yet |
+| N9 | `/connections/groups` (pick chats Otie may read) | c | C7. Groups only; `POST {action: "pick"}` (ADR-0029) |
 | N10 | AI plan card: name and tier, Connected | a | `listPlans`/`planName` |
 | N11 | Plan needs reconnect, "Sign in again" | b | `SettingsPlanRow` actions `settingsPlanStart`/`settingsPlanCode`/`settingsPlanStatus` → `startPlanSignIn`/`sendPlanCode`/`pollPlan` (lib/plan.ts). Today they are on Settings and `/reconnect/[token]` only. |
 | N12 | **Use left** meter "85% of this week's use, resets Monday 9am", and the 85% chat warning | c | C8 |
@@ -374,7 +382,7 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 | W12 | State: empty week | a | Exists |
 | W13 | State: a calendar failed, "Try now" | a | `notUpdated` notice; `refreshWeek` → `requestWeekRefresh` |
 | W14 | Sources shown per item (mail, voice note, WhatsApp group, Parents Gateway) | a | Calendar and Otie-added sources exist (`noteOtieEvent`, "Added by Otie, from …"). WhatsApp-group and portal sources feeding the week don't. The c part is counted separately as W14c. |
-| W14c | (see W14) | c | C7, C15 |
+| W14c | (see W14) | c | C15 (C7's reading is built; feeding the week is not) |
 
 ### 4.11 School (`#/p/school/:child` → `/p/school/[child]`)
 
@@ -426,7 +434,7 @@ The prototype's "1 of 9" order matches our admin order: sign-in (`/start`) → w
 |---|---|---|---|
 | O1 | 1 Sign in: "Start your family space", Continue with Google or Microsoft, "Signed in as …" | a | `/start` (`SignInButtons`, also email) |
 | O2 | 3 Accounts: Gmail and Calendar, Outlook and Teams rows, Connect | a | `/start/accounts`: `shareAccount` → `setConnectionSharing`; `finishAccounts` → `finishAccountsStep` |
-| O3 | 3 Accounts: "Your WhatsApp · Class, swim, tuition, family · Link" | c | C7. Today the page says picking groups comes later. |
+| O3 | 3 Accounts: "Your WhatsApp · Class, swim, tuition, family · Link" | c | C7. API built (ADR-0029); the step isn't wired, and today says picking groups comes later. Parents only |
 | O4 | 6 How should I talk to you (Direct, Warm, Playful), Recommended, and the otter changes outfit | b | `/start/personality`: `choosePersonality` → `savePersonality`. "Recommended" is fixed today (D8, §6). |
 | O5 | 6 Your colour on the family calendar (swatches) | a | Same page. Palette per D3. |
 | O6 | 7 Bring in your family: co-admin and child invites, child profile, "Send links on WhatsApp" | a | `/start/family` (`FamilyView`; `finishFamily` → `finishFamilyStep`). Links are shared one by one from the parent's own WhatsApp (§6). |
@@ -468,7 +476,7 @@ Rows from §4.1 to §4.15. The two half-built features are split, with one row i
 | C4 | **Undo beyond own-calendar changes** (H9, A7, F11, U6; Redo; mail "please ignore" note; booking cancel) | Today: `action_executions.undo` inverses for calendar add and move only, 24 h (`undoAction`). Needs soft-delete windows for member removal and automation removal, an approval re-open, and no undo for sent mail (by design). | ADR-0010 undo section | Shaurya: copy says what can be undone |
 | C5 | **A parent recolours another chat member** (F4) | A check in `saveSettings`/db for the household admin | ADR-0021 (a member owns their colour) | Adarsh |
 | C6 | Study buddy outfit and lines (S7, T1, O4 for children) | Asset and copy only | — | D8 (Shaurya) |
-| C7 | **Your own WhatsApp** linked device and **chats Otie may read** (`/connections/groups`; N8, N9, O3, W14c) | A per-user linked-device session (Baileys), a chat allowlist per user (`chat_groups` today records only groups Otie was added to), group reading in the box, unlink | **New ADR**; ADR-0002 and ADR-0015 scope; threat-model update | D5 |
+| C7 | **Your own WhatsApp** linked device and **chats Otie may read** (`/connections/groups`; N8, N9, O3, W14c) | **Built (backend, API)**: a per-parent read-only linked-device session, a group allowlist per person (default none), messages stored in Postgres (not read in the box per message), unlink that keeps data, delete, the `whatsapp_chats_read` tool. **Not built**: the Connections and onboarding UI | [ADR-0029](../adr/0029-read-own-whatsapp-chats.md) (Accepted 2026-10-21); ADR-0002 §8 and ADR-0015 amended; threat model T33–T37 | D5 settled |
 | C8 | **AI plan "use left"** meter and the 85% warning (N12) | Usage from the provider's subscription (not exposed for Claude or ChatGPT plans as far as we know; needs research). Only `ai_plans.limitedUntil` exists. | ADR-0005 | Shaurya: replace with N13 |
 | C9 | **Family plans table** with other members' plan use and "Remind X" (N15) | A cross-member status read for parents (status only, never chats), a reminder message through the outbox to someone who has already messaged Otie (ADR-0002) | ADR-0021 (what parents may see) | Adarsh: plan-sharing rules |
 | C10 | **Per-page sharing**: "Who can open each page", "Not shared with you", "Shared with" on Trip (F12, G5, R6) | A page-share table and checks inside `app_private` live-page functions. Today Family Week is family-wide and School is parents plus that child. | ADR-0022 amendment | Adarsh |
@@ -476,7 +484,7 @@ Rows from §4.1 to §4.15. The two half-built features are split, with one row i
 | C12 | **Automations**: free-text add, weekdays, monthly, mail-event triggers, several recipients (U7, U8, U9) | Routine trigger types beyond daily and weekly (`firstOccurrence`), event subscriptions on mail, recipients per routine | ADR-0006 (workflows) | Shaurya: trim to daily and weekly plus suggestions |
 | C13 | **Vault beyond read-only school logins**: booking sites, cards, Stripe Link, may book or pay, per-person "who may use", check states approved, reading and didn't work, retry, "Open Singpass" (V3, V6, V11, K2, K3, K5c, K6) | `may_do` beyond `{read}`; `use_by` beyond parents\|me; more `vault_checks.state` values; a retry action | ADR-0017, ADR-0025 (and the legal check before real accounts) | Adarsh |
 | C14 | Week: "Mark as seen" separate from opening; cancel an ask (W5, W10) | A `week_views` write without opening; handover status `cancelled` and an op | ADR-0022 (small) | Shaurya: needed? |
-| C15 | Family Week fed by WhatsApp groups, voice notes and school portals (W14c) | Week sources beyond calendars and Otie-added events | ADR-0022 | Follows D5 |
+| C15 | Family Week fed by WhatsApp groups, voice notes and school portals (W14c) | Week sources beyond calendars and Otie-added events. From WhatsApp groups: designed in ADR-0029 §6 (in batches inside the week refresh or the daily summary run, never per message), not built | ADR-0022, ADR-0029 | Q26 legal check |
 | C16 | "Sign in Parents Gateway ↗" on School forms (L10) | No web deep link we can rely on (Parents Gateway is an app with Singpass) | — | Shaurya: show "Sign it in Parents Gateway" as text |
 
 ---
@@ -493,7 +501,7 @@ Each line gives the prototype copy, then what is true today.
 6. **Connections remove:** "deletes the N items it read **within 24 hours**". `removeConnection` deletes **now**. Also "Items you already shared stay on the family calendar **until you remove them**". Ours: they stay on the family calendar.
 7. **Connections plan:** "85% of this week's use · Resets Monday 9am" and "Otie tells you in your chat at 85%". No usage data (C8).
 8. **Connections plan:** "Use ChatGPT instead … Your chats and automations move to that plan." Ours adds a second plan and lets you choose which Otie uses first.
-9. **Connections:** "Your own WhatsApp … Otie reads only the chats you pick" and the "4 groups" in onboarding. Not built (D5).
+9. **Connections:** "Your own WhatsApp … Otie reads only the chats you pick" and the "4 groups" in onboarding. Built behind the API, groups only (D5 settled, ADR-0029); not shown until WP4 wires it. Say "groups", not "chats".
 10. **Family plans:** "Remind Arjun", and seeing each member's use. Not built (C9).
 11. **Settings:** "Delete my account and data … Otie deletes what it read within 24 hours." Not built (C11).
 12. **Settings:** "Backup email: If WhatsApp is down, the same message and link go to your email." Stored only; sending isn't built.
@@ -718,6 +726,6 @@ Each package owns its routes, restyles its page in place, updates its own `apps/
 - Backend additions: `myWhatsAppLink` (packages/db), `myWhatsApp` in lib/connections, `limitedUntil` on `PlanView`, and `fixTarget`/`needsYou` in `lib/automations.ts`. No migration.
 - `/reconnect/[token]` and `/connected` are gate cards inside `Screen`. They are reached from chat links without a session, so they stay off the shell.
 
-Out of scope until decided: Trip (C1, D4), Book and pay (C2), own WhatsApp and groups (C7, D5), per-page sharing (C10), delete account (C11).
+Out of scope until decided: Trip (C1, D4), Book and pay (C2), per-page sharing (C10), delete account (C11).
 
 Order inside a package: tokens-only restyle → layout to the prototype → states → (b) additions, each as its own Conventional Commit with `pnpm check` green.

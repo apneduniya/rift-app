@@ -61,7 +61,7 @@
 - Each value is an `@rift/crypto` envelope bound to `{table: "own_wa_auth", session, key}`, so a row copied to another session or key won't decrypt. Same key provider as the Otie number (`WA_AUTH_KMS_KEY_ID`, or `WA_AUTH_DEV_KEY` locally, refused in production).
 - System-only: RLS forced, no policies, no table grants. Only the `gw_own_wa_auth_*` functions reach it, and `gw_own_wa_auth_set` writes only while the session is `pairing` or `linked`. A socket still open after an unlink can't write keys back.
 - Plaintext exists only in the gateway's memory. Never in model context, tool results, the portal, logs or `/health`. The gateway's console guard (libsignal prints sessions) and the quiet Baileys logger apply to these sockets too.
-- **One owner per session.** A Postgres advisory lock per session, in its own namespace (`OWN_WA_LEASE_KEY` = `0x4f574e57`, "OWNW", with the session's lock number), so two gateways never run the same session. It is separate from the Otie number's `WA_LEASE_KEY` (ADR-0002 §2).
+- **One owner per session.** A Postgres advisory lock per session, in its own namespace (`OWN_WA_LEASE_KEY` = `0x4f574e57`, "OWNW", with the session's lock number), so two gateways never run the same session. All of a gateway's session locks share one dedicated Postgres connection (40 sessions, one connection). It is separate from the Otie number's `WA_LEASE_KEY` (ADR-0002 §2).
 
 ### 4. Pairing (portal and gateway, through Postgres)
 
@@ -145,18 +145,33 @@ Each linked person is one always-on socket on the gateway (the shared t4g.medium
 - **Planning figure: 5 MB per live session; worst case 15 MB.** These are estimates: a paired account adds Signal sessions, group sender keys (via the 5-minute key cache), LID mappings and retry caches. Replace them with the gateway's RSS once real sessions run (`/health` should report the session count).
 - **Assumptions:** 80% of users are parents, half of them link, 4 groups each, 30 messages per group a day, 60 days kept, 400 bytes per row.
 
-| Users | Sessions | Gateway memory floor / plan / worst | Messages stored a day | Rows kept | Table size | Fits the server | Extra $/month | Box starts |
+| Users | Sessions | Gateway memory floor / plan / worst | Messages stored a day | Rows kept | Table size | Fits the server | KMS a month (with a session data key) | Box starts |
 |---|---|---|---|---|---|---|---|---|
-| 50 | 20 | 16 / 100 / 300 MB | 2,400 | 144,000 | 55 MB | yes (~1.5 GB free, assumed) | $0 | 0 |
-| 100 | 40 | 32 / 200 / 600 MB | 4,800 | 288,000 | 110 MB | yes | $0 | 0 |
-| 100, everyone links, 100 messages a group a day | 80 | 64 / 400 / 1,200 MB | 32,000 | 1.92 M | 732 MB | yes | $0 | 0 |
+| 50 | 20 | 16 / 100 / 300 MB | 2,400 | 144,000 | 55 MB | yes (~1.5 GB free, assumed) | $1.82 ($0.04) | 0 |
+| 100 | 40 | 32 / 200 / 600 MB | 4,800 | 288,000 | 110 MB | yes | $3.65 ($0.09) | 0 |
+| 100, everyone links, 100 messages a group a day | 80 | 64 / 400 / 1,200 MB | 32,000 | 1.92 M | 732 MB | yes | $7.30 ($0.18) | 0 |
 
-- **No line moves.** It fits the existing server, adds no vendor, and adds 0 Boat starts. Reads happen inside turns the person starts. The decryption CPU (every message the account receives, not just picked groups: maybe 1,000 a day for a busy parent) is negligible.
+- **Memory, disk, Boat: no line moves.** It fits the existing server, adds no vendor, and adds 0 Boat starts. Reads happen inside turns the person starts. The decryption CPU (every message the account receives, not just picked groups) is negligible.
+- **KMS is the one line that moves: +$1.82 at 50 users, +$3.65 at 100.** Every Signal key write is a KMS `GenerateDataKey` today (`CachingKeyProvider` caches unwraps only), and a linked account writes keys for every message it receives in every chat, not only picked groups (assumed 1,000 a day for a busy parent). The 50-user stack is already ~$2.50 over the soft ceiling (cost-model.md), so this adds to the overshoot. **Mitigation (recommended before real users, not built):** a session-scoped data key, made once an hour per session, with the key name in the envelope's associated data. That brings it to $0.04–0.09. It is a change to `@rift/crypto`'s envelope, so it needs its own review.
 - **When it would cost money:** if live sessions measure above ~37 MB each at 40 sessions, or the stack's own use grows, the server needs a t4g.large (+$31 a month), which breaks the budget. The cost-model prints this, with "Fits the server" turning "no".
 
 ### 13. Out of scope (later, each a separate decision)
 
 One-to-one chats; media; sending anything (DEC-16's replies); `fetchMessageHistory` for holes; feeding Family Week and School (C15, designed in §6); the Connections page UI (another package wires it to the API in `apps/web/lib/own-whatsapp.ts`).
+
+## As built (feat/own-whatsapp-read, 2026-10-22)
+
+- **Database** (migrations 0093–0094; `packages/db/src/own-whatsapp.ts`, README "Your own WhatsApp"): `own_wa_links` (one row per person; new `session_id` per pairing; `lock_no`), `own_wa_auth`, `own_wa_chats` (pick, `disconnected_at`, cursor, gap), `own_wa_messages`. All system-only. Portal functions `own_wa_request_link`, `own_wa_state`, `own_wa_chats_mine`, `own_wa_set_picked`, `own_wa_unlink`, `own_wa_forget`; toolhost `own_wa_messages_for_me`; gateway `gw_own_wa_*`. Migrations numbered after launch's 0092; other branches may add migrations too, so renumber on merge.
+- **Read-only socket** (`packages/channels/src/whatsapp/read-only.ts`): `readOnlyView` copies `ev.on`, `user`, `groupFetchAllParticipating`, `requestPairingCode`, `logout`, `end` into a frozen object; `makeReadOnlyBaileysSocket` builds the real socket behind it (`markOnlineOnConnect: false`, `syncFullHistory: false`, history types `INITIAL_BOOTSTRAP` and `RECENT` only). `ownWaContent` turns a group message into text, delete or edit.
+- **Gateway** (`apps/gateway/src/own-whatsapp/`): `OwnWaManager` polls `gw_own_wa_sessions` every 5 s, locks with `PgSessionLocks`, starts an `OwnWaSession` per session, logs out and closes sessions the person unlinked, refreshes picked groups every 15 s and runs the retention sweep hourly. `OwnWaSession` writes the QR (60 s) or the pairing code (3 min, for the person's own number), checks the account number on open, lists groups (on open, on group changes, every 6 h; community parent groups skipped), stores picked-group messages through `scrubSecrets`, handles deletes and edits, and on relink stores history only after each chat's cursor and closes the gap when the history reaches it. 401 and 403 end the session like an unlink; 515 reconnects at once; other closes back off. It runs only with `WA_DRIVER=baileys`: the simulator has no linked devices.
+- **Kill switch:** `OWN_WA_READ=0` on the gateway (no sessions), the toolhost (`v1Tools({ ownWhatsApp: false })`) and the portal (link and pick answer `paused`; unlink and delete still work).
+- **Tool:** `whatsapp_chats_read` (`packages/tools/src/tools/own-whatsapp.ts`), `untrusted("apps.read")`, result `source: "whatsapp chat"`; the toolhost fences with the result's source (`ToolResult.source`, default `tool result`). In `V1_TOOLS`, so the box's CLI may call it.
+- **Portal API for the Connections page** (`apps/web/app/api/own-whatsapp/route.ts`, `apps/web/lib/own-whatsapp.ts`). No page yet: another package owns `app/connections/*`.
+  - `GET /api/own-whatsapp` → `{enabled, canLink, status: "none"|"pairing"|"linked"|"ended", method, qrSvg, pairingCode, pairingExpiresAt, linkedAt, endedAt, endReason, chats: [{id, name, size, picked, disconnectedAt, gap: {from, to}|null, savedMessages, lastMessageAt}]}`. Poll every 2–3 s while `pairing`. The QR comes as an SVG string drawn server-side (same `qrcode` package as `/start/whatsapp`).
+  - `POST /api/own-whatsapp` (same origin, JSON): `{action: "link", method: "qr"|"code"}`, `{action: "pick", chatIds: [...]}` (the whole set), `{action: "unlink"}`, `{action: "delete", chatId: "<id>"|null}`. Answers `{ok: true, picked?, deleted?}` or 409 `{ok: false, reason}` with `not_allowed` (not a parent), `no_number` (no verified WhatsApp), `unknown_chat`, `paused` (kill switch).
+  - **To wire (WP4 and WP9):** N8 (linked device row, chips, Change groups, Unlink), N9 (group picker), O3 (onboarding step 3 "Your WhatsApp · Link", parents only), the consent copy (§8: picked groups only, other people's messages kept 60 days, ban risk, unlink and delete), the `disconnected <date>` and "may be missing" states, "Delete saved messages" per group and "Delete all", the end reasons (`other_account`: "That wasn't your own number", `forbidden`: "WhatsApp refused the link; check your phone", `pair_expired`), and "paused" when `enabled` is false.
+- **Tests:** `packages/db/src/own-whatsapp.test.ts` (no grants, parents only, own number, allowlist in SQL, unlink keeps data, relink resume and gap, delete, retention), `packages/channels/src/whatsapp/read-only.test.ts` (no send members, type-level and at runtime), `apps/gateway/src/own-whatsapp/session.test.ts` (500-message burst: 0 turns, chat rows, outbox rows or conversations, no send-like call; secrets redacted; other account refused; portal unlink logs out and keeps messages; relink history without duplicates; 401; envelopes bound to the session; a source scan of the module), `packages/tools/src/own-whatsapp.test.ts` (taint, `whatsapp chat` fence, private only, own groups only, disconnected label, kill switch), `apps/web/lib/own-whatsapp.test.ts`.
+- **Not built:** the Connections and onboarding UI; feeding Family Week and School (C15); `/health` counts; one-to-one chats; simulator support for linked devices; anything that sends.
 
 ## Consequences
 
@@ -166,7 +181,7 @@ One-to-one chats; media; sending anything (DEC-16's replies); `fetchMessageHisto
 
 ## Validation
 
-- `/health`: personal sessions open, halted (403), disconnected (401); messages stored per day. Alert if any personal session halts.
+- `/health` (not built yet; `OwnWaManager.counts()` has the numbers): personal sessions running and linked; sessions ended `forbidden` (403) or `logged_out` (401) from `audit_events`; messages stored per day. Alert on any `forbidden`.
 - Revisit if: any person's number is banned while linked; the measured RSS per session passes 20 MB; Q26 rules out storing third parties' messages (then: summaries only with no raw text, or drop it).
 
 ## References
