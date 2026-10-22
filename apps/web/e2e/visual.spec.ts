@@ -2,7 +2,19 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { uuidv7 } from "@rift/core";
-import { createDatabase, recordInbound, tripItems, withSystem, withUser } from "@rift/db";
+import {
+  createDatabase,
+  gwOwnWaChatsSync,
+  gwOwnWaIngest,
+  gwOwnWaLinked,
+  ownWaChatsMine,
+  ownWaRequestLink,
+  ownWaSetPicked,
+  recordInbound,
+  tripItems,
+  withSystem,
+  withUser,
+} from "@rift/db";
 import { type AppsClient, callTool, type ToolContext, v1Tools } from "@rift/tools";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import pg from "pg";
@@ -123,6 +135,23 @@ const ROUTES: Route[] = [
     ported: true,
   },
   {
+    // A handed-over event (ADR-0022 amendment): the "Family item" badge. "Make private" needs
+    // the toolhost, which this run doesn't start, so only the badge shows here.
+    name: "week-family-item",
+    path: "/p/week?item=:dinner",
+    proto: null,
+    signedIn: true,
+    ported: true,
+  },
+  {
+    // "Your own WhatsApp" (ADR-0030, N9): the group picker over the seeded linked phone.
+    name: "connections-groups",
+    path: "/connections?groups=1",
+    proto: "portal.html#/connections/groups",
+    signedIn: true,
+    ported: true,
+  },
+  {
     name: "school",
     path: "/p/school/aarav",
     proto: "portal.html#/p/school/aarav",
@@ -207,6 +236,7 @@ async function seedFamily(): Promise<string> {
   const household = uuidv7();
   const token = randomBytes(32).toString("base64url");
   const phone = `+9995${Math.floor(Math.random() * 1e7)}`;
+  MAYA.phone = phone;
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
   try {
@@ -345,6 +375,12 @@ async function seedFamily(): Promise<string> {
   return token;
 }
 
+/** Maya's fictional number (+999), for linking her own WhatsApp in the seed. */
+const MAYA = { phone: "" };
+
+/** A fictional WhatsApp group id for the own-WhatsApp seed. */
+const jid = (n: number) => `12036300000${n}@g.us`;
+
 /** Ids the routes use (`:pickup` in a path), filled in by `seedWeek`. */
 const WEEK_IDS: Record<string, string> = {};
 
@@ -448,6 +484,10 @@ async function seedWeek({
       [maya, household],
     );
     WEEK_IDS["pickup"] = WEEK_IDS["pick"] ?? "";
+    // Saturday's dinner was handed over to Maya earlier: a family item (ADR-0022 amendment).
+    await admin.query("update app.week_items set family_item = true where id = $1", [
+      WEEK_IDS["dinner"],
+    ]);
   } finally {
     await admin.end();
   }
@@ -854,11 +894,95 @@ async function seedTrip(session: string): Promise<void> {
   }
 }
 
+/**
+ * Maya's own WhatsApp (ADR-0030), linked through the same database functions the portal and the
+ * gateway use: five groups listed, three read, one she stopped reading (saved messages kept),
+ * and one with a stretch that may be missing after a pause. Fictional groups and senders.
+ */
+async function seedOwnWhatsApp(session: string): Promise<void> {
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  let maya = "";
+  try {
+    const [me] = (
+      await admin.query("select s.user_id from app.web_sessions s where s.token_hash = $1", [
+        createHash("sha256").update(session).digest("hex"),
+      ])
+    ).rows;
+    maya = me.user_id;
+  } finally {
+    await admin.end();
+  }
+  const { db, pool } = createDatabase(appUrl ?? "");
+  try {
+    const sessionId = await withUser(db, maya, (tx) => ownWaRequestLink(tx, "qr"));
+    await withSystem(db, (tx) => gwOwnWaLinked(tx, sessionId, MAYA.phone));
+    const groups = [
+      ["2B parents", 31],
+      ["Swim parents", 18],
+      ["Mr Goh tuition", 6],
+      ["Tan family", 5],
+      ["Condo residents", 240],
+    ] as const;
+    await withSystem(db, (tx) =>
+      gwOwnWaChatsSync(
+        tx,
+        sessionId,
+        groups.map(([name, size], n) => ({ jid: jid(n), name, size })),
+      ),
+    );
+    const chats = await withUser(db, maya, (tx) => ownWaChatsMine(tx));
+    const id = (name: string) => chats.find((c) => c.name === name)?.id ?? "";
+    await withUser(db, maya, (tx) =>
+      ownWaSetPicked(tx, [id("2B parents"), id("Swim parents"), id("Mr Goh tuition")]),
+    );
+    const said: Array<[number, string, string, number]> = [
+      [0, "Ms Lim", "PE kit on Friday, and the zoo form is due Monday.", 26],
+      [0, "Priya", "Does anyone have the maths worksheet?", 20],
+      [1, "Coach Tan", "No swim next Thursday, the pool is closed.", 30],
+      [2, "Mr Goh", "Saturday's lesson moves to 10am.", 50],
+    ];
+    for (const [n, sender, text, hoursAgo] of said)
+      await withSystem(db, (tx) =>
+        gwOwnWaIngest(tx, sessionId, {
+          jid: jid(n),
+          waId: `visual-${uuidv7()}`,
+          sender,
+          fromMe: false,
+          text,
+          sentAt: new Date(Date.now() - hoursAgo * 3_600_000),
+        }),
+      );
+    // She stopped reading the tuition group (kept, disconnected) and picked her family's.
+    await withUser(db, maya, (tx) =>
+      ownWaSetPicked(tx, [id("2B parents"), id("Swim parents"), id("Tan family")]),
+    );
+    // The swim group was paused for a day: messages then may be missing.
+    const gapAdmin = new pg.Client({ connectionString: adminUrl });
+    await gapAdmin.connect();
+    try {
+      await gapAdmin.query(
+        "update app.own_wa_chats set gap_from = now() - interval '3 days', gap_to = now() - interval '2 days' where id = $1",
+        [id("Swim parents")],
+      );
+      await gapAdmin.query(
+        "update app.own_wa_chats set disconnected_at = now() - interval '1 day' where id = $1",
+        [id("Mr Goh tuition")],
+      );
+    } finally {
+      await gapAdmin.end();
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
 let token = "";
 test.beforeAll(async () => {
   token = await seedFamily();
   await seedSchoolAndVault(token);
   await seedTrip(token);
+  await seedOwnWhatsApp(token);
   mkdirSync(OUT, { recursive: true });
 });
 
