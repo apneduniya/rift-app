@@ -50,8 +50,8 @@ export function MakePrivate({ card }: { card: WeekCard }) {
       >
         <p>{sees}</p>
         <p>
-          Any open asks to hand it over are cancelled. Otie tells whoever had it before, in their
-          own chat. A later handover makes it a family item again.
+          Any open asks to hand it over are cancelled. If whoever had it before has messaged Otie,
+          Otie tells them in their own chat. A later handover makes it a family item again.
         </p>
       </ConfirmDialog>
       <p role="status" aria-live="polite" className="mt-2 min-h-5 text-[14px] text-ink-2">
