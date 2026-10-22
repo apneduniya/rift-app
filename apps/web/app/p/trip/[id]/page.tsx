@@ -12,7 +12,6 @@ import { loadShell } from "@/lib/shell";
 import { currentStep } from "@/lib/steps";
 import { loadTripPage } from "@/lib/trip";
 import { AppShell } from "../../../_components/app-shell";
-import type { ShellKey } from "../../../_components/nav";
 import { PageHead } from "../../../_components/page-head";
 import { Lead, Screen, Skeleton, Title } from "../../../_components/ui";
 import { TripItemDrawer } from "./_components/item-drawer";
@@ -53,11 +52,6 @@ function TripLoading() {
   );
 }
 
-/**
- * The nav has no Trip entry yet (S3 is another package's); a key that matches no entry, so
- * nothing is highlighted. Replace with `trip:<id>` once `ShellKey` has it.
- */
-const NO_NAV_ENTRY = "trip" as ShellKey;
 const Id = z.uuid();
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -89,8 +83,9 @@ async function Trip({
 
   if (page.kind === "private") {
     if (!shell) return <PrivateScreen />;
+    // `trip:<id>` matches no nav entry here (the nav lists only the family's own trips).
     return (
-      <AppShell shell={shell} current={NO_NAV_ENTRY}>
+      <AppShell shell={shell} current={`trip:${id}`}>
         <PageHead
           title="This page is private to its family."
           sub="Only the family it belongs to can open it, each person signed in as themselves."
@@ -127,7 +122,7 @@ async function Trip({
       </Screen>
     );
   return (
-    <AppShell shell={shell} current={NO_NAV_ENTRY}>
+    <AppShell shell={shell} current={`trip:${view.id}`}>
       <PageHead
         eyebrow={head.eyebrow}
         title={view.title}

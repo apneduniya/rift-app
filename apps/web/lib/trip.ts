@@ -89,6 +89,42 @@ export interface TripView {
 
 export type TripPage = { kind: "private" } | { kind: "trip"; view: TripView };
 
+/**
+ * The trips the nav and Home show (integration doc S3, H5): not over yet, by the viewer's own
+ * calendar date. A trip is over the day after it ends (or after it starts, with no end). A trip
+ * with no dates yet is still being planned, so it counts. Keeps `tripList`'s order (soonest
+ * first, undated last).
+ */
+export function upcomingTrips<T extends { startsOn: string | null; endsOn: string | null }>(
+  trips: readonly T[],
+  today: string,
+): T[] {
+  return trips.filter((t) => {
+    const last = t.endsOn ?? t.startsOn;
+    return last === null || last >= today;
+  });
+}
+
+/**
+ * Home's Trip tile status line (prototype "Hotel booked" / "Hotel not booked yet"). Statuses
+ * only: there is no "waiting for your yes" (Book and pay is C2).
+ */
+export function tripTileStatus(view: Pick<TripView, "bookings" | "allBooked">): string {
+  const { bookings } = view;
+  if (bookings.length === 0) return "No bookings yet";
+  if (view.allBooked) return "Everything’s booked";
+  if (bookings.some((b) => b.kind === "stay" && b.status === "planned"))
+    return "Stay not booked yet";
+  const booked = bookings.filter((b) => b.status === "booked").length;
+  return `${booked} of ${bookings.length} bookings booked`;
+}
+
+/** The nav's words for a trip: "Penang trip" (or the title, if it already says trip). */
+export function tripNavLabel(title: string): { label: string; short: string } {
+  const label = /\btrip\b/i.test(title) ? title : `${title} trip`;
+  return { label, short: title.trim().split(/\s+/)[0] || title };
+}
+
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 function when(i: TripItemRow): string | null {

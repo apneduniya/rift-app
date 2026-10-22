@@ -98,6 +98,27 @@ export function tripHead(
   };
 }
 
+/** Booked so far against the budget (prototype `.meter`): a native <meter>, no inline width. */
+export function BudgetMeter({
+  budget,
+  className = "",
+}: {
+  budget: NonNullable<TripView["budget"]>;
+  className?: string;
+}) {
+  return (
+    <meter
+      className={`block h-2.5 w-full appearance-none overflow-hidden rounded-full bg-mist [&::-moz-meter-bar]:bg-sky [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-mist [&::-webkit-meter-optimum-value]:rounded-full [&::-webkit-meter-optimum-value]:bg-sky ${className}`}
+      min={0}
+      max={Math.max(budget.plannedMinor, 1)}
+      value={Math.min(budget.bookedMinor, budget.plannedMinor)}
+      aria-label="Booked so far"
+    >
+      {budget.booked} of {budget.planned}
+    </meter>
+  );
+}
+
 function SourceIcon({ kind }: { kind: TripCard["sourceKind"] }) {
   const Icon = kind === "mail" ? Mail : MessageCircle;
   return <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={1.8} />;
@@ -237,15 +258,7 @@ export function TripBoard({ view }: { view: TripView }) {
                 <span className="font-serif text-[34px] leading-none">{budget.booked}</span>
                 <span className="text-[13px] text-muted">of {budget.planned} planned</span>
               </p>
-              <meter
-                className="mt-3 block h-2.5 w-full appearance-none overflow-hidden rounded-full bg-mist [&::-moz-meter-bar]:bg-sky [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-mist [&::-webkit-meter-optimum-value]:rounded-full [&::-webkit-meter-optimum-value]:bg-sky"
-                min={0}
-                max={Math.max(budget.plannedMinor, 1)}
-                value={Math.min(budget.bookedMinor, budget.plannedMinor)}
-                aria-label="Booked so far"
-              >
-                {budget.booked} of {budget.planned}
-              </meter>
+              <BudgetMeter budget={budget} className="mt-3" />
               <p className="mt-3 text-[13px] text-muted">
                 Booked so far.
                 {view.notBooked > 0

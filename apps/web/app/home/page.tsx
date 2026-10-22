@@ -1,4 +1,4 @@
-import { Bell, BookOpen, CalendarDays, ChevronRight, Repeat } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, ChevronRight, Luggage, Repeat } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -16,6 +16,7 @@ import { db } from "@/lib/db";
 import { portalActionsEnabled } from "@/lib/portal-actions";
 import { profileReady } from "@/lib/profile";
 import { loadShell } from "@/lib/shell";
+import { loadTripPage, tripTileStatus, type TripView } from "@/lib/trip";
 import type { AskForYou, WeekCard, WeekPeek } from "@/lib/week";
 import { peekFamilyWeek } from "@/lib/week";
 import { formatWhen } from "@/lib/when";
@@ -24,6 +25,7 @@ import { say, talkPose } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
 import { buttonClass, Card, MemberAvatar, Notice, Skeleton, StatusChip } from "../_components/ui";
 import { AnswerButtons, UndoButton } from "../approvals/answer-buttons";
+import { BudgetMeter } from "../p/trip/[id]/_components/trip-board";
 import { tone } from "../p/week/_components/colour";
 import { AnswerButtons as AskAnswerButtons } from "../p/week/_components/handover";
 
@@ -111,6 +113,10 @@ async function Home() {
     loadShell(db(), p, now),
     peekFamilyWeek(db(), p.userId, now),
   ]);
+  // A Trip tile per trip that isn't over yet (ADR-0029, H5); none when there isn't one.
+  const trips = (
+    await Promise.all(shell.trips.map((t) => loadTripPage(db(), p.userId, t.id, now)))
+  ).flatMap((t) => (t.kind === "trip" ? [t.view] : []));
   const first = p.displayName?.split(" ")[0];
   const date = new Intl.DateTimeFormat("en-GB", {
     timeZone,
@@ -265,6 +271,11 @@ async function Home() {
                       Homework, tests, forms and school news.
                     </span>
                   </Link>
+                </li>
+              ))}
+              {trips.map((t) => (
+                <li key={t.id}>
+                  <TripTile view={t} label={shell.trips.find((x) => x.id === t.id)?.label} />
                 </li>
               ))}
             </ul>
@@ -437,6 +448,32 @@ function MiniWeek({ days }: { days: WeekPeek["days"] }) {
         </span>
       ))}
     </span>
+  );
+}
+
+/** A trip's tile (prototype `COMP.pages`, `trip-`): dates, the budget meter, and the bookings. */
+function TripTile({ view: t, label }: { view: TripView; label: string | undefined }) {
+  return (
+    <Link href={`/p/trip/${t.id}`} className="otie-tile">
+      <span className="flex items-center gap-2 font-semibold">
+        <Luggage aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
+        {label ?? t.title}
+      </span>
+      <span className="block">
+        {t.dates ? <span className="block text-[13px] text-muted">{t.dates}</span> : null}
+        {t.budget ? (
+          <>
+            <span aria-hidden className="mt-2 block">
+              <BudgetMeter budget={t.budget} />
+            </span>
+            <span className="sr-only">
+              {t.budget.booked} of {t.budget.planned} booked.
+            </span>
+          </>
+        ) : null}
+      </span>
+      <span className="mt-auto text-[13px] text-ink-2">{tripTileStatus(t)}</span>
+    </Link>
   );
 }
 

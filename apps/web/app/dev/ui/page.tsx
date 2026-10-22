@@ -51,6 +51,14 @@ const SHELL: ShellData = {
     { key: "aarav", name: "Aarav", me: false },
     { key: "ethan", name: "Ethan", me: false },
   ],
+  trips: [
+    {
+      id: "00000000-0000-4000-8000-000000000001",
+      title: "Penang",
+      label: "Penang trip",
+      short: "Penang",
+    },
+  ],
 };
 
 async function noop(): Promise<void> {

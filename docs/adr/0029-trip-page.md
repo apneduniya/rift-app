@@ -97,7 +97,7 @@ Option A. Option B is the upgrade path if evals show injected booking mail reach
   - Old `trip-page` routines need re-adding to fill the page (above).
   - **Migration numbering.** 0093–0094 follow launch's 0092. A branch merged first that adds the same numbers means renumbering the journal and snapshots.
 - Follow-ups:
-  - Wiring for other packages: a nav entry per upcoming trip (S3; `ShellKey` needs `trip:${string}`) and Home's Trip tile (H5).
+  - ~~Wiring for other packages: a nav entry per upcoming trip (S3) and Home's Trip tile (H5).~~ Done on `feat/otie-ui-wiring` (2026-10-22): the shell lists one "<title> trip" entry per trip that isn't over yet by the viewer's own date, undated trips included (`upcomingTrips`, `tripList`), with the `trip:<id>` key the page now passes; Home shows a tile per such trip from `loadTripPage(...).view`: dates, the budget meter (when there is a budget) and a status line (`tripTileStatus`: "Everything's booked", "Stay not booked yet", "N of M bookings booked", "No bookings yet"). No trip, no tile.
   - Book and pay (C2), per-page sharing (C10), and Option B if evals call for it.
   - Whether trip items read from a leaving member's mail go with them (ADR-0021).
 

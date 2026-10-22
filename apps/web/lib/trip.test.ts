@@ -10,7 +10,7 @@ import {
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { loadTripPage } from "./trip";
+import { loadTripPage, tripNavLabel, tripTileStatus, upcomingTrips } from "./trip";
 
 /** The Trip page's data (ADR-0029): who may open it, what each person sees. Fictional people. */
 const adminUrl = inject("adminUrl");
@@ -118,5 +118,53 @@ describe("Trip page data (ADR-0029)", () => {
     expect(await loadTripPage(db, maya, uuidv7(), now)).toEqual({ kind: "private" });
     expect(await loadTripPage(db, maya, "penang", now)).toEqual({ kind: "private" });
     expect(await loadTripPage(db, maya, "' or 1=1 --", now)).toEqual({ kind: "private" });
+  });
+});
+
+const t = (title: string, startsOn: string | null, endsOn: string | null) => ({
+  title,
+  startsOn,
+  endsOn,
+});
+
+describe("Trips in the nav and on Home (S3, H5)", () => {
+  it("keeps trips that aren't over yet, by the viewer's date, and undated ones", () => {
+    const trips = [
+      t("Over", "2026-11-01", "2026-11-03"),
+      t("Ends today", "2026-11-18", "2026-11-20"),
+      t("One day, today", "2026-11-20", null),
+      t("One day, yesterday", "2026-11-19", null),
+      t("Later", "2026-12-12", "2026-12-14"),
+      t("Planning", null, null),
+    ];
+    expect(upcomingTrips(trips, "2026-11-20").map((x) => x.title)).toEqual([
+      "Ends today",
+      "One day, today",
+      "Later",
+      "Planning",
+    ]);
+  });
+
+  it("names a trip once in the nav", () => {
+    expect(tripNavLabel("Penang")).toEqual({ label: "Penang trip", short: "Penang" });
+    expect(tripNavLabel("School trip to Malacca")).toEqual({
+      label: "School trip to Malacca",
+      short: "School",
+    });
+  });
+
+  it("says where the bookings stand on the tile", async () => {
+    const page = await loadTripPage(db, maya, trip, now);
+    if (page.kind !== "trip") throw new Error("expected the trip");
+    expect(tripTileStatus(page.view)).toBe("Stay not booked yet");
+    expect(tripTileStatus({ bookings: [], allBooked: false })).toBe("No bookings yet");
+    const booked = page.view.bookings.map((b) => ({ ...b, status: "booked" as const }));
+    expect(tripTileStatus({ bookings: booked, allBooked: true })).toBe("Everything’s booked");
+    const flightOnly = page.view.bookings.map((b) =>
+      b.kind === "stay" ? { ...b, status: "cancelled" as const } : b,
+    );
+    expect(tripTileStatus({ bookings: flightOnly, allBooked: false })).toBe(
+      "1 of 2 bookings booked",
+    );
   });
 });

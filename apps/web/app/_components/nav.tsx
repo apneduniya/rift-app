@@ -5,6 +5,7 @@ import {
   House,
   Link2,
   Lock,
+  Luggage,
   Repeat,
   SlidersHorizontal,
   Users,
@@ -17,6 +18,7 @@ export type ShellKey =
   | "approvals"
   | "week"
   | `school:${string}`
+  | `trip:${string}`
   | "family"
   | "connections"
   | "vault"
@@ -28,7 +30,17 @@ export interface NavItem {
   href: string;
   label: string;
   short: string;
-  icon: "home" | "approvals" | "week" | "school" | "family" | "link" | "lock" | "auto" | "settings";
+  icon:
+    | "home"
+    | "approvals"
+    | "week"
+    | "school"
+    | "trip"
+    | "family"
+    | "link"
+    | "lock"
+    | "auto"
+    | "settings";
   count?: number;
 }
 export type NavEntry = NavItem | { group: string };
@@ -40,6 +52,7 @@ const ICONS = {
   approvals: CircleCheck,
   week: CalendarDays,
   school: BookOpen,
+  trip: Luggage,
   family: Users,
   link: Link2,
   lock: Lock,
@@ -72,6 +85,14 @@ export function navEntries(s: ShellData): NavEntry[] {
       label: c.me ? "My school" : `School · ${c.name}`,
       short: c.me ? "School" : c.name,
       icon: "school",
+    })),
+    // One per trip that isn't over yet (ADR-0029, S3), like the prototype's "Penang trip".
+    ...s.trips.map((t): NavItem => ({
+      key: `trip:${t.id}`,
+      href: `/p/trip/${t.id}`,
+      label: t.label,
+      short: t.short,
+      icon: "trip",
     })),
     { group: "Family" },
     { key: "family", href: "/family", label: "Family and access", short: "Family", icon: "family" },
