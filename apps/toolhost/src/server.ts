@@ -12,6 +12,7 @@ import {
   connectLinkUrl,
   fenceUntrusted,
   handoverAnswerMessages,
+  madePrivateMessage,
   uuidv7,
   verifyPortalAction,
 } from "@rift/core";
@@ -24,6 +25,7 @@ import {
   myWeekAsks,
   schema,
   schoolRefreshed,
+  weekPrivateNotice,
   withSystem,
   withUser,
 } from "@rift/db";
@@ -273,19 +275,34 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
      * Family Week's "Make private" (ADR-0022 amendment, 2026-10-21): a family item on the
      * person's own calendar goes back to that calendar's sharing level, and open asks for it
      * expire. Run as the person (their RLS); the database lets only the calendar's owner do it.
-     * Nobody is messaged. No model, no approval: it narrows what the family sees.
+     * No model, no approval: it narrows what the family sees. The person who had it before the
+     * handover gets one line in their own chat (Adarsh, 2026-10-22), only if they have messaged
+     * Otie first; the database checks that again as part of the change. Portal only (2026-10-22):
+     * the chat has no way to do this.
      */
     async function makePrivate(itemId: string): Promise<void> {
-      const outcome = await withUser(opts.db, userId, (tx) =>
-        makeWeekItemPrivate(tx, itemId),
-      ).catch((error: unknown) => {
-        if (error instanceof FamilyError) return "not_found" as const;
+      const result = await withUser(opts.db, userId, async (tx) => {
+        const notice = await weekPrivateNotice(tx, itemId);
+        const outcome = await makeWeekItemPrivate(
+          tx,
+          itemId,
+          notice
+            ? {
+                outboxId: uuidv7(),
+                payload: { text: madePrivateMessage(notice, notice.makerName, notice.timeZone) },
+              }
+            : null,
+        );
+        return { outcome, told: notice !== null };
+      }).catch((error: unknown) => {
+        if (error instanceof FamilyError) return { outcome: "not_found" as const, told: false };
         throw error;
       });
+      const { outcome } = result;
       if (outcome === "private")
         return send(
           true,
-          "Done. Your family sees it the way that calendar is shared again. Open asks for it were cancelled.",
+          `Done. Your family sees it the way that calendar is shared again. Open asks for it were cancelled.${result.told ? " Otie told the person who had it before." : ""}`,
         );
       if (outcome === "not_family") return send(true, "It's already private.");
       return send(false, "Only the person whose calendar it's on can make it private.");

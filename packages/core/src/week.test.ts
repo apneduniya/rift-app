@@ -5,6 +5,7 @@ import {
   freeParents,
   handoverAnswerMessages,
   isPickup,
+  madePrivateMessage,
   type WeekEntry,
   type WeekMember,
   weekDays,
@@ -118,5 +119,22 @@ describe("handover answers", () => {
       told: "Maya is keeping “it” (Thu 22 Oct, 4 pm to 4:30 pm).",
       reply: "Okay, it stays yours. I told Aarav.",
     });
+  });
+});
+
+describe("make private (Adarsh, 2026-10-22)", () => {
+  it("tells the previous owner in one line, by first name", () => {
+    const pickup = {
+      title: "Swim pickup",
+      startsAt: new Date("2026-10-22T08:00:00Z"),
+      endsAt: new Date("2026-10-22T08:30:00Z"),
+      allDay: false,
+    };
+    expect(madePrivateMessage(pickup, "Arjun Tan", "Asia/Singapore")).toBe(
+      "Arjun made “Swim pickup” (Thu 22 Oct, 4 pm to 4:30 pm) private. It's no longer a family item, so Family Week shows it the way Arjun's calendar is shared.",
+    );
+    expect(madePrivateMessage({ ...pickup, title: null }, null, "Asia/Singapore")).toContain(
+      "Someone made “an event”",
+    );
   });
 });

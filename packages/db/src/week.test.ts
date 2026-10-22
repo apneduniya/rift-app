@@ -29,6 +29,7 @@ import {
   weekLastSeen,
   weekMemberReachable,
   weekOpenAsks,
+  weekPrivateNotice,
   weekRefreshed,
   weekSources,
 } from "./week.js";
@@ -236,6 +237,37 @@ async function handedToArjun() {
   await store(f.arjun, f.arjunWork, arjunWeek);
   return { ...f, item, arjunWeek };
 }
+
+/** Maya's number verified by her own link message: she has messaged Otie first. */
+async function messaged(user: string) {
+  const [c] = await query<{ number: string }>(
+    "select external_chat_id as number from app.conversations where user_id = $1",
+    [user],
+  );
+  await seed(adminUrl, [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), user, c?.number ?? ""],
+    ],
+  ]);
+}
+const toldRows = (item: string) =>
+  query<{ user_id: string; payload: { text: string } }>(
+    "select user_id, payload from app.outbox_messages where idempotency_key like $1",
+    [`week-private:${item}:%`],
+  );
+const makePrivate = (user: string, item: string) =>
+  withUser(db, user, async (tx) => {
+    const notice = await weekPrivateNotice(tx, item);
+    return {
+      notice,
+      outcome: await makeWeekItemPrivate(
+        tx,
+        item,
+        notice ? { outboxId: uuidv7(), payload: { text: "made private" } } : null,
+      ),
+    };
+  });
 
 describe("Family Week (ADR-0022)", () => {
   it("shows family items to everyone; a busy/free account's titles only to its owner", async () => {
@@ -1215,6 +1247,81 @@ describe("Family Week (ADR-0022)", () => {
       // A later read keeps it private.
       await store(f.arjun, f.arjunWork, f.arjunWeek);
       expect((await read(f.maya)).find((i) => i.id === f.item.id)?.busy).toBe(true);
+    });
+
+    it("tells the previous owner once when it is made private (Adarsh, 2026-10-22)", async () => {
+      const f = await handedToArjun();
+      await messaged(f.maya);
+      // Only the calendar's owner gets the wording; Maya (the previous owner) gets nothing.
+      expect(await withUser(db, f.maya, (tx) => weekPrivateNotice(tx, f.item.id))).toBeNull();
+      const first = await makePrivate(f.arjun, f.item.id);
+      expect(first.outcome).toBe("private");
+      expect(first.notice).toMatchObject({ title: "Swim pickup, Aarav", makerName: "Arjun" });
+      expect(await toldRows(f.item.id)).toEqual([
+        { user_id: f.maya, payload: { text: "made private" } },
+      ]);
+      // Already private: no second line, and no wording to send.
+      const again = await makePrivate(f.arjun, f.item.id);
+      expect(again).toEqual({ notice: null, outcome: "not_family" });
+      expect(await toldRows(f.item.id)).toHaveLength(1);
+    });
+
+    it("never messages a previous owner who hasn't messaged Otie, or a profile", async () => {
+      const f = await handedToArjun(); // Maya has a chat, but never wrote to Otie
+      const silent = await makePrivate(f.arjun, f.item.id);
+      expect(silent).toEqual({ notice: null, outcome: "private" });
+      // Even if the caller sends a line anyway, the database checks again.
+      const g = await handedToArjun();
+      expect(
+        await withUser(db, g.arjun, (tx) =>
+          makeWeekItemPrivate(tx, g.item.id, { outboxId: uuidv7(), payload: { text: "x" } }),
+        ),
+      ).toBe("private");
+      expect(await toldRows(f.item.id)).toEqual([]);
+      expect(await toldRows(g.item.id)).toEqual([]);
+      // A child profile had it before: it has no chat, so nobody is told.
+      const h = await handedToArjun();
+      await seed(adminUrl, [
+        [
+          "update app.week_items set previous_owner_member_id = $2 where id = $1",
+          [h.item.id, h.ethan],
+        ],
+      ]);
+      expect(await makePrivate(h.arjun, h.item.id)).toEqual({ notice: null, outcome: "private" });
+      expect(await toldRows(h.item.id)).toEqual([]);
+    });
+
+    it("never writes the owner's colour onto a busy/free calendar (Adarsh, 2026-10-22)", async () => {
+      const f = await handedToArjun();
+      const due = await withSystem(db, (tx) => weekColoursDue(tx, f.household, 50));
+      // The family item is Arjun's now, in full on the page, but its calendar is busy/free.
+      expect((await read(f.maya)).find((i) => i.id === f.item.id)).toMatchObject({
+        familyItem: true,
+        ownerMemberId: f.arjunMember,
+      });
+      expect(due.map((d) => d.itemId)).not.toContain(f.item.id);
+    });
+
+    it("doesn't make events Otie adds family items (Adarsh, 2026-10-22)", async () => {
+      const f = await family();
+      await withUser(db, f.arjun, (tx) =>
+        noteOtieEvent(tx, {
+          toolkit: "googlecalendar",
+          account: f.arjunWork,
+          externalId: "o1",
+          source: "Arjun's voice note",
+          ownerName: "Maya",
+        }),
+      );
+      await store(f.arjun, f.arjunWork, [event("o1", "Costume shopping", 50, 51)]);
+      // Added for Maya on Arjun's busy/free calendar: Otie's mark and owner, still busy to her.
+      expect((await read(f.maya))[0]).toMatchObject({
+        otieSource: "Arjun's voice note",
+        ownerMemberId: f.mayaMember,
+        familyItem: false,
+        busy: true,
+        title: null,
+      });
     });
   });
 });

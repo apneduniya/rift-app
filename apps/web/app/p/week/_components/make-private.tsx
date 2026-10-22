@@ -11,8 +11,9 @@ import { makeItemPrivate } from "../actions";
  * "Make private" on a family item on the viewer's own calendar (ADR-0022 amendment, 2026-10-21):
  * a confirm that says what happens, then the toolhost does it as the viewer. The confirm is
  * worded from how that calendar is shared: on a busy/free calendar the family sees "busy" again;
- * on one shared as family items they still see it in full. Open asks for it are cancelled, and
- * nobody is messaged (the database expires them; no one is told).
+ * on one shared as family items they still see it in full. Open asks for it are cancelled (the
+ * database expires them), and the person who had it before the handover gets one line in their
+ * own chat if they have messaged Otie (Adarsh, 2026-10-22). Portal only: the chat can't do this.
  */
 export function MakePrivate({ card }: { card: WeekCard }) {
   const router = useRouter();
@@ -49,8 +50,8 @@ export function MakePrivate({ card }: { card: WeekCard }) {
       >
         <p>{sees}</p>
         <p>
-          Any open asks to hand it over are cancelled. Otie doesn&rsquo;t tell anyone. A later
-          handover makes it a family item again.
+          Any open asks to hand it over are cancelled. Otie tells whoever had it before, in their
+          own chat. A later handover makes it a family item again.
         </p>
       </ConfirmDialog>
       <p role="status" aria-live="polite" className="mt-2 min-h-5 text-[14px] text-ink-2">

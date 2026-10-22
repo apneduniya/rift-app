@@ -729,6 +729,13 @@
       "when": 1792668050554,
       "tag": "0103_own_wa_links_per_phone_security",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1792677310214,
+      "tag": "0104_week_private_notice",
+      "breakpoints": true
     }
   ]
 }
