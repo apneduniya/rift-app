@@ -65,14 +65,14 @@ test("Flow A, then Flow C: a parent starts the family and a child joins", async 
 
   // 7 · Family: a child with a phone, and a young child's profile
   await expect(page.getByRole("heading", { name: "Bring in your family" })).toBeVisible();
-  await page.getByText("A child with a phone").click();
+  await page.getByText("A child with a phone", { exact: true }).click();
   await page.locator("#invite-child").fill("Aarav");
   await page.getByRole("button", { name: "Make link" }).last().click();
   const link = page.locator("p.font-mono");
   await expect(link).toContainText("/join/");
   const invite = (await link.textContent()) ?? "";
   await shot(page, "a07-family-link");
-  await page.getByText("A young child without a phone").click();
+  await page.getByText("A young child without a phone", { exact: true }).click();
   await page.locator("#pname-new").fill("Ethan");
   await page.locator("#page-new").fill("5");
   await page.getByRole("button", { name: "Add profile" }).click();
