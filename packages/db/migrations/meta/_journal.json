@@ -638,6 +638,20 @@
       "when": 1792638490837,
       "tag": "0090_week_portal_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1792639035795,
+      "tag": "0091_own_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1792639037021,
+      "tag": "0092_own_whatsapp_security",
+      "breakpoints": true
     }
   ]
 }
