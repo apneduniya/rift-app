@@ -138,7 +138,7 @@ CREATE FUNCTION app_private.trip_items_of(p_trip uuid)
              i.source_user_id IS NOT DISTINCT FROM v_me.user_id, i.first_seen_at, i.changed_at
       FROM app.trip_items i
       WHERE i.trip_id = v_trip.id AND i.removed_at IS NULL
-      ORDER BY i.day NULLS LAST, i.at_time NULLS FIRST, i.first_seen_at, i.id;
+      ORDER BY i.day NULLS LAST, i.at_time NULLS LAST, i.first_seen_at, i.id;
   END
   $$;
 --> statement-breakpoint

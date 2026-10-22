@@ -19,13 +19,15 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  // Exactly /p/week and /p/school/<child>: token pages (/p/<token>) work without a session.
+  // Exactly /p/week, /p/school/<child> and /p/trip/<id>: token pages (/p/<token>) work without a
+  // session.
   matcher: [
     "/start/:path+",
     "/family",
     "/account",
     "/p/week",
     "/p/school/:child",
+    "/p/trip/:id",
     "/home",
     "/profile",
     "/approvals",

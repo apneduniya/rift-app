@@ -63,7 +63,7 @@ const nextConfig: NextConfig = {
       // Not /p/<token>: shared result pages send their own, stricter headers (packages/render).
       { source: "/((?!p/).*)", headers: securityHeaders },
       // Live pages (ADR-0022) are portal pages: the same headers, never cached or indexed.
-      ...["/p/week", "/p/school/:child"].map((source) => ({
+      ...["/p/week", "/p/school/:child", "/p/trip/:id"].map((source) => ({
         source,
         headers: [
           ...securityHeaders,
