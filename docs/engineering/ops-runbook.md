@@ -2,7 +2,7 @@
 
 How the v1 single server ([ADR-0012](../adr/0012-hosting-and-environments.md), "v1 deployment") is built and watched, and what to do when an alarm fires. Boxes have their own runbook: [box-manager.md](box-manager.md). WhatsApp pairing: [whatsapp-live.md](whatsapp-live.md).
 
-Status: the pieces below are in the repository and checked locally. Nothing is deployed yet: the AWS account (DEC-6) and the server are still to be set up (see "Set up once").
+Status: the pieces below are in the repository and checked locally. Nothing is deployed yet. Staging runs on one EC2 server (`rift-test-vm`) with Docker Compose: [deploy/staging/README.md](../../deploy/staging/README.md) is its runbook (first-time setup, WhatsApp pairing, deploy, logs, rollback), checked locally with `deploy/staging/local-proof.sh` but not yet run on the server. Production still waits for the AWS account (DEC-6).
 
 ## Images
 
@@ -10,7 +10,12 @@ Status: the pieces below are in the repository and checked locally. Nothing is d
 |---|---|---|
 | Portal (`apps/web`) | [apps/web/Dockerfile](../../apps/web/Dockerfile) | Next.js standalone output, Node 24, non-root (uid 10001), health check on `/signin` |
 | Household box (`apps/box`) | [apps/box/Dockerfile](../../apps/box/Dockerfile) | Box agent and the pinned CLIs (ADR-0016) |
-| Gateway, worker, toolhost, vault | none yet | To add in the same shape before the first deploy |
+| Gateway (`apps/gateway`) | [apps/gateway/Dockerfile](../../apps/gateway/Dockerfile) | Node 24, non-root, health check on `/health` (127.0.0.1 inside); `dist/wa-pair.js` for pairing; no volume (auth state is in Postgres) |
+| Worker (`apps/worker`) | [apps/worker/Dockerfile](../../apps/worker/Dockerfile) | Node 24, non-root; no HTTP, so the health check is "Postgres reachable" |
+| Toolhost (`apps/toolhost`) | [apps/toolhost/Dockerfile](../../apps/toolhost/Dockerfile) | Node 24, non-root, health check on `/health` |
+| Vault (`apps/vault`) | [apps/vault/Dockerfile](../../apps/vault/Dockerfile) | Node 24, non-root, health check on `/health`; listens on `0.0.0.0` |
+| WhatsApp simulator (`apps/wa-sim`) | [apps/wa-sim/Dockerfile](../../apps/wa-sim/Dockerfile) | Test tool for a stack without the real number (Compose profile `sim`); never production |
+| Local boxes (`BOX_MODE=local`) | [deploy/staging/boxes.Dockerfile](../../deploy/staging/boxes.Dockerfile) | The portal, worker or gateway image on top of the box image, because each starts box agents as its own child processes |
 
 Build the portal from the repository root, once per environment, because `next build` bakes the vault's origin into the CSP. `actions.key` holds the environment's Server Actions key (base64 AES; the same in every build), passed as a build secret so it never lands in the image:
 
@@ -31,6 +36,8 @@ The run-time environment is listed at the top of the Dockerfile; the full table 
    `OTIE_ENV=prod MIGRATION_DATABASE_URL=… infra/scripts/migrate.sh`.
    It runs `pnpm --filter @rift/db db:migrate` (or the command you pass) and publishes `MigrationFailed` 0 or 1. Migrations are expand → contract (ADR-0012), so the old containers keep working until step 3.
 3. Restart the containers on the new tag. The gateway stops before it starts (one socket per number).
+
+On staging, `deploy/staging/deploy.sh` does all three: the migrate step is `infra/scripts/migrate.sh docker compose … run --rm migrate` (the job also sets the `rift_app` login), and rollback is `OTIE_TAG=<previous> deploy.sh --skip-build`. Staging runs boxes locally (`BOX_MODE=local`) with `BOX_WAKE_ON_MESSAGE=0` on the gateway, so box agents run in the worker's memory, not the gateway's, and `GatewayMemoryMiB` stays the gateway's own.
 
 ## Alerting
 
@@ -73,7 +80,7 @@ In prod, the health alarms treat a silent probe as failing, so a dead probe or s
 1. Deploy the stack per environment:
    `aws cloudformation deploy --region ap-southeast-1 --stack-name otie-alarms-prod --template-file infra/alarms.yaml --parameter-overrides Environment=prod AlertEmail=<team address>`.
    **Confirm the subscription email** AWS sends; until then nothing is delivered.
-2. Ship container logs to the log groups: in each service's Compose entry, `logging: {driver: awslogs, options: {awslogs-region: ap-southeast-1, awslogs-group: /otie/<env>/<service>}}`. Keep Docker's local `max-size` rotation for `docker logs`.
+2. Ship container logs to the log groups: in each service's Compose entry, `logging: {driver: awslogs, options: {awslogs-region: ap-southeast-1, awslogs-group: /otie/<env>/<service>}}` (done in `deploy/staging/compose.yml`). `docker logs` still works through Docker's dual logging.
 3. Instance role: `cloudwatch:PutMetricData` (probe and migrate wrapper), `logs:CreateLogStream` and `logs:PutLogEvents` on `/otie/<env>/*`.
 4. Name the containers `otie-gateway`, `otie-toolhost`, `otie-postgres` (or set `GATEWAY_CONTAINER`, `TOOLHOST_CONTAINER`, `POSTGRES_CONTAINER` in `/etc/otie/probe.env`).
 5. Install the probe: copy `infra/` to `/opt/otie/infra`, create the `otie-probe` user in the `docker` group, write `/etc/otie/probe.env` with `OTIE_ENV=prod`, copy `infra/probe/otie-probe.{service,timer}` to `/etc/systemd/system`, then `systemctl enable --now otie-probe.timer`. Check with `journalctl -u otie-probe`.

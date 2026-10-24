@@ -71,6 +71,30 @@ Nothing is deployed yet (DEC-6 still open). In the repository, checked locally:
 - **CI:** `.github/workflows/e2e.yml` runs `pnpm e2e:visual` and `pnpm e2e:vault` (one job each, in parallel) and the deterministic evals on pushes to `launch` and `main` and on PRs, outside `pnpm check`. Image build, ECR push and OIDC deploy are not built.
 - **Not yet covered by alarms:** the status-check, disk, backup-age and budget rows of the table above. They need the server and its CDK/Compose definition first.
 
+### As built (2026-10-24, staging on one EC2 host)
+
+Staging runs on one server with Docker Compose: `rift-test-vm`, ap-southeast-1, Ubuntu 24.04, 2 vCPU, 8 GB. Everything is in `deploy/staging/`, and [its README](../../deploy/staging/README.md) is the runbook. It was checked locally with `local-proof.sh`; it has not yet run on the server.
+
+- **Containers:**
+  - Postgres 18 + pgvector (the host's Postgres 16 is not used; the migrations need `uuidv7`)
+  - web, vault, gateway, worker and toolhost, one image each (Node 24, non-root, health checks)
+  - a one-shot migrate job, run only through `infra/scripts/migrate.sh`
+  - Caddy, the only container with published ports (80/443, Let's Encrypt), for three hostnames: the portal, the vault's form origin, and shared pages
+  - the WhatsApp simulator behind a Compose profile
+- **Networks:** Postgres is on an internal network with no route out.
+- **Secrets:** Parameter Store `/rift/nonprod/*`, written to a root-only env file at each deploy; each service receives only the variables it reads.
+- **Envelope keys:** four KMS keys (WhatsApp auth, box secrets, vault, school feeds).
+- **Observability:** logs go to `/otie/staging/<service>` through the `awslogs` driver; the minute probe is unchanged.
+
+**Deviations from the decision above.** They follow from the staging decisions (Adarsh, 2026-10-24: one server, local boxes, Caddy for HTTPS). The README lists the trade-offs:
+
+- **Boxes run locally (`BOX_MODE=local`), not on Boat.** A box agent is a child process of whichever service starts it, so web, worker and gateway share one process and network namespace and one box volume. No container gets the Docker socket.
+  - Households are not isolated from each other or from the services' environment. ADR-0026's per-member users apply on Boat only.
+  - So `RIFT_ENV` is `staging`, and the code's production guards are off. `deploy.sh` re-checks them instead: it refuses dev settings and requires KMS.
+- **Caddy on open ports 80/443 instead of a Cloudflare Tunnel**, with no WAF. The vault host serves only its two form posts.
+- **One instance role for all containers** (IMDS hop limit 2). Any container can use the vault key, where this ADR wants only the vault container to.
+- **School-portal reads stay off** (`BROWSER_MODE=off`) until the legal check (ADR-0025).
+
 ## Consequences
 
 - Positive: managed, boring infrastructure; credits apply; clear blast-radius separation.

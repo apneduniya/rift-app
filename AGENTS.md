@@ -29,6 +29,7 @@ pnpm --filter @rift/browser-runner exec playwright install chromium   # once, fo
 pnpm evals                           # agent evals (packages/evals): injection, action policy, own-WhatsApp scope; Docker; not in pnpm check
 OTIE_EVAL_LIVE=1 ANTHROPIC_API_KEY=… pnpm evals   # plus the live-model injection evals (costs money; OTIE_EVAL_MODEL to pick)
 docker build -f apps/web/Dockerfile --build-arg VAULT_PUBLIC_URL=… -t otie-web .   # portal image (docs/engineering/ops-runbook.md)
+sudo deploy/staging/deploy.sh        # staging server: env from SSM, build, migrate, up (deploy/staging/README.md); deploy/staging/local-proof.sh runs it locally
 ```
 
 ## Read before changing anything
