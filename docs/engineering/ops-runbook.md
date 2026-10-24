@@ -15,7 +15,8 @@ Status: the pieces below are in the repository and checked locally. Nothing is d
 | Toolhost (`apps/toolhost`) | [apps/toolhost/Dockerfile](../../apps/toolhost/Dockerfile) | Node 24, non-root, health check on `/health` |
 | Vault (`apps/vault`) | [apps/vault/Dockerfile](../../apps/vault/Dockerfile) | Node 24, non-root, health check on `/health`; listens on `0.0.0.0` |
 | WhatsApp simulator (`apps/wa-sim`) | [apps/wa-sim/Dockerfile](../../apps/wa-sim/Dockerfile) | Test tool for a stack without the real number (Compose profile `sim`); never production |
-| Local boxes (`BOX_MODE=local`) | [deploy/staging/boxes.Dockerfile](../../deploy/staging/boxes.Dockerfile) | The portal, worker or gateway image on top of the box image, because each starts box agents as its own child processes |
+
+Staging and production run household boxes on Boat from the box template (`BOAT_TEMPLATE`, [box-manager.md](box-manager.md)), so no server builds or runs the box image; it is for local and CI checks.
 
 Build the portal from the repository root, once per environment, because `next build` bakes the vault's origin into the CSP. `actions.key` holds the environment's Server Actions key (base64 AES; the same in every build), passed as a build secret so it never lands in the image:
 
@@ -37,7 +38,7 @@ The run-time environment is listed at the top of the Dockerfile; the full table 
    It runs `pnpm --filter @rift/db db:migrate` (or the command you pass) and publishes `MigrationFailed` 0 or 1. Migrations are expand → contract (ADR-0012), so the old containers keep working until step 3.
 3. Restart the containers on the new tag. The gateway stops before it starts (one socket per number).
 
-On staging, `deploy/staging/deploy.sh` does all three: the migrate step is `infra/scripts/migrate.sh docker compose … run --rm migrate` (the job also sets the `rift_app` login), and rollback is `OTIE_TAG=<previous> deploy.sh --skip-build`. Staging runs boxes locally (`BOX_MODE=local`) with `BOX_WAKE_ON_MESSAGE=0` on the gateway, so box agents run in the worker's memory, not the gateway's, and `GatewayMemoryMiB` stays the gateway's own.
+On staging, `deploy/staging/deploy.sh` does all three: the migrate step is `infra/scripts/migrate.sh docker compose … run --rm migrate` (the job also sets the `rift_app` login), and rollback is `OTIE_TAG=<previous> deploy.sh --skip-build`. Staging runs boxes on Boat (`BOX_MODE=boat`, `otie-box-v4`), with wake on the first message on, as production will. Boxes call the toolhost's `/mcp` through Caddy on `STAGING_TOOLS_HOST`; nothing else of the toolhost is public.
 
 ## Alerting
 

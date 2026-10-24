@@ -79,19 +79,19 @@ Staging runs on one server with Docker Compose: `rift-test-vm`, ap-southeast-1, 
   - Postgres 18 + pgvector (the host's Postgres 16 is not used; the migrations need `uuidv7`)
   - web, vault, gateway, worker and toolhost, one image each (Node 24, non-root, health checks)
   - a one-shot migrate job, run only through `infra/scripts/migrate.sh`
-  - Caddy, the only container with published ports (80/443, Let's Encrypt), for three hostnames: the portal, the vault's form origin, and shared pages
+  - Caddy, the only container with published ports (80/443, Let's Encrypt), for four hostnames: the portal, the vault's form origin, shared pages, and the tools host (the toolhost's `/mcp` only, for boxes)
   - the WhatsApp simulator behind a Compose profile
+- **Boxes:** one Boat sandbox per household from `otie-box-v4` (`BOX_MODE=boat`), as in production (Adarsh, 2026-10-24, replacing the same day's local boxes). The portal, worker and gateway hold the Boat key; boxes call back only `/mcp` on the tools host, with a turn token.
 - **Networks:** Postgres is on an internal network with no route out.
 - **Secrets:** Parameter Store `/rift/nonprod/*`, written to a root-only env file at each deploy; each service receives only the variables it reads.
 - **Envelope keys:** four KMS keys (WhatsApp auth, box secrets, vault, school feeds).
 - **Observability:** logs go to `/otie/staging/<service>` through the `awslogs` driver; the minute probe is unchanged.
 
-**Deviations from the decision above.** They follow from the staging decisions (Adarsh, 2026-10-24: one server, local boxes, Caddy for HTTPS). The README lists the trade-offs:
+**Deviations from the decision above.** They follow from the staging decisions (Adarsh, 2026-10-24: one server, Boat boxes, Caddy for HTTPS). The README lists the trade-offs:
 
-- **Boxes run locally (`BOX_MODE=local`), not on Boat.** A box agent is a child process of whichever service starts it, so web, worker and gateway share one process and network namespace and one box volume. No container gets the Docker socket.
-  - Households are not isolated from each other or from the services' environment. ADR-0026's per-member users apply on Boat only.
-  - So `RIFT_ENV` is `staging`, and the code's production guards are off. `deploy.sh` re-checks them instead: it refuses dev settings and requires KMS.
-- **Caddy on open ports 80/443 instead of a Cloudflare Tunnel**, with no WAF. The vault host serves only its two form posts.
+- **Caddy on open ports 80/443 instead of a Cloudflare Tunnel**, with no WAF. The vault host serves only its two form posts, and the tools host only `/mcp`.
+- **`RIFT_ENV` is `staging`**, so the code's production guards are off (staging uses Composio-managed auth). `deploy.sh` re-checks them instead: it refuses dev settings and requires KMS and the Boat key, org and template.
+- **The template has no tools host in its egress list yet.** `otie-box-v4` allows only the providers' hosts, so the staging tools host must be added to a template before boxes can call it (README, "On Boat, once", step 4).
 - **One instance role for all containers** (IMDS hop limit 2). Any container can use the vault key, where this ADR wants only the vault container to.
 - **School-portal reads stay off** (`BROWSER_MODE=off`) until the legal check (ADR-0025).
 
