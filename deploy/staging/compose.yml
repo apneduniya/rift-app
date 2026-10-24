@@ -1,0 +1,376 @@
+# The whole Otie stack on one staging server (ADR-0012 "v1 deployment", as built for staging):
+# Postgres, the portal, vault, gateway, worker and toolhost, household boxes as local processes
+# (BOX_MODE=local), and Caddy for HTTPS. Runbook: deploy/staging/README.md. Run it through
+# deploy/staging/deploy.sh, which builds the images, fetches the env file, migrates, then
+# `up -d`. By hand:
+#   docker compose -f deploy/staging/compose.yml --env-file /etc/otie/staging.env <command>
+#
+# Every value comes from the env file (fetch-env.sh writes it from Parameter Store; every variable
+# is listed in .env.example). A bare name under `environment:` passes that one variable through,
+# and leaves it out when it is unset, so each service gets only what it reads. Never paste
+# `docker compose config` output anywhere: it prints the secrets.
+#
+# Networks: `db` is internal (no route out) and holds Postgres. `apps` gives the services egress
+# (WhatsApp, Composio, Resend, KMS, the CLIs' providers) and Caddy its upstreams. Only Caddy
+# publishes ports. The pod: web, worker and gateway share the network and process namespaces of
+# `boxhost` and one `boxes` volume, because each of them may start a household's box agent as
+# its own child process (packages/box-provider-local) and the others must see it by pid and reach
+# it on 127.0.0.1. No container gets the Docker socket.
+#
+# Memory: limits for an 8 GB server, leaving about 1.8 GB for the OS, Docker and the SSM agent.
+# A box agent and its CLIs count against the container that started it: mostly the worker (turns),
+# sometimes the portal (sign-in) or the gateway (attachments). BOX_CONCURRENCY caps running turns.
+
+name: otie-staging
+
+x-restart: &restart unless-stopped
+
+# Box settings shared by the three services that may start a box (docs/engineering/box-manager.md).
+x-box-env: &box-env
+  BOX_MODE: local
+  BOX_LOCAL_ROOT: /workspace/boxes
+  BOX_AGENT_ENTRY: /opt/rift/box/dist/main.js
+  BOX_LOCAL_PORTS: 4910-4999
+  BOX_DEV_FALLBACK: "0"
+  # Staging: the KMS key (deploy.sh refuses the env file without it, or with any *_DEV_KEY).
+  # The dev key passes through only for the local proof (README.md).
+  BOX_SECRET_KMS_KEY_ID:
+  BOX_SECRET_DEV_KEY:
+  RIFT_ENV: ${OTIE_ENV:-staging}
+  AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+  DATABASE_URL: postgres://rift_app:${RIFT_APP_DB_PASSWORD:?set RIFT_APP_DB_PASSWORD}@postgres:5432/rift
+  DBOS_DATABASE_URL: postgres://rift:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/rift
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    container_name: otie-postgres
+    restart: *restart
+    environment:
+      POSTGRES_USER: rift
+      POSTGRES_DB: rift
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    # Sized for 1 GB; a few services and the DBOS pools stay well under 100 connections.
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=100"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [db]
+    # Never published: `docker exec -it otie-postgres psql -U rift` for a shell.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "rift", "-d", "rift"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 1g
+    logging: &local-logs
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  # One-shot: never started by `up` (profile), only by deploy.sh through infra/scripts/migrate.sh.
+  migrate:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-worker:${OTIE_TAG:-local}
+    profiles: [migrate]
+    working_dir: /opt/otie/worker
+    command: ["node", "migrate.mjs"]
+    volumes:
+      - ./migrate.mjs:/opt/otie/worker/migrate.mjs:ro
+    environment:
+      MIGRATION_DATABASE_URL: postgres://rift:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/rift
+      RIFT_APP_DB_PASSWORD: ${RIFT_APP_DB_PASSWORD:?set RIFT_APP_DB_PASSWORD}
+    networks: [db]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    logging: *local-logs
+
+  # Holds the pod's network and process namespaces; runs nothing but an init that reaps orphans.
+  # Its `web` alias is how Caddy reaches the portal.
+  boxhost:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-box:${OTIE_TAG:-local}
+    container_name: otie-boxhost
+    restart: *restart
+    init: true
+    command: ["sleep", "infinity"]
+    networks:
+      db: {}
+      apps:
+        aliases: [web]
+    mem_limit: 32m
+    logging: *local-logs
+
+  web:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-web-boxes:${OTIE_TAG:-local}
+    container_name: otie-web
+    restart: *restart
+    network_mode: service:boxhost
+    pid: service:boxhost
+    working_dir: /opt/otie/web/apps/web
+    command: ["node", "server.js"]
+    volumes:
+      - boxes:/workspace
+    environment:
+      <<: *box-env
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      NEXT_TELEMETRY_DISABLED: "1"
+      PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
+      VAULT_PUBLIC_URL: https://${STAGING_VAULT_HOST:?set STAGING_VAULT_HOST}
+      TOOLHOST_URL: http://toolhost:4700
+      RIFT_WHATSAPP_NUMBER: ${RIFT_WHATSAPP_NUMBER:?set RIFT_WHATSAPP_NUMBER}
+      CODE_HASH_KEY:
+      WEB_COOKIE_KEY:
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      MICROSOFT_CLIENT_ID:
+      MICROSOFT_CLIENT_SECRET:
+      COMPOSIO_API_KEY:
+      COMPOSIO_AUTH_CONFIG_GOOGLECALENDAR:
+      COMPOSIO_AUTH_CONFIG_GMAIL:
+      COMPOSIO_AUTH_CONFIG_OUTLOOK:
+      COMPOSIO_AUTH_CONFIG_MICROSOFT_TEAMS:
+      COMPOSIO_AUTH_CONFIG_NOTION:
+      COMPOSIO_AUTH_CONFIG_TODOIST:
+      RESEND_API_KEY:
+      RESEND_WEBHOOK_SECRET:
+      EMAIL_FROM:
+      EMAIL_LINK_KEY:
+      CONNECT_LINK_KEY:
+      PORTAL_ACTION_KEY:
+      VAULT_FORM_KEY:
+      SCHOOL_FEED_KMS_KEY_ID:
+      SCHOOL_FEED_DEV_KEY:
+      OWN_WA_READ:
+      RIFT_WA_SIM_URL:
+    depends_on:
+      boxhost: { condition: service_started, restart: true }
+      postgres: { condition: service_healthy }
+      toolhost: { condition: service_healthy }
+    healthcheck:
+      # /signin renders without a session; any answer below 500 means the server is up.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/signin',{redirect:'manual'}).then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    mem_limit: 1g
+    logging:
+      driver: awslogs
+      options: &awslogs
+        awslogs-region: ${AWS_REGION:-ap-southeast-1}
+        awslogs-group: /otie/${OTIE_ENV:-staging}/web
+        mode: non-blocking
+
+  worker:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-worker-boxes:${OTIE_TAG:-local}
+    container_name: otie-worker
+    restart: *restart
+    network_mode: service:boxhost
+    pid: service:boxhost
+    working_dir: /opt/otie/worker
+    command: ["node", "dist/main.js"]
+    volumes:
+      - boxes:/workspace
+    environment:
+      <<: *box-env
+      TOOLHOST_MCP_URL: http://toolhost:4700/mcp
+      PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
+      # School-portal reads stay off: no real portals before the legal check (ADR-0025).
+      BROWSER_MODE: "off"
+      VAULT_URL: http://vault:4650
+      BOX_CONCURRENCY: ${BOX_CONCURRENCY:-3}
+      TURN_TOKEN_KEY:
+      VAULT_TASK_KEY:
+      CONNECT_LINK_KEY:
+      RESEND_API_KEY:
+      EMAIL_FROM:
+      EMAIL_LINK_KEY:
+      WORKER_CLAUDE_MODEL:
+    depends_on:
+      boxhost: { condition: service_started, restart: true }
+      postgres: { condition: service_healthy }
+      toolhost: { condition: service_healthy }
+    healthcheck:
+      # No HTTP here: healthy = the process runs and reaches Postgres (its DBOS queue).
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('node:net').connect({host:'postgres',port:5432,timeout:3000}).on('connect',()=>process.exit(0)).on('error',()=>process.exit(1)).on('timeout',()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    mem_limit: 2g
+    logging:
+      driver: awslogs
+      options:
+        <<: *awslogs
+        awslogs-group: /otie/${OTIE_ENV:-staging}/worker
+
+  gateway:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-gateway-boxes:${OTIE_TAG:-local}
+    container_name: otie-gateway
+    restart: *restart
+    network_mode: service:boxhost
+    pid: service:boxhost
+    working_dir: /opt/otie/gateway
+    command: ["node", "dist/main.js"]
+    # Baileys' clean stop; the next gateway takes the shard's lease once this one has let go.
+    stop_grace_period: 30s
+    volumes:
+      - boxes:/workspace
+    environment:
+      <<: *box-env
+      # Local boxes start in well under a second, so the worker starts them for the turn; this
+      # also keeps box memory out of the gateway's (GatewayMemoryMiB, the gateway-memory alarm).
+      BOX_WAKE_ON_MESSAGE: "0"
+      WA_DRIVER: ${WA_DRIVER:-baileys}
+      WA_RIFT_NUMBER: ${RIFT_WHATSAPP_NUMBER:?set RIFT_WHATSAPP_NUMBER}
+      WA_SIM_URL: ws://wa-sim:4800/bot
+      SIGNUP_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}/start
+      PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
+      PAGE_BASE_URL: https://${STAGING_PAGES_HOST:?set STAGING_PAGES_HOST}
+      CODE_HASH_KEY:
+      CONNECT_LINK_KEY:
+      WA_ALLOWED_SENDERS:
+      WA_ALLOWED_GROUPS:
+      WA_OPEN:
+      WA_AUTH_KMS_KEY_ID:
+      WA_AUTH_DEV_KEY:
+      WA_SIM_BOT_TOKEN:
+      OWN_WA_READ:
+      OWN_WA_RETENTION_DAYS:
+      RIFT_SUPPORT_EMAIL:
+    depends_on:
+      boxhost: { condition: service_started, restart: true }
+      postgres: { condition: service_healthy }
+      worker: { condition: service_healthy }
+      wa-sim: { condition: service_started, required: false }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4600/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    mem_limit: 1g
+    logging:
+      driver: awslogs
+      options:
+        <<: *awslogs
+        awslogs-group: /otie/${OTIE_ENV:-staging}/gateway
+
+  toolhost:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-toolhost:${OTIE_TAG:-local}
+    container_name: otie-toolhost
+    restart: *restart
+    environment:
+      RIFT_ENV: ${OTIE_ENV:-staging}
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      DATABASE_URL: postgres://rift_app:${RIFT_APP_DB_PASSWORD:?set RIFT_APP_DB_PASSWORD}@postgres:5432/rift
+      PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
+      PAGE_BASE_URL: https://${STAGING_PAGES_HOST:?set STAGING_PAGES_HOST}
+      BROWSER_MODE: "off"
+      TURN_TOKEN_KEY:
+      COMPOSIO_API_KEY:
+      CONNECT_LINK_KEY:
+      PORTAL_ACTION_KEY:
+      SCHOOL_FEED_KMS_KEY_ID:
+      SCHOOL_FEED_DEV_KEY:
+      OWN_WA_READ:
+    networks: [db, apps]
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 512m
+    logging:
+      driver: awslogs
+      options:
+        <<: *awslogs
+        awslogs-group: /otie/${OTIE_ENV:-staging}/toolhost
+
+  vault:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-vault:${OTIE_TAG:-local}
+    container_name: otie-vault
+    restart: *restart
+    environment:
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      DATABASE_URL: postgres://rift_app:${RIFT_APP_DB_PASSWORD:?set RIFT_APP_DB_PASSWORD}@postgres:5432/rift
+      PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
+      VAULT_KMS_KEY_ID:
+      VAULT_DEV_KEY:
+      VAULT_FORM_KEY:
+      VAULT_TASK_KEY:
+    networks: [db, apps]
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 256m
+    logging:
+      driver: awslogs
+      options:
+        <<: *awslogs
+        awslogs-group: /otie/${OTIE_ENV:-staging}/vault
+
+  caddy:
+    image: caddy:2.10-alpine
+    container_name: otie-caddy
+    restart: *restart
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      STAGING_WEB_HOST: ${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
+      STAGING_VAULT_HOST: ${STAGING_VAULT_HOST:?set STAGING_VAULT_HOST}
+      STAGING_PAGES_HOST: ${STAGING_PAGES_HOST:?set STAGING_PAGES_HOST}
+      ACME_EMAIL: ${ALERT_EMAIL:?set ALERT_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [apps]
+    depends_on:
+      web: { condition: service_healthy }
+      vault: { condition: service_healthy }
+    mem_limit: 128m
+    logging: *local-logs
+
+  # The WhatsApp simulator instead of the real number: `--profile sim` and WA_DRIVER=sim with a
+  # +999 RIFT_WHATSAPP_NUMBER. Published on the server's loopback only; reach it through an SSM
+  # port forward (README.md). Fictional people only.
+  wa-sim:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-wa-sim:${OTIE_TAG:-local}
+    container_name: otie-wa-sim
+    profiles: [sim]
+    restart: *restart
+    environment:
+      WA_SIM_HOST: 0.0.0.0
+      WA_SIM_PORT: "4800"
+      WA_SIM_DATA_DIR: /data
+      WA_SIM_RIFT_PHONE: ${RIFT_WHATSAPP_NUMBER:?set RIFT_WHATSAPP_NUMBER}
+      WA_SIM_BOT_TOKEN:
+    ports:
+      - "127.0.0.1:4800:4800"
+    volumes:
+      - wa-sim-data:/data
+    networks: [apps]
+    mem_limit: 256m
+    logging: *local-logs
+
+networks:
+  db:
+    internal: true
+  apps: {}
+
+volumes:
+  pgdata:
+  boxes:
+  caddy-data:
+  caddy-config:
+  wa-sim-data:
