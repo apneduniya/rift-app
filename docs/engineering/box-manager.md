@@ -12,6 +12,8 @@ Each household has one box: a machine running the box agent and the unmodified C
 | `shared` | The single box agent on :4900, on the developer's own sign-in (`RIFT_DEV_CLAUDE_CONFIG_DIR`) | Quick personal testing: set `BOX_MODE=shared` in `.dev/env.sh` |
 | `boat` | One Boat sandbox per household | Staging and production (the only mode allowed with `RIFT_ENV=production`) |
 
+The staging server (`rift-test-vm`) runs `local` for now: the same box agent processes, inside the portal, worker and gateway containers, which share one process and network namespace (`deploy/staging/README.md`, including its security trade-offs). Boat stays the target for production.
+
 In `local` mode the shared box on :4900 still runs. People whose household has no box (seeded simulator users Priya and Arjun, and the "Dev: I'm already connected" button) fall back to it, so the simulator flow works as before. Real sign-ups through `/start` get their own household box and sign in for real. Set `BOX_DEV_FALLBACK=0` to turn the fallback off.
 
 Local boxes are not an isolation boundary: they run as your OS user. They do keep sign-ins apart. A new household's box starts signed out of Claude and Codex, even when you are signed in on this machine (checked on macOS, 2026-10-17).
