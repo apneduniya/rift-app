@@ -25,6 +25,7 @@
 | `kms.md`                              | The four KMS keys and the instance role's policy                               |
 | `build-images.sh`, `deploy.sh`        | Build, migrate, up                                                             |
 | `migrate.mjs`                         | The migrate job (migrations, then the `rift_app` login)                        |
+| `otie-staging.service`                | Boot unit: `docker compose up -d` on the last deployed tag                     |
 | `compose.local.yml`, `local-proof.sh` | The same stack on a laptop, checked, then removed                              |
 
 ## First-time setup
@@ -84,6 +85,15 @@ journalctl -u otie-probe -n 20
 
 The container names it expects are `otie-gateway`, `otie-toolhost` and `otie-postgres`. They are set in `compose.yml`.
 
+**Start on boot.** Install the unit that brings the stack back after a reboot or a stop and start:
+
+```bash
+cp /opt/otie/rift-app/deploy/staging/otie-staging.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable otie-staging
+```
+
+It is needed because web, worker and gateway live in `boxhost`'s namespaces. When `boxhost` stops, they stop with it, and Docker's restart policy cannot bring them back on its own: their restart fails with "cannot join network namespace of a non running container". This was checked locally with `docker restart otie-boxhost`. The unit runs `docker compose up -d` on the last deployed tag. If you restart `boxhost` by hand, run `systemctl restart otie-staging` afterwards.
+
 ### First deploy
 
 ```bash
@@ -107,6 +117,8 @@ sudo docker exec otie-gateway node -e "fetch('http://127.0.0.1:4600/health').the
 ```
 
 The output should show `"paired":true,"connected":true`.
+
+Until the number is paired, the gateway is healthy but not connected (`"paired":false,"connected":false`; checked locally), so the `otie-staging-otie-number-disconnected` alarm fires. Pair right after the first deploy.
 
 - **Who can message Otie.** Only the numbers in `WA_ALLOWED_SENDERS`. Change the parameter, then redeploy.
 - **Unlink.** `node dist/wa-unpair.js`. **Resume after a halt.** `node dist/wa-resume.js`, through the same `docker exec`.
@@ -210,3 +222,5 @@ Each of these is a deliberate staging choice. Read them before inviting testers.
    - Composio-managed auth is refused
 
    `deploy.sh` replaces them. It refuses any `RIFT_DEV_*`, `*_DEV_KEY`, `TOOLHOST_DEV_*`, `BROWSER_DEV_ORIGINS`, `WORKER_DEV_PROVIDER`, `EMAIL_DEV_OUTBOX_DIR` or `RIFT_ENV`, and requires the four KMS keys. All images run with `NODE_ENV=production`, so fake Google and Microsoft sign-in are off unless asked for, and asking is refused.
+
+6. **Parents' own WhatsApp reads are on by default** (ADR-0030). Testers can link their personal WhatsApp to this gateway, and ADR-0030 lists the ban risk for those accounts. To keep it off on staging, set `OWN_WA_READ=0` in Parameter Store.

@@ -13,7 +13,8 @@
 # 4. migrations run through infra/scripts/migrate.sh (MigrationFailed reaches the alarm);
 # 5. `up -d` on the new tag (the gateway stops before its replacement starts), Caddy reloads, and
 #    the script waits for every service to be healthy.
-# The deployed tag and the one before it are kept in /etc/otie/deployed.env (OTIE_TAG, OTIE_PREVIOUS_TAG).
+# The deployed tag, the one before it and the profiles are kept in /etc/otie/deployed.env
+# (OTIE_TAG, OTIE_PREVIOUS_TAG, COMPOSE_PROFILES), which otie-staging.service starts from at boot.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -88,6 +89,8 @@ previous=$(sed -n 's/^OTIE_TAG=//p' "$STATE_FILE" 2>/dev/null || true)
 "${compose[@]}" up -d --remove-orphans --wait --wait-timeout 300
 "${compose[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
 umask 077
-printf 'OTIE_TAG=%s\nOTIE_PREVIOUS_TAG=%s\n' "$OTIE_TAG" "${previous:-}" >"$STATE_FILE"
+profiles=""
+[ "$WA_DRIVER" = sim ] && profiles=sim
+printf 'OTIE_TAG=%s\nOTIE_PREVIOUS_TAG=%s\nCOMPOSE_PROFILES=%s\n' "$OTIE_TAG" "${previous:-}" "$profiles" >"$STATE_FILE"
 "${compose[@]}" ps --format 'table {{.Name}}\t{{.Status}}'
 echo "deploy: staging is on $OTIE_TAG (previous: ${previous:-none})"
