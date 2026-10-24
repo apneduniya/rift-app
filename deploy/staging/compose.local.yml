@@ -1,0 +1,24 @@
+# Override for the local proof only (deploy/staging/local-proof.sh): the staging stack on a laptop
+# with the simulator, `*.localhost` names on Caddy's internal CA, local logs instead of CloudWatch,
+# and the local dev keys instead of KMS. Never used on the server.
+services:
+  web:
+    logging: &local-logs
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+  worker:
+    logging: *local-logs
+  gateway:
+    logging: *local-logs
+  toolhost:
+    logging: *local-logs
+  vault:
+    logging: *local-logs
+    # VAULT_DEV_KEY is refused with NODE_ENV=production; staging has VAULT_KMS_KEY_ID instead.
+    environment:
+      NODE_ENV: development
+  caddy:
+    # Loopback only on the laptop.
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
