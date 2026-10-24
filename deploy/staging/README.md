@@ -61,7 +61,7 @@ Household boxes run on Boat, one sandbox per household, from the `otie-box-v4` t
 
    ```bash
    read -rsp 'Boat key: ' k; echo
-   printf 'header = "authorization: Bearer %s"\nheader = "x-boat-org: %s"\n' "$k" '<BOAT_ORG>' > /tmp/boat.cfg; unset k
+   (umask 077; printf 'header = "authorization: Bearer %s"\nheader = "x-boat-org: %s"\n' "$k" '<BOAT_ORG>' > /tmp/boat.cfg); unset k
    curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/named-snapshots/otie-box-v4   # "status": "ready"
    curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/limits                        # starts.day.remaining
    rm -f /tmp/boat.cfg
@@ -69,7 +69,7 @@ Household boxes run on Boat, one sandbox per household, from the `otie-box-v4` t
 
    A 404 means the template was saved in another account or org (the builds so far were on the trial account). Build or save it in this org first.
 
-4. **Let boxes reach the tools host.** **Without this step every tool call from a staging box fails**, so Otie can't reply. Inside each box a firewall lets the CLIs reach only the hosts in `/etc/rift/egress-hosts`, read at boot and every 10 minutes. That file comes from the template, and `otie-box-v4` lists only the 9 Claude and OpenAI hosts. Nothing adds a host when a box is created, by design (ADR-0016 §6a). Add `STAGING_TOOLS_HOST` to the template, in one of two ways; Adarsh decides which:
+4. **Let boxes reach the tools host.** **Without this step every tool call from a staging box fails**, so Otie can't reply. Inside each box a firewall lets the CLIs reach only the hosts in `/etc/rift/egress-hosts`, read at boot and every 10 minutes. That file comes from the template, and `otie-box-v4` lists only the 9 Claude and OpenAI hosts. The provider adds no host when it creates a box; adding one there would change the security boundary and need an ADR. Add `STAGING_TOOLS_HOST` to the template, in one of two ways; Adarsh decides which:
    - Rebuild with `apps/box/deploy/boat/bootstrap.sh`, with the host written to `/etc/rift/egress-hosts` first (box-manager.md, "Building the Boat template", step 4). Save it under a new name and set `BOAT_TEMPLATE` to it.
    - Or save over `otie-box-v4` with the host added. Boxes already made from it keep their copy, but dev's new boxes get the staging host as well.
 

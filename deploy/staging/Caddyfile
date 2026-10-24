@@ -40,7 +40,7 @@
 	}
 	handle @mcp {
 		request_body {
-			max_size 256KB
+			max_size 256KiB
 		}
 		reverse_proxy toolhost:4700
 	}
