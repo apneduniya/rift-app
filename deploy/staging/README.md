@@ -8,25 +8,23 @@
 
 - Postgres 18 + pgvector in Compose (the host's Postgres 16 is not used)
 - the portal, vault, gateway, worker and toolhost
-- one box agent per household as a local process (`BOX_MODE=local`)
-- Caddy for HTTPS on three hostnames
+- one Boat sandbox per household from the `otie-box-v4` template (`BOX_MODE=boat`), as production will run them ([box-manager.md](../../docs/engineering/box-manager.md))
+- Caddy for HTTPS on four hostnames
 - the real Otie number through Baileys, or the simulator (`WA_DRIVER=sim`)
 
-**Secrets and keys:** secrets come from Parameter Store (`/rift/nonprod/*`); envelope keys from KMS. School-portal reads stay off (`BROWSER_MODE=off`): no real portals before the legal check (ADR-0025).
+**Secrets and keys:** secrets come from Parameter Store (`/rift/nonprod/*`), the Boat API key included; envelope keys from KMS. School-portal reads stay off (`BROWSER_MODE=off`): no real portals before the legal check (ADR-0025).
 
-| File                                  | What                                                                           |
-| ------------------------------------- | ------------------------------------------------------------------------------ |
-| `compose.yml`                         | The stack: services, networks, limits, healthchecks, log groups                |
-| `Caddyfile`                           | The three hostnames and what each may reach                                    |
-| `boxes.Dockerfile`                    | Puts the box runtime under the portal, worker and gateway images (local boxes) |
-| `.env.example`                        | Every variable, grouped, with who supplies it                                  |
-| `fetch-env.sh`                        | Parameter Store → `/etc/otie/staging.env` (root, 0600)                         |
-| `gen-keys.sh`                         | One-time: internal keys and database passwords → Parameter Store               |
-| `kms.md`                              | The four KMS keys and the instance role's policy                               |
-| `build-images.sh`, `deploy.sh`        | Build, migrate, up                                                             |
-| `migrate.mjs`                         | The migrate job (migrations, then the `rift_app` login)                        |
-| `otie-staging.service`                | Boot unit: `docker compose up -d` on the last deployed tag                     |
-| `compose.local.yml`, `local-proof.sh` | The same stack on a laptop, checked, then removed                              |
+| File                                  | What                                                             |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| `compose.yml`                         | The stack: services, networks, limits, healthchecks, log groups  |
+| `Caddyfile`                           | The four hostnames and what each may reach                       |
+| `.env.example`                        | Every variable, grouped, with who supplies it                    |
+| `fetch-env.sh`                        | Parameter Store → `/etc/otie/staging.env` (root, 0600)           |
+| `gen-keys.sh`                         | One-time: internal keys and database passwords → Parameter Store |
+| `kms.md`                              | The four KMS keys and the instance role's policy                 |
+| `build-images.sh`, `deploy.sh`        | Build, migrate, up                                               |
+| `migrate.mjs`                         | The migrate job (migrations, then the `rift_app` login)          |
+| `compose.local.yml`, `local-proof.sh` | The same stack on a laptop, checked, then removed                |
 
 ## First-time setup
 
@@ -51,7 +49,31 @@
 
    **Confirm the subscription email** AWS sends. This stack also creates the log groups (`/otie/staging/{web,worker,gateway,toolhost,vault}`) that the containers write to, so deploy it before the first `deploy.sh`.
 
-5. **DNS.** Create three A records to the Elastic IP: `STAGING_WEB_HOST`, `STAGING_VAULT_HOST` and `STAGING_PAGES_HOST`. Caddy gets their certificates from Let's Encrypt on the first request, so port 80 must stay open as well as 443.
+5. **DNS.** Create four A records to the Elastic IP: `STAGING_WEB_HOST`, `STAGING_VAULT_HOST`, `STAGING_PAGES_HOST` and `STAGING_TOOLS_HOST`. Caddy gets their certificates from Let's Encrypt on the first request, so port 80 must stay open as well as 443. Boxes on Boat call `STAGING_TOOLS_HOST` from outside AWS; if the server has an IPv6 address, add an AAAA record for that host too (see "Boat", step 4).
+
+### On Boat, once (a person with the Boat account)
+
+Household boxes run on Boat, one sandbox per household, from the `otie-box-v4` template ([box-manager.md](../../docs/engineering/box-manager.md), "Building the Boat template"). The portal (sign-in), the worker (turns and the minute sweep) and the gateway (attachments, wake on the first message) all call Boat's API with the same key. The worker reaches each box through Boat's hosted route; boxes call back only the toolhost's `/mcp` on `STAGING_TOOLS_HOST`.
+
+1. **Plan and org.** Use the organization staging bills to (`BOAT_ORG`, sent as `X-Boat-Org`). The $20 plan allows 200 starts a day (12 a minute, 60 an hour) and 100 sandboxes at once; the $100 plan allows 840 starts a day and `xlarge`. Its sandbox time comes back as credit, so `BOX_MONTHLY_BUDGET_USD=20` (the default) keeps compute inside the plan. Every create and every resume counts as a start: a wake on a message, a turn for a stopped box, the sweep's wake of a box stopped for 12 days. If dev uses the same org, the two stacks share the start limit but each counts only its own starts: give staging a lower `BOAT_STARTS_PER_DAY`, or its own seat.
+2. **API key.** Create a key in that org with the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host. Store it as the SecureString `/rift/nonprod/BOAT_API_KEY`, with `--value file://…` (above). Put `BOAT_ORG`, `BOAT_TEMPLATE=otie-box-v4` and `BOAT_STARTS_PER_DAY` (the plan's figure) in as Strings. `deploy.sh` refuses to run without the key, the org and the template. The key needs no KMS key of its own: like the other SecureStrings, it is under `aws/ssm` (kms.md).
+3. **Confirm the template exists in the org**, and check the day's starts. The key goes in a curl config file, never on a command line:
+
+   ```bash
+   read -rsp 'Boat key: ' k; echo
+   printf 'header = "authorization: Bearer %s"\nheader = "x-boat-org: %s"\n' "$k" '<BOAT_ORG>' > /tmp/boat.cfg; unset k
+   curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/named-snapshots/otie-box-v4   # "status": "ready"
+   curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/limits                        # starts.day.remaining
+   rm -f /tmp/boat.cfg
+   ```
+
+   A 404 means the template was saved in another account or org (the builds so far were on the trial account). Build or save it in this org first.
+
+4. **Let boxes reach the tools host.** **Without this step every tool call from a staging box fails**, so Otie can't reply. Inside each box a firewall lets the CLIs reach only the hosts in `/etc/rift/egress-hosts`, read at boot and every 10 minutes. That file comes from the template, and `otie-box-v4` lists only the 9 Claude and OpenAI hosts. Nothing adds a host when a box is created, by design (ADR-0016 §6a). Add `STAGING_TOOLS_HOST` to the template, in one of two ways; Adarsh decides which:
+   - Rebuild with `apps/box/deploy/boat/bootstrap.sh`, with the host written to `/etc/rift/egress-hosts` first (box-manager.md, "Building the Boat template", step 4). Save it under a new name and set `BOAT_TEMPLATE` to it.
+   - Or save over `otie-box-v4` with the host added. Boxes already made from it keep their copy, but dev's new boxes get the staging host as well.
+
+   Production needs the same step for its own tools host. Then check from a box made from the template: as `rift`, `curl -4 -so /dev/null -w '%{http_code}' -X POST https://<STAGING_TOOLS_HOST>/mcp` should answer `401`. The live runs reached their tunnels, which have both IPv4 and IPv6. Whether a Boat guest has IPv4 egress to an A-record-only host is not checked yet: the spike saw IPv6 addresses on the guests. If `-4` fails, add the AAAA record from DNS, step 5.
 
 ### On the server, once (SSM session, `sudo -i`)
 
@@ -85,14 +107,7 @@ journalctl -u otie-probe -n 20
 
 The container names it expects are `otie-gateway`, `otie-toolhost` and `otie-postgres`. They are set in `compose.yml`.
 
-**Start on boot.** Install the unit that brings the stack back after a reboot or a stop and start:
-
-```bash
-cp /opt/otie/rift-app/deploy/staging/otie-staging.service /etc/systemd/system/
-systemctl daemon-reload && systemctl enable otie-staging
-```
-
-It is needed because web, worker and gateway live in `boxhost`'s namespaces. When `boxhost` stops, they stop with it, and Docker's restart policy cannot bring them back on its own: their restart fails with "cannot join network namespace of a non running container". This was checked locally with `docker restart otie-boxhost`. The unit runs `docker compose up -d` on the last deployed tag. If you restart `boxhost` by hand, run `systemctl restart otie-staging` afterwards.
+**Start on boot.** Nothing to install: every service has `restart: unless-stopped`, so Docker brings the stack back after a reboot or a stop and start (`systemctl is-enabled docker` should say `enabled`). A stack stopped with `dc stop` stays stopped.
 
 ### First deploy
 
@@ -100,7 +115,7 @@ It is needed because web, worker and gateway live in `boxhost`'s namespaces. Whe
 cd /opt/otie/rift-app && sudo deploy/staging/deploy.sh
 ```
 
-The first build takes a while on 2 vCPUs: the box image compiles whisper.cpp and downloads its models. Later builds reuse Docker's cache.
+The first build takes a few minutes on 2 vCPUs. No box image is built here: boxes come from the Boat template. Later builds reuse Docker's cache.
 
 ## Link the Otie WhatsApp number (once, with the phone in hand)
 
@@ -156,7 +171,8 @@ dc() { docker compose -f deploy/staging/compose.yml --env-file /etc/otie/staging
 
   Keep at least the last two tags when you prune images.
 
-- **Stop the stack.** `dc stop`. To remove the containers, use `dc down`. Never use `down -v` on the server: it deletes the database and every household's box folder.
+- **Stop the stack.** `dc stop`. To remove the containers, use `dc down`. Never use `down -v` on the server: it deletes the database. The households' boxes on Boat would be left behind without their rows, until deleted by hand (Boat deletes a stopped sandbox's disk after 14 days).
+- **Boxes.** Looking up, stopping and deleting a household's box, the warm window and the monthly spend: [box-manager.md](../../docs/engineering/box-manager.md), "Operating". Each start logs a `box_start` line and each stop a `box_stop` line in `/otie/staging/worker` (or `gateway`, for wakes).
 - **Rotate a key.** Delete the parameter, rerun `gen-keys.sh`, then redeploy with `--skip-build`. Rotating `CODE_HASH_KEY` voids open invites and link codes. Rotating `WEB_COOKIE_KEY` signs everyone out of an OAuth step in progress. Never paste `docker compose config` output anywhere: it prints the secrets.
 
 ## OAuth redirect URLs to register
@@ -183,44 +199,43 @@ Use staging-only clients, never the production ones. Apps connect through Compos
 
 ## Local proof
 
-`deploy/staging/local-proof.sh` runs this exact `compose.yml` on a laptop and checks it. It:
+`deploy/staging/local-proof.sh` runs this exact `compose.yml` on a laptop and checks it. Boat can't be reached from there, so boxes stay `BOX_MODE=boat` with a fake key and `BOAT_API_BASE` on a closed port. It:
 
 - builds every image, runs Postgres and the migrate job through `infra/scripts/migrate.sh` (not reported), then brings everything up and waits for each healthcheck
 - checks through Caddy that `/signin` answers 200, HTTP redirects to HTTPS, and the pages and vault hosts serve only their routes
+- checks the tools host:
+  - `/mcp` reaches the toolhost: 401 without a token or with a forged one, 200 for an MCP `initialize` with a turn token signed by the worker
+  - everything else answers 404 from Caddy, a valid service token on `/jobs` included
+  - bodies over 256 KB answer 413
+- checks that the worker hands boxes the public `/mcp` and reaches `/jobs` on the internal network
+- in the worker and the gateway, parses the box settings and has the Boat provider read a sandbox from a stub Boat API: the key and `X-Boat-Org` arrive, and the template and start limit are the env file's
+- waits a minute of sweeps with Boat unreachable, and checks that nothing restarted
 - reads the gateway's `/health` and dry-runs the probe
 - removes everything, volumes included
 
 The override `compose.local.yml` makes three changes for the laptop:
 
 - the simulator instead of WhatsApp
-- `otie.localhost`, `vault.otie.localhost` and `pages.otie.localhost` on Caddy's internal CA
+- `otie.localhost`, `vault.otie.localhost`, `pages.otie.localhost` and `tools.otie.localhost` on Caddy's internal CA
 - local logs and dev keys instead of CloudWatch and KMS
 
-On a slow link, serve the two whisper models from a local folder and pass `OTIE_BUILD_ARGS="--build-arg WHISPER_MODEL_URL=http://host.docker.internal:<port>"`. The SHA-256 pins still apply.
+What it can't show: a real box on Boat, a turn, a box calling the tools host through its firewall (Boat, step 4), and Let's Encrypt.
 
 ## Security trade-offs
 
 Each of these is a deliberate staging choice. Read them before inviting testers.
 
-1. **Households are not isolated from each other or from the services.** In local mode a box agent is a child process of the portal, worker or gateway, running as the same uid (10001) with `BOX_ISOLATION` off (packages/box-provider-local). The per-member Unix users of ADR-0026 apply on Boat, not here.
-   - Claude Code has Bash off and `/proc` and the sign-in folders denied, but Codex's read-only sandbox can still read files.
-   - A prompt-injected turn could therefore read:
-     - another household's workspace and CLI sign-ins
-     - the service processes' environment through `/proc/<pid>/environ`, which holds the database URLs, the internal keys and the OAuth, Composio and Resend secrets
-   - Mitigations:
-     - only invited testers (`WA_ALLOWED_SENDERS`)
-     - nonprod-only secrets and keys
-     - staging-only OAuth clients
-     - no production data
-   - The fix is Boat (`BOX_MODE=boat`, already built) or a container-per-household provider. A container provider is a security-boundary change and needs an ADR.
-2. **No Docker socket anywhere.** Local boxes are processes, so the worker never starts containers. The pod shares `boxhost`'s process and network namespaces so the three services can see and reach each other's box agents. A container-per-box design would need the socket, which is root on the host. Socket proxies can filter endpoints but not the image or the mounts a create asks for, so it would need a purpose-built launcher.
-3. **One instance role for every container.** With the IMDS hop limit at 2, any container, and any box process inside the pod, can get the role's credentials. Those allow KMS on all four keys, reading every `/rift/nonprod` parameter, and writing metrics and logs. ADR-0012 wants only the vault container to hold the vault key; that needs per-task roles (the ECS layout).
-4. **Caddy on 80/443 instead of Cloudflare Tunnel** (ADR-0012's v1 edge). The server has open inbound ports, and there is no WAF in front of the portal or the vault form. The vault host serves only `POST /logins` and `POST /checks/code` (16 KB bodies). Anything else on it answers 404.
-5. **`RIFT_ENV` is `staging`, not `production`.** The code refuses local boxes in production, so its production-only guards are off:
+1. **Households are isolated on Boat.** Each household's box is its own Boat sandbox, a separate VM, as in production (ADR-0016 §6a). Inside it, each member's CLI runs as their own Unix user (ADR-0026, `otie-box-v4`), and a firewall limits the CLIs to the template's egress hosts. The services' environment, the database and the instance role are not reachable from a box. What a box can reach back is `/mcp` on the tools host, with a turn token for one member's turn.
+2. **The toolhost is on the public internet** (ADR-0016: "reached over the public internet … with turn-token auth on every call"). Only `/mcp` is exposed, and every call needs a turn token: HS256 with `TURN_TOKEN_KEY`, 10 minutes, naming one member, one turn and its scope. The toolhost applies RLS and the action policy (ADR-0010) to every call. `/jobs`, `/portal` and `/health` answer 404 there. Anyone with `TURN_TOKEN_KEY` can act as any member, so it never leaves Parameter Store and the worker and toolhost.
+3. **One instance role for every container.** With the IMDS hop limit at 2, any container can get the role's credentials. Those allow KMS on all four keys, reading every `/rift/nonprod` parameter (the Boat key included), and writing metrics and logs. ADR-0012 wants only the vault container to hold the vault key; that needs per-task roles (the ECS layout). Boxes no longer run on this server, so a prompt-injected turn can't reach the role.
+4. **Caddy on 80/443 instead of Cloudflare Tunnel** (ADR-0012's v1 edge). The server has open inbound ports, and there is no WAF in front of the portal, the vault form or the tools host. The vault host serves only `POST /logins` and `POST /checks/code` (16 KB bodies), the tools host only `/mcp` (256 KB bodies). Anything else on them answers 404.
+5. **One Boat key for the whole stack.** The portal, worker and gateway hold the same key, which can create, read, stop and delete every sandbox in the org, and run commands in them. Give it the narrowest scopes Boat offers (Boat, step 2), and keep staging's org or seat apart from production's.
+6. **`RIFT_ENV` is `staging`, not `production`.** The code's production-only guards are off because staging uses Composio-managed auth configs, which production refuses (ADR-0019):
    - KMS is required
    - dev shortcuts are refused
    - Composio-managed auth is refused
 
-   `deploy.sh` replaces them. It refuses any `RIFT_DEV_*`, `*_DEV_KEY`, `TOOLHOST_DEV_*`, `BROWSER_DEV_ORIGINS`, `WORKER_DEV_PROVIDER`, `EMAIL_DEV_OUTBOX_DIR` or `RIFT_ENV`, and requires the four KMS keys. All images run with `NODE_ENV=production`, so fake Google and Microsoft sign-in are off unless asked for, and asking is refused.
+   `deploy.sh` replaces the first two. It refuses any `RIFT_DEV_*`, `*_DEV_KEY`, `TOOLHOST_DEV_*`, `BROWSER_DEV_ORIGINS`, `WORKER_DEV_PROVIDER`, `EMAIL_DEV_OUTBOX_DIR`, `BOAT_API_BASE` or `RIFT_ENV`, and requires the four KMS keys and the Boat key, org and template. All images run with `NODE_ENV=production`, so fake Google and Microsoft sign-in are off unless asked for, and asking is refused.
 
-6. **Parents' own WhatsApp reads are on by default** (ADR-0030). Testers can link their personal WhatsApp to this gateway, and ADR-0030 lists the ban risk for those accounts. To keep it off on staging, set `OWN_WA_READ=0` in Parameter Store.
+7. **Parents' own WhatsApp reads are on by default** (ADR-0030). Testers can link their personal WhatsApp to this gateway, and ADR-0030 lists the ban risk for those accounts. To keep it off on staging, set `OWN_WA_READ=0` in Parameter Store.
+8. **School-portal reads stay off** (`BROWSER_MODE=off`) until the legal check (ADR-0025). Turning them on later needs more than the switch: the browser runner in its Boat VM calls the vault's `/fill` and `/check-code` (task tokens, `VAULT_TASK_KEY`), so those would need a public route and a public `VAULT_URL`, plus `BROWSER_BOAT_TEMPLATE` for the worker and the toolhost. The live runs reached the vault through a tunnel.

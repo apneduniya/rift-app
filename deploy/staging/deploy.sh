@@ -7,14 +7,16 @@
 #   sudo OTIE_TAG=<old tag> deploy/staging/deploy.sh --skip-build   # roll back to an older build
 #
 # 1. fetch-env.sh writes /etc/otie/staging.env from Parameter Store (OTIE_SKIP_FETCH=1 skips it);
-# 2. the env file is checked: no development shortcuts, all four KMS keys, the hostnames;
+# 2. the env file is checked: no development shortcuts, all four KMS keys, the four hostnames,
+#    and Boat's key, org and template (household boxes run on Boat);
 # 3. images are built for the tag (default: the commit, plus -dirty for local changes), or pulled
 #    when OTIE_IMAGE_PREFIX names a registry (e.g. 111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/);
 # 4. migrations run through infra/scripts/migrate.sh (MigrationFailed reaches the alarm);
 # 5. `up -d` on the new tag (the gateway stops before its replacement starts), Caddy reloads, and
 #    the script waits for every service to be healthy.
 # The deployed tag, the one before it and the profiles are kept in /etc/otie/deployed.env
-# (OTIE_TAG, OTIE_PREVIOUS_TAG, COMPOSE_PROFILES), which otie-staging.service starts from at boot.
+# (OTIE_TAG, OTIE_PREVIOUS_TAG, COMPOSE_PROFILES), for rollback and the `dc` helper (README.md).
+# After a reboot Docker brings the containers back itself (restart: unless-stopped).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -36,15 +38,16 @@ done
 names=$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ENV_FILE")
 value() { sed -n "s/^$1='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" "$ENV_FILE" | tail -n 1; }
 bad=$(printf '%s\n' "$names" |
-  grep -E '^(RIFT_DEV_.*|.*_DEV_KEY|TOOLHOST_DEV_.*|BROWSER_DEV_ORIGINS|WORKER_DEV_PROVIDER|EMAIL_DEV_OUTBOX_DIR|RIFT_ENV)$' || true)
+  grep -E '^(RIFT_DEV_.*|.*_DEV_KEY|TOOLHOST_DEV_.*|BROWSER_DEV_ORIGINS|WORKER_DEV_PROVIDER|EMAIL_DEV_OUTBOX_DIR|RIFT_ENV|BOAT_API_BASE)$' || true)
 if [ -n "$bad" ]; then
   echo "deploy: refusing: development settings in $ENV_FILE: $(echo $bad)" >&2
   exit 1
 fi
 missing=""
-for name in STAGING_WEB_HOST STAGING_VAULT_HOST STAGING_PAGES_HOST ALERT_EMAIL RIFT_WHATSAPP_NUMBER \
-  POSTGRES_PASSWORD RIFT_APP_DB_PASSWORD CODE_HASH_KEY WEB_COOKIE_KEY TURN_TOKEN_KEY \
-  WA_AUTH_KMS_KEY_ID BOX_SECRET_KMS_KEY_ID VAULT_KMS_KEY_ID SCHOOL_FEED_KMS_KEY_ID; do
+for name in STAGING_WEB_HOST STAGING_VAULT_HOST STAGING_PAGES_HOST STAGING_TOOLS_HOST ALERT_EMAIL \
+  RIFT_WHATSAPP_NUMBER POSTGRES_PASSWORD RIFT_APP_DB_PASSWORD CODE_HASH_KEY WEB_COOKIE_KEY \
+  TURN_TOKEN_KEY WA_AUTH_KMS_KEY_ID BOX_SECRET_KMS_KEY_ID VAULT_KMS_KEY_ID SCHOOL_FEED_KMS_KEY_ID \
+  BOAT_API_KEY BOAT_ORG BOAT_TEMPLATE; do
   printf '%s\n' "$names" | grep -qx "$name" || missing="$missing $name"
 done
 [ -z "$missing" ] || { echo "deploy: missing in $ENV_FILE:$missing" >&2; exit 1; }

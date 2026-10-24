@@ -1,5 +1,5 @@
 # The staging edge (deploy/staging/compose.yml, service `caddy`): HTTPS on 80/443 with Let's
-# Encrypt certificates, three hostnames from the env file. Caddy redirects HTTP to HTTPS and sets
+# Encrypt certificates, four hostnames from the env file. Caddy redirects HTTP to HTTPS and sets
 # X-Forwarded-For to the client's address, which the portal's rate limits read (TRUSTED_IP_HEADER
 # unset: the last X-Forwarded-For hop). `*.localhost` names get Caddy's internal CA instead (the
 # local proof in README.md).
@@ -25,6 +25,27 @@
 	}
 	handle {
 		redir https://{$STAGING_WEB_HOST}/ 302
+	}
+}
+
+# The toolhost for household boxes on Boat (the worker's TOOLHOST_MCP_URL): only `/mcp`, the one
+# path a box calls (its CLIs' MCP client). Every request there needs a turn token, which the
+# toolhost checks (401 without); bodies over 256 KB are refused (its MAX_BODY_BYTES). `/jobs`
+# (the worker's service tokens), `/portal` (the portal's signed actions) and `/health` stay on
+# the internal network: anything else on this host answers 404.
+{$STAGING_TOOLS_HOST} {
+	@mcp {
+		path /mcp
+		method POST GET DELETE
+	}
+	handle @mcp {
+		request_body {
+			max_size 256KB
+		}
+		reverse_proxy toolhost:4700
+	}
+	handle {
+		respond 404
 	}
 }
 

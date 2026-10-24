@@ -1,6 +1,7 @@
 # The whole Otie stack on one staging server (ADR-0012 "v1 deployment", as built for staging):
-# Postgres, the portal, vault, gateway, worker and toolhost, household boxes as local processes
-# (BOX_MODE=local), and Caddy for HTTPS. Runbook: deploy/staging/README.md. Run it through
+# Postgres, the portal, vault, gateway, worker and toolhost, household boxes on Boat
+# (BOX_MODE=boat, one sandbox per household), and Caddy for HTTPS. Runbook:
+# deploy/staging/README.md. Run it through
 # deploy/staging/deploy.sh, which builds the images, fetches the env file, migrates, then
 # `up -d`. By hand:
 #   docker compose -f deploy/staging/compose.yml --env-file /etc/otie/staging.env <command>
@@ -11,27 +12,39 @@
 # `docker compose config` output anywhere: it prints the secrets.
 #
 # Networks: `db` is internal (no route out) and holds Postgres. `apps` gives the services egress
-# (WhatsApp, Composio, Resend, KMS, the CLIs' providers) and Caddy its upstreams. Only Caddy
-# publishes ports. The pod: web, worker and gateway share the network and process namespaces of
-# `boxhost` and one `boxes` volume, because each of them may start a household's box agent as
-# its own child process (packages/box-provider-local) and the others must see it by pid and reach
-# it on 127.0.0.1. No container gets the Docker socket.
+# (WhatsApp, Composio, Resend, KMS, Boat's API and the boxes' hosted routes) and Caddy its
+# upstreams. Only Caddy publishes ports. No container gets the Docker socket.
 #
-# Memory: limits for an 8 GB server, leaving about 1.8 GB for the OS, Docker and the SSM agent.
-# A box agent and its CLIs count against the container that started it: mostly the worker (turns),
-# sometimes the portal (sign-in) or the gateway (attachments). BOX_CONCURRENCY caps running turns.
+# Boxes: the portal (sign-in), the worker (turns, sweeps) and the gateway (attachments, wake on the
+# first message) each reach Boat with the same settings (packages/box-runtime). Boxes call back
+# only the toolhost's `/mcp`, through Caddy on STAGING_TOOLS_HOST, with each turn's token.
+#
+# Memory: limits for an 8 GB server. Box agents and the CLIs run on Boat, not here.
 
 name: otie-staging
 
 x-restart: &restart unless-stopped
 
-# Box settings shared by the three services that may start a box (docs/engineering/box-manager.md).
+# Box settings shared by the three services that may start a box (docs/engineering/box-manager.md,
+# "Settings"). deploy.sh refuses the env file without the key, the org and the template.
 x-box-env: &box-env
-  BOX_MODE: local
-  BOX_LOCAL_ROOT: /workspace/boxes
-  BOX_AGENT_ENTRY: /opt/rift/box/dist/main.js
-  BOX_LOCAL_PORTS: 4910-4999
-  BOX_DEV_FALLBACK: "0"
+  BOX_MODE: boat
+  BOAT_API_KEY: ${BOAT_API_KEY:?set BOAT_API_KEY}
+  BOAT_TEMPLATE: ${BOAT_TEMPLATE:?set BOAT_TEMPLATE}
+  BOAT_ORG:
+  BOAT_API_BASE:
+  # The plan's starts a day (200 on $20, 840 on $100): the warm window's start-pressure rule.
+  BOAT_STARTS_PER_DAY:
+  BOAT_POLL_MS:
+  BOAT_LARGE_TYPE:
+  BOX_MIN_CLASS:
+  BOX_MAX_CLASS:
+  # The fleet's monthly box budget (default 20, the Boat plan's returned credit).
+  BOX_MONTHLY_BUDGET_USD:
+  BOX_WARM_ACTIVE_MIN:
+  BOX_WARM_QUIET_MIN:
+  BOX_WARM_NIGHT_MIN:
+  BOX_WARM_NIGHT_HOURS:
   # Staging: the KMS key (deploy.sh refuses the env file without it, or with any *_DEV_KEY).
   # The dev key passes through only for the local proof (README.md).
   BOX_SECRET_KMS_KEY_ID:
@@ -83,36 +96,12 @@ services:
     restart: "no"
     logging: *local-logs
 
-  # Holds the pod's network and process namespaces; runs nothing but an init that reaps orphans.
-  # Its `web` alias is how Caddy reaches the portal.
-  boxhost:
-    image: ${OTIE_IMAGE_PREFIX:-}otie-box:${OTIE_TAG:-local}
-    container_name: otie-boxhost
-    restart: *restart
-    init: true
-    command: ["sleep", "infinity"]
-    networks:
-      db: {}
-      apps:
-        aliases: [web]
-    mem_limit: 32m
-    logging: *local-logs
-
   web:
-    image: ${OTIE_IMAGE_PREFIX:-}otie-web-boxes:${OTIE_TAG:-local}
+    image: ${OTIE_IMAGE_PREFIX:-}otie-web:${OTIE_TAG:-local}
     container_name: otie-web
     restart: *restart
-    network_mode: service:boxhost
-    pid: service:boxhost
-    working_dir: /opt/otie/web/apps/web
-    command: ["node", "server.js"]
-    volumes:
-      - boxes:/workspace
     environment:
       <<: *box-env
-      PORT: "3000"
-      HOSTNAME: 0.0.0.0
-      NEXT_TELEMETRY_DISABLED: "1"
       PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
       VAULT_PUBLIC_URL: https://${STAGING_VAULT_HOST:?set STAGING_VAULT_HOST}
       TOOLHOST_URL: http://toolhost:4700
@@ -141,21 +130,11 @@ services:
       SCHOOL_FEED_DEV_KEY:
       OWN_WA_READ:
       RIFT_WA_SIM_URL:
+    networks: [db, apps]
     depends_on:
-      boxhost: { condition: service_started, restart: true }
       postgres: { condition: service_healthy }
       toolhost: { condition: service_healthy }
-    healthcheck:
-      # /signin renders without a session; any answer below 500 means the server is up.
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:3000/signin',{redirect:'manual'}).then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
+    # Health: the image's (/signin answers below 500).
     mem_limit: 1g
     logging:
       driver: awslogs
@@ -165,23 +144,22 @@ services:
         mode: non-blocking
 
   worker:
-    image: ${OTIE_IMAGE_PREFIX:-}otie-worker-boxes:${OTIE_TAG:-local}
+    image: ${OTIE_IMAGE_PREFIX:-}otie-worker:${OTIE_TAG:-local}
     container_name: otie-worker
     restart: *restart
-    network_mode: service:boxhost
-    pid: service:boxhost
-    working_dir: /opt/otie/worker
-    command: ["node", "dist/main.js"]
-    volumes:
-      - boxes:/workspace
     environment:
       <<: *box-env
-      TOOLHOST_MCP_URL: http://toolhost:4700/mcp
+      # What each turn hands its box: the box agent takes only https (or http to localhost), and
+      # Boat boxes call it from outside, so it is the tools host through Caddy (only /mcp there).
+      TOOLHOST_MCP_URL: https://${STAGING_TOOLS_HOST:?set STAGING_TOOLS_HOST}/mcp
+      # The worker's own Family Week jobs stay on the internal network.
+      TOOLHOST_JOBS_URL: http://toolhost:4700/jobs
       PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
       # School-portal reads stay off: no real portals before the legal check (ADR-0025).
       BROWSER_MODE: "off"
       VAULT_URL: http://vault:4650
-      BOX_CONCURRENCY: ${BOX_CONCURRENCY:-3}
+      # Turns running at once, each in its own household's box on Boat (default 5).
+      BOX_CONCURRENCY:
       TURN_TOKEN_KEY:
       VAULT_TASK_KEY:
       CONNECT_LINK_KEY:
@@ -189,22 +167,12 @@ services:
       EMAIL_FROM:
       EMAIL_LINK_KEY:
       WORKER_CLAUDE_MODEL:
+    networks: [db, apps]
     depends_on:
-      boxhost: { condition: service_started, restart: true }
       postgres: { condition: service_healthy }
       toolhost: { condition: service_healthy }
-    healthcheck:
-      # No HTTP here: healthy = the process runs and reaches Postgres (its DBOS queue).
-      test:
-        - CMD
-        - node
-        - -e
-        - "require('node:net').connect({host:'postgres',port:5432,timeout:3000}).on('connect',()=>process.exit(0)).on('error',()=>process.exit(1)).on('timeout',()=>process.exit(1))"
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-    mem_limit: 2g
+    # Health: the image's (no HTTP; the process runs and reaches Postgres, its DBOS queue).
+    mem_limit: 1g
     logging:
       driver: awslogs
       options:
@@ -212,22 +180,16 @@ services:
         awslogs-group: /otie/${OTIE_ENV:-staging}/worker
 
   gateway:
-    image: ${OTIE_IMAGE_PREFIX:-}otie-gateway-boxes:${OTIE_TAG:-local}
+    image: ${OTIE_IMAGE_PREFIX:-}otie-gateway:${OTIE_TAG:-local}
     container_name: otie-gateway
     restart: *restart
-    network_mode: service:boxhost
-    pid: service:boxhost
-    working_dir: /opt/otie/gateway
-    command: ["node", "dist/main.js"]
     # Baileys' clean stop; the next gateway takes the shard's lease once this one has let go.
     stop_grace_period: 30s
-    volumes:
-      - boxes:/workspace
     environment:
       <<: *box-env
-      # Local boxes start in well under a second, so the worker starts them for the turn; this
-      # also keeps box memory out of the gateway's (GatewayMemoryMiB, the gateway-memory alarm).
-      BOX_WAKE_ON_MESSAGE: "0"
+      # Wake on the first message (ADR-0027) is on: a Boat resume takes 7-13 s, and the gateway
+      # starts it while the message is stored and queued. BOX_WAKE_ON_MESSAGE=0 turns it off.
+      BOX_WAKE_ON_MESSAGE:
       WA_DRIVER: ${WA_DRIVER:-baileys}
       WA_RIFT_NUMBER: ${RIFT_WHATSAPP_NUMBER:?set RIFT_WHATSAPP_NUMBER}
       WA_SIM_URL: ws://wa-sim:4800/bot
@@ -245,21 +207,12 @@ services:
       OWN_WA_READ:
       OWN_WA_RETENTION_DAYS:
       RIFT_SUPPORT_EMAIL:
+    networks: [db, apps]
     depends_on:
-      boxhost: { condition: service_started, restart: true }
       postgres: { condition: service_healthy }
       worker: { condition: service_healthy }
       wa-sim: { condition: service_started, required: false }
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:4600/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
+    # Health: the image's (/health on 127.0.0.1:4600 inside the container).
     mem_limit: 1g
     logging:
       driver: awslogs
@@ -267,6 +220,8 @@ services:
         <<: *awslogs
         awslogs-group: /otie/${OTIE_ENV:-staging}/gateway
 
+  # The portal (/portal) and the worker (/jobs) call it here; boxes on Boat call its /mcp through
+  # Caddy on STAGING_TOOLS_HOST (Caddyfile).
   toolhost:
     image: ${OTIE_IMAGE_PREFIX:-}otie-toolhost:${OTIE_TAG:-local}
     container_name: otie-toolhost
@@ -329,6 +284,7 @@ services:
       STAGING_WEB_HOST: ${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
       STAGING_VAULT_HOST: ${STAGING_VAULT_HOST:?set STAGING_VAULT_HOST}
       STAGING_PAGES_HOST: ${STAGING_PAGES_HOST:?set STAGING_PAGES_HOST}
+      STAGING_TOOLS_HOST: ${STAGING_TOOLS_HOST:?set STAGING_TOOLS_HOST}
       ACME_EMAIL: ${ALERT_EMAIL:?set ALERT_EMAIL}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -338,6 +294,7 @@ services:
     depends_on:
       web: { condition: service_healthy }
       vault: { condition: service_healthy }
+      toolhost: { condition: service_healthy }
     mem_limit: 128m
     logging: *local-logs
 
@@ -370,7 +327,6 @@ networks:
 
 volumes:
   pgdata:
-  boxes:
   caddy-data:
   caddy-config:
   wa-sim-data:

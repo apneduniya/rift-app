@@ -1,6 +1,7 @@
 # Override for the local proof only (deploy/staging/local-proof.sh): the staging stack on a laptop
 # with the simulator, `*.localhost` names on Caddy's internal CA, local logs instead of CloudWatch,
-# and the local dev keys instead of KMS. Never used on the server.
+# and the local dev keys instead of KMS. Boxes stay BOX_MODE=boat with a fake key and an
+# unreachable BOAT_API_BASE (local-proof.sh). Never used on the server.
 services:
   web:
     logging: &local-logs
