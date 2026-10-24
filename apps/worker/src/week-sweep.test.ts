@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { uuidv7 } from "@rift/core";
 import { verifyServiceToken } from "@rift/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { jobsUrlFrom, runJob } from "./week-sweep.js";
+import { jobsUrlFrom, jobsUrlFromEnv, runJob } from "./week-sweep.js";
 
 const KEY = "test-only-turn-token-key-0123456789";
 const seen: unknown[] = [];
@@ -28,6 +28,19 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())));
 describe("week sweep jobs", () => {
   it("finds the jobs endpoint next to the MCP one", () => {
     expect(jobsUrlFrom("http://127.0.0.1:4700/mcp")).toBe("http://127.0.0.1:4700/jobs");
+  });
+
+  it("takes TOOLHOST_JOBS_URL over the MCP endpoint's neighbour", () => {
+    const mcp = { TOOLHOST_MCP_URL: "https://tools.example.com/mcp" };
+    expect(jobsUrlFromEnv(mcp)).toBe("https://tools.example.com/jobs");
+    expect(jobsUrlFromEnv({ ...mcp, TOOLHOST_JOBS_URL: "http://toolhost:4700/jobs" })).toBe(
+      "http://toolhost:4700/jobs",
+    );
+    expect(jobsUrlFromEnv({ ...mcp, TOOLHOST_JOBS_URL: "" })).toBe(
+      "https://tools.example.com/jobs",
+    );
+    expect(() => jobsUrlFromEnv({})).toThrow(/TOOLHOST_MCP_URL/);
+    expect(() => jobsUrlFromEnv({ ...mcp, TOOLHOST_JOBS_URL: "not a url" })).toThrow();
   });
 
   it("sends each job with a signed service token, and fails loudly when refused", async () => {

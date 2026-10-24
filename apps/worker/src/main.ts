@@ -11,7 +11,7 @@ import { routineSweep } from "./routines.js";
 import { summarySyncSweep } from "./summaries.js";
 import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
-import { configureWeekSweep, jobsUrlFrom, weekSweep } from "./week-sweep.js";
+import { configureWeekSweep, jobsUrlFromEnv, weekSweep } from "./week-sweep.js";
 import { schoolSweep } from "./school-sweep.js";
 
 function required(name: string): string {
@@ -45,7 +45,7 @@ configureReminders(db);
 // Family Week refreshes and handover moves run as toolhost jobs (ADR-0022).
 configureWeekSweep({
   db,
-  jobsUrl: jobsUrlFrom(required("TOOLHOST_MCP_URL")),
+  jobsUrl: jobsUrlFromEnv(process.env),
   key: required("TURN_TOKEN_KEY"),
 });
 

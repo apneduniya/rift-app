@@ -28,6 +28,19 @@ export const weekSweepDeps = (): WeekSweepDeps => {
 /** The toolhost's `/jobs` next to its MCP endpoint. */
 export const jobsUrlFrom = (mcpUrl: string): string => new URL("/jobs", mcpUrl).toString();
 
+/**
+ * Where the worker sends jobs: `TOOLHOST_JOBS_URL`, else `/jobs` next to `TOOLHOST_MCP_URL`. On
+ * Boat the MCP URL is the toolhost's public HTTPS host (boxes call it from outside), which serves
+ * only `/mcp`; the jobs then go to the toolhost on the internal network instead.
+ */
+export function jobsUrlFromEnv(env: Readonly<Record<string, string | undefined>>): string {
+  const jobs = env["TOOLHOST_JOBS_URL"];
+  if (jobs) return new URL(jobs).toString();
+  const mcp = env["TOOLHOST_MCP_URL"];
+  if (!mcp) throw new Error("TOOLHOST_MCP_URL is not set");
+  return jobsUrlFrom(mcp);
+}
+
 const BATCH = 5;
 
 /** Runs one job on the toolhost; throws on anything but 200 so the step can retry. */
