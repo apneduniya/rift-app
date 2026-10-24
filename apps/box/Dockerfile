@@ -24,6 +24,9 @@ FROM debian:bookworm-slim AS whisper
 ARG WHISPER_CPP_VERSION=v1.9.5
 ARG WHISPER_SMALL_SHA256=1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b
 ARG WHISPER_BASE_SHA256=60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+# Where the two model files are fetched from. A mirror is safe: the SHA-256 pins above still apply
+# (e.g. a local folder served over HTTP on a slow link: --build-arg WHISPER_MODEL_URL=http://…).
+ARG WHISPER_MODEL_URL=https://huggingface.co/ggerganov/whisper.cpp/resolve/main
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
@@ -39,7 +42,7 @@ RUN set -eux; \
   install -D -m 644 /src/LICENSE /out/LICENSE.whisper.cpp
 RUN set -eux; \
   for m in small base; do \
-    curl -fL --retry 3 -o "/out/ggml-$m.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$m.bin"; \
+    curl -fL --retry 3 -o "/out/ggml-$m.bin" "${WHISPER_MODEL_URL}/ggml-$m.bin"; \
   done; \
   echo "${WHISPER_SMALL_SHA256}  /out/ggml-small.bin" | sha256sum -c -; \
   echo "${WHISPER_BASE_SHA256}  /out/ggml-base.bin" | sha256sum -c -
