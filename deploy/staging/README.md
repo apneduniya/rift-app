@@ -8,7 +8,7 @@
 
 - Postgres 18 + pgvector in Compose (the host's Postgres 16 is not used)
 - the portal, vault, gateway, worker and toolhost
-- one Boat sandbox per household from the `otie-box-v4-staging` template (`otie-box-v4` plus the tools host; `BOX_MODE=boat`), as production will run them ([box-manager.md](../../docs/engineering/box-manager.md))
+- one Boat sandbox per household from the `otie-box-v4-staging` template (`otie-box-v4` plus the tools host and the firewall refresh; `BOX_MODE=boat`), as production will run them ([box-manager.md](../../docs/engineering/box-manager.md))
 - Caddy for HTTPS on four hostnames
 - the real Otie number through Baileys, or the simulator (`WA_DRIVER=sim`)
 
@@ -69,7 +69,7 @@ Household boxes run on Boat, one sandbox per household, from the `otie-box-v4-st
 
    A 404 means the template was saved in another account or org (the builds so far were on the trial account). Build or save it in this org first.
 
-4. **Let boxes reach the tools host: the `otie-box-v4-staging` template.** **Without this step every tool call from a staging box fails**, so Otie can't reply. Inside each box a firewall lets the CLIs reach only the hosts in `/etc/rift/egress-hosts`. That file comes from the template, and `otie-box-v4` lists only the 9 Claude and OpenAI hosts. The provider adds no host when it creates a box; adding one there would change the security boundary and need an ADR. So staging gets its own template, `otie-box-v4-staging`: `otie-box-v4` with `STAGING_TOOLS_HOST` appended to that file. `otie-box-v4` itself is not changed, so dev's boxes don't get the staging host.
+4. **Let boxes reach the tools host: the `otie-box-v4-staging` template.** **Without this step every tool call from a staging box fails**, so Otie can't reply. Inside each box a firewall lets the CLIs reach only the hosts in `/etc/rift/egress-hosts`. That file comes from the template, and `otie-box-v4` lists only the 9 Claude and OpenAI hosts. The provider adds no host when it creates a box; adding one there would change the security boundary and need an ADR. So staging gets its own template, `otie-box-v4-staging`: `otie-box-v4` with `STAGING_TOOLS_HOST` appended to that file and the firewall refresh installed (below). `otie-box-v4` itself is not changed, so dev's boxes don't get the staging host.
 
    **Status (2026-10-27): not built.** Boat refused the build sandbox with `402 billing_required` (the trial ended 2026-10-24; `GET /limits` shows `canStart: false`). Build it once the account can start sandboxes. It takes 2 starts, and `GET /limits` (free) shows how many are left:
    1. Create a sandbox from the template: `POST /sandboxes {"from": "otie-box-v4", "type": "small", "ttlSeconds": 3600, "noEnv": true, "monitoring": false}` with an `Idempotency-Key`.
