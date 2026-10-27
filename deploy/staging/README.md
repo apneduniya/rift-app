@@ -130,9 +130,11 @@ The container names it expects are `otie-gateway`, `otie-toolhost` and `otie-pos
 
 **Backups.** A nightly `pg_dump` of `otie-postgres` to the private backup bucket (30-day expiry), at 02:30 Singapore time. It reports `BackupFailed` to `Otie/staging`. The old Postgres 16's own `rift-pg-backup` cron is separate; leave it alone.
 
+Set `OTIE_BACKUP_BUCKET` to the backup bucket's name first (S3 console, or `aws s3 ls`); it stays out of the repository.
+
 ```bash
 chmod 755 /opt/otie/infra/scripts/pg-backup.sh
-printf '%s\n' 'PATH=/usr/local/bin:/usr/bin:/bin' 'OTIE_ENV=staging' 'OTIE_BACKUP_BUCKET=rift-nonprod-backups-519438255636' \
+printf '%s\n' 'PATH=/usr/local/bin:/usr/bin:/bin' 'OTIE_ENV=staging' "OTIE_BACKUP_BUCKET=${OTIE_BACKUP_BUCKET:?set it to the backup bucket name}" \
   '30 18 * * * root /opt/otie/infra/scripts/pg-backup.sh >> /var/log/otie-pg-backup.log 2>&1' \
   > /etc/cron.d/otie-pg-backup
 ```
