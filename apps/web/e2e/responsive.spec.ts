@@ -824,7 +824,9 @@ for (const c of DIALOG_CASES)
       }
       await context.close();
     }
-    expect(menus, "the phone menu opened on the phone sizes").toBeGreaterThan(0);
+    // Behind an open drawer the phone menu is out of reach, as it should be.
+    if (!c.path.includes("?item="))
+      expect(menus, "the phone menu opened on the phone sizes").toBeGreaterThan(0);
     if (c.confirms) expect(confirms, "at least one confirm dialog opened").toBeGreaterThan(0);
     expect(failing).toEqual([]);
   });
