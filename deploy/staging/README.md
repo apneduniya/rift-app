@@ -8,7 +8,7 @@
 
 - Postgres 18 + pgvector in Compose (the host's Postgres 16 is not used)
 - the portal, vault, gateway, worker and toolhost
-- one Boat sandbox per household from the `otie-box-v4` template (`BOX_MODE=boat`), as production will run them ([box-manager.md](../../docs/engineering/box-manager.md))
+- one Boat sandbox per household from the `otie-box-v4-staging` template (`otie-box-v4` plus the tools host; `BOX_MODE=boat`), as production will run them ([box-manager.md](../../docs/engineering/box-manager.md))
 - Caddy for HTTPS on four hostnames
 - the real Otie number through Baileys, or the simulator (`WA_DRIVER=sim`)
 
@@ -53,27 +53,40 @@
 
 ### On Boat, once (a person with the Boat account)
 
-Household boxes run on Boat, one sandbox per household, from the `otie-box-v4` template ([box-manager.md](../../docs/engineering/box-manager.md), "Building the Boat template"). The portal (sign-in), the worker (turns and the minute sweep) and the gateway (attachments, wake on the first message) all call Boat's API with the same key. The worker reaches each box through Boat's hosted route; boxes call back only the toolhost's `/mcp` on `STAGING_TOOLS_HOST`.
+Household boxes run on Boat, one sandbox per household, from the `otie-box-v4-staging` template (step 4; [box-manager.md](../../docs/engineering/box-manager.md), "Building the Boat template"). The portal (sign-in), the worker (turns and the minute sweep) and the gateway (attachments, wake on the first message) all call Boat's API with the same key. The worker reaches each box through Boat's hosted route; boxes call back only the toolhost's `/mcp` on `STAGING_TOOLS_HOST`.
 
 1. **Plan and org.** Use the organization staging bills to (`BOAT_ORG`, sent as `X-Boat-Org`). The $20 plan allows 200 starts a day (12 a minute, 60 an hour) and 100 sandboxes at once; the $100 plan allows 840 starts a day and `xlarge`. Its sandbox time comes back as credit, so `BOX_MONTHLY_BUDGET_USD=20` (the default) keeps compute inside the plan. Every create and every resume counts as a start: a wake on a message, a turn for a stopped box, the sweep's wake of a box stopped for 12 days. If dev uses the same org, the two stacks share the start limit but each counts only its own starts: give staging a lower `BOAT_STARTS_PER_DAY`, or its own seat.
-2. **API key.** Create a key in that org with the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host. Store it as the SecureString `/rift/nonprod/BOAT_API_KEY`, with `--value file://…` (above). Put `BOAT_ORG`, `BOAT_TEMPLATE=otie-box-v4` and `BOAT_STARTS_PER_DAY` (the plan's figure) in as Strings. `deploy.sh` refuses to run without the key, the org and the template. The key needs no KMS key of its own: like the other SecureStrings, it is under `aws/ssm` (kms.md).
+2. **API key.** Create a key in that org with the narrowest scopes that cover sandbox create, get, update, resume, stop, delete, files write, commands and host. Store it as the SecureString `/rift/nonprod/BOAT_API_KEY`, with `--value file://…` (above). Put `BOAT_ORG`, `BOAT_TEMPLATE=otie-box-v4-staging` and `BOAT_STARTS_PER_DAY` (the plan's figure) in as Strings. `deploy.sh` refuses to run without the key, the org and the template. The key needs no KMS key of its own: like the other SecureStrings, it is under `aws/ssm` (kms.md).
 3. **Confirm the template exists in the org**, and check the day's starts. The key goes in a curl config file, never on a command line:
 
    ```bash
    read -rsp 'Boat key: ' k; echo
    (umask 077; printf 'header = "authorization: Bearer %s"\nheader = "x-boat-org: %s"\n' "$k" '<BOAT_ORG>' > /tmp/boat.cfg); unset k
-   curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/named-snapshots/otie-box-v4   # "status": "ready"
-   curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/limits                        # starts.day.remaining
+   curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/named-snapshots/otie-box-v4-staging   # "status": "ready"
+   curl -fsS -K /tmp/boat.cfg https://boat.dev/api/v1/limits                                # starts.day.remaining
    rm -f /tmp/boat.cfg
    ```
 
    A 404 means the template was saved in another account or org (the builds so far were on the trial account). Build or save it in this org first.
 
-4. **Let boxes reach the tools host.** **Without this step every tool call from a staging box fails**, so Otie can't reply. Inside each box a firewall lets the CLIs reach only the hosts in `/etc/rift/egress-hosts`, read at boot and every 10 minutes. That file comes from the template, and `otie-box-v4` lists only the 9 Claude and OpenAI hosts. The provider adds no host when it creates a box; adding one there would change the security boundary and need an ADR. Add `STAGING_TOOLS_HOST` to the template, in one of two ways; Adarsh decides which:
-   - Rebuild with `apps/box/deploy/boat/bootstrap.sh`, with the host written to `/etc/rift/egress-hosts` first (box-manager.md, "Building the Boat template", step 4). Save it under a new name and set `BOAT_TEMPLATE` to it.
-   - Or save over `otie-box-v4` with the host added. Boxes already made from it keep their copy, but dev's new boxes get the staging host as well.
+4. **Let boxes reach the tools host: the `otie-box-v4-staging` template.** **Without this step every tool call from a staging box fails**, so Otie can't reply. Inside each box a firewall lets the CLIs reach only the hosts in `/etc/rift/egress-hosts`. That file comes from the template, and `otie-box-v4` lists only the 9 Claude and OpenAI hosts. The provider adds no host when it creates a box; adding one there would change the security boundary and need an ADR. So staging gets its own template, `otie-box-v4-staging`: `otie-box-v4` with `STAGING_TOOLS_HOST` appended to that file. `otie-box-v4` itself is not changed, so dev's boxes don't get the staging host.
 
-   Production needs the same step for its own tools host. Then check from a box made from the template: as `rift`, `curl -4 -so /dev/null -w '%{http_code}' -X POST https://<STAGING_TOOLS_HOST>/mcp` should answer `401`. The live runs reached their tunnels, which have both IPv4 and IPv6. Whether a Boat guest has IPv4 egress to an A-record-only host is not checked yet: the spike saw IPv6 addresses on the guests. If `-4` fails, add the AAAA record from DNS, step 5.
+   **Status (2026-10-27): not built.** Boat refused the build sandbox with `402 billing_required` (the trial ended 2026-10-24; `GET /limits` shows `canStart: false`). Build it once the account can start sandboxes. It takes 2 starts, and `GET /limits` (free) shows how many are left:
+   1. Create a sandbox from the template: `POST /sandboxes {"from": "otie-box-v4", "type": "small", "ttlSeconds": 3600, "noEnv": true, "monitoring": false}` with an `Idempotency-Key`.
+   2. Append the host: `POST /sandboxes/{id}/commands {"command": "echo <STAGING_TOOLS_HOST> | sudo tee -a /etc/rift/egress-hosts && cat /etc/rift/egress-hosts"}`. Run nothing else in it. `rift-box` doesn't start without `/etc/rift/box.env`, so no token, member user or workspace data gets into the image. `otie-box-v4` has none of these: its file tree (`GET /snapshots/{snapshotId}/tree`) has no `/etc/rift/box.env`, an empty `workspace` and only skeleton files in `/var/lib/rift`.
+   3. Save it: `POST /named-snapshots {"sandboxId": "<id>", "name": "otie-box-v4-staging"}`, then poll `GET /named-snapshots/otie-box-v4-staging` until `ready`. Delete the sandbox (`DELETE` with `X-Ascii-Confirm-Delete: <id>`).
+   4. Check from a second sandbox made from `otie-box-v4-staging`, then delete it:
+      - `/etc/rift/egress-hosts` has the 9 provider hosts and the tools host.
+      - `systemctl is-active rift-firewall` answers `active`.
+      - As `rift`, the providers still answer: `sudo -u rift curl -sS -o /dev/null -w '%{http_code}' https://api.anthropic.com` and the same for `https://api.openai.com`.
+      - IPv4 egress: `curl -4 -sS -o /dev/null -w '%{http_code}' https://api.anthropic.com`. The staging server has IPv4 only. Whether a Boat guest has IPv4 egress to an A-record-only host is not checked yet; the spike saw IPv6 addresses on the guests. If `-4` fails, add the AAAA record from DNS, step 5.
+      - Once the tools host has DNS: as `rift`, `curl -so /dev/null -w '%{http_code}' -X POST https://<STAGING_TOOLS_HOST>/mcp` answers `401`.
+
+   Rebuilding with `apps/box/deploy/boat/bootstrap.sh` (box-manager.md, "Building the Boat template", step 4: the host written first) gives the same result and is the fallback.
+
+   **Before the tools host has DNS.** The firewall resolves each host with `getent` when it runs. A host that doesn't resolve gets no rule and is skipped; the script still exits 0, so `rift-firewall` and `rift-box` (which `Requires=` it) start as usual. Checked on 2026-10-27 by running the script from `bootstrap.sh` in an Ubuntu 24.04 container with `tools.heyotie.com` unresolvable. It exited 0 with the provider rules in place and none for the tools host. With the name resolving, the next run added its rule. The firewall runs at every boot, and a box boots on each start or resume, so a box picks up the host at its next wake after DNS exists. The 10-minute timer does not re-run it: `rift-firewall.service` is `Type=oneshot` with `RemainAfterExit=yes`, so it stays active and the timer won't restart it (`systemd.timer(5)`). A box that is awake when DNS appears, or when a provider's addresses change, keeps its boot-time rules until it stops.
+
+   Production needs the same step for its own tools host.
 
 ### On the server, once (SSM session, `sudo -i`)
 
