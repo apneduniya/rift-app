@@ -760,7 +760,10 @@ dialog.otie-dialog::backdrop {
 }
 .otie-me .who b {
   display: block;
+  overflow: hidden;
   font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .otie-me .who span {
   display: block;
