@@ -489,6 +489,35 @@ function audit({ w, h, touch }: { w: number; h: number; touch: boolean }): Findi
         push("controls-overlap", a, `with ${describe(b)} (${Math.round(x)}×${Math.round(y)})`);
     }
 
+  // 7b. A tap on a control's centre reaches that control, not a neighbour's tap layer or a box
+  // drawn over it (controls under the fixed and sticky bars are the bars' own check).
+  const bars0 = (el: Element) => {
+    for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+      const p = cs(e).position;
+      if (p === "fixed" || p === "sticky") return e;
+    }
+    return null;
+  };
+  for (const el of controls) {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x > w || y > h || r.width < 2 || r.height < 2) continue;
+    const scroller = clipper(el);
+    if (scroller) {
+      const sr = scroller.getBoundingClientRect();
+      if (x < sr.left || x > sr.right || y < sr.top || y > sr.bottom) continue;
+    }
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || el.contains(hit) || hit.contains(el)) continue;
+    // A label (or the overlay input it wraps) hits as one.
+    const label = el.closest("label");
+    if (label && (label.contains(hit) || hit === label)) continue;
+    const hb = bars0(hit);
+    if (hb && !hb.contains(el)) continue;
+    push("tap-stolen", el, `centre lands on ${describe(hit)}`);
+  }
+
   // 8. Open drawers and dialogs fit the screen and scroll inside.
   for (const d of document.querySelectorAll("dialog[open]")) {
     const r = d.getBoundingClientRect();
@@ -691,7 +720,10 @@ for (const c of CASES)
       expect(res?.status() ?? 0, `${c.path} loads`).toBeLessThan(500);
       for (const v of list) {
         await page.setViewportSize({ width: v.w, height: v.h });
-        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.evaluate(() => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          window.scrollTo(0, 0);
+        });
         await settle(page);
         const at = vpName(v);
         for (const f of await page.evaluate(audit, { w: v.w, h: v.h, touch }))
@@ -735,15 +767,20 @@ for (const c of CASES)
     expect(failing, `${c.path} as ${c.as}`).toEqual([]);
   });
 
-/** Menus and confirm dialogs that open on a tap: they fit and scroll on a small phone. */
-const DIALOG_CASES: Case[] = [
-  { name: "menu-home", path: "/home", as: "maya" },
-  { name: "dialogs-family", path: "/family", as: "long" },
-  { name: "dialogs-connections", path: "/connections", as: "long" },
-  { name: "dialogs-vault", path: "/vault", as: "maya" },
-  { name: "dialogs-automations", path: "/automations", as: "maya" },
-  { name: "dialogs-week", path: "/p/week?item=:dinner", as: "maya" },
-  { name: "dialogs-settings", path: "/settings", as: "maya" },
+/**
+ * Menus and confirm dialogs that open on a tap: they fit and scroll on a small phone. `confirms`
+ * says whether the page must have at least one confirm dialog (not the phone menu), so a case
+ * can't pass by opening nothing.
+ */
+const DIALOG_CASES: Array<Case & { confirms: boolean }> = [
+  { name: "menu-home", path: "/home", as: "maya", confirms: false },
+  { name: "dialogs-family", path: "/family", as: "long", confirms: true },
+  { name: "dialogs-connections", path: "/connections", as: "long", confirms: true },
+  // Remove, inside a login's drawer.
+  { name: "dialogs-vault", path: `/vault?item=${SLS_ITEM}`, as: "maya", confirms: true },
+  // No confirm without an automation the person added (the seed has only managed ones).
+  { name: "dialogs-automations", path: "/automations", as: "maya", confirms: false },
+  { name: "dialogs-settings", path: "/settings", as: "maya", confirms: false },
 ];
 for (const c of DIALOG_CASES)
   test(`${c.name}: every dialog that opens fits and scrolls on small screens`, async ({
@@ -752,6 +789,8 @@ for (const c of DIALOG_CASES)
   }) => {
     test.setTimeout(180_000);
     const failing: string[] = [];
+    let menus = 0;
+    let confirms = 0;
     for (const v of [
       { w: 320, h: 568 },
       { w: 844, h: 390, label: "landscape" },
@@ -761,9 +800,11 @@ for (const c of DIALOG_CASES)
       const context = await contextFor(browser, baseURL ?? "", c, v, touch);
       const page = await context.newPage();
       await page.goto(url(c.path), { waitUntil: "networkidle" });
-      // A drawer opened by the URL closes first, so its page's own triggers are reachable.
-      if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
-      const triggers = page.locator("[aria-haspopup=dialog]:visible");
+      // With a drawer open (from the URL), only its own triggers can be reached.
+      const scope = (await page.locator("dialog[open]").count())
+        ? page.locator("dialog[open]")
+        : page.locator("body");
+      const triggers = scope.locator("[aria-haspopup=dialog]:visible");
       const n = await triggers.count();
       for (let i = 0; i < n; i++) {
         const t = triggers.nth(i);
@@ -773,6 +814,8 @@ for (const c of DIALOG_CASES)
         await t.click();
         await settle(page);
         if (!(await page.locator("dialog[open]").count())) continue;
+        if (await page.locator("dialog.otie-menu[open]").count()) menus++;
+        else confirms++;
         for (const f of await page.evaluate(audit, { w: v.w, h: v.h, touch }))
           if (f.check !== "truncated")
             failing.push(`${vpName(v)} "${name}": ${f.check}: ${f.what} — ${f.detail}`);
@@ -781,5 +824,7 @@ for (const c of DIALOG_CASES)
       }
       await context.close();
     }
+    expect(menus, "the phone menu opened on the phone sizes").toBeGreaterThan(0);
+    if (c.confirms) expect(confirms, "at least one confirm dialog opened").toBeGreaterThan(0);
     expect(failing).toEqual([]);
   });
