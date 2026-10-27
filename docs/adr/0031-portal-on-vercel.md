@@ -1,6 +1,6 @@
 # ADR-0031: Host the portal on Vercel; reach the server's Postgres through a public, TLS-only PgBouncer as `rift_app`
 
-- **Status:** Proposed 2026-10-27. Adarsh decided the hosting (Vercel for the portal, Postgres self-hosted; Context). The design here, the public PgBouncer endpoint, the DBOS grants and the OIDC scope, awaits his review. Built in the repository and checked locally; not yet applied on AWS or Vercel.
+- **Status:** Accepted 2026-10-27 (Adarsh). He decided the hosting (Vercel for the portal, Postgres self-hosted; Context) and accepted this design: the public PgBouncer endpoint, the DBOS grants and the OIDC scope. Applied on AWS and Vercel 2026-10-27: port 6432 open, `otie-portal` deployed in `sin1`, the portal reaching Postgres over TLS as `rift_app`.
 - **Date:** 2026-10-27
 - **Deciders:** Adarsh (Vercel for the portal, Postgres stays self-hosted); technical shape: Harshith
 - **Notion record:** to be logged
