@@ -1,0 +1,14 @@
+[Unit]
+Description=Otie: per-address limit on new connections to PgBouncer (ADR-0031)
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/otie/rift-app/deploy/staging/db-ratelimit.sh
+ExecStop=/opt/otie/rift-app/deploy/staging/db-ratelimit.sh --remove
+
+[Install]
+WantedBy=multi-user.target docker.service

@@ -62,7 +62,7 @@
   - The database endpoint gives an attacker no more than `rift_app` with RLS, and Postgres's connection budget is fixed whatever Vercel does.
   - No AWS access key exists for the portal; CloudTrail names the role on every KMS call.
 - Negative / accepted risks:
-  - **The Postgres protocol is reachable from the internet.** Password-guessing is hopeless (64 hex characters, SCRAM), but connection and handshake floods are bounded only by `max_client_conn`, not filtered. There is no rate limit by address.
+  - **The Postgres protocol is reachable from the internet.** Password-guessing is hopeless (64 hex characters, SCRAM), and since 2026-10-27 a host firewall rule drops new connections from one address above 60 a minute (burst 120; `deploy/staging/db-ratelimit.sh`), so one source can't use up `max_client_conn`. A flood spread over many addresses is still bounded only by `max_client_conn`.
   - **`RIFT_APP_DB_PASSWORD` now lives in a third place** (the Vercel project). Its holder can act as any user they can name, as every service can. Rotating it means the server, then Vercel, then a portal redeploy, with a short gap.
   - **A second internet path to the toolhost** (`/portal`). A portal-action token seen in transit can be replayed within its 60 seconds, and only for its one member and row.
   - **The certificate pins the Elastic IP.** A new address means a new certificate. `db.heyotie.com` is already in it for when DNS exists.

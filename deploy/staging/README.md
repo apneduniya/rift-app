@@ -149,6 +149,15 @@ printf '%s\n' 'PATH=/usr/local/bin:/usr/bin:/bin' 'OTIE_ENV=staging' "OTIE_BACKU
 
 Restore into a running stack: `aws s3 cp s3://<bucket>/<key> - | docker exec -i otie-postgres pg_restore -U rift -d rift --clean --if-exists`.
 
+**Database port limit.** PgBouncer's port 6432 is open to the internet for the portal on Vercel (ADR-0031). A firewall rule drops new connections from one address above 60 a minute (burst 120), so one source can't use up PgBouncer's client slots:
+
+```bash
+chmod 755 /opt/otie/rift-app/deploy/staging/db-ratelimit.sh
+cp /opt/otie/rift-app/deploy/staging/otie-db-ratelimit.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now otie-db-ratelimit.service
+iptables -S DOCKER-USER | grep otie-db-ratelimit
+```
+
 **Start on boot.** Nothing to install: every service has `restart: unless-stopped`, so Docker brings the stack back after a reboot or a stop and start (`systemctl is-enabled docker` should say `enabled`). A stack stopped with `dc stop` stays stopped.
 
 ### First deploy
