@@ -1,6 +1,7 @@
 import "server-only";
 import type { Boxes } from "@rift/box-manager";
 import { boxesFromEnv } from "@rift/box-runtime";
+import { kmsOptions } from "./aws";
 import { db } from "./db";
 
 /**
@@ -11,6 +12,6 @@ import { db } from "./db";
 const g = globalThis as typeof globalThis & { riftBoxes?: Boxes };
 
 export function boxes(): Boxes {
-  g.riftBoxes ??= boxesFromEnv(db(), process.env);
+  g.riftBoxes ??= boxesFromEnv(db(), process.env, kmsOptions());
   return g.riftBoxes;
 }

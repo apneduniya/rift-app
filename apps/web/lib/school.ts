@@ -38,6 +38,7 @@ import {
   withUser,
 } from "@rift/db";
 import { eq } from "drizzle-orm";
+import { kmsOptions } from "./aws";
 import { config } from "./config";
 
 /**
@@ -346,7 +347,7 @@ export interface SchoolSettingsChild {
 let keyCache: KeyProvider | null | undefined;
 /** The calendar link key (SCHOOL_FEED_KMS_KEY_ID or a dev key); null = calendar links are off. */
 export function schoolFeedKeys(): KeyProvider | null {
-  keyCache ??= schoolFeedKeysFromEnv(process.env, config().production);
+  keyCache ??= schoolFeedKeysFromEnv(process.env, config().production, kmsOptions());
   return keyCache;
 }
 

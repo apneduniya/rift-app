@@ -10,6 +10,34 @@ const vaultOrigin = process.env["VAULT_PUBLIC_URL"]
   : "";
 
 /**
+ * Shared result pages (PAGE_BASE_URL) on their own host, served by this app (ADR-0031: on Vercel,
+ * the same project as the portal). That host serves only the token pages /p/<token>, which carry
+ * no session and send their own strict headers. The signed-in live pages go to the portal, and
+ * anything else to the portal's home: what Caddy did when the portal ran on the server. Read
+ * when the config loads, like the vault origin; without both URLs (development) nothing changes.
+ */
+const portalUrl = process.env["PUBLIC_URL"]?.replace(/\/$/, "") ?? "";
+const pagesHost = process.env["PAGE_BASE_URL"] ? new URL(process.env["PAGE_BASE_URL"]).host : "";
+const pagesHostRedirects =
+  portalUrl && pagesHost && new URL(portalUrl).host !== pagesHost
+    ? [
+        ...["/p/week", "/p/school/:child", "/p/trip/:id"].map((source) => ({
+          source,
+          has: [{ type: "host" as const, value: pagesHost }],
+          destination: `${portalUrl}${source}`,
+          statusCode: 302 as const,
+        })),
+        {
+          // Everything but exactly /p/<token>.
+          source: "/:path((?!p/[^/]+$).*)",
+          has: [{ type: "host" as const, value: pagesHost }],
+          destination: `${portalUrl}/`,
+          statusCode: 302 as const,
+        },
+      ]
+    : [];
+
+/**
  * Content Security Policy. Not nonce-based: nonces need every page rendered per request, which
  * Cache Components' static shells and Partial Prefetching (ADR-0011) cannot do, so inline scripts
  * Next.js emits are allowed with 'unsafe-inline'. Everything else is locked to this origin: no
@@ -45,18 +73,24 @@ const securityHeaders = [
   },
 ];
 
-/** ADR-0011: App Router, Cache Components with Partial Prefetching, self-hosted standalone. */
+/**
+ * ADR-0011: App Router, Cache Components with Partial Prefetching. Hosted on Vercel (ADR-0031);
+ * the Docker image (standalone output) stays for running the portal anywhere else.
+ */
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  // Docker images build with NEXT_OUTPUT=standalone (ADR-0011); local `next start` doesn't.
+  // Docker images build with NEXT_OUTPUT=standalone (ADR-0011); Vercel and `next start` don't.
   ...(process.env["NEXT_OUTPUT"] === "standalone" ? { output: "standalone" as const } : {}),
   poweredByHeader: false,
   // The box runtime spawns local box agents and talks to KMS: plain Node require, not bundled.
   serverExternalPackages: ["pg", "@dbos-inc/dbos-sdk", "@rift/box-runtime", "@rift/crypto"],
   // Sign-up moved from /onboarding/* to /start/* (Otie, 2026-10-17); sign-in resumes the step.
   async redirects() {
-    return [{ source: "/onboarding/:path*", destination: "/signin", permanent: false }];
+    return [
+      ...pagesHostRedirects,
+      { source: "/onboarding/:path*", destination: "/signin", permanent: false },
+    ];
   },
   async headers() {
     return [

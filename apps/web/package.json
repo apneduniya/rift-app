@@ -23,6 +23,7 @@
     "@rift/render": "workspace:*",
     "@rift/templates": "workspace:*",
     "@rift/vault": "workspace:*",
+    "@vercel/oidc-aws-credentials-provider": "^3.3.16",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.55.0",
     "next": "16.4.0",

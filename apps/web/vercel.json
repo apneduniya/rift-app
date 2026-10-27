@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["sin1"],
+  "installCommand": "pnpm install --frozen-lockfile --filter \"@rift/web...\"",
+  "buildCommand": "cd ../.. && pnpm turbo run build --filter \"@rift/web...\"",
+  "ignoreCommand": "npx --yes turbo@2.11.7 query affected --packages @rift/web --base \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" --exit-code"
+}

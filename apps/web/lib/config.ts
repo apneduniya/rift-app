@@ -7,6 +7,11 @@ import { z } from "zod";
  */
 const Env = z.object({
   DATABASE_URL: z.string().min(1),
+  /**
+   * PEM of the private CA behind the database endpoint's certificate (ADR-0031: the portal on
+   * Vercel reaches PgBouncer over the internet). Set: TLS with verify-full against this CA only.
+   */
+  DATABASE_CA_PEM: z.string().includes("BEGIN CERTIFICATE").optional(),
   /** HMAC key for invites and WhatsApp link codes (same key as the gateway). */
   CODE_HASH_KEY: z.string().min(32),
   /** HMAC key for the portal's short-lived signed cookies (OAuth state, a pending invite). */
@@ -64,6 +69,8 @@ const Env = z.object({
 
 export interface Config {
   databaseUrl: string;
+  /** The database endpoint's CA (PEM); null = the URL decides TLS. */
+  databaseCa: string | null;
   codeHashKey: string;
   cookieKey: string;
   publicUrl: string;
@@ -127,6 +134,7 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
   if (digits.length < 8) throw new Error("RIFT_WHATSAPP_NUMBER must be a full number");
   return {
     databaseUrl: env.DATABASE_URL,
+    databaseCa: env.DATABASE_CA_PEM ?? null,
     codeHashKey: env.CODE_HASH_KEY,
     cookieKey: env.WEB_COOKIE_KEY,
     publicUrl: env.PUBLIC_URL.replace(/\/$/, ""),
