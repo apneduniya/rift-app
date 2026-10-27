@@ -57,7 +57,7 @@ export function TripItemDrawer({
           {rows.map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-muted">{k}</dt>
-              <dd className="min-w-0 break-words text-ink">{v}</dd>
+              <dd className="min-w-0 wrap-anywhere text-ink">{v}</dd>
             </div>
           ))}
         </dl>

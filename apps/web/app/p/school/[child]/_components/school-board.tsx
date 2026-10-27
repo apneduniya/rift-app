@@ -131,7 +131,7 @@ export function schoolHead(
                 key={t.key}
                 href={`/p/school/${t.key}`}
                 aria-current={t.current ? "page" : undefined}
-                className="block rounded-[9px] px-[13px] py-2 text-[14px] font-semibold whitespace-nowrap text-ink-2 hover:text-ink aria-[current=page]:bg-white aria-[current=page]:text-ink aria-[current=page]:shadow-[0_1px_2px_rgb(0_0_0/0.08)]"
+                className="flex min-h-11 items-center rounded-[9px] px-[13px] text-[14px] font-semibold whitespace-nowrap text-ink-2 hover:text-ink aria-[current=page]:bg-white aria-[current=page]:text-ink aria-[current=page]:shadow-[0_1px_2px_rgb(0_0_0/0.08)]"
               >
                 {t.name}
               </Link>
@@ -281,7 +281,7 @@ function Sources({ view }: { view: SchoolView }) {
                 aria-hidden
                 className={`size-2 shrink-0 rounded-full ${x.state === "ok" ? "bg-[#2baa6a]" : x.state === "stale" ? "bg-[#e08a2e]" : "bg-member-none"}`}
               />
-              <b className="min-w-[5rem] flex-1 font-semibold break-words">{x.name}</b>
+              <b className="min-w-[5rem] flex-1 font-semibold wrap-anywhere">{x.name}</b>
               <span
                 className={`min-w-0 text-right text-[13px] ${x.state === "stale" ? "text-warn" : "text-muted"}`}
               >

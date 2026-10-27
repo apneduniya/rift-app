@@ -47,7 +47,7 @@ export function WeekBoard({ week, day }: { week: WeekView; day: string | null })
                   <Link
                     href={itemHref(c.itemId, day)}
                     scroll={false}
-                    className="inline-flex min-h-[26px] max-w-full items-center rounded-[13px] bg-[#efede8] px-2.5 py-[3px] text-[13px] font-semibold text-ink-2 hover:bg-sky-bg hover:text-sky-ink"
+                    className="otie-hit inline-flex min-h-[26px] max-w-full items-center rounded-[13px] bg-[#efede8] px-2.5 py-[3px] text-[13px] font-semibold text-ink-2 hover:bg-sky-bg hover:text-sky-ink"
                   >
                     {c.text}
                   </Link>
@@ -115,7 +115,7 @@ export function WeekBoard({ week, day }: { week: WeekView; day: string | null })
                     href={`/p/week?day=${d.date}`}
                     scroll={false}
                     aria-current={d.date === shown.date ? "page" : undefined}
-                    className="flex min-h-10 flex-none items-center rounded-control border border-line bg-white px-3 text-[14px] font-semibold text-ink-2 aria-[current=page]:border-brand aria-[current=page]:bg-brand aria-[current=page]:text-white"
+                    className="flex min-h-11 flex-none items-center rounded-control border border-line bg-white px-3 text-[14px] font-semibold text-ink-2 aria-[current=page]:border-brand aria-[current=page]:bg-brand aria-[current=page]:text-white"
                   >
                     {d.today ? "Today" : `${d.weekday} ${d.dayOfMonth}`}
                   </Link>
@@ -125,7 +125,7 @@ export function WeekBoard({ week, day }: { week: WeekView; day: string | null })
                 {shown.cards.length === 0 ? (
                   <p className="text-ink-2">Nothing on this day.</p>
                 ) : (
-                  <ul className="grid gap-2.5">
+                  <ul className="grid grid-cols-1 gap-2.5">
                     {shown.cards.map((c) => (
                       <li key={c.id}>{item(c, true)}</li>
                     ))}
@@ -143,7 +143,7 @@ export function WeekBoard({ week, day }: { week: WeekView; day: string | null })
             {week.flags.length === 0 ? (
               <p className="text-ink-2">Nothing. Every item has an owner and nothing clashes.</p>
             ) : (
-              <ul className="grid gap-2.5">
+              <ul className="grid grid-cols-1 gap-2.5">
                 {week.flags.map((f) => (
                   <li
                     key={f.text}

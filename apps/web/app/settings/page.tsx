@@ -107,7 +107,7 @@ async function Settings({ searchParams }: PageProps<"/settings">) {
                 <LogoTile>
                   <Image src={pr.logo[0]} alt="" width={pr.logo[1]} height={pr.logo[2]} />
                 </LogoTile>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-[1_1_150px]">
                   <h3 id={`add-${pr.id}`}>
                     <span className="block font-semibold">
                       {signedOut ? `${pr.product}: signed out` : `Add ${pr.product}`}

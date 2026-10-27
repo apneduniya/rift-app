@@ -107,7 +107,7 @@ async function Accounts({
       />
       {notice && <Notice className="mt-6">{notice}</Notice>}
       {connections.length > 0 && (
-        <ul className="otie-in mt-8 grid gap-3">
+        <ul className="otie-in mt-8 grid grid-cols-1 gap-3">
           {connections.map((c) => (
             <AccountRow
               key={c.account}
@@ -127,7 +127,7 @@ async function Accounts({
       <h2 className="mt-8 text-[15px] font-semibold text-ink-2">
         {connections.length > 0 ? "Add another account" : "Add an account"}
       </h2>
-      <ul className="otie-in mt-3 grid gap-3">
+      <ul className="otie-in mt-3 grid grid-cols-1 gap-3">
         {ADD.map((a) => {
           const app = APP_CATALOG.find((x) => x.id === a.app);
           return (

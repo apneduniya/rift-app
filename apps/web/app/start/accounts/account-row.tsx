@@ -60,7 +60,7 @@ export function AccountRow({
             await shareAccount(account, next);
           });
         }}
-        className="mt-1 block min-h-11 w-full rounded-control border border-line-strong bg-white px-3 text-[15px] hover:border-ink/30"
+        className="mt-1 block min-h-11 w-full rounded-control border border-line-strong bg-white px-3 text-base hover:border-ink/30"
       >
         <option value="family_items">Family items (school, pickups, trips)</option>
         <option value="busy_free">Busy or free only</option>

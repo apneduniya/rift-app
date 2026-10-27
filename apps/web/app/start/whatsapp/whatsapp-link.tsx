@@ -98,7 +98,7 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
                   <>
                     That code ran out before it arrived.{" "}
                     <button
-                      className="font-medium underline underline-offset-4"
+                      className="otie-hit font-medium underline underline-offset-4"
                       onClick={fetchCode}
                     >
                       New code
@@ -166,7 +166,7 @@ export function WhatsAppLink({ children }: { children: ReactNode }) {
             <p className="mt-4 text-[13px] leading-relaxed text-muted">
               Otie only messages you after you message it. The code works once, for 15 minutes.{" "}
               <button
-                className="font-medium text-ink underline underline-offset-4"
+                className="otie-hit font-medium text-ink underline underline-offset-4"
                 onClick={fetchCode}
               >
                 New code

@@ -184,7 +184,7 @@ async function Vault({ searchParams }: { searchParams: PageProps<"/vault">["sear
               role="switch"
               aria-checked={page.paused}
               aria-labelledby="pause-label"
-              className="relative h-7 w-[46px] shrink-0 rounded-full bg-[#cfccc6] transition-colors duration-200 after:absolute after:top-[3px] after:left-[3px] after:size-[22px] after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgb(0_0_0/0.22)] after:transition-transform after:duration-300 after:ease-(--ease-pop) after:content-[''] aria-checked:bg-focus aria-checked:after:translate-x-[18px]"
+              className="otie-hit relative h-7 w-[46px] shrink-0 rounded-full bg-[#cfccc6] transition-colors duration-200 after:absolute after:top-[3px] after:left-[3px] after:size-[22px] after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgb(0_0_0/0.22)] after:transition-transform after:duration-300 after:ease-(--ease-pop) after:content-[''] aria-checked:bg-focus aria-checked:after:translate-x-[18px]"
             />
           </form>
           {page.paused && (
@@ -457,7 +457,7 @@ function LoginDrawer({
           {rows.map(([k, val]) => (
             <div key={k} className="contents">
               <dt className="text-muted">{k}</dt>
-              <dd className="min-w-0 font-semibold break-words">{val}</dd>
+              <dd className="min-w-0 font-semibold wrap-anywhere">{val}</dd>
             </div>
           ))}
         </dl>
@@ -505,7 +505,7 @@ function LoginDrawer({
                 name="useBy"
                 value={value}
                 aria-pressed={l.useBy === value}
-                className="inline-flex min-h-10 items-center gap-2 rounded-control border border-line bg-white px-3.5 text-[14px] font-semibold transition-colors before:size-[18px] before:rounded-full before:border-[1.5px] before:border-[#b8b4ac] before:bg-white before:content-[''] hover:border-line-strong aria-pressed:border-sky aria-pressed:bg-sky-sel aria-pressed:before:border-[5px] aria-pressed:before:border-sky-ink"
+                className="inline-flex min-h-11 items-center gap-2 rounded-control border border-line bg-white px-3.5 text-[14px] font-semibold transition-colors before:size-[18px] before:rounded-full before:border-[1.5px] before:border-[#b8b4ac] before:bg-white before:content-[''] hover:border-line-strong aria-pressed:border-sky aria-pressed:bg-sky-sel aria-pressed:before:border-[5px] aria-pressed:before:border-sky-ink"
               >
                 {label}
               </button>

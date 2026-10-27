@@ -38,8 +38,8 @@ export function ConnectionRow({
       >
         {provider.slice(0, 1)}
       </span>
-      <p className="min-w-0 truncate font-semibold">{account}</p>
-      <span className="col-start-3 row-start-1 justify-self-end">
+      <p className="min-w-0 font-semibold tab:truncate">{account}</p>
+      <span className="otie-row-end col-start-3 row-start-1 justify-self-end">
         {status === "ok" ? (
           <StatusChip tone="ok">
             <Check aria-hidden className="size-3.5" strokeWidth={2.5} />

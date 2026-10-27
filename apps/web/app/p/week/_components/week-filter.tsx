@@ -42,7 +42,7 @@ export function WeekFilter({
                     return next;
                   })
                 }
-                className="inline-flex min-h-9 items-center gap-2 rounded-full border border-line bg-white py-0 pr-3 pl-1.5 text-[14px] font-semibold transition-[opacity,background-color] duration-150 aria-[pressed=false]:bg-transparent aria-[pressed=false]:opacity-45"
+                className="otie-hit inline-flex min-h-9 items-center gap-2 rounded-full border border-line bg-white py-0 pr-3 pl-1.5 text-[14px] font-semibold transition-[opacity,background-color] duration-150 aria-[pressed=false]:bg-transparent aria-[pressed=false]:opacity-45"
               >
                 <MemberAvatar name={p.name} colour={p.colour} size="sm" />
                 {p.name}

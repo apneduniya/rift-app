@@ -229,7 +229,7 @@ export function OwnWhatsApp({
           <MessageCircle className="size-5" strokeWidth={1.8} />
         </span>
         <h3 className="min-w-0 font-semibold">Linked WhatsApp</h3>
-        <span className="justify-self-end">
+        <span className="otie-row-end justify-self-end">
           {linked > 0 ? (
             <StatusChip tone="ok">
               <Check aria-hidden className="size-3.5" strokeWidth={2.5} />
@@ -343,7 +343,7 @@ function Phone({
           <Smartphone aria-hidden className="size-4 shrink-0 text-ink-2" strokeWidth={1.8} />
           <span className="truncate">{p.title}</span>
         </h4>
-        <span className="row-span-2 justify-self-end">{chip}</span>
+        <span className="otie-row-end-full row-span-2 justify-self-end">{chip}</span>
         <p className="text-[13px] text-muted">
           {[
             sub,

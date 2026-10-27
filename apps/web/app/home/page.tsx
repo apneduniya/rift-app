@@ -255,7 +255,7 @@ async function Home() {
             <ul className="grid grid-cols-1 gap-3 tab:grid-cols-2">
               <li>
                 <Link href="/p/week" className="otie-tile">
-                  <span className="flex items-center gap-2 font-semibold">
+                  <span className="flex min-w-0 items-center gap-2 font-semibold wrap-anywhere">
                     <CalendarDays aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
                     Family Week
                   </span>
@@ -272,7 +272,7 @@ async function Home() {
               {shell.schools.map((c) => (
                 <li key={c.key}>
                   <Link href={`/p/school/${c.key}`} className="otie-tile">
-                    <span className="flex items-center gap-2 font-semibold">
+                    <span className="flex min-w-0 items-center gap-2 font-semibold wrap-anywhere">
                       <BookOpen aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
                       {c.me ? "My school" : `School · ${c.name}`}
                     </span>
@@ -462,7 +462,7 @@ function MiniWeek({ days }: { days: WeekPeek["days"] }) {
 function TripTile({ view: t, label }: { view: TripView; label: string | undefined }) {
   return (
     <Link href={`/p/trip/${t.id}`} className="otie-tile">
-      <span className="flex items-center gap-2 font-semibold">
+      <span className="flex min-w-0 items-center gap-2 font-semibold wrap-anywhere">
         <Luggage aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
         {label ?? t.title}
       </span>
@@ -533,7 +533,7 @@ function AskRow({ ask: a, canAct }: { ask: AskForYou; canAct: boolean }) {
           )}
         </p>
         <p className="text-[14px] text-ink-2">
-          <Link href={`/p/week?item=${a.itemId}`} className="hover:underline">
+          <Link href={`/p/week?item=${a.itemId}`} className="otie-hit hover:underline">
             {a.when}
           </Link>
         </p>

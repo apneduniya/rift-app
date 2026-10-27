@@ -142,7 +142,7 @@ async function UiKit({ searchParams }: { searchParams: PageProps<"/dev/ui">["sea
           </div>
           <div className="otie-stack">
             <Card title="Member colours" meta="8 names, AA initials">
-              <ul className="grid grid-cols-4 gap-4">
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-4">
                 {COLOURS.map((c, i) => (
                   <li key={c} className="flex flex-col items-center gap-1.5 text-[13px]">
                     <MemberAvatar name={PEOPLE[i] ?? "?"} colour={c} size="lg" />

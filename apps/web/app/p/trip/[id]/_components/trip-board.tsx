@@ -83,13 +83,13 @@ export function tripHead(
     ),
     actions:
       view.travellers.length > 0 ? (
-        <span className="inline-flex items-center gap-2">
+        <span className="inline-flex max-w-full flex-wrap items-center gap-2">
           <span className="flex -space-x-2" aria-hidden>
             {view.travellers.map((t) => (
               <MemberAvatar key={t.id} name={t.name} colour={t.colour} />
             ))}
           </span>
-          <span className="text-[14px] font-semibold text-ink-2">
+          <span className="min-w-0 text-[14px] font-semibold text-ink-2 wrap-anywhere">
             Going: {view.travellers.map((t) => t.name).join(", ")}
           </span>
         </span>
@@ -143,7 +143,7 @@ function Booking({ view, card }: { view: TripView; card: TripCard }) {
         <Icon className="size-4.5 text-ink-2" strokeWidth={1.8} />
       </span>
       <h3 className="min-w-0 font-semibold">
-        <Link href={itemHref(view, card)} scroll={false} className="hover:underline">
+        <Link href={itemHref(view, card)} scroll={false} className="otie-hit hover:underline">
           {card.title}
         </Link>
       </h3>
@@ -176,12 +176,12 @@ function DayItem({ view, card }: { view: TripView; card: TripCard }) {
       </span>
       <div className="min-w-0">
         <h4 className="font-semibold">
-          <Link href={itemHref(view, card)} scroll={false} className="hover:underline">
+          <Link href={itemHref(view, card)} scroll={false} className="otie-hit hover:underline">
             {card.title}
           </Link>
         </h4>
         {card.pick ? (
-          <p className="mt-0.5 inline-flex items-center gap-1.5 text-[13px] text-ink-2">
+          <p className="mt-0.5 inline-flex max-w-full items-center gap-1.5 text-[13px] text-ink-2 wrap-anywhere">
             <MemberAvatar name={card.pick.name} colour={card.pick.colour} size="sm" />
             {card.pick.name}&rsquo;s pick
           </p>

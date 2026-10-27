@@ -99,7 +99,7 @@ async function FakeGoogle({
                 className="mt-1 block min-h-11 w-full rounded-lg border border-[#c4c7c5] px-3 text-base"
               />
             </label>
-            <label className="flex items-center gap-2 text-sm text-[#444746]">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-[#444746]">
               <input type="checkbox" name="unverified" value="1" />
               {brand} doesn&rsquo;t vouch for this email (unverified: it never links accounts)
             </label>

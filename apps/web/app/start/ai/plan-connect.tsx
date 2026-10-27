@@ -130,7 +130,7 @@ export function PlanConnect({
 
   return (
     <>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
         {children}
         {busy ? (
           <span className="inline-flex min-h-10 shrink-0 items-center gap-1.5 px-1 text-[15px] font-medium text-muted">

@@ -271,7 +271,7 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
                       <LogoTile>
                         <Image src={pr.logo[0]} alt="" width={pr.logo[1]} height={pr.logo[2]} />
                       </LogoTile>
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-[1_1_150px]">
                         <h3 id={`signin-${pr.id}`}>
                           <span className="block font-semibold">{pr.product}: signed out</span>{" "}
                           <span className="block text-[13px] text-muted">
@@ -307,7 +307,7 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
                 <p className="min-w-0 font-semibold">
                   {wa ? `Your number, ending ${wa.last4}` : "Your chat with Otie"}
                 </p>
-                <span className="justify-self-end">
+                <span className="otie-row-end justify-self-end">
                   {p.whatsappLinked ? (
                     <StatusChip tone="ok">
                       <Check aria-hidden className="size-3.5" strokeWidth={2.5} />

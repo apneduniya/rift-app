@@ -135,7 +135,7 @@ async function Approvals({
         </div>
 
         {tab === "waiting" ? (
-          <div className="grid max-w-[880px] gap-6">
+          <div className="grid max-w-[880px] grid-cols-1 gap-6">
             {!canAnswer && n > 0 && (
               <Notice tone="info">Answer these in your WhatsApp chat with Otie for now.</Notice>
             )}
@@ -153,7 +153,7 @@ async function Approvals({
                 </EmptyState>
               </Card>
             ) : (
-              <ul className="grid gap-6" aria-label="Waiting for your yes">
+              <ul className="grid grid-cols-1 gap-6" aria-label="Waiting for your yes">
                 {pending.map((a) => (
                   <li key={a.id}>
                     <ApprovalCard
@@ -238,7 +238,7 @@ function ApprovalCard({
           <p className="mb-1 text-[13px] font-semibold text-muted">{parts.label}</p>
           <h2
             id={`apt-${a.id}`}
-            className="font-serif text-[26px] leading-[1.05] font-normal tracking-[-0.015em] break-words tab:text-[30px]"
+            className="font-serif text-[26px] leading-[1.05] font-normal tracking-[-0.015em] wrap-anywhere tab:text-[30px]"
           >
             {parts.title}
           </h2>
@@ -250,7 +250,7 @@ function ApprovalCard({
           {parts.rows.map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-[14px] text-muted">{k}</dt>
-              <dd className="mb-2 text-[15px] font-semibold break-words tab:mb-0">{v}</dd>
+              <dd className="mb-2 text-[15px] font-semibold wrap-anywhere tab:mb-0">{v}</dd>
             </div>
           ))}
         </dl>

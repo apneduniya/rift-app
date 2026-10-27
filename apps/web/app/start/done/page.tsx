@@ -72,7 +72,7 @@ async function Done() {
       </div>
       <p className="mt-5 text-[14px] leading-relaxed text-muted">
         {describeSignIn(p.signInMethods)}{" "}
-        <a className="font-medium text-ink underline underline-offset-4" href="/account">
+        <a className="otie-hit font-medium text-ink underline underline-offset-4" href="/account">
           Your account
         </a>
       </p>
