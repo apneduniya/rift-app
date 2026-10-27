@@ -116,7 +116,7 @@ export function AppShell({
         {tabs.map((t) => (
           <Link key={t.key} href={t.href} aria-current={t.key === current ? "page" : undefined}>
             <NavIcon icon={t.icon} />
-            {t.short}
+            <span className="lb">{t.short}</span>
             {t.count ? <Count n={t.count} /> : null}
           </Link>
         ))}

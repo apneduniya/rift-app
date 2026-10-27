@@ -25,13 +25,13 @@ export const buttonClass = {
   quiet:
     "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-small px-3 text-[15px] font-semibold text-ink-2 transition-colors hover:bg-ink/5 hover:text-ink",
   /** Compact trailing action in a row ("Connect"), prototype `.b.ghost.sm`. */
-  small: `relative inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-small border border-line-strong bg-white px-3.5 text-[14px] font-semibold text-ink hover:bg-subtle disabled:opacity-45 after:absolute after:-inset-1 after:content-[''] ${press}`,
+  small: `relative inline-flex min-h-9 max-w-full shrink-0 text-center wrap-anywhere items-center justify-center gap-1.5 rounded-small border border-line-strong bg-white px-3.5 text-[14px] font-semibold text-ink hover:bg-subtle disabled:opacity-45 after:absolute after:-inset-1 after:content-[''] ${press}`,
   /** Compact black action ("Yes, send" on a card), prototype `.b.dark.sm`. */
-  smallDark: `relative inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-small bg-brand px-3.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-45 after:absolute after:-inset-1 after:content-[''] ${press}`,
+  smallDark: `relative inline-flex min-h-9 max-w-full shrink-0 text-center wrap-anywhere items-center justify-center gap-1.5 rounded-small bg-brand px-3.5 text-[14px] font-semibold text-white hover:bg-brand-hover disabled:opacity-45 after:absolute after:-inset-1 after:content-[''] ${press}`,
   /** Compact destructive action (a confirm dialog's "Remove"), prototype `.b.danger`. */
-  smallDanger: `relative inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-control bg-danger px-4 text-[15px] font-semibold text-white hover:bg-danger-hover disabled:opacity-45 ${press}`,
-  /** A text link that looks like one (prototype `.b.link`). */
-  link: "inline-flex min-h-9 items-center gap-1 rounded-md px-0.5 text-[14px] font-semibold text-sky-ink underline-offset-[3px] hover:underline",
+  smallDanger: `relative inline-flex min-h-11 max-w-full shrink-0 text-center wrap-anywhere items-center justify-center gap-1.5 rounded-control bg-danger px-4 text-[15px] font-semibold text-white hover:bg-danger-hover disabled:opacity-45 ${press}`,
+  /** A text link that looks like one (prototype `.b.link`); `otie-hit` makes its tap area 44 px. */
+  link: "otie-hit inline-flex min-h-9 items-center gap-1 rounded-md px-0.5 text-[14px] font-semibold text-sky-ink underline-offset-[3px] hover:underline",
 } as const;
 
 export const inputClass =
@@ -41,10 +41,11 @@ export const labelClass = "block text-[14px] font-semibold text-ink-2";
 
 /**
  * The action area inside a form or main column: pinned to the bottom (thumb zone) on phones,
- * in normal flow after the content on larger screens.
+ * in normal flow after the content on larger screens. Inside the app shell it sits above the
+ * phone tab bar (`.otie-actions` in globals.css).
  */
 export const actionsClass =
-  "sticky bottom-0 z-10 -mx-5 mt-auto bg-gradient-to-t from-paper from-70% to-paper/0 px-5 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:bg-none md:px-0 md:pt-10 md:pb-0";
+  "otie-actions sticky bottom-0 z-10 -mx-5 mt-auto bg-gradient-to-t from-paper from-70% to-paper/0 px-5 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:bg-none md:px-0 md:pt-10 md:pb-0";
 
 /** Where this screen is in sign-up ("2 of 9"); see lib/steps.ts. */
 export interface StepInfo {
@@ -85,7 +86,11 @@ export function Screen({
     <div className="flex min-h-dvh flex-col">
       <header className={`mx-auto w-full ${column} px-5 pt-3 md:pt-6`}>
         <div className="flex min-h-11 items-center justify-between gap-4">
-          <Link href="/" className="-mx-1.5 rounded-md px-1.5 py-2" aria-label="Otie home">
+          <Link
+            href="/"
+            className="-mx-1.5 inline-flex min-h-11 items-center rounded-md px-1.5"
+            aria-label="Otie home"
+          >
             <Image src="/brand/otie-wordmark.svg" alt="Otie" width={66} height={25} priority />
           </Link>
           {step ? (
@@ -106,7 +111,7 @@ export function Screen({
         </main>
         {actions && (
           <div
-            className={`sticky bottom-0 z-10 mx-auto w-full ${column} bg-gradient-to-t from-paper from-70% to-paper/0 px-5 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:bg-none md:pt-2 md:pb-0`}
+            className={`otie-actions sticky bottom-0 z-10 mx-auto w-full ${column} bg-gradient-to-t from-paper from-70% to-paper/0 px-5 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:bg-none md:pt-2 md:pb-0`}
           >
             {actions}
           </div>
@@ -454,7 +459,7 @@ export function Card({
       className={`min-w-0 rounded-card border ${glass ? "border-white/95 bg-white/85 shadow-float backdrop-blur-lg" : "border-line bg-white shadow-card"} ${className}`}
     >
       {title ? (
-        <div className="flex items-center gap-2.5 px-5.5 pt-4.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-5.5 pt-4.5">
           <h2 id={headingId} className="text-[16px] font-semibold tracking-[-0.005em]">
             {title}
           </h2>
@@ -507,7 +512,7 @@ export function Banner({
       role="status"
       className={`flex flex-wrap items-center gap-3.5 rounded-2xl border px-4.5 py-3.5 ${tones[tone]}`}
     >
-      <span className="min-w-[220px] flex-1">
+      <span className="min-w-0 flex-[1_1_220px]">
         <b className="block text-[15px]">{title}</b>
         {children ? <span className="text-[14px] opacity-90">{children}</span> : null}
       </span>

@@ -177,7 +177,11 @@ export function StartFrame({
       </div>
 
       <header className="relative z-10 flex min-h-16 items-center gap-4 px-5 tab:min-h-[72px] tab:px-8 desk:px-[calc(5%+40px)]">
-        <Link href="/" className="-mx-1.5 rounded-md px-1.5 py-2" aria-label="Otie home">
+        <Link
+          href="/"
+          className="-mx-1.5 inline-flex min-h-11 items-center rounded-md px-1.5"
+          aria-label="Otie home"
+        >
           <Image src="/brand/otie-wordmark.svg" alt="Otie" width={66} height={25} priority />
         </Link>
         {step ? (

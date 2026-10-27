@@ -30,7 +30,7 @@ export function Switch({
   id?: string;
 }) {
   return (
-    <label className="relative inline-flex shrink-0 cursor-pointer items-center has-disabled:cursor-not-allowed has-disabled:opacity-50">
+    <label className="relative inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center has-disabled:cursor-not-allowed has-disabled:opacity-50">
       <input
         type="checkbox"
         role="switch"
@@ -74,10 +74,10 @@ export function Segmented({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[12px] bg-mist p-[3px]"
+      className="inline-flex max-w-full gap-0.5 rounded-[12px] bg-mist p-[3px]"
     >
       {options.map((o) => (
-        <label key={o.value} className="relative shrink-0">
+        <label key={o.value} className="relative min-w-0">
           <input
             type="radio"
             name={name}
@@ -88,7 +88,7 @@ export function Segmented({
             onChange={onChange ? () => onChange(o.value) : undefined}
             className="peer absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
           />
-          <span className="block rounded-[9px] px-[13px] py-2 text-[14px] font-semibold whitespace-nowrap text-ink-2 transition-colors peer-checked:bg-white peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgb(0_0_0/0.08)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-focus peer-disabled:opacity-45">
+          <span className="flex min-h-11 items-center justify-center rounded-[9px] px-[13px] py-1 text-center text-[14px] leading-tight font-semibold text-ink-2 transition-colors peer-checked:bg-white peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgb(0_0_0/0.08)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-focus peer-disabled:opacity-45">
             {o.label}
           </span>
         </label>
