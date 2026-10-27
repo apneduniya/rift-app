@@ -1,14 +1,13 @@
 # Override for the local proof only (deploy/staging/local-proof.sh): the staging stack on a laptop
 # with the simulator, `*.localhost` names on Caddy's internal CA, local logs instead of CloudWatch,
 # and the local dev keys instead of KMS. Boxes stay BOX_MODE=boat with a fake key and an
-# unreachable BOAT_API_BASE (local-proof.sh). Never used on the server.
+# unreachable BOAT_API_BASE (local-proof.sh). PgBouncer with a throwaway CA and a certificate for
+# 127.0.0.1 (db-tls.sh). Never used on the server.
 services:
-  web:
+  worker:
     logging: &local-logs
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
-  worker:
-    logging: *local-logs
   gateway:
     logging: *local-logs
   toolhost:
@@ -23,3 +22,6 @@ services:
     ports: !override
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"
+  pgbouncer:
+    ports: !override
+      - "127.0.0.1:6432:6432"

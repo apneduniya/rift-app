@@ -1,38 +1,20 @@
 # The staging edge (deploy/staging/compose.yml, service `caddy`): HTTPS on 80/443 with Let's
-# Encrypt certificates, four hostnames from the env file. Caddy redirects HTTP to HTTPS and sets
-# X-Forwarded-For to the client's address, which the portal's rate limits read (TRUSTED_IP_HEADER
-# unset: the last X-Forwarded-For hop). `*.localhost` names get Caddy's internal CA instead (the
-# local proof in README.md).
+# Encrypt certificates, two hostnames from the env file. Caddy redirects HTTP to HTTPS. The portal
+# (PUBLIC_URL) and the shared result pages (PAGE_BASE_URL) are on Vercel (ADR-0031), so their
+# hostnames point there, not here; the pages host's rules moved into apps/web/next.config.ts.
+# `*.localhost` names get Caddy's internal CA instead (the local proof in README.md).
 {
 	email {$ACME_EMAIL}
 }
 
-# The portal (PUBLIC_URL): every route, including the signed-in live pages /p/week, /p/school/…
-# and /p/trip/….
-{$STAGING_WEB_HOST} {
-	encode zstd gzip
-	reverse_proxy web:3000
-}
-
-# Shared result pages (PAGE_BASE_URL): only the token pages /p/<token>, which carry no session and
-# send their own strict headers. Anything else, the signed-in live pages included, goes to the portal.
-{$STAGING_PAGES_HOST} {
-	@live path /p/week /p/school/* /p/trip/*
-	redir @live https://{$STAGING_WEB_HOST}{uri} 302
-	@token path_regexp ^/p/[^/]+$
-	handle @token {
-		reverse_proxy web:3000
-	}
-	handle {
-		redir https://{$STAGING_WEB_HOST}/ 302
-	}
-}
-
-# The toolhost for household boxes on Boat (the worker's TOOLHOST_MCP_URL): only `/mcp`, the one
-# path a box calls (its CLIs' MCP client). Every request there needs a turn token, which the
-# toolhost checks (401 without); bodies over 256 KB are refused (its MAX_BODY_BYTES). `/jobs`
-# (the worker's service tokens), `/portal` (the portal's signed actions) and `/health` stay on
-# the internal network: anything else on this host answers 404.
+# The toolhost from outside: two paths, each with its own signed token, which the toolhost checks
+# (401 without). `/jobs` (the worker's service tokens) and `/health` stay on the internal network:
+# anything else on this host answers 404.
+# - `/mcp` for household boxes on Boat (the worker's TOOLHOST_MCP_URL): turn tokens; bodies over
+#   256 KB are refused (the toolhost's MAX_BODY_BYTES).
+# - `/portal` for the portal on Vercel (its TOOLHOST_URL): Approvals answers, Undo and Family Week
+#   actions, each a portal-action token (HMAC with PORTAL_ACTION_KEY, one user and one row,
+#   60 seconds). POST only, and no body: the token says everything.
 {$STAGING_TOOLS_HOST} {
 	@mcp {
 		path /mcp
@@ -41,6 +23,16 @@
 	handle @mcp {
 		request_body {
 			max_size 256KiB
+		}
+		reverse_proxy toolhost:4700
+	}
+	@portal {
+		path /portal
+		method POST
+	}
+	handle @portal {
+		request_body {
+			max_size 1KiB
 		}
 		reverse_proxy toolhost:4700
 	}

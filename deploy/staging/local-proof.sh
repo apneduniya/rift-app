@@ -5,12 +5,15 @@
 #   OTIE_SKIP_BUILD=1 deploy/staging/local-proof.sh   # reuse images tagged `local`
 #   OTIE_KEEP=1 deploy/staging/local-proof.sh  # leave it running (down: see the last line it prints)
 #
-# What differs from the server (compose.local.yml): the WhatsApp simulator, otie.localhost,
-# vault.otie.localhost, pages.otie.localhost and tools.otie.localhost on Caddy's internal CA
-# (127.0.0.1:80/443), local logs, and random local dev keys instead of KMS and Parameter Store.
-# Boat is not reachable from here: BOX_MODE=boat with a fake key and BOAT_API_BASE on a closed
-# port, so the stack must come up without calling Boat, and the provider is checked against a
-# stub inside the worker container. Needs Docker and curl.
+# What differs from the server (compose.local.yml): the WhatsApp simulator, vault.otie.localhost
+# and tools.otie.localhost on Caddy's internal CA (127.0.0.1:80/443), PgBouncer on 127.0.0.1:6432
+# with a throwaway CA (db-tls.sh) and one server connection, local logs, and random local dev keys
+# instead of KMS and Parameter Store. Boat is not reachable from here: BOX_MODE=boat with a fake
+# key and BOAT_API_BASE on a closed port, so the stack must come up without calling Boat, and the
+# provider is checked against a stub inside the worker container. The portal is not part of this
+# stack (it runs on Vercel, ADR-0031): db-proof.mjs connects to PgBouncer the way it does, and the
+# tools host's /portal is called with a signed portal action. To run the portal against this stack
+# on the laptop, see README.md, "Local proof". Needs Docker, curl and openssl.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
@@ -21,9 +24,9 @@ env_file="$dir/local.env"
 hex() { openssl rand -hex 32; }
 cat >"$env_file" <<ENV
 OTIE_ENV=staging
-STAGING_WEB_HOST=otie.localhost
+STAGING_WEB_HOST=app.otie.localhost
 STAGING_VAULT_HOST=vault.otie.localhost
-STAGING_PAGES_HOST=pages.otie.localhost
+STAGING_PAGES_HOST=share.otie.localhost
 STAGING_TOOLS_HOST=tools.otie.localhost
 ALERT_EMAIL=ops@example.com
 POSTGRES_PASSWORD=$(hex)
@@ -48,6 +51,8 @@ BOAT_API_BASE=http://127.0.0.1:9/api/v1
 WA_DRIVER=sim
 RIFT_WHATSAPP_NUMBER=+99900000000
 RIFT_WA_SIM_URL=http://localhost:4800
+# One Postgres connection for every PgBouncer client: db-proof.mjs's leak check depends on it.
+PGB_POOL_SIZE=1
 ENV
 
 compose=(docker compose -f deploy/staging/compose.yml -f deploy/staging/compose.local.yml
@@ -55,7 +60,26 @@ compose=(docker compose -f deploy/staging/compose.yml -f deploy/staging/compose.
 down() { "${compose[@]}" --profile migrate down -v --remove-orphans >/dev/null 2>&1 || true; }
 if [ "${OTIE_KEEP:-}" != 1 ]; then trap 'down; rm -rf "$dir"' EXIT; fi
 
-[ "${OTIE_SKIP_BUILD:-}" = 1 ] || deploy/staging/build-images.sh local https://vault.otie.localhost --sim
+[ "${OTIE_SKIP_BUILD:-}" = 1 ] || deploy/staging/build-images.sh local --sim
+
+# PgBouncer's certificate, as db-tls.sh makes the server's. The proof connects from a container
+# by IP: on Linux on the host's network (127.0.0.1), with Docker Desktop through host-gateway
+# (which reaches ports published on the host's loopback). Both addresses go in the certificate;
+# `bad_name` resolves to the same place but is not in it.
+if [ "$(uname -s)" = Linux ]; then
+  proof_net=(--network host --add-host otie-host:127.0.0.1)
+  proof_ip=127.0.0.1
+  bad_name=otie-host
+else
+  proof_net=(--add-host otie-host:host-gateway)
+  proof_ip=$(docker run --rm --add-host otie-host:host-gateway --entrypoint getent otie-pgbouncer:local \
+    ahostsv4 otie-host | awk 'NR == 1 { print $1 }')
+  bad_name=otie-host
+fi
+deploy/staging/db-tls.sh "$dir/tls" --ip 127.0.0.1 --ip "$proof_ip" --dns db.otie.localhost 2>/dev/null
+deploy/staging/db-tls.sh "$dir/wrong" --ip 127.0.0.1 --ip "$proof_ip" 2>/dev/null
+printf 'DB_TLS_CERT_B64=%s\nDB_TLS_KEY_B64=%s\n' "$(cat "$dir/tls/server.crt.b64")" \
+  "$(cat "$dir/tls/server.key.b64")" >>"$env_file"
 
 step() { echo "proof: $*" >&2; }
 step "postgres"
@@ -72,17 +96,14 @@ check() { # what expected url [curl args…]
   shift 3
   local got
   got=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 20 \
-    --resolve otie.localhost:443:127.0.0.1 --resolve vault.otie.localhost:443:127.0.0.1 \
-    --resolve pages.otie.localhost:443:127.0.0.1 --resolve tools.otie.localhost:443:127.0.0.1 \
+    --resolve vault.otie.localhost:443:127.0.0.1 --resolve tools.otie.localhost:443:127.0.0.1 \
     "$@" "$url" || true)
   if [ "$got" = "$want" ]; then step "ok   $what: $got"; else step "FAIL $what: $got (want $want)"; fail=1; fi
 }
 want() { if [ "$2" = "$3" ]; then step "ok   $1: $2"; else step "FAIL $1: $2 (want $3)"; fail=1; fi; }
 
-check "web /signin through Caddy" 200 https://otie.localhost/signin
-check "HTTP redirects to HTTPS" 308 http://otie.localhost/signin --resolve otie.localhost:80:127.0.0.1
-check "pages host: unknown token page reaches web" 404 https://pages.otie.localhost/p/not-a-token
-check "pages host: anything else goes to the portal" 302 https://pages.otie.localhost/signin
+check "HTTP redirects to HTTPS" 308 http://vault.otie.localhost/logins \
+  --resolve vault.otie.localhost:80:127.0.0.1
 check "vault host: GET is not served" 404 https://vault.otie.localhost/health
 check "vault host: /fill is not public" 404 https://vault.otie.localhost/fill -X POST
 # 415: the vault itself refusing a post that is not a form, so Caddy passed it through.
@@ -96,7 +117,6 @@ check "tools host: /mcp with a forged token" 401 https://tools.otie.localhost/mc
   -X POST -H 'authorization: Bearer not-a-token' -d '{}'
 check "tools host: /health is not public" 404 https://tools.otie.localhost/health
 check "tools host: /jobs is not public" 404 https://tools.otie.localhost/jobs -X POST
-check "tools host: /portal is not public" 404 https://tools.otie.localhost/portal -X POST
 check "tools host: / is not served" 404 https://tools.otie.localhost/
 check "tools host: /mcp/x is not served" 404 https://tools.otie.localhost/mcp/x -X POST
 check "tools host: /mcp?x=1 is not served by the toolhost" 404 "https://tools.otie.localhost/mcp?x=1" -X POST
@@ -121,7 +141,36 @@ const { signServiceToken } = await import('@rift/tools');
 process.stdout.write(await signServiceToken({ job: 'week_refresh', householdId: crypto.randomUUID() }, process.env.TURN_TOKEN_KEY));")
 check "tools host: /jobs with a valid service token is still not public" 404 \
   https://tools.otie.localhost/jobs -X POST -H "authorization: Bearer $service"
-unset token service
+
+step "tools host: /portal, as the portal on Vercel calls it (Approvals, Undo, Family Week)"
+check "tools host: /portal without a token reaches the toolhost" 401 https://tools.otie.localhost/portal -X POST
+check "tools host: /portal with a forged token" 401 https://tools.otie.localhost/portal -X POST \
+  -H 'authorization: Bearer not.a-token'
+check "tools host: GET /portal is not served" 404 https://tools.otie.localhost/portal
+check "tools host: /portal?x=1 is not served by the toolhost" 404 "https://tools.otie.localhost/portal?x=1" -X POST
+# Signed inside the toolhost with its PORTAL_ACTION_KEY, as the portal signs one, for a person
+# who exists: a real answer for an approval that does not (200, ok false), so the token passed,
+# the toolhost read the database as that person and answered.
+person=$(docker exec otie-toolhost node --input-type=module -e "
+const { uuidv7 } = await import('@rift/core');
+process.stdout.write(uuidv7());")
+docker exec otie-postgres psql -qAt -U rift -d rift -c \
+  "insert into app.users (id, display_name) values ('$person', 'Proof Parent')" >/dev/null
+portal=$(docker exec -e PROOF_PERSON="$person" otie-toolhost node --input-type=module -e "
+const { signPortalAction, uuidv7 } = await import('@rift/core');
+process.stdout.write(signPortalAction(process.env.PROOF_PERSON, { op: 'approval', approvalId: uuidv7(), answer: 'yes' }, process.env.PORTAL_ACTION_KEY, Date.now()));")
+check "tools host: /portal with a portal-action token" 200 https://tools.otie.localhost/portal -X POST \
+  -H "authorization: Bearer $portal"
+unset token service portal
+
+step "the database endpoint from outside (db-proof.mjs: verify-full, rift_app only, RLS, DBOS)"
+if docker run --rm "${proof_net[@]}" --user "$(id -u):$(id -g)" --env-file "$env_file" \
+  -e DB_PROOF_IP="$proof_ip" -e DB_PROOF_NAME="$bad_name" \
+  -e DB_PROOF_CA=/proof/ca.crt -e DB_PROOF_WRONG_CA=/proof/wrong.crt \
+  -v "$PWD/deploy/staging/db-proof.mjs:/opt/otie/worker/db-proof.mjs:ro" \
+  -v "$dir/tls/ca.crt:/proof/ca.crt:ro" -v "$dir/wrong/ca.crt:/proof/wrong.crt:ro" \
+  -w /opt/otie/worker otie-worker:local node db-proof.mjs >"$dir/db-proof.log" 2>&1; then :; else fail=1; fi
+sed 's/^/proof:   /' "$dir/db-proof.log" >&2
 
 step "the worker: jobs on the internal toolhost, turns handed the public /mcp"
 want "worker TOOLHOST_MCP_URL" "$(docker exec otie-worker node -e 'console.log(process.env.TOOLHOST_MCP_URL)')" \
@@ -149,8 +198,6 @@ for svc in worker gateway; do
   want "$svc box provider" "$(docker exec "otie-$svc" node --input-type=module -e "$boat_js")" \
     "boat otie-box-v4 otie-local-proof 75 boat stopped GET /api/v1/sandboxes/bx_proof key otie-local-proof"
 done
-want "web BOX_MODE" "$(docker exec otie-web node -e 'console.log(process.env.BOX_MODE, process.env.BOAT_TEMPLATE, Boolean(process.env.BOAT_API_KEY))')" \
-  "boat otie-box-v4 true"
 want "gateway wakes boxes on the first message (BOX_WAKE_ON_MESSAGE unset)" \
   "$(docker exec otie-gateway node -e 'console.log(process.env.BOX_WAKE_ON_MESSAGE ?? "unset")')" unset
 
@@ -158,7 +205,7 @@ step "gateway /health inside its container"
 docker exec otie-gateway node -e "fetch('http://127.0.0.1:4600/health').then(r=>r.json()).then(j=>console.log(JSON.stringify({driver:j.driver,connected:j.connected})))"
 step "a minute of sweeps without Boat: the worker and gateway stay up"
 sleep 65
-for svc in worker gateway web; do
+for svc in worker gateway pgbouncer; do
   want "$svc after a minute" "$(docker inspect -f '{{.State.Health.Status}} restarts={{.RestartCount}}' "otie-$svc")" \
     "healthy restarts=0"
 done

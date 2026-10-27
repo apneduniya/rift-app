@@ -8,7 +8,7 @@
 #
 # 1. fetch-env.sh writes /etc/otie/staging.env from Parameter Store (OTIE_SKIP_FETCH=1 skips it);
 # 2. the env file is checked: no development shortcuts, all four KMS keys, the four hostnames,
-#    and Boat's key, org and template (household boxes run on Boat);
+#    Boat's key, org and template (household boxes run on Boat), and PgBouncer's certificate;
 # 3. images are built for the tag (default: the commit, plus -dirty for local changes), or pulled
 #    when OTIE_IMAGE_PREFIX names a registry (e.g. 111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/);
 # 4. migrations run through infra/scripts/migrate.sh (MigrationFailed reaches the alarm);
@@ -45,9 +45,9 @@ if [ -n "$bad" ]; then
 fi
 missing=""
 for name in STAGING_WEB_HOST STAGING_VAULT_HOST STAGING_PAGES_HOST STAGING_TOOLS_HOST ALERT_EMAIL \
-  RIFT_WHATSAPP_NUMBER POSTGRES_PASSWORD RIFT_APP_DB_PASSWORD CODE_HASH_KEY WEB_COOKIE_KEY \
+  RIFT_WHATSAPP_NUMBER POSTGRES_PASSWORD RIFT_APP_DB_PASSWORD CODE_HASH_KEY \
   TURN_TOKEN_KEY WA_AUTH_KMS_KEY_ID BOX_SECRET_KMS_KEY_ID VAULT_KMS_KEY_ID SCHOOL_FEED_KMS_KEY_ID \
-  BOAT_API_KEY BOAT_ORG BOAT_TEMPLATE; do
+  BOAT_API_KEY BOAT_ORG BOAT_TEMPLATE DB_TLS_CERT_B64 DB_TLS_KEY_B64; do
   printf '%s\n' "$names" | grep -qx "$name" || missing="$missing $name"
 done
 [ -z "$missing" ] || { echo "deploy: missing in $ENV_FILE:$missing" >&2; exit 1; }
@@ -76,10 +76,17 @@ if [ -n "$OTIE_IMAGE_PREFIX" ]; then
 elif [ "$SKIP_BUILD" = 0 ]; then
   sim=""
   [ "$WA_DRIVER" = sim ] && sim=--sim
-  deploy/staging/build-images.sh "$OTIE_TAG" "https://$(value STAGING_VAULT_HOST)" $sim
+  deploy/staging/build-images.sh "$OTIE_TAG" $sim
 fi
 
 # 4. Migrations: Postgres first, then the one-shot job through the alarm wrapper.
+# Once: the `db` network from before its fixed subnet (pg_hba.conf names PgBouncer's address) can
+# only be recreated with the stack down. `down` without -v: the database volume stays.
+subnet=$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' otie-staging_db 2>/dev/null || true)
+if [ -n "$subnet" ] && [ "$subnet" != 172.30.53.0/24 ]; then
+  echo "deploy: the db network is on $subnet, not 172.30.53.0/24: stopping the stack once to recreate it" >&2
+  "${compose[@]}" down --remove-orphans
+fi
 "${compose[@]}" up -d --wait postgres
 OTIE_ENV=$(value OTIE_ENV)
 OTIE_ENV=${OTIE_ENV:-staging} AWS_REGION=$(value AWS_REGION) \

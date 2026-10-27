@@ -1,7 +1,9 @@
-# The whole Otie stack on one staging server (ADR-0012 "v1 deployment", as built for staging):
-# Postgres, the portal, vault, gateway, worker and toolhost, household boxes on Boat
-# (BOX_MODE=boat, one sandbox per household), and Caddy for HTTPS. Runbook:
-# deploy/staging/README.md. Run it through
+# The Otie stack on one staging server (ADR-0012 "v1 deployment", as built for staging):
+# Postgres, vault, gateway, worker and toolhost, household boxes on Boat (BOX_MODE=boat, one
+# sandbox per household), Caddy for HTTPS, and PgBouncer for the portal. The portal (apps/web)
+# runs on Vercel (ADR-0031): it reaches Postgres through PgBouncer on the public port 6432 (TLS,
+# rift_app only) and the toolhost's `/portal` through Caddy. Runbook: deploy/staging/README.md and
+# vercel.md. Run it through
 # deploy/staging/deploy.sh, which builds the images, fetches the env file, migrates, then
 # `up -d`. By hand:
 #   docker compose -f deploy/staging/compose.yml --env-file /etc/otie/staging.env <command>
@@ -11,12 +13,14 @@
 # and leaves it out when it is unset, so each service gets only what it reads. Never paste
 # `docker compose config` output anywhere: it prints the secrets.
 #
-# Networks: `db` is internal (no route out) and holds Postgres. `apps` gives the services egress
-# (WhatsApp, Composio, Resend, KMS, Boat's API and the boxes' hosted routes) and Caddy its
-# upstreams. Only Caddy publishes ports. No container gets the Docker socket.
+# Networks: `db` is internal (no route out) and holds Postgres, on a fixed subnet so pg_hba.conf
+# can tell PgBouncer's address apart. `apps` gives the services egress (WhatsApp, Composio,
+# Resend, KMS, Boat's API and the boxes' hosted routes) and Caddy its upstreams. `dbedge` only
+# lets PgBouncer publish its port (a container on internal networks alone cannot). Only Caddy
+# (80/443) and PgBouncer (6432) publish ports. No container gets the Docker socket.
 #
-# Boxes: the portal (sign-in), the worker (turns, sweeps) and the gateway (attachments, wake on the
-# first message) each reach Boat with the same settings (packages/box-runtime). Boxes call back
+# Boxes: the portal (sign-in, on Vercel), the worker (turns, sweeps) and the gateway (attachments,
+# wake on the first message) each reach Boat with the same settings (packages/box-runtime). Boxes call back
 # only the toolhost's `/mcp`, through Caddy on STAGING_TOOLS_HOST, with each turn's token.
 #
 # Memory: limits for an 8 GB server. Box agents and the CLIs run on Boat, not here.
@@ -25,8 +29,9 @@ name: otie-staging
 
 x-restart: &restart unless-stopped
 
-# Box settings shared by the three services that may start a box (docs/engineering/box-manager.md,
-# "Settings"). deploy.sh refuses the env file without the key, the org and the template.
+# Box settings shared by the two services here that may start a box (docs/engineering/box-manager.md,
+# "Settings"); the portal on Vercel has the same ones (README.md, "The portal on Vercel").
+# deploy.sh refuses the env file without the key, the org and the template.
 x-box-env: &box-env
   BOX_MODE: boat
   BOAT_API_KEY: ${BOAT_API_KEY:?set BOAT_API_KEY}
@@ -63,12 +68,22 @@ services:
       POSTGRES_USER: rift
       POSTGRES_DB: rift
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-    # Sized for 1 GB; a few services and the DBOS pools stay well under 100 connections.
-    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=100"]
+    # Sized for 1 GB; the services, their DBOS pools and PgBouncer's PGB_POOL_SIZE (10) stay well
+    # under 100 connections, however many portal functions run on Vercel.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - max_connections=100
+      - -c
+      - hba_file=/etc/postgresql/otie_hba.conf
     volumes:
       - pgdata:/var/lib/postgresql
+      - ./pg_hba.conf:/etc/postgresql/otie_hba.conf:ro
     networks: [db]
-    # Never published: `docker exec -it otie-postgres psql -U rift` for a shell.
+    # Never published: `docker exec -it otie-postgres psql -U rift` for a shell. From outside,
+    # only PgBouncer, and from PgBouncer only rift_app (pg_hba.conf).
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "rift", "-d", "rift"]
       interval: 10s
@@ -96,52 +111,39 @@ services:
     restart: "no"
     logging: *local-logs
 
-  web:
-    image: ${OTIE_IMAGE_PREFIX:-}otie-web:${OTIE_TAG:-local}
-    container_name: otie-web
+  # The portal on Vercel reaches Postgres here (ADR-0031): the internet-facing database endpoint.
+  # TLS only (the certificate from db-tls.sh, in Parameter Store), SCRAM, and only rift_app to the
+  # database rift (its HBA file; Postgres's pg_hba.conf refuses everything else from this
+  # address too). Transaction pooling, at most PGB_POOL_SIZE Postgres connections for all
+  # outside clients together. Port 6432 must be open in the security group (vercel.md).
+  pgbouncer:
+    image: ${OTIE_IMAGE_PREFIX:-}otie-pgbouncer:${OTIE_TAG:-local}
+    container_name: otie-pgbouncer
     restart: *restart
     environment:
-      <<: *box-env
-      PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
-      VAULT_PUBLIC_URL: https://${STAGING_VAULT_HOST:?set STAGING_VAULT_HOST}
-      TOOLHOST_URL: http://toolhost:4700
-      RIFT_WHATSAPP_NUMBER: ${RIFT_WHATSAPP_NUMBER:?set RIFT_WHATSAPP_NUMBER}
-      CODE_HASH_KEY:
-      WEB_COOKIE_KEY:
-      GOOGLE_CLIENT_ID:
-      GOOGLE_CLIENT_SECRET:
-      MICROSOFT_CLIENT_ID:
-      MICROSOFT_CLIENT_SECRET:
-      COMPOSIO_API_KEY:
-      COMPOSIO_AUTH_CONFIG_GOOGLECALENDAR:
-      COMPOSIO_AUTH_CONFIG_GMAIL:
-      COMPOSIO_AUTH_CONFIG_OUTLOOK:
-      COMPOSIO_AUTH_CONFIG_MICROSOFT_TEAMS:
-      COMPOSIO_AUTH_CONFIG_NOTION:
-      COMPOSIO_AUTH_CONFIG_TODOIST:
-      RESEND_API_KEY:
-      RESEND_WEBHOOK_SECRET:
-      EMAIL_FROM:
-      EMAIL_LINK_KEY:
-      CONNECT_LINK_KEY:
-      PORTAL_ACTION_KEY:
-      VAULT_FORM_KEY:
-      SCHOOL_FEED_KMS_KEY_ID:
-      SCHOOL_FEED_DEV_KEY:
-      OWN_WA_READ:
-      RIFT_WA_SIM_URL:
-    networks: [db, apps]
+      RIFT_APP_DB_PASSWORD: ${RIFT_APP_DB_PASSWORD:?set RIFT_APP_DB_PASSWORD}
+      DB_TLS_CERT_B64: ${DB_TLS_CERT_B64:?set DB_TLS_CERT_B64 (db-tls.sh)}
+      DB_TLS_KEY_B64: ${DB_TLS_KEY_B64:?set DB_TLS_KEY_B64 (db-tls.sh)}
+      PGB_POOL_SIZE:
+      PGB_MAX_CLIENT_CONN:
+    ports:
+      - "6432:6432"
+    networks:
+      db:
+        ipv4_address: 172.30.53.53
+      dbedge: {}
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10002,gid=65533,mode=0700
     depends_on:
       postgres: { condition: service_healthy }
-      toolhost: { condition: service_healthy }
-    # Health: the image's (/signin answers below 500).
-    mem_limit: 1g
-    logging:
-      driver: awslogs
-      options: &awslogs
-        awslogs-region: ${AWS_REGION:-ap-southeast-1}
-        awslogs-group: /otie/${OTIE_ENV:-staging}/web
-        mode: non-blocking
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "6432"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 64m
+    logging: *local-logs
 
   worker:
     image: ${OTIE_IMAGE_PREFIX:-}otie-worker:${OTIE_TAG:-local}
@@ -175,9 +177,10 @@ services:
     mem_limit: 1g
     logging:
       driver: awslogs
-      options:
-        <<: *awslogs
+      options: &awslogs
+        awslogs-region: ${AWS_REGION:-ap-southeast-1}
         awslogs-group: /otie/${OTIE_ENV:-staging}/worker
+        mode: non-blocking
 
   gateway:
     image: ${OTIE_IMAGE_PREFIX:-}otie-gateway:${OTIE_TAG:-local}
@@ -220,8 +223,8 @@ services:
         <<: *awslogs
         awslogs-group: /otie/${OTIE_ENV:-staging}/gateway
 
-  # The portal (/portal) and the worker (/jobs) call it here; boxes on Boat call its /mcp through
-  # Caddy on STAGING_TOOLS_HOST (Caddyfile).
+  # The worker calls /jobs here. Through Caddy on STAGING_TOOLS_HOST: boxes on Boat call its /mcp
+  # (turn tokens), the portal on Vercel its /portal (signed portal actions) (Caddyfile).
   toolhost:
     image: ${OTIE_IMAGE_PREFIX:-}otie-toolhost:${OTIE_TAG:-local}
     container_name: otie-toolhost
@@ -280,10 +283,10 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    # Two hostnames: the vault's form origin and the tools host. The portal and shared-page hosts
+    # point at Vercel (ADR-0031).
     environment:
-      STAGING_WEB_HOST: ${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
       STAGING_VAULT_HOST: ${STAGING_VAULT_HOST:?set STAGING_VAULT_HOST}
-      STAGING_PAGES_HOST: ${STAGING_PAGES_HOST:?set STAGING_PAGES_HOST}
       STAGING_TOOLS_HOST: ${STAGING_TOOLS_HOST:?set STAGING_TOOLS_HOST}
       ACME_EMAIL: ${ALERT_EMAIL:?set ALERT_EMAIL}
     volumes:
@@ -292,7 +295,6 @@ services:
       - caddy-config:/config
     networks: [apps]
     depends_on:
-      web: { condition: service_healthy }
       vault: { condition: service_healthy }
       toolhost: { condition: service_healthy }
     mem_limit: 128m
@@ -323,7 +325,14 @@ services:
 networks:
   db:
     internal: true
+    # Fixed so pg_hba.conf can name PgBouncer's address (172.30.53.53). An existing `db` network
+    # from before this subnet must be removed once: README.md, "PgBouncer, once".
+    ipam:
+      config:
+        - subnet: 172.30.53.0/24
   apps: {}
+  # PgBouncer's published port only; nothing else joins it.
+  dbedge: {}
 
 volumes:
   pgdata:
