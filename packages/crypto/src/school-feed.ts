@@ -1,7 +1,7 @@
-import { KMSClient } from "@aws-sdk/client-kms";
 import { createHash } from "node:crypto";
 import { decrypt, encrypt } from "./envelope.js";
 import type { EncryptionContext, KeyProvider } from "./key-provider.js";
+import { type KmsOptions, kmsClient } from "./kms.js";
 import { CachingKeyProvider, DevKeyProvider, KmsKeyProvider } from "./providers.js";
 
 /**
@@ -38,14 +38,16 @@ export class SchoolFeedKeyError extends Error {}
 /**
  * The key for calendar links: KMS with `SCHOOL_FEED_KMS_KEY_ID` (staging, production), or a local
  * 32-byte hex key in `SCHOOL_FEED_DEV_KEY` (refused in production). Neither set: null, and
- * calendar links are off.
+ * calendar links are off. `kms` carries the portal's credentials on Vercel (kms.ts).
  */
 export function schoolFeedKeysFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   production: boolean,
+  kms: KmsOptions = {},
 ): KeyProvider | null {
   const kmsKeyId = env["SCHOOL_FEED_KMS_KEY_ID"];
-  if (kmsKeyId) return new CachingKeyProvider(new KmsKeyProvider(new KMSClient({}), kmsKeyId));
+  if (kmsKeyId)
+    return new CachingKeyProvider(new KmsKeyProvider(kmsClient(kmsKeyId, kms), kmsKeyId));
   const devKey = env["SCHOOL_FEED_DEV_KEY"];
   if (!devKey) return null;
   if (production) throw new SchoolFeedKeyError("SCHOOL_FEED_KMS_KEY_ID is required in production");

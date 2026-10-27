@@ -435,9 +435,6 @@ importers:
 
   packages/box-runtime:
     dependencies:
-      '@aws-sdk/client-kms':
-        specifier: ^3.1149.0
-        version: 3.1149.0
       '@rift/box-manager':
         specifier: workspace:*
         version: link:../box-manager

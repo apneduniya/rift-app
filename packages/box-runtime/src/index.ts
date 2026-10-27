@@ -1,8 +1,14 @@
-import { KMSClient } from "@aws-sdk/client-kms";
 import { type Boxes, BoxManager, type BoxProvider, SharedBoxes } from "@rift/box-manager";
 import { BoatBoxProvider } from "@rift/box-provider-boat";
 import { LocalBoxProvider } from "@rift/box-provider-local";
-import { CachingKeyProvider, DevKeyProvider, type KeyProvider, KmsKeyProvider } from "@rift/crypto";
+import {
+  CachingKeyProvider,
+  DevKeyProvider,
+  type KeyProvider,
+  KmsKeyProvider,
+  type KmsOptions,
+  kmsClient,
+} from "@rift/crypto";
 import type { Database } from "@rift/db";
 import { type BoxConfig, type KeyConfig, parseBoxConfig } from "./config.js";
 import { DbBoxStore } from "./store.js";
@@ -34,9 +40,10 @@ export function providerFor(config: Exclude<BoxConfig, { mode: "shared" }>): Box
   }
 }
 
-export function keyProviderFor(keys: KeyConfig): KeyProvider {
+/** `kms`: credentials for KMS where the default chain has none (the portal on Vercel). */
+export function keyProviderFor(keys: KeyConfig, kms: KmsOptions = {}): KeyProvider {
   return "kmsKeyId" in keys
-    ? new CachingKeyProvider(new KmsKeyProvider(new KMSClient({}), keys.kmsKeyId))
+    ? new CachingKeyProvider(new KmsKeyProvider(kmsClient(keys.kmsKeyId, kms), keys.kmsKeyId))
     : new DevKeyProvider(new Uint8Array(Buffer.from(keys.devKey, "hex")));
 }
 
@@ -44,12 +51,13 @@ export function keyProviderFor(keys: KeyConfig): KeyProvider {
 export function boxesFromEnv(
   db: Database,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  kms: KmsOptions = {},
 ): Boxes {
   const config = parseBoxConfig(env);
   if (config.mode === "shared") return new SharedBoxes(config.shared);
   return new BoxManager({
     provider: providerFor(config),
-    store: new DbBoxStore(db, keyProviderFor(config.keys)),
+    store: new DbBoxStore(db, keyProviderFor(config.keys, kms)),
     limits: config.sizing,
     warm: config.warm.policy,
     monthlyBudgetUsd: config.warm.monthlyBudgetUsd,
