@@ -64,7 +64,9 @@ build() {
     if [ "$t" = iptables ]; then
       ips=$(getent ahostsv4 "$host" | awk '{print $1}' | sort -u || true)
     else
-      ips=$(getent ahostsv6 "$host" | awk '{print $1}' | grep : | sort -u || true)
+      # Not the v4-mapped ::ffff: addresses getent gives an A-only host (no NAT64 on Boat, live
+      # 2026-10-27): no IPv6 route reaches them, and the IPv4 rule already covers the host.
+      ips=$(getent ahostsv6 "$host" | awk '{print $1}' | grep : | grep -vi '^::ffff:' | sort -u || true)
     fi
     [ -n "$ips" ] || ips=$(previous "$t" "$host" || true)
     for ip in $ips; do
@@ -128,5 +130,10 @@ UNIT
 systemctl daemon-reload
 systemctl enable rift-firewall.service rift-firewall.timer
 systemctl start rift-firewall.service
+# Apply the host list now. The start above is a no-op when the boot unit is already active
+# (RemainAfterExit), so on a running box (an update, or a host appended before a re-run) the new
+# hosts would otherwise wait for the next refresh (live, 2026-10-27). Not a restart of the boot
+# unit: rift-box Requires= it and would restart too.
+systemctl start rift-firewall-refresh.service
 # Restart, not start: an already running timer (an older template) must pick up Unit=.
 systemctl restart rift-firewall.timer
