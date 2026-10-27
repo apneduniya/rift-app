@@ -107,6 +107,17 @@ journalctl -u otie-probe -n 20
 
 The container names it expects are `otie-gateway`, `otie-toolhost` and `otie-postgres`. They are set in `compose.yml`.
 
+**Backups.** A nightly `pg_dump` of `otie-postgres` to the private backup bucket (30-day expiry), at 02:30 Singapore time. It reports `BackupFailed` to `Otie/staging`. The old Postgres 16's own `rift-pg-backup` cron is separate; leave it alone.
+
+```bash
+chmod 755 /opt/otie/infra/scripts/pg-backup.sh
+printf '%s\n' 'PATH=/usr/local/bin:/usr/bin:/bin' 'OTIE_ENV=staging' 'OTIE_BACKUP_BUCKET=rift-nonprod-backups-519438255636' \
+  '30 18 * * * root /opt/otie/infra/scripts/pg-backup.sh >> /var/log/otie-pg-backup.log 2>&1' \
+  > /etc/cron.d/otie-pg-backup
+```
+
+Restore into a running stack: `aws s3 cp s3://<bucket>/<key> - | docker exec -i otie-postgres pg_restore -U rift -d rift --clean --if-exists`.
+
 **Start on boot.** Nothing to install: every service has `restart: unless-stopped`, so Docker brings the stack back after a reboot or a stop and start (`systemctl is-enabled docker` should say `enabled`). A stack stopped with `dc stop` stays stopped.
 
 ### First deploy
