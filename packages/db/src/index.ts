@@ -1,4 +1,4 @@
-export { createDatabase, type Database } from "./client.js";
+export { createDatabase, createPool, type Database, type PoolOptions } from "./client.js";
 export { type Scope, withSystem, withUser, type Tx } from "./dal.js";
 export { hashCode } from "./hash.js";
 export { forgetFact } from "./memory.js";

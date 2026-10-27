@@ -1,6 +1,7 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { boxesFromEnv, browserProviderFromEnv } from "@rift/box-runtime";
 import { createDatabase } from "@rift/db";
+import { grantTurnEnqueue } from "@rift/db/migrate";
 import { pickSender } from "@rift/email";
 import { boxSweep } from "./box-sweep.js";
 import { startBrowserTasks } from "./browser-tasks.js";
@@ -89,6 +90,8 @@ DBOS.setConfig({
   systemDatabaseSchemaName: "dbos",
 });
 await DBOS.launch();
+// The portal enqueues turns as rift_app (ADR-0031): its narrow grants on the schema just migrated.
+await grantTurnEnqueue(required("DBOS_DATABASE_URL"), "dbos");
 await DBOS.registerQueue(TURN_QUEUE, turnQueueOptions(Number(process.env["BOX_CONCURRENCY"] ?? 5)));
 await DBOS.applySchedules([
   { scheduleName: "reminder-sweep", workflowFn: reminderSweep, schedule: "*/30 * * * * *" },
