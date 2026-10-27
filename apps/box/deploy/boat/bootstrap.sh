@@ -10,8 +10,9 @@
 # - /home/user/workspace (Boat snapshots keep /home/user), owned by rift, 0700. A box deployed
 #   from the template gets /home/user back as 0750 (spike, 2026-10-18), so the agent's unit makes
 #   it traversable again before every start;
-# - systemd: rift-firewall (root, every boot and every 10 min; Boat snapshots don't keep firewall
-#   rules) and rift-box (the agent; starts once /etc/rift/box.env holds its token);
+# - the egress firewall (install-firewall.sh): rift-firewall at every boot (Boat snapshots don't keep
+#   firewall rules) and rift-firewall-refresh every 10 min; rift-box (the agent; starts once
+#   /etc/rift/box.env holds its token);
 # - /opt/rift/bin/rift-install-token: root helper the box provider calls once per box;
 # - voice notes (ADR-0014): whisper.cpp built from its pinned tag, the `small` and `base` models
 #   (SHA-256 checked), ffmpeg, and poppler-utils for Claude Code's paged PDF reads.
@@ -117,74 +118,14 @@ systemctl restart rift-box.service
 SH
 sudo chmod 755 /opt/rift/bin/rift-install-token
 
-# 6. Egress allowlist for the rift user (guest-side; ADR-0016 §6a accepted risk). Hosts resolved to
-#    addresses at boot and every 10 minutes. The provider hosts below are always added; hosts
-#    already in /etc/rift/egress-hosts (Rift's toolhost, runbook step 4) are kept. Partly verified
-#    (spike 2026-10-18, signed out only): sign-in and turn hosts are still unconfirmed.
-sudo touch /etc/rift/egress-hosts
-for host in api.anthropic.com claude.ai console.anthropic.com platform.claude.com \
-  statsig.anthropic.com api.openai.com auth.openai.com chatgpt.com registry.npmjs.org; do
-  grep -qxF "$host" /etc/rift/egress-hosts || echo "$host" | sudo tee -a /etc/rift/egress-hosts >/dev/null
-done
-sudo tee /opt/rift/bin/rift-firewall >/dev/null <<'SH'
-#!/usr/bin/env bash
-# Default-deny egress for the rift user and every member's user (uids 70000-79999, from
-# rift-userctl): loopback, DNS, and HTTPS to the allowlisted hosts only.
-# Never touches `user` (Boat's agent and tunnel run as it).
-set -euo pipefail
-uid=$(id -u rift)
-for t in iptables ip6tables; do
-  $t -N RIFT_EGRESS 2>/dev/null || $t -F RIFT_EGRESS
-  for owner in "$uid" 70000-79999; do
-    $t -C OUTPUT -m owner --uid-owner "$owner" -j RIFT_EGRESS 2>/dev/null \
-      || $t -I OUTPUT 1 -m owner --uid-owner "$owner" -j RIFT_EGRESS
-  done
-  $t -A RIFT_EGRESS -o lo -j ACCEPT
-  $t -A RIFT_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-  $t -A RIFT_EGRESS -p udp --dport 53 -j ACCEPT
-  $t -A RIFT_EGRESS -p tcp --dport 53 -j ACCEPT
-done
-while read -r host; do
-  [ -z "$host" ] && continue
-  for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
-    iptables -A RIFT_EGRESS -p tcp --dport 443 -d "$ip" -j ACCEPT
-  done
-  for ip in $(getent ahostsv6 "$host" | awk '{print $1}' | grep : | sort -u); do
-    ip6tables -A RIFT_EGRESS -p tcp --dport 443 -d "$ip" -j ACCEPT
-  done
-done < /etc/rift/egress-hosts
-iptables -A RIFT_EGRESS -j REJECT
-ip6tables -A RIFT_EGRESS -j REJECT
-SH
-sudo chmod 755 /opt/rift/bin/rift-firewall
+# 6. Egress allowlist for the rift user (guest-side; ADR-0016 §6a accepted risk): the firewall
+#    script, its boot unit and its 10-minute refresh, from the bundle. Hosts already in
+#    /etc/rift/egress-hosts (Rift's toolhost, runbook step 4) are kept; the provider hosts are always
+#    added. Partly verified (spike 2026-10-18, signed out only): sign-in and turn hosts are still
+#    unconfirmed.
+sudo bash /opt/rift/box/deploy/boat/install-firewall.sh
 
-# 7. systemd units.
-sudo tee /etc/systemd/system/rift-firewall.service >/dev/null <<'UNIT'
-[Unit]
-Description=Rift box egress allowlist for the rift user
-After=network-online.target
-Wants=network-online.target
-Before=rift-box.service
-
-[Service]
-Type=oneshot
-ExecStart=/opt/rift/bin/rift-firewall
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-sudo tee /etc/systemd/system/rift-firewall.timer >/dev/null <<'UNIT'
-[Unit]
-Description=Refresh the Rift box egress allowlist
-
-[Timer]
-OnBootSec=10min
-OnUnitActiveSec=10min
-
-[Install]
-WantedBy=timers.target
-UNIT
+# 7. The agent's systemd unit.
 sudo tee /etc/systemd/system/rift-box.service >/dev/null <<UNIT
 [Unit]
 Description=Rift box agent (ADR-0016 §2)
@@ -221,6 +162,5 @@ PrivateTmp=yes
 WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
-sudo systemctl enable --now rift-firewall.service rift-firewall.timer
 sudo systemctl enable rift-box.service
 echo "Template ready. Remove any test token, then save it as a named snapshot otie-box-v<N>."
