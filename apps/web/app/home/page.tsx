@@ -256,7 +256,11 @@ async function Home() {
               <li>
                 <Link href="/p/week" className="otie-tile">
                   <span className="flex min-w-0 items-center gap-2 font-semibold wrap-anywhere">
-                    <CalendarDays aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
+                    <CalendarDays
+                      aria-hidden
+                      className="size-4.5 shrink-0 text-ink-2"
+                      strokeWidth={1.8}
+                    />
                     Family Week
                   </span>
                   {week ? (
@@ -273,7 +277,11 @@ async function Home() {
                 <li key={c.key}>
                   <Link href={`/p/school/${c.key}`} className="otie-tile">
                     <span className="flex min-w-0 items-center gap-2 font-semibold wrap-anywhere">
-                      <BookOpen aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
+                      <BookOpen
+                        aria-hidden
+                        className="size-4.5 shrink-0 text-ink-2"
+                        strokeWidth={1.8}
+                      />
                       {c.me ? "My school" : `School · ${c.name}`}
                     </span>
                     <SchoolTileBody tile={schoolTiles.get(c.key)} />
@@ -463,7 +471,7 @@ function TripTile({ view: t, label }: { view: TripView; label: string | undefine
   return (
     <Link href={`/p/trip/${t.id}`} className="otie-tile">
       <span className="flex min-w-0 items-center gap-2 font-semibold wrap-anywhere">
-        <Luggage aria-hidden className="size-4.5 text-ink-2" strokeWidth={1.8} />
+        <Luggage aria-hidden className="size-4.5 shrink-0 text-ink-2" strokeWidth={1.8} />
         {label ?? t.title}
       </span>
       <span className="block">
