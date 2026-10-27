@@ -11,6 +11,8 @@ The stack encrypts four kinds of data with envelope keys from KMS (`@rift/crypto
 | `VAULT_KMS_KEY_ID`       | `alias/otie-staging-vault`       | Saved Vault logins                                           | vault                |
 | `SCHOOL_FEED_KMS_KEY_ID` | `alias/otie-staging-school-feed` | School calendar links                                        | web, toolhost        |
 
+"web" is the portal on Vercel (ADR-0031). It uses these two keys through its own IAM role, `otie-portal-vercel`, which it assumes with its Vercel OIDC token and which may use only these two keys: [vercel.md](vercel.md), step 4. The instance role below serves the containers on the server.
+
 ## 1. Create the keys
 
 Symmetric keys with yearly automatic rotation. The CLI prints only metadata.

@@ -2,7 +2,7 @@
 
 How the v1 single server ([ADR-0012](../adr/0012-hosting-and-environments.md), "v1 deployment") is built and watched, and what to do when an alarm fires. Boxes have their own runbook: [box-manager.md](box-manager.md). WhatsApp pairing: [whatsapp-live.md](whatsapp-live.md).
 
-Status: the pieces below are in the repository and checked locally. Nothing is deployed yet. Staging runs on one EC2 server (`rift-test-vm`) with Docker Compose: [deploy/staging/README.md](../../deploy/staging/README.md) is its runbook (first-time setup, WhatsApp pairing, deploy, logs, rollback), checked locally with `deploy/staging/local-proof.sh` but not yet run on the server. Production still waits for the AWS account (DEC-6).
+Status: the pieces below are in the repository and checked locally. Nothing is deployed yet. Staging runs on one EC2 server (`rift-test-vm`) with Docker Compose: [deploy/staging/README.md](../../deploy/staging/README.md) is its runbook (first-time setup, WhatsApp pairing, deploy, logs, rollback), checked locally with `deploy/staging/local-proof.sh` but not yet run on the server. The portal runs on Vercel and reaches the server through PgBouncer and the tools host ([ADR-0031](../adr/0031-portal-on-vercel.md), [vercel.md](../../deploy/staging/vercel.md)); its image below is for running it anywhere else. Production still waits for the AWS account (DEC-6).
 
 ## Images
 
@@ -11,6 +11,7 @@ Status: the pieces below are in the repository and checked locally. Nothing is d
 | Portal (`apps/web`) | [apps/web/Dockerfile](../../apps/web/Dockerfile) | Next.js standalone output, Node 24, non-root (uid 10001), health check on `/signin` |
 | Household box (`apps/box`) | [apps/box/Dockerfile](../../apps/box/Dockerfile) | Box agent and the pinned CLIs (ADR-0016) |
 | Gateway (`apps/gateway`) | [apps/gateway/Dockerfile](../../apps/gateway/Dockerfile) | Node 24, non-root, health check on `/health` (127.0.0.1 inside); `dist/wa-pair.js` for pairing; no volume (auth state is in Postgres) |
+| PgBouncer (staging) | [deploy/staging/pgbouncer/Dockerfile](../../deploy/staging/pgbouncer/Dockerfile) | Alpine's PgBouncer, non-root, config written at start into a tmpfs; the portal's database endpoint (ADR-0031) |
 | Worker (`apps/worker`) | [apps/worker/Dockerfile](../../apps/worker/Dockerfile) | Node 24, non-root; no HTTP, so the health check is "Postgres reachable" |
 | Toolhost (`apps/toolhost`) | [apps/toolhost/Dockerfile](../../apps/toolhost/Dockerfile) | Node 24, non-root, health check on `/health` |
 | Vault (`apps/vault`) | [apps/vault/Dockerfile](../../apps/vault/Dockerfile) | Node 24, non-root, health check on `/health`; listens on `0.0.0.0` |

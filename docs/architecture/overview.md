@@ -11,7 +11,7 @@ Deployable units:
 
 | Unit | What it does | Tech | ADR |
 |---|---|---|---|
-| **web** | Portal UI, sign-in, OAuth callbacks, webhook intake (Gmail/Calendar push) | Next.js 16.4 (App Router), Better Auth | [0011](../adr/0011-portal-web-app.md) |
+| **web** | Portal UI, sign-in, OAuth callbacks, webhook intake (Gmail/Calendar push), shared result pages; hosted on Vercel (`sin1`), reaching Postgres through PgBouncer and KMS through a Vercel OIDC role | Next.js 16.4 (App Router), Better Auth | [0011](../adr/0011-portal-web-app.md), [0031](../adr/0031-portal-on-vercel.md) |
 | **gateway** | Owns WhatsApp sessions (Baileys). Receives messages, stores them, enqueues turns; delivers outbound messages from the outbox with ban-safe rate limits | Node 26, Baileys v7 | [0002](../adr/0002-messaging-channel.md) |
 | **worker** | Runs durable workflows: turns, routines, connector sync, approvals, memory extraction; uses the **box manager** (`@rift/box-manager`: provision, wake, route, idle-stop household boxes; the portal uses it for plan sign-in) and the Rift-key harness for onboarding and fast tasks | Node 26, DBOS Transact, Vercel AI SDK | [0004](../adr/0004-agent-runtime.md), [0006](../adr/0006-durable-execution.md), [0016](../adr/0016-agent-box-runtime.md) |
 | **toolhost** | Rift's MCP server: the only way a box acts. Enforces turn tokens, RLS, action policy and idempotency; holds Google credentials server-side | Node 26, MCP (Streamable HTTP) | [0010](../adr/0010-action-policy-and-approvals.md), [0016](../adr/0016-agent-box-runtime.md) |
@@ -596,15 +596,20 @@ Tenancy and isolation ([ADR-0007](../adr/0007-data-platform.md)):
 
 ## 9. Deployment and environments
 
-### 9.0 v1 deployment (budget profile, ADR-0012 / ADR-0016 §6a)
+### 9.0 v1 deployment (budget profile, ADR-0012 / ADR-0016 §6a / ADR-0031)
+
+As built for staging (2026-10-27), and the plan for production: the portal on Vercel, everything else on one EC2 server with Docker Compose. Caddy serves the vault's forms and the tools host on 80/443 (no Cloudflare yet). PgBouncer on 6432 is the portal's only way to the database: TLS with a private CA, `rift_app` only, transaction pooling ([ADR-0031](../adr/0031-portal-on-vercel.md), [deploy/staging/README.md](../../deploy/staging/README.md)).
 
 ```mermaid
 flowchart LR
-    U(["Users: WhatsApp + browser"]) --> CF["Cloudflare<br/>DNS · TLS · firewall · Tunnel"]
-    CF --> S
+    U(["Users: WhatsApp + browser"])
+    subgraph VC["Vercel (sin1)"]
+        WEB["web (portal + shared pages)<br/>app. · share."]
+    end
     subgraph AWS["AWS ap-southeast-1"]
-        subgraph S["EC2 t4g.medium (Docker)"]
-            WEB["web"]
+        subgraph S["EC2 (Docker Compose)"]
+            CAD["Caddy :443<br/>vault. · tools."]
+            PGB["PgBouncer :6432<br/>TLS · rift_app only"]
             WK["worker + box manager"]
             GW["gateway (Baileys)"]
             TH["toolhost"]
@@ -613,13 +618,22 @@ flowchart LR
         end
         S3[("S3: backups, media, workspaces")]
         KMS["KMS"]
+        IAM["IAM role via Vercel OIDC<br/>(2 keys)"]
     end
-    subgraph MAR["Boat (managed VMs, EU)"]
+    subgraph MAR["Boat (managed VMs)"]
         BOX["household boxes<br/>(unmodified Claude Code / Codex)"]
         BRV["browser VMs per task"]
     end
+    U -- "HTTPS" --> WEB
+    U -- "vault forms" --> CAD
+    WEB -- "Postgres (verify-full)" --> PGB --> PG
+    WEB -- "POST /portal (signed action)" --> CAD
+    WEB -- "sign-in in the box" --> BOX
+    WEB -. "OIDC → STS" .-> IAM --> KMS
+    CAD --> TH
+    CAD --> VLT
     WK -- "provision · wake · turn (concurrency-capped)" --> BOX
-    BOX -- "MCP + turn token via Cloudflare" --> TH
+    BOX -- "/mcp + turn token via Caddy" --> CAD
     VLT -- "secret to filler" --> BRV
     S --> S3
     S --> KMS
@@ -650,7 +664,7 @@ flowchart TB
 ```
 
 - Infrastructure as code in TypeScript (AWS CDK) in `infra/` ([ADR-0012](../adr/0012-hosting-and-environments.md)).
-- The gateway runs with `desiredCount = 1` per number shard and a deployment that stops the old task before starting the new one (one socket owner). Worker and web scale horizontally.
+- The gateway runs with `desiredCount = 1` per number shard and a deployment that stops the old task before starting the new one (one socket owner). Worker and web scale horizontally (web on Vercel, ADR-0031).
 - Separate Google Cloud projects for dev/staging and prod, so developer logins never consume the production project's 100-user unverified cap.
 
 ## 10. Failure modes and how the design handles them

@@ -1,30 +1,37 @@
 # Staging on one server: runbook
 
-> Status: **Draft** · 2026-10-24 · Owner: Adarsh · The whole Otie stack on `rift-test-vm` with Docker Compose ([ADR-0012](../../docs/adr/0012-hosting-and-environments.md), "As built"). Checked locally with `local-proof.sh`; not yet run on the server.
+> Status: **Draft** · 2026-10-27 · Owner: Adarsh · The Otie stack on `rift-test-vm` with Docker Compose ([ADR-0012](../../docs/adr/0012-hosting-and-environments.md), "As built"), and the portal on Vercel ([ADR-0031](../../docs/adr/0031-portal-on-vercel.md), [vercel.md](vercel.md)). Checked locally with `local-proof.sh`; not yet run on the server.
 
-**The server:** EC2 `rift-test-vm` in ap-southeast-1. Ubuntu 24.04, 2 vCPU, 8 GB, 80 GB disk. Only 80 and 443 are open, and the shell is through SSM Session Manager.
+**The server:** EC2 `rift-test-vm` in ap-southeast-1. Ubuntu 24.04, 2 vCPU, 8 GB, 80 GB disk. Only 80, 443 and 6432 (PgBouncer, for the portal) are open, and the shell is through SSM Session Manager.
 
 **What runs:**
 
 - Postgres 18 + pgvector in Compose (the host's Postgres 16 is not used)
-- the portal, vault, gateway, worker and toolhost
+- vault, gateway, worker and toolhost
+- PgBouncer on port 6432: the database endpoint for the portal on Vercel (TLS, `rift_app` only)
 - one Boat sandbox per household from the `otie-box-v4-staging` template (`otie-box-v4` plus the tools host and the firewall refresh; `BOX_MODE=boat`), as production will run them ([box-manager.md](../../docs/engineering/box-manager.md))
-- Caddy for HTTPS on four hostnames
+- Caddy for HTTPS on two hostnames: the vault's forms and the tools host
 - the real Otie number through Baileys, or the simulator (`WA_DRIVER=sim`)
+
+**What runs on Vercel:** the portal (`apps/web`) on `STAGING_WEB_HOST` (`app.heyotie.com`) and its shared pages on `STAGING_PAGES_HOST` (`share.heyotie.com`), project `otie-portal`, region `sin1`. Setup: [vercel.md](vercel.md). Its environment: ["The portal on Vercel"](#the-portal-on-vercel).
 
 **Secrets and keys:** secrets come from Parameter Store (`/rift/nonprod/*`), the Boat API key included; envelope keys from KMS. School-portal reads stay off (`BROWSER_MODE=off`): no real portals before the legal check (ADR-0025).
 
 | File                                  | What                                                             |
 | ------------------------------------- | ---------------------------------------------------------------- |
 | `compose.yml`                         | The stack: services, networks, limits, healthchecks, log groups  |
-| `Caddyfile`                           | The four hostnames and what each may reach                       |
+| `Caddyfile`                           | The two hostnames and what each may reach                        |
 | `.env.example`                        | Every variable, grouped, with who supplies it                    |
 | `fetch-env.sh`                        | Parameter Store → `/etc/otie/staging.env` (root, 0600)           |
 | `gen-keys.sh`                         | One-time: internal keys and database passwords → Parameter Store |
 | `kms.md`                              | The four KMS keys and the instance role's policy                 |
 | `build-images.sh`, `deploy.sh`        | Build, migrate, up                                               |
 | `migrate.mjs`                         | The migrate job (migrations, then the `rift_app` login)          |
+| `pgbouncer/`, `pg_hba.conf`           | The database endpoint for the portal, and who may log in where   |
+| `db-tls.sh`                           | Its private CA and server certificate → Parameter Store          |
+| `vercel.md`, `vercel-env.sh`          | The portal on Vercel: OIDC role, port, project, its environment  |
 | `compose.local.yml`, `local-proof.sh` | The same stack on a laptop, checked, then removed                |
+| `db-proof.mjs`                        | The proof's database checks, as the portal connects              |
 
 ## First-time setup
 
@@ -49,7 +56,8 @@
 
    **Confirm the subscription email** AWS sends. This stack also creates the log groups (`/otie/staging/{web,worker,gateway,toolhost,vault}`) that the containers write to, so deploy it before the first `deploy.sh`.
 
-5. **DNS.** Create four A records to the Elastic IP: `STAGING_WEB_HOST`, `STAGING_VAULT_HOST`, `STAGING_PAGES_HOST` and `STAGING_TOOLS_HOST`. Caddy gets their certificates from Let's Encrypt on the first request, so port 80 must stay open as well as 443. Boxes on Boat call `STAGING_TOOLS_HOST` from outside AWS; if the server has an IPv6 address, add an AAAA record for that host too (see "Boat", step 4).
+5. **DNS.** Create two A records to the Elastic IP: `STAGING_VAULT_HOST` and `STAGING_TOOLS_HOST`. Caddy gets their certificates from Let's Encrypt on the first request, so port 80 must stay open as well as 443. Boxes on Boat call `STAGING_TOOLS_HOST` from outside AWS; if the server has an IPv6 address, add an AAAA record for that host too (see "Boat", step 4). `STAGING_WEB_HOST` and `STAGING_PAGES_HOST` point at Vercel ([vercel.md](vercel.md), step 5).
+6. **The portal on Vercel.** [vercel.md](vercel.md): the Elastic IP check, port 6432, the database certificate (`db-tls.sh --put`, before the first `deploy.sh`: it refuses to run without `DB_TLS_CERT_B64` and `DB_TLS_KEY_B64`), the OIDC role, the project and its environment.
 
 ### On Boat, once (a person with the Boat account)
 
@@ -195,8 +203,8 @@ dc() { docker compose -f deploy/staging/compose.yml --env-file /etc/otie/staging
 - **Deploy.** `git pull && deploy/staging/deploy.sh`. It is safe to run again. It fetches the env file, refuses development settings, builds images tagged with the commit and runs migrations through `infra/scripts/migrate.sh`. Then it brings the stack up on the new tag and waits for every healthcheck. If a migration fails, nothing restarts (ops runbook, "Migration failed").
 - **A changed secret.** Put it in Parameter Store, then run `deploy/staging/deploy.sh --skip-build`. The env file is fetched again and containers whose environment changed are recreated.
 - **Status.** `dc ps`, plus `docker stats --no-stream` for memory.
-- **Logs.** Five groups in CloudWatch Logs: `/otie/staging/{web,worker,gateway,toolhost,vault}`. Locally, `docker logs --tail 200 otie-gateway` works too (Docker's dual logging). Postgres, Caddy and the simulator log only locally (`docker logs otie-postgres`). Logs are metadata only (ADR-0013).
-- **Database shell.** `docker exec -it otie-postgres psql -U rift -d rift`. Postgres is never published, not even on the server's loopback.
+- **Logs.** Four groups in CloudWatch Logs: `/otie/staging/{worker,gateway,toolhost,vault}`; the portal's are in Vercel (Project → Logs), and `/otie/staging/web` stays empty. Locally, `docker logs --tail 200 otie-gateway` works too (Docker's dual logging). Postgres, PgBouncer, Caddy and the simulator log only locally (`docker logs otie-pgbouncer`: logins with client address and TLS version). Logs are metadata only (ADR-0013).
+- **Database shell.** `docker exec -it otie-postgres psql -U rift -d rift`. Postgres is never published, not even on the server's loopback. PgBouncer on 6432 lets in only `rift_app`, over TLS ([vercel.md](vercel.md), step 3, has the `psql` line).
 - **Rollback.** Return to the tag before the last deploy. The images are still on the server, so nothing is rebuilt. Migrations are expand → contract, so the older code still runs on the newer schema:
 
   ```bash
@@ -207,7 +215,7 @@ dc() { docker compose -f deploy/staging/compose.yml --env-file /etc/otie/staging
 
 - **Stop the stack.** `dc stop`. To remove the containers, use `dc down`. Never use `down -v` on the server: it deletes the database. The households' boxes on Boat would be left behind without their rows, until deleted by hand (Boat deletes a stopped sandbox's disk after 14 days).
 - **Boxes.** Looking up, stopping and deleting a household's box, the warm window and the monthly spend: [box-manager.md](../../docs/engineering/box-manager.md), "Operating". Each start logs a `box_start` line and each stop a `box_stop` line in `/otie/staging/worker` (or `gateway`, for wakes).
-- **Rotate a key.** Delete the parameter, rerun `gen-keys.sh`, then redeploy with `--skip-build`. Rotating `CODE_HASH_KEY` voids open invites and link codes. Rotating `WEB_COOKIE_KEY` signs everyone out of an OAuth step in progress. Never paste `docker compose config` output anywhere: it prints the secrets.
+- **Rotate a key.** Delete the parameter, rerun `gen-keys.sh`, then redeploy with `--skip-build`. If the portal reads it too (the table below), rerun `vercel-env.sh` and redeploy the portal right after. Rotating `CODE_HASH_KEY` voids open invites and link codes. Rotating `WEB_COOKIE_KEY` signs everyone out of an OAuth step in progress. Never paste `docker compose config` output anywhere: it prints the secrets.
 
 ## OAuth redirect URLs to register
 
@@ -231,38 +239,80 @@ Use staging-only clients, never the production ones. Apps connect through Compos
 2. Create an API key with sending access for that domain only, and store it as `RESEND_API_KEY`. Set `EMAIL_FROM` to an address on the domain.
 3. Add a webhook to `https://<STAGING_WEB_HOST>/api/webhooks/resend` for bounces and complaints. Store its signing secret as `RESEND_WEBHOOK_SECRET`; without it, the route answers 404.
 
+## The portal on Vercel
+
+The portal's environment in the Vercel project `otie-portal`, Production only (vercel.md, step 4: previews get no role and no database). `deploy/staging/vercel-env.sh` sets all of it from the sources below; values never go in the repository. **Build** marks the ones `next build` also reads (CSP, redirects): change them with a new deployment.
+
+| Variable                                                                                                       | Value or source                                                                                      | What for                                                                                      |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                                                 | `postgres://rift_app:<RIFT_APP_DB_PASSWORD>@<server IP>:6432/rift` (SSM password and `DB_PUBLIC_IP`) | Every query, as `rift_app` through PgBouncer (row-level security, transaction pooling)        |
+| `DBOS_DATABASE_URL`                                                                                            | the same URL                                                                                         | Enqueueing a turn after an app is connected from chat; `rift_app` has only the enqueue grants |
+| `DATABASE_CA_PEM`                                                                                              | `ca.crt` from `db-tls.sh` (not secret)                                                               | TLS with verify-full against the private CA, by IP                                            |
+| `AWS_ROLE_ARN`                                                                                                 | `otie-portal-vercel`'s ARN (vercel.md, step 4)                                                       | KMS through Vercel OIDC; no static AWS key                                                    |
+| `AWS_REGION`                                                                                                   | `ap-southeast-1` (SSM `AWS_REGION`, default)                                                         | Pins AWS calls to the keys' region (the key ARNs also carry it)                               |
+| `BOX_SECRET_KMS_KEY_ID`, `SCHOOL_FEED_KMS_KEY_ID`                                                              | SSM (kms.md)                                                                                         | Box secrets; school calendar links. The portal's only two keys                                |
+| `RIFT_ENV`                                                                                                     | `staging` (SSM `OTIE_ENV`, default)                                                                  | As on the server (Security trade-offs, 6)                                                     |
+| `PUBLIC_URL` (build)                                                                                           | `https://` + SSM `STAGING_WEB_HOST` (`https://app.heyotie.com`)                                      | Its own origin: OAuth redirects, cookies, links                                               |
+| `PAGE_BASE_URL` (build)                                                                                        | `https://` + SSM `STAGING_PAGES_HOST` (`https://share.heyotie.com`)                                  | The shared-pages host's rules (`next.config.ts`)                                              |
+| `VAULT_PUBLIC_URL` (build)                                                                                     | `https://` + SSM `STAGING_VAULT_HOST` (`https://vault.heyotie.com`)                                  | The Vault forms' origin, in the CSP `form-action`                                             |
+| `TOOLHOST_URL`                                                                                                 | `https://` + SSM `STAGING_TOOLS_HOST` (`https://tools.heyotie.com`)                                  | Approvals, Undo and Family Week actions, `POST /portal`                                       |
+| `TRUSTED_IP_HEADER`                                                                                            | `x-real-ip`                                                                                          | The client address Vercel sets (it overwrites `X-Forwarded-For`), for rate limits             |
+| `CODE_HASH_KEY`, `WEB_COOKIE_KEY`, `EMAIL_LINK_KEY`, `CONNECT_LINK_KEY`, `PORTAL_ACTION_KEY`, `VAULT_FORM_KEY` | SSM (gen-keys)                                                                                       | The same values as the server's services                                                      |
+| `RIFT_WHATSAPP_NUMBER`                                                                                         | SSM                                                                                                  | Otie's number in links                                                                        |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`                   | SSM                                                                                                  | Sign-in ("OAuth redirect URLs to register")                                                   |
+| `COMPOSIO_API_KEY`, `COMPOSIO_AUTH_CONFIG_*`                                                                   | SSM                                                                                                  | Apps (ADR-0019)                                                                               |
+| `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM`                                                        | SSM                                                                                                  | Email ("Resend")                                                                              |
+| `BOX_MODE`                                                                                                     | `boat`                                                                                               | Sign-in starts in the household's box                                                         |
+| `BOAT_API_KEY`, `BOAT_ORG`, `BOAT_TEMPLATE`, other `BOAT_*` and `BOX_*` settings                               | SSM (the optional ones when set)                                                                     | The same box settings as the worker and gateway                                               |
+| `OWN_WA_READ`, `RIFT_WA_SIM_URL`                                                                               | SSM, when set                                                                                        | The ADR-0030 switch; simulator links (sim only)                                               |
+
+Not needed on Vercel: `NODE_ENV` (Vercel sets it), `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (one build serves every instance), `NEXT_OUTPUT`, and anything for the WhatsApp or vault keys.
+
 ## Local proof
 
 `deploy/staging/local-proof.sh` runs this exact `compose.yml` on a laptop and checks it. Boat can't be reached from there, so boxes stay `BOX_MODE=boat` with a fake key and `BOAT_API_BASE` on a closed port. It:
 
 - builds every image, runs Postgres and the migrate job through `infra/scripts/migrate.sh` (not reported), then brings everything up and waits for each healthcheck
-- checks through Caddy that `/signin` answers 200, HTTP redirects to HTTPS, and the pages and vault hosts serve only their routes
+- checks through Caddy that HTTP redirects to HTTPS and the vault host serves only its two form posts
 - checks the tools host:
   - `/mcp` reaches the toolhost: 401 without a token or with a forged one, 200 for an MCP `initialize` with a turn token signed by the worker
+  - `/portal` reaches the toolhost: 401 without a token or with a forged one, 200 for a portal-action token signed as the portal signs one; `GET` or a query string answer 404
   - everything else answers 404 from Caddy, a valid service token on `/jobs` included
   - bodies over 256 KB answer 413
+- checks the database endpoint from a container outside the compose networks, through PgBouncer's published port, as the portal connects (`db-proof.mjs`), with PgBouncer at **one** Postgres connection so every client shares one session:
+  - `rift_app` with TLS verified against the CA, by IP; another CA, a name not in the certificate, and no TLS are refused
+  - `rift` (with its real password), and any database but `rift`, are refused
+  - row-level security: a user's row is visible inside their transaction, and the next client on the same server connection has no `app.user_id` and sees nothing
+  - a DBOS enqueue of a turn as `rift_app` (our pool, as `apps/web/lib/turns.ts`), deduplicated, on the real queue (the worker ends it: no such conversation); another workflow, another queue and stray inputs are refused by RLS; `rift_app` can't read workflow inputs or outputs, or change a status
 - checks that the worker hands boxes the public `/mcp` and reaches `/jobs` on the internal network
 - in the worker and the gateway, parses the box settings and has the Boat provider read a sandbox from a stub Boat API: the key and `X-Boat-Org` arrive, and the template and start limit are the env file's
 - waits a minute of sweeps with Boat unreachable, and checks that nothing restarted
 - reads the gateway's `/health` and dry-runs the probe
 - removes everything, volumes included
 
-The override `compose.local.yml` makes three changes for the laptop:
+The override `compose.local.yml` makes these changes for the laptop:
 
 - the simulator instead of WhatsApp
-- `otie.localhost`, `vault.otie.localhost`, `pages.otie.localhost` and `tools.otie.localhost` on Caddy's internal CA
+- `vault.otie.localhost` and `tools.otie.localhost` on Caddy's internal CA, PgBouncer on `127.0.0.1:6432` with a throwaway CA
 - local logs and dev keys instead of CloudWatch and KMS
 
-What it can't show: a real box on Boat, a turn, a box calling the tools host through its firewall (Boat, step 4), and Let's Encrypt.
+**The portal against the proof stack.** It is not in the stack. Run it from the checkout against a kept stack (`OTIE_KEEP=1`; the env file's path is in the last line it prints): `DATABASE_URL=postgres://rift_app:<RIFT_APP_DB_PASSWORD>@127.0.0.1:6432/rift`, `DATABASE_CA_PEM` from the proof's `tls/ca.crt`, the same keys as the env file, `TOOLHOST_URL=https://tools.otie.localhost` with `NODE_EXTRA_CA_CERTS` set to Caddy's local root, then `pnpm --filter @rift/web dev`. Day-to-day portal work uses `pnpm dev:up` instead.
+
+What it can't show: a real box on Boat, a turn, a box calling the tools host through its firewall (Boat, step 4), Let's Encrypt, and Vercel itself (OIDC, the build, the domains: vercel.md, step 7).
 
 ## Security trade-offs
 
 Each of these is a deliberate staging choice. Read them before inviting testers.
 
 1. **Households are isolated on Boat.** Each household's box is its own Boat sandbox, a separate VM, as in production (ADR-0016 §6a). Inside it, each member's CLI runs as their own Unix user (ADR-0026, `otie-box-v4`), and a firewall limits the CLIs to the template's egress hosts. The services' environment, the database and the instance role are not reachable from a box. What a box can reach back is `/mcp` on the tools host, with a turn token for one member's turn.
-2. **The toolhost is on the public internet** (ADR-0016: "reached over the public internet … with turn-token auth on every call"). Only `/mcp` is exposed, and every call needs a turn token: HS256 with `TURN_TOKEN_KEY`, 10 minutes, naming one member, one turn and its scope. The toolhost applies RLS and the action policy (ADR-0010) to every call. `/jobs`, `/portal` and `/health` answer 404 there. Anyone with `TURN_TOKEN_KEY` can act as any member, so it never leaves Parameter Store and the worker and toolhost.
+2. **The toolhost is on the public internet** (ADR-0016: "reached over the public internet … with turn-token auth on every call"). Two paths are exposed:
+   - `/mcp`, where every call needs a turn token: HS256 with `TURN_TOKEN_KEY`, 10 minutes, naming one member, one turn and its scope. Anyone with `TURN_TOKEN_KEY` can act as any member, so it never leaves Parameter Store and the worker and toolhost.
+   - `POST /portal`, for the portal on Vercel (ADR-0031): a portal-action token, HMAC with `PORTAL_ACTION_KEY`, valid 60 seconds, naming one member and one approval, execution or Family Week item. It can only answer, undo or change what that member could in the portal. A token seen in transit (TLS makes that unlikely) could be replayed within its minute. `PORTAL_ACTION_KEY` lives in Parameter Store, the toolhost and the Vercel project.
+
+   The toolhost applies RLS and the action policy (ADR-0010) to every call. `/jobs` and `/health` answer 404 there.
+
 3. **One instance role for every container.** With the IMDS hop limit at 2, any container can get the role's credentials. Those allow KMS on all four keys, reading every `/rift/nonprod` parameter (the Boat key included), and writing metrics and logs. ADR-0012 wants only the vault container to hold the vault key; that needs per-task roles (the ECS layout). Boxes no longer run on this server, so a prompt-injected turn can't reach the role.
-4. **Caddy on 80/443 instead of Cloudflare Tunnel** (ADR-0012's v1 edge). The server has open inbound ports, and there is no WAF in front of the portal, the vault form or the tools host. The vault host serves only `POST /logins` and `POST /checks/code` (16 KB bodies), the tools host only `/mcp` (256 KB bodies). Anything else on them answers 404.
+4. **Caddy on 80/443 instead of Cloudflare Tunnel** (ADR-0012's v1 edge). The server has open inbound ports, and there is no WAF in front of the vault form or the tools host (the portal is behind Vercel's edge). The vault host serves only `POST /logins` and `POST /checks/code` (16 KB bodies), the tools host only `/mcp` (256 KB bodies) and `POST /portal` (no body). Anything else on them answers 404.
 5. **One Boat key for the whole stack.** The portal, worker and gateway hold the same key, which can create, read, stop and delete every sandbox in the org, and run commands in them. Give it the narrowest scopes Boat offers (Boat, step 2), and keep staging's org or seat apart from production's.
 6. **`RIFT_ENV` is `staging`, not `production`.** The code's production-only guards are off because staging uses Composio-managed auth configs, which production refuses (ADR-0019):
    - KMS is required
@@ -272,4 +322,12 @@ Each of these is a deliberate staging choice. Read them before inviting testers.
    `deploy.sh` replaces the first two. It refuses any `RIFT_DEV_*`, `*_DEV_KEY`, `TOOLHOST_DEV_*`, `BROWSER_DEV_ORIGINS`, `WORKER_DEV_PROVIDER`, `EMAIL_DEV_OUTBOX_DIR`, `BOAT_API_BASE` or `RIFT_ENV`, and requires the four KMS keys and the Boat key, org and template. All images run with `NODE_ENV=production`, so fake Google and Microsoft sign-in are off unless asked for, and asking is refused.
 
 7. **Parents' own WhatsApp reads are on by default** (ADR-0030). Testers can link their personal WhatsApp to this gateway, and ADR-0030 lists the ban risk for those accounts. To keep it off on staging, set `OWN_WA_READ=0` in Parameter Store.
-8. **School-portal reads stay off** (`BROWSER_MODE=off`) until the legal check (ADR-0025). Turning them on later needs more than the switch: the browser runner in its Boat VM calls the vault's `/fill` and `/check-code` (task tokens, `VAULT_TASK_KEY`), so those would need a public route and a public `VAULT_URL`, plus `BROWSER_BOAT_TEMPLATE` for the worker and the toolhost. The live runs reached the vault through a tunnel.
+8. **The database is reachable from the internet** (ADR-0031). Vercel's functions have no fixed addresses on our plan, so PgBouncer's port 6432 is open to everyone. What protects it:
+   - TLS is required (PgBouncer refuses plain connections), and the portal checks the server against our private CA and its IP (verify-full), so it can't be sent to an impostor.
+   - Only `rift_app` may log in, only to `rift`, with SCRAM and a 64-character random password: PgBouncer's HBA refuses every other user before asking for a password, and Postgres's `pg_hba.conf` refuses everything else from PgBouncer's address too. The superuser `rift` (migrations, DBOS) logs in only on the compose network.
+   - `rift_app` has no BYPASSRLS: every row it reads or writes passes row-level security, set per transaction (safe with transaction pooling; checked by the local proof). In DBOS's tables it has only what the portal's enqueue needs (`grantTurnEnqueue`), and RLS there limits it to queueing a `conversationTurn` on `turns`: any holder of the password can queue a turn for a conversation they name, nothing else, and can never read workflow inputs or outputs.
+   - At most `PGB_POOL_SIZE` (10) Postgres connections for all outside clients together, 200 client connections, a 15-second wait for a connection and a 60-second cap on an idle open transaction: a flood of functions, or of strangers, can't exhaust Postgres's 100 connections or its memory.
+
+   What it does not stop: anyone can reach the port and try passwords, or hold TLS handshakes open. The password can't be guessed; the client-connection cap bounds the rest. Anyone who gets `RIFT_APP_DB_PASSWORD` (Parameter Store, the server, the Vercel project) can read and write as any user whose id they know, because `rift_app` trusts the `app.user_id` it is given, as every service does. Later: restrict the security group to Vercel's addresses if we buy Vercel's static IPs, or move the database behind a private link.
+
+9. **School-portal reads stay off** (`BROWSER_MODE=off`) until the legal check (ADR-0025). Turning them on later needs more than the switch: the browser runner in its Boat VM calls the vault's `/fill` and `/check-code` (task tokens, `VAULT_TASK_KEY`), so those would need a public route and a public `VAULT_URL`, plus `BROWSER_BOAT_TEMPLATE` for the worker and the toolhost. The live runs reached the vault through a tunnel.

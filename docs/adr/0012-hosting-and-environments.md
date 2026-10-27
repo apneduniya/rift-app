@@ -1,6 +1,6 @@
 # ADR-0012: Host on AWS in ap-southeast-1 — one EC2 server for v1, ECS Fargate later — with infrastructure as code (CDK)
 
-- **Status:** Accepted (Adarsh, 2026-10-11) — the v1 single-server profile is what we build now; the ECS layout is the target. Still needs DEC-6 (which AWS account)
+- **Status:** Accepted (Adarsh, 2026-10-11) — the v1 single-server profile is what we build now; the ECS layout is the target. Still needs DEC-6 (which AWS account). **Amended 2026-10-27:** the portal is hosted on Vercel (Adarsh; the design is [ADR-0031](0031-portal-on-vercel.md), Proposed; "As built 2026-10-27" below)
 - **Date:** 2026-10-11
 - **Deciders:** Adarsh
 - **Notion record:** DEC-6 (Needs decision), RIFT-9 (stand up rift-prod), RIFT-29 (deploy runbook), RIFT-24 (session persistence)
@@ -94,6 +94,19 @@ Staging runs on one server with Docker Compose: `rift-test-vm`, ap-southeast-1, 
 - **The template has no tools host in its egress list yet.** `otie-box-v4` allows only the providers' hosts. Staging uses its own template, `otie-box-v4-staging` (`otie-box-v4` plus the staging tools host and the 10-minute firewall refresh), which is not built yet: Boat refused the build with `402 billing_required` on 2026-10-27 (README, "On Boat, once", step 4).
 - **One instance role for all containers** (IMDS hop limit 2). Any container can use the vault key, where this ADR wants only the vault container to.
 - **School-portal reads stay off** (`BROWSER_MODE=off`) until the legal check (ADR-0025).
+
+### As built (2026-10-27, the portal on Vercel)
+
+The portal (`apps/web`) and its shared pages move to **Vercel**, by [ADR-0031](0031-portal-on-vercel.md) (Adarsh, 2026-10-27). They run in the team `<team-slug>`, project `otie-portal`, functions in `sin1`, on `app.heyotie.com` and `share.heyotie.com`. **Postgres stays self-hosted on the server.** So do the vault, toolhost, gateway and worker. In the repository and checked locally (`local-proof.sh`); not yet applied on AWS or Vercel ([vercel.md](../../deploy/staging/vercel.md)).
+
+- **What is exposed for it:**
+  - **PgBouncer on the server's Elastic IP, port 6432**, open to the internet (Vercel has no fixed egress on our plan). TLS only, with a private CA; the portal verifies chain and IP. SCRAM. Only `rift_app` to `rift`, enforced in PgBouncer's HBA and again in Postgres's `pg_hba.conf` by PgBouncer's fixed address. Transaction pooling, at most 10 Postgres connections for all of Vercel, 200 clients. Postgres itself is still never published, and the superuser `rift` logs in only on the compose network.
+  - **`POST /portal` on the tools host**, besides boxes' `/mcp`, through Caddy (1 KiB body). Each call is a portal-action token (HMAC, one member and one row, 60 s).
+- **KMS:** the portal assumes the IAM role `otie-portal-vercel` with its Vercel OIDC token (production deployments of `otie-portal` only), limited to `GenerateDataKey` and `Decrypt` on the box-secret and school-feed keys. No static AWS key. The server's containers keep the instance role.
+- **The server:** Caddy now serves two hostnames (vault, tools); the `web` container and its image are gone from staging, and `apps/web/Dockerfile` stays for self-hosting elsewhere. PgBouncer is a new 64 MB container. The `db` network has a fixed subnet (`172.30.53.0/24`).
+- **DBOS:** the portal enqueues turns as `rift_app` through the pooler, with narrow grants the worker applies after each `DBOS.launch()`. It no longer uses the superuser.
+
+**Deviations from the decision above:** the portal is not on ECS behind an ALB, nor behind Cloudflare. It is on Vercel's edge. The database port is a public, TLS-only, single-role endpoint, where this ADR has "private subnets for tasks and RDS". The trade-offs are in ADR-0031 and the staging README ("Security trade-offs", 9).
 
 ## Consequences
 
