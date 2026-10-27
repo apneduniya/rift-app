@@ -316,7 +316,8 @@ function audit({ w, h, touch }: { w: number; h: number; touch: boolean }): Findi
     // A leaf with text or a control, spilling out of its nearest box (card, chip, button).
     const leaf =
       hasText(el) || el.matches("button, a[href], input, select, textarea, img, svg, [role]");
-    if (!leaf) continue;
+    // A modal <dialog> renders in the top layer, outside whatever box holds it in the DOM.
+    if (!leaf || el.matches("dialog")) continue;
     for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
       if (!isBox(e)) continue;
       const b = e.getBoundingClientRect();
