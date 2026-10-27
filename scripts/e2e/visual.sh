@@ -13,6 +13,7 @@
 #   SKIP_BUILD=1 pnpm e2e:visual          # reuse the last build
 #   VISUAL_PG_PORT=55451 VISUAL_WEB_PORT=3112 VISUAL_PG_NAME=otie-visual-b pnpm e2e:visual
 #                                         # a second run beside another (its own ports and container)
+#   VISUAL_SPEC=e2e/responsive.spec.ts    # another suite on the same stack (pnpm e2e:responsive)
 #
 # Needs Docker and Playwright's Chromium (pnpm --filter @rift/web exec playwright install chromium).
 set -euo pipefail
@@ -45,6 +46,9 @@ if [ ! -f "$PROTOTYPE_DIR/portal.html" ]; then
   PROTOTYPE_DIR=
 fi
 hex() { openssl rand -hex "$1"; }
+SPEC=${VISUAL_SPEC:-e2e/visual.spec.ts}
+# Signs the plan reconnect link the responsive suite opens (/reconnect/[token]).
+CONNECT_LINK_KEY=$(hex 32)
 ADMIN_URL=postgres://rift:rift@127.0.0.1:$PG_PORT/rift
 APP_URL=postgres://rift_app:rift_app_e2e@127.0.0.1:$PG_PORT/rift
 PUBLIC_URL=http://localhost:$WEB_PORT
@@ -65,7 +69,7 @@ MIGRATION_DATABASE_URL=$ADMIN_URL pnpm --filter @rift/db db:migrate >/dev/null
 docker exec "$PG_NAME" psql -qU rift -d rift -c "alter role rift_app login password 'rift_app_e2e'" >/dev/null
 
 (env DATABASE_URL=$APP_URL CODE_HASH_KEY="$(hex 32)" WEB_COOKIE_KEY="$(hex 32)" \
-  PUBLIC_URL=$PUBLIC_URL RIFT_DEV_FAKE_GOOGLE=1 RIFT_DEV_UI=1 \
+  PUBLIC_URL=$PUBLIC_URL RIFT_DEV_FAKE_GOOGLE=1 RIFT_DEV_UI=1 CONNECT_LINK_KEY=$CONNECT_LINK_KEY \
   VAULT_PUBLIC_URL=http://localhost:4659 VAULT_FORM_KEY="$(hex 32)" \
   pnpm --filter @rift/web exec next start -p $WEB_PORT > "$E2E/logs/web.log" 2>&1 & echo $! > "$E2E/web.pid")
 for _ in $(seq 1 60); do curl -sf "$PUBLIC_URL/signin" >/dev/null 2>&1 && break; sleep 1; done
@@ -74,9 +78,13 @@ curl -sf "$PUBLIC_URL/signin" >/dev/null || { echo "visual e2e: the portal never
 echo "visual e2e: Playwright"
 status=0
 RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_APP_DATABASE_URL=$APP_URL \
-  PROTOTYPE_DIR=$PROTOTYPE_DIR VISUAL_OUT=${VISUAL_OUT:-/tmp/otie-visual} \
-  pnpm --filter @rift/web exec playwright test e2e/visual.spec.ts "$@" || status=$?
-echo "visual e2e: screenshots and side-by-side sheets in ${VISUAL_OUT:-/tmp/otie-visual}"
+  PROTOTYPE_DIR=$PROTOTYPE_DIR VISUAL_OUT=${VISUAL_OUT:-/tmp/otie-visual} CONNECT_LINK_KEY=$CONNECT_LINK_KEY \
+  pnpm --filter @rift/web exec playwright test "$SPEC" "$@" || status=$?
+if [ "$SPEC" = e2e/visual.spec.ts ]; then
+  echo "visual e2e: screenshots and side-by-side sheets in ${VISUAL_OUT:-/tmp/otie-visual}"
+else
+  echo "visual e2e: $SPEC findings in ${RESPONSIVE_OUT:-/tmp/otie-responsive}"
+fi
 if [ $status -ne 0 ]; then
   echo "visual e2e: FAILED. Portal log:" >&2
   tail -40 "$E2E/logs/web.log" >&2

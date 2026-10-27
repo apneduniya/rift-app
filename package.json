@@ -23,6 +23,7 @@
     "check:licences": "node scripts/check-licences.mjs",
     "e2e:vault": "scripts/e2e/vault.sh",
     "e2e:visual": "scripts/e2e/visual.sh",
+    "e2e:responsive": "VISUAL_SPEC=e2e/responsive.spec.ts scripts/e2e/visual.sh",
     "evals": "turbo run build --filter=@rift/evals^... --output-logs=errors-only && pnpm --filter @rift/evals run evals"
   },
   "devDependencies": {

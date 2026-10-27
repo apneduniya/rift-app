@@ -207,6 +207,19 @@ What the prototype does, and what happens to it under that policy:
   - no CSP violations
   - the keyboard and reduced-motion checks in §2.5
 - A sheet goes to Shaurya for each package.
+- **Responsive (27 Oct):** `apps/web/e2e/responsive.spec.ts` (`pnpm e2e:responsive`) measures every route of `visual.spec.ts`, plus long-content (names, emails and titles at the database and form limits, a 35-letter word), empty, child, error and expired states, at 320, 360, 375, 390, 414, 430, 600, 759, 760, 768, 820, 1024, 1099, 1100, 1279, 1280, 1440 and 1920 wide, phone landscape (844×390) and a short window (1280×600). It asserts:
+  - no sideways scroll, nothing escaping the viewport or spilling out of its card, and no text running out of its box or clipped (an ellipsis is allowed and recorded);
+  - no overlapping controls, images in bounds and in proportion;
+  - 44 × 44 tap targets and 16 px inputs on touch widths;
+  - fixed and sticky bars covering neither each other nor the end of the page;
+  - open drawers, menus and confirm dialogs fitting and scrolling at 320×568, 844×390 and 1280×600;
+  - a visible focus ring that no sticky bar hides.
+- **Shared rules it relies on (`globals.css`):**
+  - `.otie-hit` gives a control drawn smaller than 44 px a 44 px tap layer;
+  - `.otie-row-end` moves a row's trailing chip or button under the title below 480 px;
+  - `.otie-actions` keeps sticky form actions above the phone tab bar;
+  - phone `scroll-padding` keeps focus clear of the bars;
+  - `overflow-wrap: break-word` applies on `body`, with `wrap-anywhere`, `min-w-0` or `grid-cols-1` where user content sits in a flex or grid cell.
 
 ---
 
