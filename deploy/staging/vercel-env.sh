@@ -42,7 +42,7 @@ BOAT_STARTS_PER_DAY BOAT_POLL_MS BOAT_LARGE_TYPE BOX_MIN_CLASS BOX_MAX_CLASS
 BOX_MONTHLY_BUDGET_USD BOX_WARM_ACTIVE_MIN BOX_WARM_QUIET_MIN BOX_WARM_NIGHT_MIN
 BOX_WARM_NIGHT_HOURS OWN_WA_READ RIFT_WA_SIM_URL"
 
-"$AWS" ssm get-parameters-by-path --region "$REGION" --path "$SSM_PATH" --recursive \
+"$AWS" ssm get-parameters-by-path --region "$REGION" --path "$SSM_PATH" \
   --with-decryption --query 'Parameters[].[Name,Value]' --output json |
   SSM_PATH=$SSM_PATH python3 -c '
 import json, os, re, sys

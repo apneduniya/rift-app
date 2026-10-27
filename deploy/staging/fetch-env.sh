@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes the staging env file from AWS SSM Parameter Store, with the instance role:
-# every parameter under /rift/nonprod/ (recursive, SecureStrings decrypted) becomes NAME='value',
-# NAME being the last part of the path (/rift/nonprod/WEB_COOKIE_KEY → WEB_COOKIE_KEY).
+# every parameter directly under /rift/nonprod/ (SecureStrings decrypted; not subfolders such as
+# postgres/, which other tools own) becomes NAME='value', NAME being the last part of the path
+# (/rift/nonprod/WEB_COOKIE_KEY → WEB_COOKIE_KEY).
 #
 #   sudo deploy/staging/fetch-env.sh                       # → /etc/otie/staging.env
 #   sudo deploy/staging/fetch-env.sh /path/to/file.env     # elsewhere
@@ -27,7 +28,7 @@ trap 'rm -f "$tmp"' EXIT
 
 # The CLI pages through every result itself. Its JSON goes straight into python on a pipe: values
 # are never in a variable, an argument or a file other than the env file.
-aws ssm get-parameters-by-path --region "$REGION" --path "$SSM_PATH" --recursive \
+aws ssm get-parameters-by-path --region "$REGION" --path "$SSM_PATH" \
   --with-decryption --query 'Parameters[].[Name,Value]' --output json |
   python3 -c '
 import json, re, sys
