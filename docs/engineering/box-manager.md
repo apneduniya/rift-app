@@ -77,6 +77,7 @@ Done this way on 2026-10-18 (REST API, no Boat CLI; `boat …` equivalents work 
 Current template: **`otie-box-v4`**, rebuilt 2026-10-20 from `launch` at `bef5404`. It replaces the live run 2 build from 2026-10-18, which lacked the photo-permission fixes.
 - **Contents:** the run 2 box fixes, including `8a72fcc` and `e226b7e` (the inbox group and the helper's setgid), and the Codex `usageLimitExceeded` mapping (`bef5404`). Claude Code 2.1.296, Codex 0.162.1.
 - **Size:** 2.17 GB, built on `small`. Boat keeps the name's original `createdAt` when a save replaces it; check `sourceSandboxId` instead.
+- **Paid account (2026-10-28):** rebuilt in the account on the $20 plan from `launch` at `9ff0d80`, with the same box agent (all three hashes below match), Claude Code 2.1.296 and Codex 0.162.1. 1.92 GB, build sandbox `bx_z6n5a9vj`. `otie-box-v4-staging` was saved from the same sandbox after the staging step (staging README, step 4). A box from `otie-box-v4-staging` passed every step 4 check: `/health` reported both pinned CLIs, the firewall units were active, the providers answered as `rift`, the tools host's `/mcp` answered `401`, and `example.com` was refused. Bundle uploads now go in 512 KiB parts with retries: on a phone hotspot, one 1.9 MB request was cut off.
 - **Bundle hashes (SHA-256):**
   - `@rift/agent-driver/dist/codex/normalize.js`: `aa84cdac2902168a5be8385c09b6849d3f2370fac1b714fe0773e55376c3dc35`
   - `/opt/rift/bin/rift-userctl`: `4ac9a8bb9430be2d73b323f85392e6713d34d7998458d8340aa62452c7fdb5bc`
