@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { BatteryFull, Signal, Wifi } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ChatView } from "./ChatView.js";
 import { ForwardDialog, NewChatDialog, NewGroupDialog, PeopleDialog } from "./dialogs.js";
 import { GroupInfoDialog } from "./GroupInfoDialog.js";
@@ -14,6 +15,41 @@ export type Modal =
 
 const params = new URLSearchParams(location.search);
 const STORAGE_KEY = "wa-sim-acting-as";
+/** `?view=phone`: the phone app's look inside a phone frame (demos and recordings). */
+const PHONE = params.get("view") === "phone";
+document.documentElement.dataset["view"] = PHONE ? "phone" : "web";
+
+function StatusBar() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="status-bar" aria-hidden>
+      <span>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+      <span className="status-icons">
+        <Signal size={14} />
+        <Wifi size={14} />
+        <BatteryFull size={18} />
+      </span>
+    </div>
+  );
+}
+
+/** In phone view, the app inside a phone frame with a status bar; otherwise the app as it is. */
+function Frame({ children }: { children: ReactNode }) {
+  if (!PHONE) return <>{children}</>;
+  return (
+    <div className="stage">
+      <div className="device">
+        <StatusBar />
+        {children}
+      </div>
+      <p className="caption">WhatsApp simulator · fictional +999 numbers · not the real app</p>
+    </div>
+  );
+}
 
 export function App() {
   // Each tab remembers its own person (sessionStorage), so several tabs can be different people.
@@ -85,95 +121,101 @@ export function App() {
 
   if (!view.ready || !me) {
     return (
-      <div className="loading">{view.online ? "Loading…" : "Connecting to the simulator…"}</div>
+      <Frame>
+        <div className="loading">{view.online ? "Loading…" : "Connecting to the simulator…"}</div>
+      </Frame>
     );
   }
 
   return (
-    <div className="app">
-      <Sidebar
-        view={view}
-        me={me}
-        selected={visible?.id}
-        onSelect={setSelected}
-        onAct={act}
-        onModal={setModal}
-      />
-      {visible ? (
-        <ChatView
-          key={visible.id}
+    <Frame>
+      <div className="app">
+        <Sidebar
           view={view}
           me={me}
-          chat={visible}
-          send={send}
-          onModal={setModal}
-          onBack={() => setSelected(undefined)}
-          initialText={draft?.chatId === visible.id ? draft.text : ""}
-        />
-      ) : (
-        <div className="empty-pane">
-          <h1>WhatsApp simulator</h1>
-          <p>
-            You are <b>{me.name}</b> ({me.phone}). Pick a chat, or open another tab to be someone
-            else at the same time.
-          </p>
-          <p className="muted">
-            Fictional people on the unassigned +999 country code. Local dev only.
-          </p>
-        </div>
-      )}
-      {!view.online && <div className="banner">Disconnected from the simulator. Reconnecting…</div>}
-      {view.error && (
-        <div className="toast" onClick={clearError} role="alert">
-          {view.error}
-        </div>
-      )}
-      {modal?.kind === "newChat" && (
-        <NewChatDialog
-          view={view}
-          me={me}
-          request={request}
-          onOpen={setSelected}
-          onClose={() => setModal(undefined)}
-        />
-      )}
-      {modal?.kind === "newGroup" && (
-        <NewGroupDialog
-          view={view}
-          me={me}
-          request={request}
-          onOpen={setSelected}
-          onClose={() => setModal(undefined)}
-        />
-      )}
-      {modal?.kind === "people" && (
-        <PeopleDialog
-          view={view}
-          me={me}
-          send={send}
-          request={request}
+          selected={visible?.id}
+          onSelect={setSelected}
           onAct={act}
-          onClose={() => setModal(undefined)}
+          onModal={setModal}
         />
-      )}
-      {infoChat && (
-        <GroupInfoDialog
-          view={view}
-          me={me}
-          chat={infoChat}
-          send={send}
-          onClose={() => setModal(undefined)}
-        />
-      )}
-      {modal?.kind === "forward" && (
-        <ForwardDialog
-          view={view}
-          me={me}
-          messageId={modal.messageId}
-          send={send}
-          onClose={() => setModal(undefined)}
-        />
-      )}
-    </div>
+        {visible ? (
+          <ChatView
+            key={visible.id}
+            view={view}
+            me={me}
+            chat={visible}
+            send={send}
+            onModal={setModal}
+            onBack={() => setSelected(undefined)}
+            initialText={draft?.chatId === visible.id ? draft.text : ""}
+          />
+        ) : (
+          <div className="empty-pane">
+            <h1>WhatsApp simulator</h1>
+            <p>
+              You are <b>{me.name}</b> ({me.phone}). Pick a chat, or open another tab to be someone
+              else at the same time.
+            </p>
+            <p className="muted">
+              Fictional people on the unassigned +999 country code. Local dev only.
+            </p>
+          </div>
+        )}
+        {!view.online && (
+          <div className="banner">Disconnected from the simulator. Reconnecting…</div>
+        )}
+        {view.error && (
+          <div className="toast" onClick={clearError} role="alert">
+            {view.error}
+          </div>
+        )}
+        {modal?.kind === "newChat" && (
+          <NewChatDialog
+            view={view}
+            me={me}
+            request={request}
+            onOpen={setSelected}
+            onClose={() => setModal(undefined)}
+          />
+        )}
+        {modal?.kind === "newGroup" && (
+          <NewGroupDialog
+            view={view}
+            me={me}
+            request={request}
+            onOpen={setSelected}
+            onClose={() => setModal(undefined)}
+          />
+        )}
+        {modal?.kind === "people" && (
+          <PeopleDialog
+            view={view}
+            me={me}
+            send={send}
+            request={request}
+            onAct={act}
+            onClose={() => setModal(undefined)}
+          />
+        )}
+        {infoChat && (
+          <GroupInfoDialog
+            view={view}
+            me={me}
+            chat={infoChat}
+            send={send}
+            onClose={() => setModal(undefined)}
+          />
+        )}
+        {modal?.kind === "forward" && (
+          <ForwardDialog
+            view={view}
+            me={me}
+            messageId={modal.messageId}
+            send={send}
+            onClose={() => setModal(undefined)}
+          />
+        )}
+      </div>
+    </Frame>
   );
 }

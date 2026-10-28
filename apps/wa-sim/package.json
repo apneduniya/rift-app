@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Fake WhatsApp for local Otie development and tests. Never deployed.",
+  "description": "Fake WhatsApp for Otie development, tests and staging demos. Never in production.",
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/server/main.ts --dev",
     "start": "vite build && tsx src/server/main.ts",
@@ -21,6 +21,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
+    "lucide-react": "^1.55.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "tsx": "^4.23.15",

@@ -1,3 +1,4 @@
+import { Mic, Paperclip, SendHorizontal, Smile, Square, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { Chat, Message, Person } from "../shared/model.js";
 import type { UiCommand } from "../shared/ui-protocol.js";
@@ -166,7 +167,7 @@ export function Composer({ view, me, chat, send, replyTo, onCancelReply, initial
             <div className="quote-text">{replyTo.text || `📎 ${replyTo.media[0]?.kind ?? ""}`}</div>
           </div>
           <button onClick={onCancelReply} aria-label="Cancel reply">
-            ✕
+            <X size={18} aria-hidden />
           </button>
         </div>
       )}
@@ -189,30 +190,32 @@ export function Composer({ view, me, chat, send, replyTo, onCancelReply, initial
         </div>
       )}
       <div className="compose-row">
-        <button onClick={() => setEmoji((v) => !v)} title="Emoji">
-          😊
-        </button>
-        <button onClick={() => file.current?.click()} title="Attach" disabled={busy}>
-          📎
-        </button>
-        <input
-          ref={file}
-          type="file"
-          hidden
-          multiple
-          onChange={(e) => void attach(e.target.files)}
-        />
-        <textarea
-          ref={input}
-          rows={1}
-          value={text}
-          placeholder={recording ? "Recording… click ■ to send" : "Type a message"}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={onKey}
-        />
+        <div className="pill">
+          <button onClick={() => setEmoji((v) => !v)} title="Emoji">
+            <Smile size={22} aria-hidden />
+          </button>
+          <textarea
+            ref={input}
+            rows={1}
+            value={text}
+            placeholder={recording ? "Recording… tap ■ to send" : "Message"}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={onKey}
+          />
+          <button onClick={() => file.current?.click()} title="Attach" disabled={busy}>
+            <Paperclip size={21} aria-hidden />
+          </button>
+          <input
+            ref={file}
+            type="file"
+            hidden
+            multiple
+            onChange={(e) => void attach(e.target.files)}
+          />
+        </div>
         {text.trim() ? (
           <button className="send" onClick={() => submit()} title="Send">
-            ➤
+            <SendHorizontal size={21} aria-hidden />
           </button>
         ) : (
           <button
@@ -220,7 +223,11 @@ export function Composer({ view, me, chat, send, replyTo, onCancelReply, initial
             onClick={() => void toggleRecording()}
             title={recording ? "Stop and send" : "Record voice message"}
           >
-            {recording ? "■" : "🎤"}
+            {recording ? (
+              <Square size={18} fill="currentColor" aria-hidden />
+            ) : (
+              <Mic size={21} aria-hidden />
+            )}
           </button>
         )}
       </div>

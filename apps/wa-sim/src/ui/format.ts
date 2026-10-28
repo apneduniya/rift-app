@@ -1,4 +1,5 @@
 import type { Chat, Message, Person, Presence, TickStatus } from "../shared/model.js";
+import { plainWhatsApp } from "../shared/whatsapp-text.js";
 import type { SimView } from "./sim-client.js";
 
 export const time = (ms: number) =>
@@ -70,7 +71,7 @@ export function preview(m: Message | undefined, me: string, view: SimView): stri
       ? "🎤 Voice message"
       : `📎 ${media.fileName ?? media.kind}`
     : "";
-  return m.text || label;
+  return m.text ? plainWhatsApp(m.text) : label;
 }
 
 /** Ticks for a message I sent: the lowest status across recipients. */

@@ -1,3 +1,4 @@
+import { Ban, FileText, Forward, Mic, Pencil, Reply, SmilePlus, Trash2 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import {
   type Chat,
@@ -7,6 +8,7 @@ import {
   QUICK_REACTIONS,
 } from "../shared/model.js";
 import { time } from "./format.js";
+import { RichText } from "./RichText.js";
 import type { SimView } from "./sim-client.js";
 import { Ticks } from "./Ticks.js";
 
@@ -90,14 +92,14 @@ function Media({ media }: { media: MediaMeta }) {
     case "audio":
       return (
         <div className="media-audio">
-          {media.voice && <span title="Voice message">🎤</span>}
+          {media.voice && <Mic size={18} aria-label="Voice message" />}
           <audio src={src} controls preload="metadata" />
         </div>
       );
     case "document":
       return (
         <a className="media-doc" href={src} download={media.fileName ?? true}>
-          📄 {media.fileName ?? "Document"}{" "}
+          <FileText size={18} aria-hidden /> {media.fileName ?? "Document"}{" "}
           <span className="muted small">{Math.ceil(media.size / 1024)} kB</span>
         </a>
       );
@@ -160,7 +162,11 @@ export function Bubble({
             {sender?.name ?? "Unknown"} <span className="muted small">{sender?.phone}</span>
           </div>
         )}
-        {m.forwarded && <div className="forwarded">↪ Forwarded</div>}
+        {m.forwarded && (
+          <div className="forwarded">
+            <Forward size={13} aria-hidden /> Forwarded
+          </div>
+        )}
         {quoted && (
           <div className="quote" onClick={() => onJump(quoted.id)}>
             <div className="quote-name">
@@ -174,7 +180,9 @@ export function Bubble({
           </div>
         )}
         {m.deleted ? (
-          <div className="deleted">🚫 This message was deleted</div>
+          <div className="deleted">
+            <Ban size={14} aria-hidden /> This message was deleted
+          </div>
         ) : (
           <>
             {m.media.map((x) => (
@@ -203,7 +211,7 @@ export function Bubble({
             ) : (
               m.text && (
                 <div className={`text ${m.editedAt ? "edited" : ""}`}>
-                  {withMentions(m.text, m, view)}
+                  <RichText text={m.text} leaf={(t) => withMentions(t, m, view)} />
                 </div>
               )
             )}
@@ -235,25 +243,25 @@ export function Bubble({
           <div className="menu">
             {onReact && (
               <button onClick={() => setPicking((x) => !x)} title="React">
-                ☺
+                <SmilePlus size={16} aria-hidden />
               </button>
             )}
             {onReply && (
               <button onClick={onReply} title="Reply">
-                ↩
+                <Reply size={16} aria-hidden />
               </button>
             )}
             <button onClick={onForward} title="Forward">
-              ↪
+              <Forward size={16} aria-hidden />
             </button>
             {editable && (
               <button onClick={() => setDraft(m.text)} title="Edit">
-                ✎
+                <Pencil size={16} aria-hidden />
               </button>
             )}
             {mine && (
               <button onClick={onDelete} title="Delete for everyone">
-                🗑
+                <Trash2 size={16} aria-hidden />
               </button>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { ArrowLeft, EllipsisVertical, Phone, Video } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Chat, Message, Person } from "../shared/model.js";
 import type { UiCommand } from "../shared/ui-protocol.js";
@@ -86,14 +87,19 @@ export function ChatView({ view, me, chat, send, onModal, onBack, initialText }:
           }}
           aria-label="Back"
         >
-          ←
+          <ArrowLeft size={22} aria-hidden />
         </button>
         {peer ? <Avatar person={peer} /> : <Avatar group={chat.name} />}
         <div className="head-text">
           <div className="head-title">{chatTitle(chat, me.id, view)}</div>
           <div className={typers.length ? "head-sub typing-text" : "head-sub"}>{subtitle}</div>
         </div>
-        {peer && <span className="muted small">{peer.phone}</span>}
+        {peer && <span className="muted small head-phone">{peer.phone}</span>}
+        <span className="head-actions" aria-hidden>
+          <Video size={22} />
+          <Phone size={20} />
+          <EllipsisVertical size={22} />
+        </span>
       </header>
       <div className="messages">
         {messages.map((m, i) => {

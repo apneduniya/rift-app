@@ -1,6 +1,6 @@
 # @rift/wa-sim — WhatsApp simulator (dev only)
 
-A fake WhatsApp for building and testing Otie locally, with no phones, SIMs or ban risk. It has a WhatsApp Web-like UI where you play the people, and a `/bot` WebSocket where a bot logs in as the Otie account. It is never deployed.
+A fake WhatsApp for building and testing Otie locally, with no phones, SIMs or ban risk. It has a WhatsApp-like UI where you play the people, and a `/bot` WebSocket where a bot logs in as the Otie account. Staging can run it instead of the real number (`deploy/staging/whatsapp-mode.sh sim`, [staging README](../../deploy/staging/README.md)); production never does.
 
 **What it covers:** everything above the Baileys socket. That means the `ChannelAdapter` contract, inbound normalisation, the reply-first gate, pacing, idempotency, numbered choices, group addressing, mentions, quotes, forwards and media. **What it doesn't cover:** Baileys itself, pairing, LIDs, encryption and real-network behaviour. Those checks stay on real phones, in [`packages/channels/LIVE-TEST.md`](../../packages/channels/LIVE-TEST.md).
 
@@ -46,7 +46,9 @@ It has a chat list with unread counts, last messages and search, plus new chats 
 - **Media and emoji:** attach images or documents 📎, record a voice note 🎤 with the browser's MediaRecorder, and pick emoji.
 - **Status:** typing indicators, and online or last-seen presence. Otie is shown online only if the bot sets its presence.
 - **Rules:** group changes appear as WhatsApp-style system messages. A message Otie sends to someone who never wrote first gets a red **reply-first violation** marker.
-- **Layout:** narrow screens show one pane at a time.
+- **Formatting:** messages show WhatsApp's \*bold\*, \_italic\_, \~strike\~, \`code\` and \`\`\`monospace\`\`\` and tappable links, as the phone app does (`src/shared/whatsapp-text.ts`); the chat list shows them without the markers.
+- **Layout:** wide screens look like WhatsApp Web. Narrow screens look like the phone app, one pane at a time; its ⋮ menu holds **Acting as**, People and New group.
+- **Phone view:** `?view=phone` shows the phone app inside a phone frame on any screen, for demos and screen recordings (`?as=Maya&view=phone`). A caption under the frame says it's the simulator. The calls, camera and other tabs are drawn, not working.
 
 ## How a bot connects
 
