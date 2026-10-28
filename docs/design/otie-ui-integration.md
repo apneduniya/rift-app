@@ -463,6 +463,8 @@ Backend names are exact exports. Here, "lib" means `apps/web/lib` and "db" means
 | G7 | Account being deleted | c | C11 |
 | G8 | We couldn't find that page | a | New `app/not-found.tsx` (no backend) |
 
+The signed-out gates (G1, G6, `/signin/email` and `/join`) use sign-up's frame (`StartFrame`: logo bar, title, glass card, Otie on its disc on wide screens), not the portal's sidebar frame the prototype draws them in. Signed out there is no navigation, so the sidebar stood empty and the card sat off-centre beside it; this way "Continue with email" from `/start` also keeps the same page around it (2026-10-28).
+
 ### 4.14 Onboarding (`index.html`, five screens of nine)
 
 The prototype's "1 of 9" order matches our admin order: sign-in (`/start`) → whatsapp → accounts → ai → profile → personality → family → school → done. It draws screens 1, 3, 6, 7 and 8.

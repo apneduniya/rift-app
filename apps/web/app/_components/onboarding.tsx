@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import type { Pose } from "./otie";
-import { PageHead } from "./page-head";
 import { MemberAvatar, type StepInfo } from "./ui";
 
 /**
@@ -209,7 +208,7 @@ export function StartFrame({
         ) : null}
       </header>
 
-      <div className="relative z-[1] grid flex-1 grid-cols-1 [grid-template-areas:'otie'_'main'_'card'] desk:grid-cols-[minmax(0,53fr)_minmax(0,47fr)] desk:grid-rows-[auto_minmax(0,1fr)] desk:[grid-template-areas:'main_card'_'main_otie']">
+      <div className="relative z-[1] grid flex-1 grid-cols-1 grid-rows-[auto_1fr_auto] [grid-template-areas:'otie'_'main'_'card'] desk:grid-cols-[minmax(0,53fr)_minmax(0,47fr)] desk:grid-rows-[auto_minmax(0,1fr)] desk:[grid-template-areas:'main_card'_'main_otie']">
         {/* Otie and what it says: a row above the title, or the right column's lower half. */}
         <div
           aria-live="polite"
@@ -355,8 +354,10 @@ export function StartCard({
 }
 
 /**
- * A gate card (prototype `portal.html#/signin`, rows G1 and G6): the page head with Otie, then
- * one glass card. For the ways in that need no session (sign in, an invite, after leaving).
+ * A gate card (rows G1 and G6): the title with Otie beside it, then one glass card. For the ways
+ * in that need no session (sign in, an invite, after leaving). It is on sign-up's frame, not the
+ * portal's: signed out there is no navigation to fill a sidebar, and "Continue with email" from
+ * /start keeps the same page around it.
  */
 export function GatePage({
   eyebrow,
@@ -374,59 +375,34 @@ export function GatePage({
   children: ReactNode;
 }) {
   return (
-    <GateFrame>
-      <PageHead eyebrow={eyebrow} title={title} sub={sub} pose={pose} line={line ?? null} />
-      <section className="otie-in mt-6 max-w-[520px] tab:mt-8">
-        <div className="rounded-card border border-white/95 bg-white/85 p-5 shadow-float backdrop-blur-lg tab:p-6">
-          {children}
-        </div>
-      </section>
-    </GateFrame>
+    <StartFrame pose={pose} line={line ?? null}>
+      {eyebrow ? <p className="otie-eyebrow mb-3 desk:text-center">{eyebrow}</p> : null}
+      <FilmHead title={title} sub={sub} />
+      <GateGlass className="mt-8">{children}</GateGlass>
+    </StartFrame>
   );
 }
 
 /**
  * A gate card whose own content carries the title (a form that changes its heading between
- * steps, like the emailed code): Otie above one glass card, on the gate's page frame.
+ * steps, like the emailed code): one glass card on sign-up's frame, Otie beside it.
  */
 export function GateCard({ pose, children }: { pose: Pose; children: ReactNode }) {
   return (
-    <GateFrame>
-      <div className="mx-auto max-w-[520px] pt-6 tab:pt-12">
-        <span aria-hidden className="relative mx-auto block h-[150px] w-[150px] overflow-hidden">
-          <PoseImage pose={pose} place="top-2" />
-        </span>
-        <section className="otie-in -mt-2">
-          <div className="flex flex-col rounded-card border border-white/95 bg-white/85 p-5 shadow-float backdrop-blur-lg tab:p-6">
-            {children}
-          </div>
-        </section>
-      </div>
-    </GateFrame>
+    <StartFrame pose={pose}>
+      <GateGlass className="desk:mt-6">{children}</GateGlass>
+    </StartFrame>
   );
 }
 
-function GateFrame({ children }: { children: ReactNode }) {
+/** The glass card. A short form in it keeps its actions in place: pinned, the page's fade would
+ * show as a grey band across the white card. */
+function GateGlass({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <div className="otie-app">
-      <a className="otie-skip" href="#main">
-        Skip to content
-      </a>
-      <aside className="otie-side" aria-label="Otie">
-        <Link href="/" className="otie-brand" aria-label="Otie home">
-          <Image src="/brand/otie-wordmark.svg" alt="" width={79} height={30} priority />
-        </Link>
-      </aside>
-      <header className="otie-topbar">
-        <Link href="/" className="otie-brand" aria-label="Otie home">
-          <Image src="/brand/otie-wordmark.svg" alt="" width={66} height={25} priority />
-        </Link>
-      </header>
-      <main id="main" tabIndex={-1} className="otie-main">
-        <span aria-hidden className="otie-rule-l otie-rule-y" />
-        <span aria-hidden className="otie-rule-r otie-rule-y" />
+    <section className={`otie-in ${className}`}>
+      <div className="flex flex-col rounded-card border border-white/95 bg-white/85 p-5 shadow-float backdrop-blur-lg tab:p-6 [&_.otie-actions]:static [&_.otie-actions]:mx-0 [&_.otie-actions]:bg-none [&_.otie-actions]:px-0 [&_.otie-actions]:pt-8 [&_.otie-actions]:pb-0">
         {children}
-      </main>
-    </div>
+      </div>
+    </section>
   );
 }
