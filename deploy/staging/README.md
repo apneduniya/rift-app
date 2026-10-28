@@ -198,14 +198,20 @@ Until the number is paired, the gateway is healthy but not connected (`"paired":
 
 More detail in [whatsapp-live.md](../../docs/engineering/whatsapp-live.md) and the ops runbook's "Otie number" sections.
 
-**Simulator instead.** Set `WA_DRIVER=sim` and a `+999…` `RIFT_WHATSAPP_NUMBER` in Parameter Store, plus `RIFT_WA_SIM_URL=http://localhost:4800`, then redeploy. `deploy.sh` adds the `sim` profile. The simulator listens on the server's loopback only. Reach it with an SSM port forward:
+**Simulator instead.** One command switches staging, from your machine, and back:
+
+```bash
+AWS=aws-otie VERCEL="vercel-otie --scope <team>" deploy/staging/whatsapp-mode.sh sim       # or: whatsapp, status
+```
+
+`sim` sets `WA_DRIVER=sim`, the `+99900000000` `RIFT_WHATSAPP_NUMBER` and `RIFT_WA_SIM_URL=http://localhost:4800` in Parameter Store and on Vercel, keeps the real number in `/rift/nonprod/WA_REAL_NUMBER`, then redeploys the server and the portal. `whatsapp` puts the real number back, removes the simulator URL and redeploys; it refuses without `WA_ALLOWED_SENDERS`. `deploy.sh` adds the `sim` profile on the simulator and removes its container otherwise; the simulator's chats stay in its volume, and the real number's pairing stays in the database. The simulator listens on the server's loopback only. Reach it with an SSM port forward (the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)):
 
 ```bash
 aws ssm start-session --target <instance id> --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=4800,localPortNumber=4800
 ```
 
-Then open http://localhost:4800.
+Then open http://localhost:4800, or http://localhost:4800/?view=phone for the phone app's look in a phone frame (demos and recordings).
 
 ## Day to day
 

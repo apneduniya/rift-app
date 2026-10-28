@@ -97,6 +97,9 @@ previous=$(sed -n 's/^OTIE_TAG=//p' "$STATE_FILE" 2>/dev/null || true)
 # A re-run of the same tag keeps the older rollback target.
 [ "$previous" != "$OTIE_TAG" ] || previous=$(sed -n 's/^OTIE_PREVIOUS_TAG=//p' "$STATE_FILE")
 "${compose[@]}" up -d --remove-orphans --wait --wait-timeout 300
+# Off the simulator, its container goes (a profile's service isn't an orphan); its chats stay in
+# the volume for the next switch (whatsapp-mode.sh).
+[ "$WA_DRIVER" = sim ] || docker rm -f otie-wa-sim >/dev/null 2>&1 || true
 "${compose[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
 umask 077
 profiles=""
