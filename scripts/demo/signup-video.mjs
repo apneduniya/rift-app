@@ -106,12 +106,17 @@ try {
   await portal.goto(`${PORTAL}/start`);
   await beat(1800);
   await portal.getByRole("link", { name: "Continue with email" }).click();
+  // Click first: a streamed form arrives hidden before it is moved into place, and typing into
+  // it then goes nowhere; a click waits until the field is visible.
+  await portal.locator("#name").click();
   await portal.locator("#name").pressSequentially(NAME, { delay: 70 });
+  await portal.locator("#email").click();
   await portal.locator("#email").pressSequentially(EMAIL, { delay: 45 });
   const since = Date.now() - 5000;
   await portal.getByRole("button", { name: "Send me a code" }).click();
   log("portal: code sent; reading the mailbox");
   const code = await emailCode(since);
+  await portal.locator("#code").click();
   await portal.locator("#code").pressSequentially(code, { delay: 140 });
   await beat();
   await portal
@@ -247,6 +252,7 @@ try {
   await beat(1500);
   const family = portal.getByLabel(/family.s name/);
   if ((await family.count()) > 0 && !(await family.inputValue())) {
+    await family.click();
     await family.pressSequentially(`${NAME}'s family`, { delay: 60 });
   }
   await portal.getByRole("button", { name: "Continue" }).click();
@@ -260,6 +266,7 @@ try {
   // The first real message, and Otie's reply.
   await phone.bringToFront();
   const box = phone.getByPlaceholder("Message");
+  await box.click();
   await box.pressSequentially(FIRST, { delay: 70 });
   const before = await phone.locator(".row.theirs").count();
   await phone.getByTitle("Send").click();
