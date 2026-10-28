@@ -232,7 +232,7 @@ export function PlanConnect({
               />
               {!codeSent && (
                 <button
-                  className={`${buttonClass.primary} w-auto shrink-0 px-4`}
+                  className={`${buttonClass.primary} w-auto! shrink-0 px-4`}
                   disabled={pending}
                   aria-label="Send code to Claude"
                 >
