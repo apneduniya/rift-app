@@ -19,6 +19,8 @@ pnpm --filter @rift/db db:generate   # migrations from src/schema (see packages/
 pnpm dev:up / pnpm dev:down         # whole stack locally with the WhatsApp simulator (http://localhost:4800) and the sign-up portal (http://localhost:3000/start); box uses RIFT_DEV_CLAUDE_CONFIG_DIR
 RIFT_SHOTS=/tmp pnpm --filter @rift/web e2e   # Playwright sign-up against the running dev stack (not in pnpm check)
 pnpm dev:tunnel [stop]              # public trycloudflare.com links for a quick teammate test (docs/engineering/public-dev-testing.md)
+deploy/staging/whatsapp-mode.sh sim|whatsapp|status   # staging on the WhatsApp simulator or the real number (deploy/staging/README.md)
+node scripts/demo/signup-video.mjs   # sign-up video on a deployed portal, portal beside the simulator phone (env in the script's header)
 node scripts/dev/say.mjs Priya "hi"  # message Rift as a fake person from the terminal
 pnpm --filter @rift/gateway wa:pair -- --qr   # real WhatsApp (WA_DRIVER=baileys + WA_ALLOWED_SENDERS): docs/engineering/whatsapp-live.md
 pnpm check:licences                  # licence gate (ADR-0020), part of pnpm check

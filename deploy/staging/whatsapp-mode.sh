@@ -29,7 +29,7 @@ put() { "${aws[@]}" ssm put-parameter --region "$REGION" --overwrite --type Stri
 drop() { "${aws[@]}" ssm delete-parameter --region "$REGION" --name "$P/$1" >/dev/null 2>&1 || true; }
 venv() { # name value|"" : set (or remove) a portal variable for production
   "${vercel[@]}" env rm "$1" production --yes </dev/null >/dev/null 2>&1 || true
-  [ -z "$2" ] || printf %s "$2" | "${vercel[@]}" env add "$1" production >/dev/null
+  [ -z "$2" ] || printf %s "$2" | "${vercel[@]}" env add "$1" production >/dev/null 2>&1
 }
 
 driver=$(get WA_DRIVER)
@@ -78,5 +78,5 @@ done
 # The portal: rebuild the current production deployment with the new variables.
 url=$("${vercel[@]}" ls --prod 2>/dev/null </dev/null | grep -o -m1 -E 'https://[a-z0-9.-]+\.vercel\.app' || true)
 [ -n "$url" ] || { echo "whatsapp-mode: no production deployment found on Vercel; redeploy the portal by hand" >&2; exit 1; }
-"${vercel[@]}" redeploy "$url" --environment production </dev/null >/dev/null
+"${vercel[@]}" redeploy "$url" --environment production </dev/null >/dev/null 2>&1
 echo "whatsapp-mode: staging is on $mode"
