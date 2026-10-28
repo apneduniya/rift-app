@@ -34,8 +34,18 @@ export class BoxClient {
     });
   }
 
+  /**
+   * The box waits up to 30 s for the CLI's sign-in link, after making the member's user; a first
+   * sign-in on a new box can use all of it, so this call gets longer than the others.
+   */
   start(provider: Provider): Promise<BoxStart> {
-    return this.call<BoxStart>("POST", "/auth/start", { provider, account: this.account });
+    return this.call<BoxStart>(
+      "POST",
+      "/auth/start",
+      { provider, account: this.account },
+      undefined,
+      45_000,
+    );
   }
 
   async code(code: string): Promise<void> {
@@ -47,6 +57,7 @@ export class BoxClient {
     path: string,
     body?: unknown,
     params?: Record<string, string>,
+    timeoutMs = 30_000,
   ): Promise<T> {
     let res: Response;
     try {
@@ -57,7 +68,7 @@ export class BoxClient {
           ...(body ? { "content-type": "application/json" } : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       });
     } catch {

@@ -50,7 +50,12 @@ export async function startPlanSignIn(
   try {
     const status = await client.status(provider);
     if (status.signedIn) return await deps.record(userId, provider, status.planType ?? null);
-    const started = await client.start(provider);
+    // A family's first sign-in often lands on a box that has only just started, where the CLI can
+    // miss the box's wait for its link. Once more is enough: the second link comes quickly.
+    const started = await client.start(provider).catch((error: unknown) => {
+      if (error instanceof BoxUnavailable) return client.start(provider);
+      throw error;
+    });
     return { kind: "started", url: started.url, userCode: started.userCode ?? null };
   } catch (error) {
     if (error instanceof BoxUnavailable) return { kind: "unavailable" };

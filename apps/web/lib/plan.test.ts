@@ -19,7 +19,8 @@ const endpoints: Record<string, BoxEndpoint> = {
   },
 };
 
-function deps(signedIn: Record<string, boolean> = {}) {
+function deps(signedIn: Record<string, boolean> = {}, startFailures = 0) {
+  let failures = startFailures;
   const calls: Array<{ url: URL; auth: string | null; body: unknown }> = [];
   const boxes = {
     forSignIn: async (userId: string) => {
@@ -35,6 +36,8 @@ function deps(signedIn: Record<string, boolean> = {}) {
       auth: new Headers(init?.headers).get("authorization"),
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
+    if (url.pathname === "/auth/start" && failures-- > 0)
+      return new Response(JSON.stringify({ error: "login_timeout" }), { status: 500 });
     const account = url.searchParams.get("account") ?? "";
     const body =
       url.pathname === "/auth/status"
@@ -81,6 +84,16 @@ describe("plan sign-in goes to the person's own household box (ADR-0016 §1a, §
     expect(calls[0]?.body).toEqual({ provider: "claude", account: "zoe", code: "abcd-1234" });
     expect(await pollPlan("zoe", "claude", d)).toEqual({ kind: "connected", planType: "max" });
     expect(recorded).toEqual(["zoe"]);
+  });
+
+  it("tries the start once more when a new box misses its first link", async () => {
+    const once = deps({}, 1);
+    expect(await startPlanSignIn("asha", "claude", once.d)).toMatchObject({ kind: "started" });
+    expect(once.calls.filter((c) => c.url.pathname === "/auth/start")).toHaveLength(2);
+
+    const twice = deps({}, 2);
+    expect(await startPlanSignIn("asha", "claude", twice.d)).toEqual({ kind: "unavailable" });
+    expect(twice.calls.filter((c) => c.url.pathname === "/auth/start")).toHaveLength(2);
   });
 
   it("reports unavailable when the box can't be brought up", async () => {

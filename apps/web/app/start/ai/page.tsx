@@ -23,6 +23,9 @@ import { DevConnect, PlanConnect } from "./plan-connect";
 
 export const metadata: Metadata = { title: "Bring your AI plan" };
 
+/** Connect starts the family's box when it is stopped (up to 90 s) before Claude's sign-in. */
+export const maxDuration = 300;
+
 /**
  * Official marks from the providers' press kits (public/logos), shown at their own
  * proportions on a neutral tile, with the product named in words beside them.

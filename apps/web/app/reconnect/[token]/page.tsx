@@ -26,6 +26,9 @@ import { ReconnectRow } from "./reconnect-rows";
 
 export const metadata: Metadata = { title: "Reconnect your AI", robots: { index: false } };
 
+/** Connect starts the family's box when it is stopped (up to 90 s) before Claude's sign-in. */
+export const maxDuration = 300;
+
 const PROVIDERS: Array<{
   id: Provider;
   product: string;
