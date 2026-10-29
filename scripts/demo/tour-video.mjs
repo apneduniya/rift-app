@@ -180,20 +180,13 @@ try {
     day: "numeric",
     month: "long",
   });
-  await scene("calendar event this week", () =>
-    ask(`Put Aarav's dentist appointment on our calendar for ${soon} at 4pm`),
-  );
-  await scene("Family Week", async () => {
+  await scene("calendar event this week", async () => {
+    await ask(`Put Aarav's dentist appointment on our calendar for ${soon} at 4pm`);
+    // Refresh asks the worker to read the calendars again (within a minute); Family Week comes
+    // back to it after the trip.
     await visit("Family Week", "/p/week");
-    const refresh = portal.getByRole("button", { name: "Refresh" });
-    if (await refresh.count()) {
-      // Refresh reads the calendars in the background; the page shows them on the next load.
-      await refresh.click();
-      await beat(10_000);
-      await portal.reload();
-      await portal.locator("main h1").first().waitFor({ timeout: 60_000 });
-      await beat(4000);
-    }
+    await portal.getByRole("button", { name: "Refresh" }).click();
+    await beat(2500);
   });
 
   await scene("trip", () =>
@@ -202,6 +195,16 @@ try {
   await scene("Trip page", async () => {
     await portal.reload();
     await visit("Trip", "^/p/trip/");
+  });
+  await scene("Family Week", async () => {
+    // Until the calendars have been read again, reload (up to a minute).
+    for (let i = 0; i < 4; i++) {
+      await portal.goto(`${PORTAL}/p/week`, { timeout: 60_000 });
+      await portal.locator("main h1").first().waitFor({ timeout: 60_000 });
+      if (await portal.getByText(/dentist/i).count()) break;
+      await beat(15_000);
+    }
+    await visit("Family Week", "/p/week");
   });
 
   // A new request every run (a day 2 to 6 weeks out): Otie remembers mail it already sent and
