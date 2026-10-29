@@ -8,10 +8,12 @@
 //   staging (deploy/staging/README.md, "Simulator instead") with staging on the simulator.
 // - OTIE_CODE_CMD is a shell command that prints the 6-digit code from the newest Otie email newer
 //   than $SINCE (ms since epoch). The script never prints the code.
-// - Google's consent (connecting Gmail) and Claude's sign-in need a person. Both open in your
+// - OTIE_APPS (default gmail) is the accounts to add, comma-separated portal ids: gmail,
+//   google-calendar. Each is a consent page of its own.
+// - Google's consent (connecting each app) and Claude's sign-in need a person. Both open in your
 //   everyday browser (`open`); Google refuses automated browsers. The script prints "WAIT:" and
 //   waits up to 15 minutes at each. For Claude, copying its code is enough (macOS clipboard).
-// - COMPOSIO_API_KEY (the portal's) lets it see when Gmail is connected.
+// - COMPOSIO_API_KEY (the portal's) lets it see when each app is connected.
 // - Needs ffmpeg. OTIE_OUT (default /tmp/otie-video) holds the parts and otie-signup.mp4.
 import { execFileSync } from "node:child_process";
 import { beat, chromium, emailCode, env, join, log, phoneUrl, prepare, recording } from "./lib.mjs";
@@ -23,19 +25,25 @@ const EMAIL = env("OTIE_EMAIL");
 const CODE_CMD = env("OTIE_CODE_CMD");
 const OUT = env("OTIE_OUT", "/tmp/otie-video");
 const FIRST = env("OTIE_FIRST_MESSAGE", "What's on this week?");
+const APPS = env("OTIE_APPS", "gmail").split(",");
 const WAIT_MS = 15 * 60_000;
+// Portal app id → its label on the accounts step and its Composio toolkit.
+const APP = {
+  gmail: { label: "Gmail", toolkit: "gmail" },
+  "google-calendar": { label: "Google Calendar", toolkit: "googlecalendar" },
+};
 
 const closeTabs = (p) => void p.close().catch(() => {});
 const clip = () => execFileSync("pbpaste", { encoding: "utf8" }).trim();
 
-/** Waits until Composio has an active Gmail connection made after `since`. */
-async function gmailActive(since) {
+/** Waits until Composio has an active connection of `toolkit` made after `since`. */
+async function connectionActive(toolkit, since) {
   const key = env("COMPOSIO_API_KEY");
   const until = Date.now() + WAIT_MS;
   while (Date.now() < until) {
     try {
       const r = await fetch(
-        "https://backend.composio.dev/api/v3/connected_accounts?toolkit_slugs=gmail&statuses=ACTIVE&limit=10&order_by=created_at",
+        `https://backend.composio.dev/api/v3/connected_accounts?toolkit_slugs=${toolkit}&statuses=ACTIVE&limit=10&order_by=created_at`,
         { headers: { "x-api-key": key }, signal: AbortSignal.timeout(10_000) },
       );
       const items = (await r.json()).items ?? [];
@@ -45,7 +53,7 @@ async function gmailActive(since) {
     }
     await beat(4000);
   }
-  throw new Error("Gmail wasn't connected within 15 minutes");
+  throw new Error(`${toolkit} wasn't connected within 15 minutes`);
 }
 
 prepare(OUT);
@@ -105,32 +113,44 @@ try {
   await phone.getByTitle("Send").click();
   log("phone: link message sent");
 
-  // 3 · Accounts: connect Gmail. Google won't sign in inside an automated browser, so its consent
-  // page opens in your everyday browser; the portal here then finishes the connection itself.
+  // 3 · Accounts: connect each app. Google won't sign in inside an automated browser, so its
+  // consent page opens in your everyday browser; the portal here then finishes the connection.
   await portal
     .getByRole("heading", { name: /Connect your mail and calendars/ })
     .waitFor({ timeout: 90_000 });
   await beat(1500);
-  const add = portal.getByRole("link", { name: "Add Gmail" });
-  await add.hover();
-  await beat(800);
-  const started = Date.now();
-  // The portal's own connect request, in this browser's session: it sets the pending-connection
-  // cookie and answers with Composio's sign-in link.
-  const connect = await portalCtx.request.get(`${PORTAL}/api/apps/connect?app=gmail`, {
-    maxRedirects: 0,
-  });
-  const consent = connect.headers()["location"];
-  if (!consent || !consent.startsWith("https:")) throw new Error("the portal gave no sign-in link");
-  execFileSync("open", [consent]);
-  log(
-    "WAIT: Google's consent page is open in your browser: sign in and allow access (up to 15 min)",
-  );
-  await gmailActive(started);
-  await portal.goto(`${PORTAL}/api/apps/callback`);
-  await portal.getByText("Connected").first().waitFor({ timeout: 60_000 });
-  log("portal: Gmail connected");
-  await beat(1500);
+  for (const [i, id] of APPS.entries()) {
+    const app = APP[id];
+    if (!app) throw new Error(`OTIE_APPS: no app ${id}`);
+    const add = portal.getByRole("link", { name: `Add ${app.label}` });
+    await add.scrollIntoViewIfNeeded();
+    await add.hover();
+    await beat(800);
+    const started = Date.now();
+    // The portal's own connect request, in this browser's session: it sets the pending-connection
+    // cookie and answers with Composio's sign-in link.
+    const connect = await portalCtx.request.get(
+      `${PORTAL}/api/apps/connect?app=${id}${i > 0 ? "&another=1" : ""}`,
+      { maxRedirects: 0 },
+    );
+    const consent = connect.headers()["location"];
+    if (!consent || !consent.startsWith("https:")) {
+      throw new Error(`the portal gave no sign-in link for ${app.label}`);
+    }
+    execFileSync("open", [consent]);
+    log(
+      `WAIT: Google's consent page for ${app.label} is open in your browser: sign in and allow access (up to 15 min)`,
+    );
+    await connectionActive(app.toolkit, started);
+    await portal.goto(`${PORTAL}/api/apps/callback`);
+    // The callback lands back on this step; "?error=" there means this app didn't connect.
+    if (new URL(portal.url()).searchParams.has("error")) {
+      throw new Error(`${app.label} didn't connect (${new URL(portal.url()).search})`);
+    }
+    await portal.getByText("Connected").first().waitFor({ timeout: 60_000 });
+    log(`portal: ${app.label} connected`);
+    await beat(2000);
+  }
   await portal.getByRole("button", { name: "Continue" }).click();
 
   // 4 · AI plan: Claude's sign-in opens in your everyday browser; paste its code into the portal
