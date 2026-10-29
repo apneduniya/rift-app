@@ -14,18 +14,8 @@
 // - COMPOSIO_API_KEY (the portal's) lets it see when Gmail is connected.
 // - Needs ffmpeg. OTIE_OUT (default /tmp/otie-video) holds the parts and otie-signup.mp4.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, renameSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
-import path from "node:path";
+import { beat, chromium, emailCode, env, join, log, phoneUrl, prepare, recording } from "./lib.mjs";
 
-const { chromium } = createRequire(new URL("../../apps/web/package.json", import.meta.url))(
-  "@playwright/test",
-);
-const env = (name, fallback) => {
-  const v = process.env[name] ?? fallback;
-  if (v === undefined) throw new Error(`${name} is not set`);
-  return v;
-};
 const PORTAL = env("OTIE_PORTAL").replace(/\/$/, "");
 const SIM = env("OTIE_SIM", "http://localhost:4800").replace(/\/$/, "");
 const NAME = env("OTIE_NAME");
@@ -37,26 +27,6 @@ const WAIT_MS = 15 * 60_000;
 
 const closeTabs = (p) => void p.close().catch(() => {});
 const clip = () => execFileSync("pbpaste", { encoding: "utf8" }).trim();
-const log = (line) => process.stdout.write(`${new Date().toISOString().slice(11, 19)} ${line}\n`);
-const beat = (ms = 900) => new Promise((r) => setTimeout(r, ms));
-
-async function emailCode(since) {
-  for (let i = 0; i < 40; i++) {
-    let code = "";
-    try {
-      code = execFileSync("sh", ["-c", CODE_CMD], {
-        env: { ...process.env, SINCE: String(since) },
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-    } catch {
-      // Not there yet.
-    }
-    if (/^\d{6}$/.test(code)) return code;
-    await beat(3000);
-  }
-  throw new Error("no sign-in code arrived within 2 minutes");
-}
 
 /** Waits until Composio has an active Gmail connection made after `since`. */
 async function gmailActive(since) {
@@ -78,15 +48,10 @@ async function gmailActive(since) {
   throw new Error("Gmail wasn't connected within 15 minutes");
 }
 
-rmSync(OUT, { recursive: true, force: true });
-mkdirSync(path.join(OUT, "portal"), { recursive: true });
-mkdirSync(path.join(OUT, "phone"), { recursive: true });
+prepare(OUT);
 
 const browser = await chromium.launch({ headless: false, slowMo: 120 });
-const portalCtx = await browser.newContext({
-  viewport: { width: 1280, height: 860 },
-  recordVideo: { dir: path.join(OUT, "portal"), size: { width: 1280, height: 860 } },
-});
+const portalCtx = await recording(browser, OUT, "portal", { width: 1280, height: 860 });
 const portal = await portalCtx.newPage();
 const t0 = Date.now();
 // The phone opens at the WhatsApp step, where the portal names its person. Until then the right
@@ -94,11 +59,6 @@ const t0 = Date.now();
 let phoneCtx;
 let phone;
 let phoneAt = 0;
-const phoneUrl = (url) => {
-  const u = new URL(url, SIM);
-  u.searchParams.set("view", "phone");
-  return `${SIM}${u.pathname}${u.search}`;
-};
 
 try {
   // 1 · Sign in with an emailed code.
@@ -115,7 +75,7 @@ try {
   const since = Date.now() - 5000;
   await portal.getByRole("button", { name: "Send me a code" }).click();
   log("portal: code sent; reading the mailbox");
-  const code = await emailCode(since);
+  const code = await emailCode(CODE_CMD, since);
   await portal.locator("#code").click();
   await portal.locator("#code").pressSequentially(code, { delay: 140 });
   await beat();
@@ -137,12 +97,9 @@ try {
   const href = await open.getAttribute("href");
   if (!href) throw new Error("no WhatsApp link on the page");
   phoneAt = Date.now() - t0;
-  phoneCtx = await browser.newContext({
-    viewport: { width: 500, height: 860 },
-    recordVideo: { dir: path.join(OUT, "phone"), size: { width: 500, height: 860 } },
-  });
+  phoneCtx = await recording(browser, OUT, "phone", { width: 500, height: 860 });
   phone = await phoneCtx.newPage();
-  await phone.goto(phoneUrl(href));
+  await phone.goto(phoneUrl(SIM, href));
   await phone.getByTitle("Send").waitFor({ timeout: 30_000 });
   await beat(1200);
   await phone.getByTitle("Send").click();
@@ -283,35 +240,5 @@ try {
   await browser.close();
 }
 
-// The two recordings side by side. Each page has its own video (the closed Claude tabs too), so
-// take the portal's and the phone's by page.
-renameSync(await portal.video().path(), path.join(OUT, "portal.webm"));
 if (!phone) throw new Error("the phone never opened");
-renameSync(await phone.video().path(), path.join(OUT, "phone.webm"));
-execFileSync(
-  "ffmpeg",
-  [
-    "-y",
-    "-loglevel",
-    "error",
-    "-i",
-    path.join(OUT, "portal.webm"),
-    "-i",
-    path.join(OUT, "phone.webm"),
-    "-filter_complex",
-    `[1:v]tpad=start_duration=${(phoneAt / 1000).toFixed(2)}:color=0xe6e9e7[p];[0:v][p]hstack=inputs=2[v]`,
-    "-map",
-    "[v]",
-    "-c:v",
-    "libx264",
-    "-pix_fmt",
-    "yuv420p",
-    "-crf",
-    "20",
-    "-movflags",
-    "+faststart",
-    path.join(OUT, "otie-signup.mp4"),
-  ],
-  { stdio: "inherit" },
-);
-log(`video: ${path.join(OUT, "otie-signup.mp4")}`);
+log(`video: ${await join(OUT, portal, phone, phoneAt, "otie-signup.mp4")}`);
