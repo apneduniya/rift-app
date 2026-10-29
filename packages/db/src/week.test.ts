@@ -942,6 +942,70 @@ describe("Family Week (ADR-0022)", () => {
     expect(page).toEqual({ done: true, refresh_requested_at: null });
   });
 
+  it("asks for a refresh when a calendar becomes usable, and keeps an ask made during a read", async () => {
+    const f = await family();
+    const asked = async () =>
+      (
+        await query<{ asked: boolean }>(
+          "select refresh_requested_at is not null as asked from app.live_pages where household_id = $1 and kind = 'week'",
+          [f.household],
+        )
+      )[0]?.asked ?? false;
+    const done = () => withSystem(db, (tx) => weekRefreshed(tx, f.household));
+
+    // family() connected two calendars: asked.
+    expect(await asked()).toBe(true);
+    await done();
+    expect(await asked()).toBe(false);
+
+    // A mailbox isn't a calendar.
+    await seed(adminUrl, [
+      [
+        `insert into app.connected_accounts (id, user_id, provider, provider_account_id, toolkit, external_account_id, scopes)
+         values ($1, $2, 'composio', $3, 'gmail', $3, '{}')`,
+        [uuidv7(), f.maya, `ca_${uuidv7()}`],
+      ],
+    ]);
+    expect(await asked()).toBe(false);
+
+    // A calendar that needed reconnecting comes back.
+    const cal = await account(f.arjun, null, "busy_free");
+    await done();
+    await seed(adminUrl, [
+      ["update app.connected_accounts set status = 'needs_reauth' where id = $1", [cal]],
+    ]);
+    expect(await asked()).toBe(false);
+    await seed(adminUrl, [
+      ["update app.connected_accounts set status = 'ok' where id = $1", [cal]],
+    ]);
+    expect(await asked()).toBe(true);
+    await done();
+
+    // Someone with a calendar joining asks too.
+    const lena = await seedUser(adminUrl, "Lena");
+    await account(lena, null, "busy_free");
+    expect(await asked()).toBe(false);
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, user_id, role, colour) values ($1, $2, $3, 'child', 'teal')",
+        [uuidv7(), f.household, lena],
+      ],
+    ]);
+    expect(await asked()).toBe(true);
+    await done();
+
+    // An ask made while a read runs (claimed after the earlier ask) outlives that read.
+    await seed(adminUrl, [
+      [
+        "update app.live_pages set refresh_requested_at = now() - interval '30 seconds', refresh_claimed_at = now() - interval '10 seconds' where household_id = $1 and kind = 'week'",
+        [f.household],
+      ],
+    ]);
+    await withUser(db, f.maya, (tx) => requestWeekRefresh(tx));
+    await done();
+    expect(await asked()).toBe(true);
+  });
+
   it("keys a calendar on its connection: relabels when the address arrives, deletes by id", async () => {
     const f = await family();
     const cal = await account(f.maya, null, "family_items");

@@ -80,8 +80,16 @@ export function WeekBoard({ week, day }: { week: WeekView; day: string | null })
         </div>
       )}
 
-      {empty ? (
-        <div className="mt-6">
+      {empty && week.firstRead ? (
+        <div className="mt-6" aria-live="polite">
+          <Card>
+            <EmptyState title="Reading your calendar…">
+              The first read takes a few seconds to a minute. This page fills in by itself.
+            </EmptyState>
+          </Card>
+        </div>
+      ) : empty ? (
+        <div className="mt-6" aria-live="polite">
           <Card>
             <EmptyState title="Nothing on the calendar this week.">
               When a connected calendar has something on, it shows here in its owner&rsquo;s colour.

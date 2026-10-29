@@ -1,4 +1,3 @@
-import { RefreshCw } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -14,8 +13,8 @@ import { AppShell } from "../../_components/app-shell";
 import { say } from "../../_components/otie";
 import { PageHead } from "../../_components/page-head";
 import { buttonClass, Card, EmptyState, Skeleton } from "../../_components/ui";
-import { refreshWeek } from "./actions";
 import { ItemDrawer } from "./_components/item-drawer";
+import { LiveRefresh, RefreshButton } from "./_components/refresh";
 import { WeekBoard } from "./_components/week-board";
 
 // No names in the title or previews: chat apps show link previews (ADR-0022).
@@ -88,6 +87,7 @@ async function FamilyWeek({
   const body = (
     <>
       <Head week={week} style={shell?.style ?? null} />
+      <LiveRefresh active={week.refreshing} />
       <div className="otie-page otie-in">
         <WeekBoard week={week} day={day} />
       </div>
@@ -122,37 +122,40 @@ function Head({ week, style }: { week: WeekView; style: ShellData["style"] }) {
   const n = week.flags.length;
   const empty = week.days.every((d) => d.cards.length === 0);
   const updated = `${week.updated[0]?.toUpperCase() ?? ""}${week.updated.slice(1)}`;
-  const line = empty
+  const line = week.firstRead
     ? say(style, {
-        direct: "Empty week.",
-        warm: "Nothing on the calendar this week.",
-        playful: "An empty week. Rare.",
+        direct: "Reading your calendar.",
+        warm: "Reading your calendar now. One moment.",
+        playful: "Flipping through your calendar…",
       })
-    : n
+    : empty
       ? say(style, {
-          direct: `${n} ${n === 1 ? "thing" : "things"} to sort out.`,
-          warm: `Mostly sorted. ${n} ${n === 1 ? "thing still needs" : "things still need"} someone.`,
-          playful: `Nearly perfect. ${n} ${n === 1 ? "gap" : "gaps"} to fill.`,
+          direct: "Empty week.",
+          warm: "Nothing on the calendar this week.",
+          playful: "An empty week. Rare.",
         })
-      : say(style, {
-          direct: "All sorted.",
-          warm: "Everything has an owner this week.",
-          playful: "Everyone has a job. Love it.",
-        });
+      : n
+        ? say(style, {
+            direct: `${n} ${n === 1 ? "thing" : "things"} to sort out.`,
+            warm: `Mostly sorted. ${n} ${n === 1 ? "thing still needs" : "things still need"} someone.`,
+            playful: `Nearly perfect. ${n} ${n === 1 ? "gap" : "gaps"} to fill.`,
+          })
+        : say(style, {
+            direct: "All sorted.",
+            warm: "Everything has an owner this week.",
+            playful: "Everyone has a job. Love it.",
+          });
   return (
     <PageHead
       eyebrow={[range, week.familyName].filter(Boolean).join(" · ")}
       title="This week"
       // Ported wording (§6.1, #27): calendars and what Otie added only; no portals or chats.
-      sub={`${updated}, from every connected calendar.${week.refreshing ? " Refreshing now." : ""}`}
-      actions={
-        <form action={refreshWeek}>
-          <button type="submit" className={buttonClass.small}>
-            <RefreshCw aria-hidden className="size-4" />
-            Refresh
-          </button>
-        </form>
+      sub={
+        week.firstRead
+          ? "Reading your calendar for the first time. It shows here in a moment."
+          : `${updated}, from every connected calendar.${week.refreshing ? " Checking for changes now." : ""}`
       }
+      actions={<RefreshButton refreshing={week.refreshing} />}
       pose="peek"
       line={line}
     />

@@ -31,8 +31,10 @@ export function createPool(connectionString: string, options: PoolOptions = {}):
   });
   // A remote pooler may close an idle connection (or a frozen function wakes to a dead socket);
   // the pool drops that client and opens a new one on the next query, instead of the unhandled
-  // 'error' ending the process.
+  // 'error' ending the process. The pool listens only to idle clients: one in use gets its own
+  // listener, so its query fails (and `withUser` can retry it) rather than the process exiting.
   pool.on("error", () => undefined);
+  pool.on("connect", (client) => client.on("error", () => undefined));
   return pool;
 }
 

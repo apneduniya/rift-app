@@ -3,7 +3,8 @@ import {
   APP_TOOLKITS,
   freeParents,
   isPickup,
-  WEEK_STALE_MS,
+  WEEK_CALENDAR_TOOLKITS,
+  WEEK_VIEW_STALE_MS,
   type WeekMember,
   weekDays,
   weekFlags,
@@ -27,7 +28,7 @@ import {
   weekState,
   withUser,
 } from "@rift/db";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 /**
  * Family Week (ADR-0022) as plain data for the page and for Home: read from the stored week
@@ -147,7 +148,10 @@ export interface WeekView {
   flags: WeekFlagView[];
   changes: WeekChange[];
   updated: string;
+  /** A read is asked for or running: the page updates itself when it lands. */
   refreshing: boolean;
+  /** The viewer has a calendar that hasn't been read yet (just connected). */
+  firstRead: boolean;
   /** Sources whose last read failed: their items are the last snapshot. */
   notUpdated: string[];
 }
@@ -309,9 +313,24 @@ export async function loadFamilyWeek(
     const previous = await openWeek(tx);
     const state = await weekState(tx);
     const sources = await weekSources(tx);
-    const refreshing =
-      !state.refreshedAt || now.getTime() - state.refreshedAt.getTime() > WEEK_STALE_MS;
-    if (refreshing) await requestWeekRefresh(tx);
+    // A calendar of the viewer's that no read has stored yet: it was connected a moment ago.
+    const calendars = await tx
+      .select({ toolkit: schema.connectedAccounts.toolkit })
+      .from(schema.connectedAccounts)
+      .where(
+        and(
+          eq(schema.connectedAccounts.userId, userId),
+          eq(schema.connectedAccounts.status, "ok"),
+          inArray(schema.connectedAccounts.toolkit, [...WEEK_CALENDAR_TOOLKITS]),
+        ),
+      );
+    const firstRead = calendars.some(
+      (c) => !sources.some((s) => s.mine && s.toolkit === c.toolkit),
+    );
+    const stale =
+      !state.refreshedAt || now.getTime() - state.refreshedAt.getTime() > WEEK_VIEW_STALE_MS;
+    if (stale || firstRead) await requestWeekRefresh(tx);
+    const refreshing = stale || firstRead || state.refreshRequestedAt !== null;
     const { person, parent, flags, days } = shape(read, now);
     const { all, zone, people } = read;
 
@@ -345,6 +364,7 @@ export async function loadFamilyWeek(
       changes,
       updated: agoText(state.refreshedAt, now),
       refreshing,
+      firstRead,
       notUpdated: failing.map(
         (s) => `${person(s.memberId).name}'s ${APP_TOOLKITS[s.toolkit]?.name ?? "calendar"}`,
       ),

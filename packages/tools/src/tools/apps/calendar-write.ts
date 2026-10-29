@@ -1,4 +1,4 @@
-import { noteOtieEvent, withUser } from "@rift/db";
+import { noteOtieEvent, requestWeekRefresh, withUser } from "@rift/db";
 import { z } from "zod";
 import type { Prepared } from "../../registry.js";
 import { fail, ok, type ToolContext } from "../../context.js";
@@ -53,6 +53,14 @@ const guestScope = (a: { account: string } & Others) => ({
 });
 const guestLine = (a: Others) =>
   a.others.length > 0 ? `\nThey'll be told: ${a.others.join(", ")}.` : "";
+
+/**
+ * After a change on a calendar, Family Week reads the calendars again (the worker, within a
+ * minute) rather than waiting for its 15-minute cadence. Someone in no family has no week.
+ */
+async function weekChanged(ctx: ToolContext): Promise<void> {
+  await withUser(ctx.db, ctx.claims.userId, (tx) => requestWeekRefresh(tx)).catch(() => undefined);
+}
 
 // ---------------------------------------------------------------------------------------------
 // Add
@@ -207,6 +215,7 @@ export const calendarAddEvent = riftTool({
             a.account,
           );
     if (!r.ok) return fail(`Couldn't add the event: ${r.error}`);
+    await weekChanged(ctx);
     const id = dataOf(r.data)["id"];
     // Family Week marks events Otie added, with their source and owner (ADR-0022).
     const marked =
@@ -401,6 +410,7 @@ export const calendarMoveEvent = riftTool({
             a.account,
           );
     if (!r.ok) return fail(`Couldn't move the event: ${r.error}`);
+    await weekChanged(ctx);
     return ok({ moved: true, id: a.event_id, title: a.title, when: describeTime(a) });
   },
 });
@@ -451,6 +461,7 @@ export const calendarDeleteEvent = riftTool({
             a.account,
           );
     if (!r.ok) return fail(`Couldn't remove the event: ${r.error}`);
+    await weekChanged(ctx);
     return ok({ removed: true, id: a.event_id, title: a.title });
   },
 });

@@ -743,6 +743,13 @@
       "when": 1792682304652,
       "tag": "0105_trip_mail_items",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1793273242745,
+      "tag": "0106_week_refresh_on_calendar",
+      "breakpoints": true
     }
   ]
 }

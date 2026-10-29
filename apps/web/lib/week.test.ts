@@ -96,6 +96,40 @@ describe("Family Week page data", () => {
     expect(await loadFamilyWeek(db, outsider, new Date())).toBeNull();
   });
 
+  it("says a just-connected calendar is being read, and keeps refreshing until it is", async () => {
+    const lena = await seedUser(adminUrl, "Lena Rao");
+    await withUser(db, lena, (tx) => ensureMyHousehold(tx));
+    await seed(adminUrl, [
+      [
+        `insert into app.connected_accounts (id, user_id, provider, provider_account_id, email, toolkit, external_account_id, sharing, scopes)
+         values ($1, $2, 'composio', $3, 'lena.page@example.com', 'googlecalendar', $3, 'family_items', '{}')`,
+        [uuidv7(), lena, `ca_${uuidv7()}`],
+      ],
+    ]);
+    const before = await loadFamilyWeek(db, lena, new Date());
+    expect(before).toMatchObject({ firstRead: true, refreshing: true });
+
+    await withUser(db, lena, (tx) =>
+      storeWeekAccount(tx, {
+        toolkit: "googlecalendar",
+        account: "lena.page@example.com",
+        from: new Date(Date.now() - 864e5),
+        to: new Date(Date.now() + 8 * 864e5),
+        ok: true,
+        events: [],
+      }),
+    );
+    await seed(adminUrl, [
+      [
+        `update app.live_pages p set refreshed_at = now(), refresh_requested_at = null
+         from app.household_members m where m.user_id = $1 and p.household_id = m.household_id`,
+        [lena],
+      ],
+    ]);
+    const after = await loadFamilyWeek(db, lena, new Date());
+    expect(after).toMatchObject({ firstRead: false, refreshing: false });
+  });
+
   it("shows owners in colour, busy blocks without titles, the pickup clash and who's free", async () => {
     const week = await loadFamilyWeek(db, arjun, new Date());
     expect(week?.people.map((p) => [p.name, p.colour, p.me])).toEqual([

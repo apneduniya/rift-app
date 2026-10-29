@@ -55,7 +55,9 @@ Option A.
    - `week_otie_events`: events `calendar_add_event` created, with source and owner.
    - `week_handovers` (with whose yes it waits for, `answer_member_id`, and the asker's `approval_id` with the event it covers removing: `remove_source_user_id`, `remove_toolkit`, `remove_account`, `remove_external_id`) and `week_suppressed`.
 4. **Refresh.** The worker's `week-sweep` (DBOS, every minute) claims families due a refresh and accepted handovers due a calendar move.
-   - A family is due when someone asked (the page's Refresh, or a page or model read older than 15 minutes), or every 15 minutes while anyone in it has messaged Otie or opened the page in the last 24 hours.
+   - A family is due when someone asked (the page's Refresh, opening the page with data older than 3 minutes, a model read older than 15 minutes, Otie adding, moving or removing a calendar event, a calendar connection becoming usable, or someone with a calendar joining), or every 15 minutes while anyone in it has messaged Otie or opened the page in the last 24 hours (as built 2026-10-29, migration 0106).
+   - An ask made while a read runs outlives that read, so a change the running read missed is read next.
+   - While a read is asked for or running, the open page reloads its data every few seconds (for up to three minutes) and its Refresh spins; a calendar not yet read shows "Reading your calendar…", not an empty week.
    - Each job goes to the toolhost's `POST /jobs` with a short-lived service token (HS256, audience `rift-toolhost-jobs`). A turn token is refused there, and a service token can't call MCP.
    - The toolhost reads every member's calendar accounts through the same reader as `calendar_events`: the primary calendar, at most 100 events, no paging yet. The window runs from yesterday to nine days ahead, in the admin's time zone. It stores each account as its owner (`week_store_account`).
    - A failed read only marks the source. A good read upserts what it saw and marks the rest of that account's window as removed.

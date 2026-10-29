@@ -124,6 +124,15 @@ export function agoText(then: Date | null, now: Date): string {
 /** Older than this, a page asks for fresh data when someone opens or asks about it. */
 export const WEEK_STALE_MS = 15 * 60_000;
 
+/**
+ * Older than this, opening Family Week asks for fresh data: someone looking at it wants it
+ * current, and the page updates itself when the read lands (a few seconds to a minute).
+ */
+export const WEEK_VIEW_STALE_MS = 3 * 60_000;
+
+/** The toolkits Family Week reads. */
+export const WEEK_CALENDAR_TOOLKITS: readonly string[] = ["googlecalendar", "outlook"];
+
 const dayLabel = (d: Date, timeZone: string) =>
   new Intl.DateTimeFormat("en-GB", {
     weekday: "short",
