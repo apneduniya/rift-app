@@ -59,8 +59,10 @@ reserve_pool_size = 0
 max_client_conn = $clients
 ; A client waits at most 15 s for a server connection, then gets an error, not a hung function.
 query_wait_timeout = 15
-; A transaction left open for a minute (a frozen function) is cut, so it can't hold a connection.
-idle_transaction_timeout = 60
+; A transaction left open between statements for 15 s is cut, so it can't hold a connection: a
+; function frozen or cut off mid-transaction (a cancelled page load) otherwise held one for a
+; minute, and a few of those used up the pool. Portal transactions take milliseconds.
+idle_transaction_timeout = 15
 ; Idle client connections close after a minute: a suspended function's sockets don't hold
 ; max_client_conn slots (the portal's pools close their own idle ones after 10 s anyway).
 client_idle_timeout = 60
