@@ -13,7 +13,18 @@
 // - OTIE_TEACHER gets the email Otie drafts (as the swim coach); the tour approves it, so it is
 //   really sent. Use an address you own.
 // - Needs ffmpeg and the simulator on OTIE_SIM (default http://localhost:4800).
-import { beat, chromium, emailCode, env, join, log, phoneUrl, prepare, recording } from "./lib.mjs";
+import {
+  beat,
+  chromium,
+  emailCode,
+  env,
+  join,
+  log,
+  phoneUrl,
+  prepare,
+  recording,
+  typeInto,
+} from "./lib.mjs";
 import path from "node:path";
 
 const PORTAL = env("OTIE_PORTAL").replace(/\/$/, "");
@@ -53,6 +64,8 @@ const phoneCtx = await recording(browser, OUT, "phone", { width: 500, height: 86
 const portal = await portalCtx.newPage();
 const phone = await phoneCtx.newPage();
 const failed = [];
+// A page's video starts at its first load, so the phone's starts later than the portal's.
+let phoneAt = 0;
 
 /** One scene; a failure is logged and the tour goes on. */
 async function scene(name, run) {
@@ -71,9 +84,7 @@ const otieTexts = () => phone.locator(".row.theirs .text").allInnerTexts();
 /** Sends `text` (and an optional file) to Otie and waits until Otie has replied and gone quiet. */
 async function ask(text, file) {
   const before = await phone.locator(".row.theirs").count();
-  const box = phone.getByPlaceholder("Message");
-  await box.click();
-  await box.pressSequentially(text, { delay: 32 });
+  await typeInto(phone.getByPlaceholder("Message"), text, 32);
   await beat(500);
   if (file) await phone.locator('input[type="file"]').setInputFiles(file);
   else await phone.getByTitle("Send").click();
@@ -125,13 +136,11 @@ try {
     for (let attempt = 1; ; attempt++) {
       await portal.goto(`${PORTAL}/signin/email`);
       await beat(1500);
-      await portal.locator("#email").click();
-      await portal.locator("#email").pressSequentially(EMAIL, { delay: 40 });
+      await typeInto(portal.locator("#email"), EMAIL, 40);
       const since = Date.now() - 5000;
       await portal.getByRole("button", { name: "Send me a code" }).click();
       const code = await emailCode(CODE_CMD, since);
-      await portal.locator("#code").click();
-      await portal.locator("#code").pressSequentially(code, { delay: 120 });
+      await typeInto(portal.locator("#code"), code, 120);
       await portal.getByRole("button", { name: "Continue" }).first().click();
       try {
         await portal.waitForURL(/\/home/, { timeout: 60_000 });
@@ -148,6 +157,7 @@ try {
   });
 
   await scene("open the chat with Otie", async () => {
+    phoneAt = Date.now() - t0;
     await phone.goto(phoneUrl(SIM, `/?as=${encodeURIComponent(AS)}`));
     await phone.getByText("Otie", { exact: true }).first().click();
     await phone.getByPlaceholder("Message").waitFor();
@@ -164,7 +174,27 @@ try {
   await scene("forwarded school circular", () =>
     ask("From Aarav's school. Can you put this on our week?", circular),
   );
-  await scene("Family Week", () => visit("Family Week", "/p/week"));
+  // Something on this week's calendar (two days out), so Family Week has it.
+  const soon = new Date(Date.now() + 2 * 86_400_000).toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  await scene("calendar event this week", () =>
+    ask(`Put Aarav's dentist appointment on our calendar for ${soon} at 4pm`),
+  );
+  await scene("Family Week", async () => {
+    await visit("Family Week", "/p/week");
+    const refresh = portal.getByRole("button", { name: "Refresh" });
+    if (await refresh.count()) {
+      // Refresh reads the calendars in the background; the page shows them on the next load.
+      await refresh.click();
+      await beat(10_000);
+      await portal.reload();
+      await portal.locator("main h1").first().waitFor({ timeout: 60_000 });
+      await beat(4000);
+    }
+  });
 
   await scene("trip", () =>
     ask("We're going to Penang 12 to 15 December with the kids. Start a trip page for it"),
@@ -215,6 +245,6 @@ try {
   await browser.close();
 }
 
-const video = await join(OUT, portal, phone, 0, "otie-tour.mp4");
+const video = await join(OUT, portal, phone, phoneAt, "otie-tour.mp4");
 log(`video: ${video} (${Math.round((Date.now() - t0) / 1000)} s)`);
 log(failed.length ? `scenes failed: ${failed.join("; ")}` : "every scene ran");

@@ -16,7 +16,18 @@
 // - COMPOSIO_API_KEY (the portal's) lets it see when each app is connected.
 // - Needs ffmpeg. OTIE_OUT (default /tmp/otie-video) holds the parts and otie-signup.mp4.
 import { execFileSync } from "node:child_process";
-import { beat, chromium, emailCode, env, join, log, phoneUrl, prepare, recording } from "./lib.mjs";
+import {
+  beat,
+  chromium,
+  emailCode,
+  env,
+  join,
+  log,
+  phoneUrl,
+  prepare,
+  recording,
+  typeInto,
+} from "./lib.mjs";
 
 const PORTAL = env("OTIE_PORTAL").replace(/\/$/, "");
 const SIM = env("OTIE_SIM", "http://localhost:4800").replace(/\/$/, "");
@@ -76,16 +87,13 @@ try {
   await portal.getByRole("link", { name: "Continue with email" }).click();
   // Click first: a streamed form arrives hidden before it is moved into place, and typing into
   // it then goes nowhere; a click waits until the field is visible.
-  await portal.locator("#name").click();
-  await portal.locator("#name").pressSequentially(NAME, { delay: 70 });
-  await portal.locator("#email").click();
-  await portal.locator("#email").pressSequentially(EMAIL, { delay: 45 });
+  await typeInto(portal.locator("#name"), NAME, 70);
+  await typeInto(portal.locator("#email"), EMAIL, 45);
   const since = Date.now() - 5000;
   await portal.getByRole("button", { name: "Send me a code" }).click();
   log("portal: code sent; reading the mailbox");
   const code = await emailCode(CODE_CMD, since);
-  await portal.locator("#code").click();
-  await portal.locator("#code").pressSequentially(code, { delay: 140 });
+  await typeInto(portal.locator("#code"), code, 140);
   await beat();
   await portal
     .getByRole("button", { name: /Verify|Continue|Sign in/ })
@@ -242,9 +250,7 @@ try {
 
   // The first real message, and Otie's reply.
   await phone.bringToFront();
-  const box = phone.getByPlaceholder("Message");
-  await box.click();
-  await box.pressSequentially(FIRST, { delay: 70 });
+  await typeInto(phone.getByPlaceholder("Message"), FIRST, 70);
   const before = await phone.locator(".row.theirs").count();
   await phone.getByTitle("Send").click();
   log("phone: first message sent; waiting for Otie (its box may be starting)");

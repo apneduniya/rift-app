@@ -18,6 +18,20 @@ export const log = (line) =>
   process.stdout.write(`${new Date().toISOString().slice(11, 19)} ${line}\n`);
 export const beat = (ms = 900) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Types `text` into a field as a person would. Keystrokes are sometimes lost partway (the page
+ * drops them while it is busy), so the field is checked afterwards and filled if it fell short.
+ */
+export async function typeInto(field, text, delay = 60) {
+  await field.click();
+  await field.pressSequentially(text, { delay });
+  const got = (await field.inputValue()).replace(/\s/g, "");
+  if (got !== text.replace(/\s/g, "")) {
+    log(`typing fell short (${got.length} of ${text.length} characters); filling the field`);
+    await field.fill(text);
+  }
+}
+
 /** The 6-digit code from the newest Otie email after `since`, printed by `cmd` (never logged). */
 export async function emailCode(cmd, since) {
   for (let i = 0; i < 40; i++) {
