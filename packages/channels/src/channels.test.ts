@@ -20,6 +20,24 @@ describe("renderWhatsApp (ADR-0002 §6)", () => {
     expect(out).toContain("1. Ava swim Fri 4pm\n2. Leo chess Tue 5pm\n3. Bin day Thu");
     expect(out).toContain("'all' or 'none'");
   });
+
+  it("doesn't repeat options the text already lists as 1 to n", () => {
+    const text =
+      "Shall I do one of these?\n1. Send you a link to connect your calendar\n2. Remind you about the slip\n3. Both";
+    const two = [
+      { id: "cal", label: "Connect calendar" },
+      { id: "rem", label: "Remind me" },
+      { id: "both", label: "Both" },
+    ];
+    expect(renderWhatsApp({ text, choices: two })).toBe(`${text}\n\nReply with a number.`);
+    // A list of another length, or one that isn't at the end, still gets the choices.
+    expect(renderWhatsApp({ text: "Options:\n1. A\n2. B", choices: two })).toContain(
+      "1. Connect calendar",
+    );
+    expect(renderWhatsApp({ text: "1. A\n2. B\n3. C\nWhich one?", choices: two })).toContain(
+      "1. Connect calendar",
+    );
+  });
 });
 
 it("puts the footer after the choices", () => {

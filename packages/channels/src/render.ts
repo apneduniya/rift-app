@@ -9,11 +9,26 @@ export function renderWhatsApp(message: OutboundMessage): string {
   const footer = message.footer ? `\n\n${message.footer}` : "";
   const text = whatsAppFormatting(message.text);
   if (choices.length === 0) return `${text}${footer}`;
-  const lines = choices.map((c, i) => `${i + 1}. ${c.label}`);
   const hint = message.multiSelect
     ? "Reply with the numbers you want (like 1 3), or 'all' or 'none'."
     : "Reply with a number.";
+  // The model sometimes lists the options itself, in fuller words, as 1 to n in the same order:
+  // keep its list rather than repeat it with the choices' short labels.
+  if (endsWithNumberedList(text, choices.length)) return `${text}\n\n${hint}${footer}`;
+  const lines = choices.map((c, i) => `${i + 1}. ${c.label}`);
   return `${text}\n\n${lines.join("\n")}\n\n${hint}${footer}`;
+}
+
+/** Does the text end with exactly the lines "1. …" to "n. …"? */
+function endsWithNumberedList(text: string, n: number): boolean {
+  const lines = text.trimEnd().split("\n");
+  if (lines.length < n) return false;
+  const tail = lines.slice(-n);
+  const before = lines[lines.length - n - 1];
+  return (
+    tail.every((line, i) => new RegExp(`^\\s*${i + 1}[.)]\\s+\\S`).test(line)) &&
+    !(before !== undefined && /^\s*\d+[.)]\s/.test(before))
+  );
 }
 
 /**
