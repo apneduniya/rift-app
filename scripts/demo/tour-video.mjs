@@ -10,8 +10,8 @@
 //   sign-in is needed, the family's accounts are already connected.
 // - OTIE_SIM_AS is this person in the simulator: the portal names them "<first name> <last 4 of
 //   their user id>" ("Person …" without a name).
-// - OTIE_TEACHER gets the email Otie drafts; the tour approves it, so it is really sent. Use an
-//   address you own.
+// - OTIE_TEACHER gets the email Otie drafts (as the swim coach); the tour approves it, so it is
+//   really sent. Use an address you own.
 // - Needs ffmpeg and the simulator on OTIE_SIM (default http://localhost:4800).
 import { beat, chromium, emailCode, env, join, log, phoneUrl, prepare, recording } from "./lib.mjs";
 import path from "node:path";
@@ -20,7 +20,7 @@ const PORTAL = env("OTIE_PORTAL").replace(/\/$/, "");
 const SIM = env("OTIE_SIM", "http://localhost:4800").replace(/\/$/, "");
 const EMAIL = env("OTIE_EMAIL");
 const AS = env("OTIE_SIM_AS");
-const TEACHER = env("OTIE_TEACHER");
+const COACH = env("OTIE_TEACHER");
 const CODE_CMD = env("OTIE_CODE_CMD");
 const OUT = env("OTIE_OUT", "/tmp/otie-tour");
 const REPLY_MS = 4 * 60_000;
@@ -121,18 +121,29 @@ async function visit(label, href = "/home") {
 const t0 = Date.now();
 try {
   await scene("sign in with an emailed code", async () => {
-    await portal.goto(`${PORTAL}/signin`);
-    await beat(1500);
-    await portal.getByRole("link", { name: "Continue with email" }).click();
-    await portal.locator("#email").click();
-    await portal.locator("#email").pressSequentially(EMAIL, { delay: 40 });
-    const since = Date.now() - 5000;
-    await portal.getByRole("button", { name: "Send me a code" }).click();
-    const code = await emailCode(CODE_CMD, since);
-    await portal.locator("#code").click();
-    await portal.locator("#code").pressSequentially(code, { delay: 120 });
-    await portal.getByRole("button", { name: "Continue" }).first().click();
-    await portal.waitForURL(/\/home/, { timeout: 60_000 });
+    // Twice at most: a code that arrives late or is refused gets one fresh try.
+    for (let attempt = 1; ; attempt++) {
+      await portal.goto(`${PORTAL}/signin/email`);
+      await beat(1500);
+      await portal.locator("#email").click();
+      await portal.locator("#email").pressSequentially(EMAIL, { delay: 40 });
+      const since = Date.now() - 5000;
+      await portal.getByRole("button", { name: "Send me a code" }).click();
+      const code = await emailCode(CODE_CMD, since);
+      await portal.locator("#code").click();
+      await portal.locator("#code").pressSequentially(code, { delay: 120 });
+      await portal.getByRole("button", { name: "Continue" }).first().click();
+      try {
+        await portal.waitForURL(/\/home/, { timeout: 60_000 });
+        break;
+      } catch (error) {
+        const said = await portal.locator("#code-error, #email-error").allInnerTexts();
+        log(
+          `sign-in attempt ${attempt} didn't reach Home: ${said.join(" ").trim() || "no message"}`,
+        );
+        if (attempt >= 2) throw error;
+      }
+    }
     await beat(2500);
   });
 
@@ -163,10 +174,16 @@ try {
     await visit("Trip", "^/p/trip/");
   });
 
+  // A new request every run (a day 2 to 6 weeks out): Otie remembers mail it already sent and
+  // says so instead of asking again.
+  const missed = new Date(Date.now() + (14 + Math.floor(Math.random() * 28)) * 86_400_000);
+  const day = missed.toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
   await scene("email draft that needs a yes", () =>
-    ask(
-      `Email Aarav's teacher at ${TEACHER} that he'll miss school on Friday 11 December for a family trip`,
-    ),
+    ask(`Email Aarav's swim coach at ${COACH} that he'll miss swim practice on ${day}`),
   );
   await scene("Approvals: say yes", async () => {
     await visit("Approvals", "/approvals");
@@ -175,11 +192,8 @@ try {
     await yes.scrollIntoViewIfNeeded();
     await beat(1500);
     await yes.click();
-    // The card moves to History once the mail has gone.
-    await portal
-      .getByText(/Approved by you|Sent/)
-      .first()
-      .waitFor({ timeout: 60_000 });
+    // Once the mail has gone, the card leaves Waiting for History.
+    await portal.getByText("Nothing is waiting for your yes.").waitFor({ timeout: 60_000 });
     await beat(3000);
   });
 
