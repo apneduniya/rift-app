@@ -130,6 +130,8 @@ const gateway = new Gateway({
   stats,
   ...(media ? { media } : {}),
   ...(waker ? { waker } : {}),
+  // Groups are off until WA_GROUPS=1 (Adarsh, 2026-10-31): Otie leaves groups it is added to.
+  groups: process.env["WA_GROUPS"] === "1",
 });
 await gateway.start();
 // Parents' own WhatsApp, read-only (ADR-0030). Each person opts in; OWN_WA_READ=0 is the ops kill
@@ -138,6 +140,8 @@ let ownWa: OwnWaManager | undefined;
 // Retention runs whatever the switch or the driver: stored messages never outlive it.
 const stopRetention = startOwnWaRetention({ db, days: retentionDays(process.env), log });
 if (!ownWaEnabled(process.env)) log("own whatsapp: off (OWN_WA_READ=0)");
+if (process.env["WA_GROUPS"] !== "1")
+  log("whatsapp: groups off (WA_GROUPS unset): Otie leaves any group it is added to");
 else if (!baileys) log("own whatsapp: not run with the simulator (WA_DRIVER=sim)");
 else {
   try {

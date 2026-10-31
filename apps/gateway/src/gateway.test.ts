@@ -25,7 +25,13 @@ import {
 import { seed, seedUser } from "@rift/db/testing";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { Gateway, LINK_REPLIES, RecentSenders, replyFirstGate } from "./gateway.js";
+import {
+  Gateway,
+  LINK_REPLIES,
+  NO_GROUPS_REPLY,
+  RecentSenders,
+  replyFirstGate,
+} from "./gateway.js";
 import { GatewayStats } from "./health.js";
 import { DailySendCap } from "./send-cap.js";
 import { BoxWaker } from "./wake.js";
@@ -522,6 +528,39 @@ describe("groups (ADR-0002 §7)", () => {
     await gateway.onInbound(event(PRIYA, "c2", "2"));
     expect(adapter.left).toContain("g-school");
     expect(adapter.sent.at(-1)?.message.text).toContain("I've left");
+  });
+
+  it("with groups off, leaves any group, tells the adder privately, and ignores group messages", async () => {
+    const off = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://otie.example.com/start", supportEmail: "help@otie.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+      groups: false,
+    });
+    const sends = adapter.sent.length;
+    await off.onMembership(added("g-off", PRIYA, [PRIYA]));
+    expect(adapter.left).toContain("g-off");
+    expect(adapter.sent.slice(sends)).toEqual([
+      expect.objectContaining({
+        target: expect.objectContaining({ to: PRIYA }),
+        message: expect.objectContaining({ text: NO_GROUPS_REPLY('"Family"') }),
+      }),
+    ]);
+    // Someone who never messaged Otie isn't told; Otie still leaves.
+    await off.onMembership(added("g-off-2", STRANGER, [STRANGER]));
+    expect(adapter.left).toContain("g-off-2");
+    expect(adapter.sent).toHaveLength(sends + 1);
+    // A message from a group it is somehow still in: no turn, nothing sent.
+    const turns = enqueued.length;
+    await off.onInbound({ ...event(PRIYA, "off-g1", "@Otie hi"), groupId: "g-off" });
+    expect(enqueued).toHaveLength(turns);
+    expect(adapter.sent).toHaveLength(sends + 1);
+    await off.stop();
   });
 
   it("records members leaving, and Rift being removed", async () => {

@@ -203,6 +203,7 @@ services:
       CONNECT_LINK_KEY:
       WA_ALLOWED_SENDERS:
       WA_ALLOWED_GROUPS:
+      WA_GROUPS:
       WA_OPEN:
       WA_AUTH_KMS_KEY_ID:
       WA_AUTH_DEV_KEY:

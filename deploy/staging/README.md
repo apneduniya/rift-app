@@ -192,7 +192,8 @@ The output should show `"paired":true,"connected":true`.
 
 Until the number is paired, the gateway is healthy but not connected (`"paired":false,"connected":false`; checked locally), so the `otie-staging-otie-number-disconnected` alarm fires. Pair right after the first deploy.
 
-- **Who can message Otie.** Only the numbers in `WA_ALLOWED_SENDERS`. Change the parameter, then redeploy.
+- **Who can message Otie.** Anyone with `WA_OPEN=1`, otherwise only the numbers in `WA_ALLOWED_SENDERS`. Change the parameter, then redeploy.
+- **Groups.** Off: Otie leaves any group it is added to. `WA_GROUPS=1` in Parameter Store, then redeploy, turns them on (ADR-0002 §7).
 - **Unlink.** `node dist/wa-unpair.js`. **Resume after a halt.** `node dist/wa-resume.js`, through the same `docker exec`.
 - Both refuse while a connected gateway holds the number: `docker stop otie-gateway` first, then use `docker compose run --rm --no-deps gateway node dist/wa-unpair.js`.
 

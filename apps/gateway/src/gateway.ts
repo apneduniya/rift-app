@@ -171,7 +171,17 @@ export interface GatewayOptions {
   media?: GatewayMedia;
   /** Wake on the first message: starts the sender's box as a message arrives (wake.ts). */
   waker?: Pick<BoxWaker, "onMessage">;
+  /**
+   * Groups (ADR-0002 §7). Off (`WA_GROUPS` unset in `main.ts`): Otie leaves any group it is added
+   * to, tells the person who added it in their own chat if it may, and ignores group messages.
+   * On by default here, as the group flow was built and tested.
+   */
+  groups?: boolean;
 }
+
+/** Said privately to someone who added Otie to a group while groups are off. */
+export const NO_GROUPS_REPLY = (name: string) =>
+  `You added me to ${name}, but I don't work in groups yet, so I've left it. Message me here instead and I'll help.`;
 
 /** Linking replies (ADR-0015): said once, in the sender's own chat, never to anyone else. */
 export const LINK_REPLIES = {
@@ -240,6 +250,8 @@ export class Gateway {
   async onInbound(event: InboundEvent): Promise<void> {
     const { db, shard } = this.opts;
     this.opts.stats?.inbound();
+    // Groups off: nothing from a group is stored, read, answered or wakes a box.
+    if (event.groupId && this.opts.groups === false) return;
     // First, before storing or gating anything: start the sender's box, so its cold start runs
     // alongside everything below and the turn queue. Never awaited (wake.ts).
     this.opts.waker?.onMessage(event);
@@ -772,6 +784,7 @@ export class Gateway {
       await withSystem(db, (tx) => groupLeft(tx, e.groupId));
       return;
     }
+    if (this.opts.groups === false) return this.leaveGroupsOff(e, riftInvolved);
     const group = await withSystem(db, (tx) =>
       syncGroup(tx, {
         externalId: e.groupId,
@@ -802,6 +815,24 @@ export class Gateway {
         ],
       },
       `group:${group.groupId}:ask`,
+    );
+  }
+
+  /**
+   * Groups off: any change in a group Otie is in makes it leave. Whoever just added or created it
+   * with Otie is told why in their own chat, only if they have messaged Otie (reply-first).
+   */
+  private async leaveGroupsOff(e: MembershipEvent, riftInvolved: boolean): Promise<void> {
+    const { db, adapter } = this.opts;
+    await adapter.leaveGroup?.(e.groupId);
+    await withSystem(db, (tx) => groupLeft(tx, e.groupId));
+    if (!riftInvolved && e.action !== "created") return;
+    const told = await withSystem(db, (tx) => hasMessagedRift(tx, e.channel, e.actor, false));
+    if (!told) return;
+    await this.reply(
+      { channel: e.channel, shard: e.shard, to: e.actor },
+      { text: NO_GROUPS_REPLY(e.groupName ? `"${e.groupName}"` : "a group") },
+      `group:${e.groupId}:${e.at.getTime()}:no-groups`,
     );
   }
 

@@ -69,6 +69,8 @@ We will **not** use the WhatsApp Cloud API for the general assistant while §4.7
 
 ## As built (feat/whatsapp-live, 2026-10-12)
 
+- **Groups off for now (Adarsh, 2026-10-31).** §7 stays built and tested, behind `WA_GROUPS=1` on the gateway. Without it, Otie leaves any group it is added to (or created with), tells the person who added it in their own chat if they have messaged Otie ("I don't work in groups yet, so I've left it"), and ignores group messages: nothing stored, read or answered.
+
 - **Driver.** `WA_DRIVER=baileys` runs Baileys 7.0.0-rc14 in the gateway (`packages/channels/src/whatsapp`, wired in `apps/gateway/src/adapters.ts`). `sim`, the local simulator, stays the default. libsignal (GPL-3.0) is a runtime dependency only, under ADR-0020.
 - **Auth store.** Creds and every Signal key go in `app.wa_auth`, one row per key per shard (migrations 0032/0033). Each value is an `@rift/crypto` envelope bound to its shard and key (ADR-0007): KMS via `WA_AUTH_KMS_KEY_ID`, or `WA_AUTH_DEV_KEY` locally, refused in production. The table has forced RLS, no policies and no table grants; access is only through the `SECURITY DEFINER` `app_private.gw_wa_auth_*` functions.
 - **Pairing.** The gateway never pairs by itself and opens no socket until a pairing has finished. It polls the store, so a running gateway picks up a new pairing within seconds.
