@@ -224,6 +224,49 @@ describe("reminders, lists and notes", () => {
     });
   });
 
+  it("adds nothing twice when a request is repeated", async () => {
+    const again = await callTool(
+      tools,
+      "list_add",
+      { list: "our groceries list", items: ["Eggs ", "milk", "bread", "bread"] },
+      ctx(),
+    );
+    expect(again).toMatchObject({
+      ok: true,
+      data: {
+        list: "Groceries",
+        added: ["bread"],
+        already_on_list: ["eggs"],
+        back_on_list: ["milk"],
+      },
+    });
+    const r = await callTool(tools, "list_show", { list: "Groceries" }, ctx());
+    expect(r).toMatchObject({
+      data: {
+        items: [
+          { text: "milk", done: false },
+          { text: "eggs", done: false },
+          { text: "bread", done: false },
+        ],
+      },
+    });
+
+    const at = "2026-10-18T20:00";
+    const first = await callTool(tools, "reminder_set", { text: "Pay the maid", at }, ctx());
+    const second = await callTool(tools, "reminder_set", { text: "pay the maid.", at }, ctx());
+    const id = (first as { data: { reminder_id: string } }).data.reminder_id;
+    expect(second).toMatchObject({ ok: true, data: { already_set: true, reminder_id: id } });
+    const other = await callTool(tools, "reminder_set", { text: "Call Mum", at }, ctx());
+    expect(other).toMatchObject({ ok: true, data: { reminder_id: expect.not.stringMatching(id) } });
+    const weekly = await callTool(
+      tools,
+      "reminder_set",
+      { text: "Pay the maid", at, repeat: "FREQ=WEEKLY;BYDAY=SU" },
+      ctx(),
+    );
+    expect(weekly).not.toMatchObject({ data: { already_set: true } });
+  });
+
   it("saves and finds notes", async () => {
     await callTool(
       tools,

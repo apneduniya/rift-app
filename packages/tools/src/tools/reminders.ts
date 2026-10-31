@@ -9,10 +9,17 @@ import { isGroupTurn, ownDescriptor, PRIVATE_ONLY } from "./common.js";
 
 const r = schema.reminders;
 
+/** "Pay the maid" and "pay the maid." name the same reminder. */
+const words = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
 export const reminderSet = riftTool({
   name: "reminder_set",
   description:
-    "Remind the user about something at a time. Give 'at' as local time 'YYYY-MM-DDTHH:mm' in the user's time zone.",
+    "Remind the user about something at a time. Give 'at' as local time 'YYYY-MM-DDTHH:mm' in the user's time zone. Asking again for the same reminder at the same time returns the one already set (already_set) instead of a second.",
   input: z.strictObject({
     text: z.string().min(1).max(300),
     at: z.string().min(10).max(40),
@@ -29,22 +36,37 @@ export const reminderSet = riftTool({
     if (!due) return fail("I couldn't read that time. Use 'YYYY-MM-DDTHH:mm'.");
     if (due.getTime() <= ctx.now.getTime())
       return fail("That time has already passed. Ask the user when they meant.");
+    const repeat = args.repeat ?? null;
+    const asked = words(args.text);
     const id = uuidv7();
-    await withUser(ctx.db, ctx.claims.userId, (tx) =>
-      tx.insert(r).values({
+    // A request repeated (or retried) for the same time returns the reminder already set.
+    const existing = await withUser(ctx.db, ctx.claims.userId, async (tx) => {
+      const atThatTime = await tx
+        .select({ id: r.id, text: r.text, recurrence: r.recurrence })
+        .from(r)
+        .where(and(eq(r.status, "scheduled"), eq(r.dueAt, due)));
+      const same = atThatTime.find(
+        (x) =>
+          x.recurrence === repeat &&
+          (words(x.text).includes(asked) || asked.includes(words(x.text))),
+      );
+      if (same) return same;
+      await tx.insert(r).values({
         id,
         userId: ctx.claims.userId,
         text: args.text,
         dueAt: due,
         timeZone: ctx.timeZone,
-        recurrence: args.repeat ?? null,
+        recurrence: repeat,
         createdByTurn: ctx.claims.turnId,
-      }),
-    );
+      });
+      return null;
+    });
     return ok({
-      reminder_id: id,
+      ...(existing && { already_set: true, text: existing.text }),
+      reminder_id: existing?.id ?? id,
       when: formatLocal(due, ctx.timeZone),
-      repeats: args.repeat ?? null,
+      repeats: repeat,
     });
   },
 });
