@@ -57,6 +57,7 @@ Everything is CloudWatch and one SNS topic with email subscriptions ([infra/alar
 | Gateway memory | probe: `docker stats` of the gateway; `/health` `ownWhatsApp.sessions` | `GatewayMemoryMiB`, `OwnWaSessions` |
 | Box failing to start | probe: turns failed in the last minute with `box_provider`, `box_unhealthy` or `box_error` (`turns.outcome`) | `BoxStartFailures` |
 | Migration failed | `infra/scripts/migrate.sh` | `MigrationFailed` |
+| Nightly backup failed | `infra/scripts/pg-backup.sh` (cron, 18:30 UTC) | `BackupFailed` |
 
 The probe ([infra/probe/otie-probe.sh](../../infra/probe/otie-probe.sh)) runs every minute from a systemd timer. It reads only numbers: no ids, names or message text leave the server. The gateway's `/health` listens on 127.0.0.1 inside its container, so the probe calls it with `docker exec` and the container's own Node. Try it without AWS: `OTIE_ENV=staging PROBE_DRY_RUN=1 infra/probe/otie-probe.sh`.
 
@@ -71,6 +72,7 @@ The probe ([infra/probe/otie-probe.sh](../../infra/probe/otie-probe.sh)) runs ev
 | `gateway-unhealthy`, `toolhost-unhealthy` | `/health` doesn't answer for 2 minutes, or (prod) the probe is silent | Gateway or toolhost unhealthy |
 | `box-start-failures` | 3 or more turns in 15 minutes fail because the box wouldn't start | Box failing to start |
 | `migration-failed` | a migration run exits non-zero | Migration failed |
+| `backup-failed` | the nightly backup fails, or reports nothing for a whole UTC day | Backup failed |
 | `gateway-memory` | gateway above `GatewayMemoryAlarmMiB` (default 1024) for 5 minutes | Gateway memory |
 | `own-whatsapp-sessions` | more than 80 linked-phone sessions on the gateway (ADR-0030, t4g.medium) | Gateway memory |
 | `own-whatsapp-memory-per-session` | (memory − idle baseline) / sessions above 12 MiB for 15 minutes, only with 20 or more sessions | Gateway memory |
@@ -96,6 +98,14 @@ WhatsApp refused a parent's own account (403). It may be restricted or banned, a
 
 - The session has already ended like an unlink: keys wiped, saved messages kept, the portal shows "WhatsApp refused the link; check your phone". It never reconnects by itself.
 - Do not relink it for them. Check `audit_events` (`own_wa.unlinked`, reason `forbidden`) for how many people it hit. One person: nothing more to do. Two or more within a day: set `OWN_WA_READ=0` on the gateway, toolhost and portal (the kill switch, ADR-0030 §11) and raise it with the founders. ADR-0030's "Revisit if" applies.
+
+#### Backup failed
+
+The nightly `pg_dump` to S3 failed or didn't run, so the newest backup is more than a day old.
+
+1. On the server: `tail /var/log/otie-pg-backup.log`. No new line means cron didn't run it: check `/etc/cron.d/otie-pg-backup` exists and the server was up at 18:30 UTC.
+2. Run it by hand as in `deploy/staging/README.md`, "Backups"; the alarm clears with the next day's report.
+3. A failed dump is usually disk, the instance role's S3 write, or `otie-postgres` being down (`docker ps`).
 
 #### Otie number banned
 

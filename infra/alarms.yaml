@@ -12,10 +12,10 @@
 # Plain CloudFormation, so it deploys today without a CDK app; when infra/ grows a CDK stack
 # (ADR-0012), include this file with `cloudformation_include.CfnInclude`.
 #
-# Cost (ap-southeast-1, standard resolution): 10 custom metrics (7 published, 3 from log filters)
-# and 12 alarm metrics (11 alarms, the metric-math one counts its 2 metrics). The CloudWatch free
-# tier covers 10 metrics, 10 alarm metrics and 5 GB of logs per account, so ≈ $0.20 a month; with
-# no free tier ≈ $4.20. One PutMetricData call a minute stays in the free 1M requests.
+# Cost (ap-southeast-1, standard resolution): 11 custom metrics (8 published, 3 from log filters)
+# and 13 alarm metrics (12 alarms, the metric-math one counts its 2 metrics). The CloudWatch free
+# tier covers 10 metrics, 10 alarm metrics and 5 GB of logs per account, so ≈ $0.90 a month; with
+# no free tier ≈ $4.60. One PutMetricData call a minute stays in the free 1M requests.
 AWSTemplateFormatVersion: "2010-09-09"
 Description: Otie v1 alerting (ADR-0012, ADR-0030) - CloudWatch alarms to SNS email
 
@@ -254,6 +254,23 @@ Resources:
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # 12. The nightly database backup failed, or didn't run (infra/scripts/pg-backup.sh reports 1 on
+  # a failed dump, 0 on success, once a day at 18:30 UTC): a day with no report alarms too.
+  BackupFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-backup-failed
+      AlarmDescription: The nightly Postgres backup failed or didn't run. Runbook "Backups".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: BackupFailed
+      Statistic: Maximum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
       AlarmActions: [!Ref AlertTopic]
 
   # 9-11. Gateway memory: own-WhatsApp sessions have no per-parent limit (ADR-0030 §10).
