@@ -1,6 +1,5 @@
 import { Check, ChevronDown, Lock } from "lucide-react";
 import type { Metadata } from "next";
-import { TimeZoneSync } from "../_components/time-zone-sync";
 import Image from "next/image";
 import { Suspense } from "react";
 import { planLabel, type Provider } from "@/lib/box";
@@ -107,7 +106,6 @@ async function Ai({
           : undefined
       }
     >
-      <TimeZoneSync />
       <FilmHead
         title="Bring your AI plan"
         sub="Otie works on your own plan: your chats, your scheduled jobs and its tools, such as images and search. Connect Claude or ChatGPT, or both."

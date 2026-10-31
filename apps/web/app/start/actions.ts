@@ -196,11 +196,12 @@ export async function issueCode(): Promise<IssuedCode> {
   return { code, message, expiresAt, link, qrSvg };
 }
 
-/** The browser's IANA zone, from setup (see TimeZoneSync); kept unless the person set one. */
-export async function syncTimeZone(zone: unknown): Promise<void> {
+/** The browser's IANA zone (see TimeZoneSync); kept unless the person set one. False: signed out. */
+export async function syncTimeZone(zone: unknown): Promise<boolean> {
   const userId = await currentUserId();
-  if (!userId || typeof zone !== "string" || !isTimeZone(zone)) return;
+  if (!userId || typeof zone !== "string" || !isTimeZone(zone)) return false;
   await setBrowserTimeZone(db(), userId, zone);
+  return true;
 }
 
 function isTimeZone(zone: string): boolean {

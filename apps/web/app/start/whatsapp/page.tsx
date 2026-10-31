@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
 import { stepNumber } from "@/lib/steps";
-import { TimeZoneSync } from "../_components/time-zone-sync";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
 import { Loading } from "../../_components/ui";
 import { SignUpCard } from "../_components/start-card";
@@ -34,7 +33,6 @@ async function WhatsApp() {
       card={<SignUpCard p={p} />}
     >
       <WhatsAppLink>
-        <TimeZoneSync />
         <FilmHead
           title="Send Otie one message"
           sub="WhatsApp opens with the message ready. Tap send. This proves your number."

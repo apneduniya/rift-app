@@ -6,6 +6,7 @@ import type { ShellData } from "@/lib/shell";
 import { isItem, type NavItem, NavIcon, navEntries, type ShellKey } from "./nav";
 import { ShellMenu } from "./shell-menu";
 import { MemberAvatar } from "./ui";
+import { TimeZoneSync } from "../start/_components/time-zone-sync";
 
 /**
  * The signed-in app shell of the approved UI (docs/design/otie-ui-integration.md §8.4): a
@@ -45,6 +46,7 @@ export function AppShell({
   ];
   return (
     <div className="otie-app">
+      <TimeZoneSync />
       <a className="otie-skip" href="#main">
         Skip to content
       </a>

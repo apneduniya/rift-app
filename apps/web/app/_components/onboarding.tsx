@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import type { Pose } from "./otie";
 import { MemberAvatar, type StepInfo } from "./ui";
+import { TimeZoneSync } from "../start/_components/time-zone-sync";
 
 /**
  * Sign-up and the ways in, in the approved onboarding look (Shaurya's prototype `index.html`, the
@@ -164,6 +165,7 @@ export function StartFrame({
   );
   return (
     <div className="group/film relative flex min-h-dvh flex-col overflow-x-clip">
+      <TimeZoneSync />
       <a className="otie-skip" href="#main">
         Skip to content
       </a>
