@@ -1,0 +1,29 @@
+# What `vercel deploy` from the repository root must never upload (deploy/staging/vercel.md).
+# The CLI doesn't read .gitignore: without these, the local Turborepo cache (1 GB after a build)
+# stalls the upload, and local secrets would go with it.
+
+# local secrets and state
+.dev
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+auth_info*
+baileys_auth*
+.box-dev
+.wa-dev
+.data
+.claude
+
+# caches and builds (Vercel installs and builds from source)
+**/node_modules
+**/.turbo
+**/.next
+**/dist
+**/out
+**/*.tsbuildinfo
+**/coverage
+**/playwright-report
+**/test-results
+**/*.log

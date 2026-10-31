@@ -155,6 +155,8 @@ VERCEL=vercel-otie AWS=aws-otie deploy/staging/vercel-env.sh ~/.otie/db-tls/ca.c
 vercel-otie deploy --prod                                         # or push to the production branch
 ```
 
+A deploy from your machine uploads the repository root minus `.vercelignore` (the CLI doesn't read `.gitignore`): no local secrets, `node_modules`, `.turbo` or build output, about 14 MB.
+
 `PUBLIC_URL`, `PAGE_BASE_URL` and `VAULT_PUBLIC_URL` are read at build time too (redirects and CSP), so change them only with a new deployment. After rotating `RIFT_APP_DB_PASSWORD` or any shared key in Parameter Store: deploy the server, rerun `vercel-env.sh`, then redeploy the portal. Between the two, the portal fails to log in.
 
 ## 7. Check
