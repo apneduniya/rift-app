@@ -45,7 +45,7 @@ export function AnswerButtons({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            className={small ? buttonClass.small : `${buttonClass.secondary} w-auto min-h-11`}
+            className={small ? buttonClass.small : `${buttonClass.secondary} w-auto! min-h-11`}
             disabled={pending}
             onClick={() => answer("no")}
           >
@@ -53,7 +53,7 @@ export function AnswerButtons({
           </button>
           <button
             type="button"
-            className={small ? buttonClass.smallDark : `${buttonClass.primary} w-auto min-h-11`}
+            className={small ? buttonClass.smallDark : `${buttonClass.primary} w-auto! min-h-11`}
             disabled={pending}
             onClick={() => answer("yes")}
           >

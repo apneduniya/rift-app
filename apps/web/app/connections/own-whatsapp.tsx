@@ -891,7 +891,7 @@ export function GroupPicker({
 export function GroupPickerFooter({ base = "/connections" }: { base?: string }) {
   return (
     <>
-      <button type="submit" form="own-wa-groups" className={`${buttonClass.primary} w-auto`}>
+      <button type="submit" form="own-wa-groups" className={`${buttonClass.primary} w-auto!`}>
         Save
       </button>
       <Link href={base} scroll={false} replace className={buttonClass.quiet}>

@@ -26,7 +26,7 @@ export interface SettingsDefaults {
 }
 
 const FORM = "settings-form";
-const timeClass = `${inputClass} w-auto min-w-[130px]`;
+const timeClass = `${inputClass} w-auto! min-w-[130px]`;
 
 /**
  * Every personal choice (prototype Settings): how Otie talks, your colour, the daily summary,
@@ -151,7 +151,7 @@ export function SettingsForm({
                 name="summaryLevel"
                 form={FORM}
                 defaultValue={defaults.summaryLevel}
-                className={`${inputClass} w-auto`}
+                className={`${inputClass} w-auto!`}
               >
                 <option value="full">What&rsquo;s worth knowing</option>
                 <option value="less">Less: only what needs me</option>

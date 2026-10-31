@@ -111,7 +111,7 @@ export function HandoverButtons({
       {canAsk && target ? (
         <button
           type="button"
-          className={`${buttonClass.primary} w-auto`}
+          className={`${buttonClass.primary} w-auto!`}
           disabled={pending}
           onClick={() => ask(target.id)}
         >
@@ -121,7 +121,7 @@ export function HandoverButtons({
       {card.canTake && me ? (
         <button
           type="button"
-          className={`${canAsk ? buttonClass.secondary : buttonClass.primary} w-auto`}
+          className={`${canAsk ? buttonClass.secondary : buttonClass.primary} w-auto!`}
           disabled={pending}
           onClick={() => ask(me.id)}
         >
@@ -166,7 +166,7 @@ export function AnswerButtons({
       <div className="flex flex-wrap gap-2.5">
         <button
           type="button"
-          className={small ? buttonClass.smallDark : `${buttonClass.primary} w-auto`}
+          className={small ? buttonClass.smallDark : `${buttonClass.primary} w-auto!`}
           disabled={pending}
           onClick={() => answer("yes")}
         >
@@ -174,7 +174,7 @@ export function AnswerButtons({
         </button>
         <button
           type="button"
-          className={small ? buttonClass.small : `${buttonClass.secondary} w-auto`}
+          className={small ? buttonClass.small : `${buttonClass.secondary} w-auto!`}
           disabled={pending}
           onClick={() => answer("no")}
         >
