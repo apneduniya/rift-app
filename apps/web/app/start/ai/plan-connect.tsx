@@ -2,7 +2,7 @@
 
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useState, useTransition } from "react";
 import type { Provider } from "@/lib/box";
 import { buttonClass, inputClass, Notice, Steps, Waiting } from "../../_components/ui";
 import { CopyButton } from "../../_components/copy-button";
@@ -11,7 +11,7 @@ import { devConnectPlan, startPlan, submitPlanCode } from "../actions";
 
 type Phase =
   | { kind: "idle" }
-  | { kind: "starting" }
+  | { kind: "starting"; since: number }
   | { kind: "signing_in"; url: string; userCode: string | null; startedAt: number }
   | { kind: "expired" }
   | { kind: "unavailable" };
@@ -19,6 +19,11 @@ type Phase =
 /** The sign-in attempt expires after 10 minutes (ADR-0016 §3). */
 const ATTEMPT_MS = 10 * 60_000;
 const POLL_MS = 2500;
+/**
+ * Getting the sign-in page can mean starting the family's box (up to the server's 5 minutes).
+ * Past that the answer isn't coming (the request died), so the row offers "Try again".
+ */
+const START_MS = 5 * 60_000;
 
 const NAMES: Record<Provider, string> = { claude: "Claude", codex: "ChatGPT" };
 
@@ -66,10 +71,19 @@ export function PlanConnect({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeSent, setCodeSent] = useState(false);
   const [pending, startTransition] = useTransition();
-  const popup = useRef<Window | null>(null);
   const name = NAMES[provider];
   const ineligible = (planType: string) =>
     router.replace(actions.ineligibleHref(provider, planType));
+
+  // A start whose answer never came (the server gave up, or the request was cut) can be retried.
+  useEffect(() => {
+    if (phase.kind !== "starting") return;
+    const timer = setTimeout(
+      () => setPhase({ kind: "unavailable" }),
+      Math.max(0, phase.since + START_MS - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [phase]);
 
   // Poll the box until the CLI reports signed in.
   useEffect(() => {
@@ -96,22 +110,18 @@ export function PlanConnect({
     };
   }, [phase, provider, router, actions]);
 
+  // No tab is opened before the server answers: on a phone that tab takes the foreground, the
+  // browser pauses this page and cuts its request, and the box start stops half done. The user
+  // stays here until the provider's page is ready, then opens it with their own tap.
   const start = () => {
-    // Open the tab synchronously (popup blockers), then point it at the provider's page.
-    popup.current = provider === "claude" ? window.open("about:blank", "_blank") : null;
     setCodeSent(false);
     setCodeError(null);
-    setPhase({ kind: "starting" });
+    setPhase({ kind: "starting", since: Date.now() });
     startTransition(async () => {
       const r = await actions.start(provider);
-      if (r.kind !== "started") popup.current?.close();
       if (r.kind === "connected") return router.refresh();
       if (r.kind === "ineligible") return ineligible(r.planType);
       if (r.kind === "unavailable") return setPhase({ kind: "unavailable" });
-      if (popup.current) {
-        popup.current.opener = null;
-        popup.current.location.href = r.url;
-      }
       setPhase({ kind: "signing_in", url: r.url, userCode: r.userCode, startedAt: Date.now() });
     });
   };
@@ -149,9 +159,11 @@ export function PlanConnect({
           </button>
         )}
       </div>
-      <span className="sr-only" aria-live="polite">
-        {phase.kind === "starting" ? `Starting ${name} sign-in` : ""}
-      </span>
+      <p aria-live="polite" className="mt-2 text-[14px] text-muted empty:hidden">
+        {phase.kind === "starting"
+          ? `Getting ${name}'s sign-in ready. It can take a minute; keep this page open.`
+          : ""}
+      </p>
 
       {failed && (
         <Notice role="alert" className="mt-4">
@@ -198,20 +210,19 @@ export function PlanConnect({
         <div className="mt-4 rounded-xl bg-subtle p-4">
           <Steps
             items={[
-              <>
-                Sign in on Claude&rsquo;s page. It opened in a new tab.{" "}
-                <a
-                  href={phase.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-brand underline underline-offset-4"
-                >
-                  Open it again
-                </a>
-              </>,
-              <>Claude shows you a code. Copy it and paste it here.</>,
+              <>Open Claude&rsquo;s page and sign in.</>,
+              <>Claude shows you a code. Copy it, come back here and paste it.</>,
             ]}
           />
+          <a
+            href={phase.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${buttonClass.secondary} mt-3`}
+          >
+            Open Claude&rsquo;s page
+            <ExternalLink aria-hidden className="size-4 text-muted" />
+          </a>
           <form action={sendCode} className="mt-4">
             <label htmlFor="claude-code" className="sr-only">
               Code from Claude

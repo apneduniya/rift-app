@@ -44,7 +44,6 @@ const APP = {
   "google-calendar": { label: "Google Calendar", toolkit: "googlecalendar" },
 };
 
-const closeTabs = (p) => void p.close().catch(() => {});
 const clip = () => execFileSync("pbpaste", { encoding: "utf8" }).trim();
 
 /** Waits until Composio has an active connection of `toolkit` made after `since`. */
@@ -166,15 +165,13 @@ try {
   await portal.getByRole("heading", { name: "Bring your AI plan" }).waitFor({ timeout: 30_000 });
   await beat(1200);
   const claude = portal.getByRole("region", { name: /Anthropic/ });
-  // The portal opens Claude's page in a tab of this browser; Claude won't sign in here either, so
-  // close that tab and take the link from the portal's own "Open it again". A new family's box
-  // starts on this first click; if it isn't ready in time the portal offers "Try again", which is
-  // what a person would press.
-  portalCtx.on("page", closeTabs);
+  // Claude won't sign in in this browser, so take the link from the portal's "Open Claude's page"
+  // instead of tapping it. A new family's box starts on this first click; if it isn't ready in
+  // time the portal offers "Try again", which is what a person would press.
   let claudeUrl = "";
   for (let attempt = 1; !claudeUrl; attempt++) {
     await claude.getByRole("button", { name: /^(Connect|Try again with) Claude$/ }).click();
-    const again = claude.getByRole("link", { name: "Open it again" });
+    const again = claude.getByRole("link", { name: "Open Claude’s page" });
     const retry = claude.getByRole("button", { name: "Try again with Claude" });
     await again.or(retry).first().waitFor({ timeout: 150_000 });
     if (await again.isVisible()) {
@@ -185,7 +182,6 @@ try {
       await beat(5000);
     }
   }
-  portalCtx.off("page", closeTabs);
   await portal.bringToFront();
   const clipBefore = clip();
   execFileSync("open", [claudeUrl]);
