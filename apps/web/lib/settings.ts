@@ -108,3 +108,14 @@ export async function saveSettings(
     throw error;
   }
 }
+
+/**
+ * The person's own name, as the family and Otie see it (`users.display_name`; RLS lets each user
+ * change only their own row). People who signed up with an emailed code have none until they set
+ * it, and show as "Family admin" or "Family member" meanwhile.
+ */
+export async function saveDisplayName(db: Database, userId: string, name: string): Promise<void> {
+  await withUser(db, userId, (tx) =>
+    tx.update(schema.users).set({ displayName: name }).where(eq(schema.users.id, userId)),
+  );
+}

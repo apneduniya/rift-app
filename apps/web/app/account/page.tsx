@@ -8,11 +8,12 @@ import { AppShell } from "../_components/app-shell";
 import { SetRow } from "../_components/controls";
 import { PageHead } from "../_components/page-head";
 import { buttonClass, Card, Loading } from "../_components/ui";
+import { NameForm } from "./name-form";
 
 export const metadata: Metadata = { title: "Your account" };
 
 /**
- * Your account: how you sign in, sign out everywhere, download your data (ADR-0015 §8), in the
+ * Your account: your name, how you sign in, sign out everywhere, download your data (ADR-0015 §8), in the
  * approved UI's settings-panel style (integration doc §7). Plain forms posting to same-origin
  * route handlers. No "Delete my account" until the purge job exists (Adarsh, 2026-10-12; C11).
  */
@@ -37,6 +38,7 @@ async function Account() {
       />
       <div className="otie-page">
         <Card id="account" title="Account" className="otie-in max-w-[640px]">
+          <NameForm name={p.displayName} />
           <SetRow title="Sign out everywhere" sub="Every browser where you're signed in to Otie.">
             <form action="/api/auth/signout" method="post">
               <input type="hidden" name="scope" value="everywhere" />
