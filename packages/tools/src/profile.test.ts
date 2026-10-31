@@ -28,6 +28,14 @@ const gmailPage = (from: number, n: number) =>
     messageTimestamp: "2026-09-20T01:00:00Z",
   }));
 
+const mail = (id: string, sender: string, subject: string) => ({
+  messageId: id,
+  sender,
+  subject,
+  preview: { body: "" },
+  messageTimestamp: "2026-09-20T01:00:00Z",
+});
+
 /** Gmail in two pages (50 + 1), Outlook in one, and a calendar with a weekly swim. */
 function sources(accounts: readonly AppAccount[] = [...GOOGLE, ...MICROSOFT]) {
   return fakeApps(accounts, {
@@ -122,13 +130,6 @@ describe("profile scan read (ADR-0023)", () => {
   });
 
   it("counts mail that looks like bills, and mail or events that look like travel", async () => {
-    const mail = (id: string, sender: string, subject: string) => ({
-      messageId: id,
-      sender,
-      subject,
-      preview: { body: "" },
-      messageTimestamp: "2026-09-20T01:00:00Z",
-    });
     const apps = fakeApps(GOOGLE, {
       GMAIL_FETCH_EMAILS: () =>
         data({
