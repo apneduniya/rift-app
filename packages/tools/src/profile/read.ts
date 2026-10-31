@@ -64,6 +64,15 @@ type Progress = { mails?: number; events?: number; accounts?: number };
 
 const DAY = 86_400_000;
 
+/**
+ * What the suggested automations need to know (ADR-0023): mail that looks like a bill, and mail
+ * or events that look like travel. Keywords on the sender, subject and title only.
+ */
+const BILL =
+  /\b(bills?|invoices?|e-?statements?|statement (?:is )?(?:ready|available)|payment (?:due|reminder)|amount due|due date|auto-?debit|giro|premium due|renewal notice|utilities)\b/i;
+const TRAVEL =
+  /\b(flights?|boarding pass|itinerary|e-?tickets?|booking (?:confirmation|confirmed|reference)|hotel|check-?in|airbnb|agoda|expedia|booking\.com|trip\.com|travel insurance|holiday)\b/i;
+
 async function readAccountMail(
   apps: AppsClient,
   userId: string,
@@ -123,6 +132,8 @@ export async function readProfileSources(
         mailsRead: 0,
         eventsRead: 0,
         accountsRead: 0,
+        billMails: 0,
+        travelItems: 0,
         error: null,
       })
       .where(and(eq(S.id, scanId), inArray(S.status, ["queued", "reading"])))
@@ -250,10 +261,14 @@ export async function readProfileSources(
       };
     }),
   };
+  const billMails = mails.filter((m) => BILL.test(`${m.from} ${m.subject}`)).length;
+  const travelItems =
+    mails.filter((m) => TRAVEL.test(`${m.from} ${m.subject}`)).length +
+    events.filter((e) => TRAVEL.test(`${e.title} ${e.location ?? ""}`)).length;
   const moved = await withUser(db, userId, (tx) =>
     tx
       .update(S)
-      .set({ status: "extracting", refs })
+      .set({ status: "extracting", refs, billMails, travelItems })
       .where(and(eq(S.id, scanId), eq(S.status, "reading")))
       .returning({ id: S.id }),
   );

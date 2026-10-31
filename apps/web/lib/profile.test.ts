@@ -41,7 +41,9 @@ async function parentWithScan(name = "Priya") {
   await withUser(db, userId, (tx) => ensureMyHousehold(tx));
   const scanId = uuidv7();
   await withUser(db, userId, async (tx) => {
-    await tx.insert(schema.profileScans).values({ id: scanId, userId, status: "ready" });
+    await tx
+      .insert(schema.profileScans)
+      .values({ id: scanId, userId, status: "ready", billMails: 3, travelItems: 0 });
     await storeProfileItems(tx, {
       userId,
       scanId,
@@ -97,13 +99,31 @@ describe("What I learned (ADR-0023)", () => {
       ["Arjun Shah", "Partner", "found in 1 mail"],
     ]);
     expect(v.about.map((i) => i.kind)).toEqual(["work", "key_contact"]);
+    // Suggested from what was found: a child (school, homework) and bills; no travel, no trip page.
+    expect(v.automations.map((a) => a.slug)).toEqual([
+      "school-mail-calendar",
+      "bills-due",
+      "daily-summary",
+      "homework-check",
+    ]);
     expect(v.automations.filter((a) => a.on).map((a) => a.slug)).toEqual([
       "school-mail-calendar",
       "bills-due",
-      "trip-page",
       "daily-summary",
     ]);
+    expect(v.moreToSuggest).toBe(false);
     expect(await profileReady(db, userId)).toBe(true);
+  });
+
+  it("suggests only the summary until the read finds a reason for more", async () => {
+    const userId = await seedUser(adminUrl, "Kiran");
+    await withUser(db, userId, (tx) => ensureMyHousehold(tx));
+    await withUser(db, userId, (tx) =>
+      tx.insert(schema.profileScans).values({ id: uuidv7(), userId, status: "reading" }),
+    );
+    const v = await getProfileView(db, userId, NOW);
+    expect(v.automations.map((a) => a.slug)).toEqual(["daily-summary"]);
+    expect(v.moreToSuggest).toBe(true);
   });
 
   it("confirms, edits (same kind only) and removes the person's own items", async () => {

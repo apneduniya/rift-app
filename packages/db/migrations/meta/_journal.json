@@ -750,6 +750,13 @@
       "when": 1793273242745,
       "tag": "0106_week_refresh_on_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1793449325033,
+      "tag": "0107_profile_scan_signals",
+      "breakpoints": true
     }
   ]
 }

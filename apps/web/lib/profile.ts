@@ -76,6 +76,8 @@ export interface ProfileView {
   family: CandidateItem[];
   about: CandidateItem[];
   automations: SuggestedAutomation[];
+  /** The read isn't finished: suggestions that depend on what it finds come after. */
+  moreToSuggest: boolean;
 }
 
 const order = (kind: string) => (PROFILE_KINDS as readonly string[]).indexOf(kind);
@@ -110,6 +112,14 @@ export async function getProfileView(
       ];
     });
     const open = scan && (OPEN_SCAN as readonly string[]).includes(scan.status);
+    const kept = items.filter((i) => i.status !== "removed");
+    const found: Found = {
+      school: kept.some((i) => SCHOOL_KINDS.includes(i.kind)),
+      bills: (scan?.billMails ?? 0) > 0,
+      travel:
+        (scan?.travelItems ?? 0) > 0 ||
+        kept.some((i) => i.kind === "upcoming_date" && TRIP_WORDS.test(i.name)),
+    };
     return {
       scan: scan
         ? {
@@ -126,13 +136,39 @@ export async function getProfileView(
         : null,
       family: items.filter((i) => FAMILY_KINDS.includes(i.kind)),
       about: items.filter((i) => !FAMILY_KINDS.includes(i.kind)),
-      automations: await suggestedAutomations(tx, userId),
+      automations: await suggestedAutomations(tx, userId, found),
+      moreToSuggest: Boolean(open),
     };
   });
 }
 
-/** The profile step's suggestions: what's already set wins over the default. */
-async function suggestedAutomations(tx: Tx, userId: string): Promise<SuggestedAutomation[]> {
+/** What the scan found that a suggestion depends on. */
+interface Found {
+  school: boolean;
+  bills: boolean;
+  travel: boolean;
+}
+
+const SCHOOL_KINDS: readonly string[] = ["child", "school", "platform"];
+const TRIP_WORDS = /\b(trip|holiday|vacation|flight|travel)\b/i;
+
+/** Which suggestions this person's mail and calendars give a reason for (the summary always). */
+const NEEDS: Record<string, (f: Found) => boolean> = {
+  "school-mail-calendar": (f) => f.school,
+  "homework-check": (f) => f.school,
+  "bills-due": (f) => f.bills,
+  "trip-page": (f) => f.travel,
+};
+
+/**
+ * The profile step's suggestions: only those the scan found a reason for, plus any the person
+ * already has; what's already set wins over the default.
+ */
+async function suggestedAutomations(
+  tx: Tx,
+  userId: string,
+  found: Found,
+): Promise<SuggestedAutomation[]> {
   const R = schema.routines;
   const rows = await tx
     .select({ slug: R.templateSlug, status: R.status })
@@ -142,6 +178,8 @@ async function suggestedAutomations(tx: Tx, userId: string): Promise<SuggestedAu
   return PROFILE_SUGGESTIONS.flatMap((s) => {
     const t = template(s.slug);
     if (!t) return [];
+    const needs = NEEDS[s.slug];
+    if (needs && !needs(found) && !rows.some((r) => r.slug === s.slug)) return [];
     const existing = rows.find((r) => r.slug === s.slug);
     const on =
       s.on === "setting"

@@ -47,8 +47,11 @@ export function ProfileReview({
     return () => clearInterval(t);
   }, [scanning, router]);
 
-  const [switches, setSwitches] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(view.automations.map((a) => [a.slug, a.on])),
+  // Only what the person changed; a suggestion that appears when the read finishes starts at its
+  // default, and Save sends every shown one.
+  const [changed, setSwitches] = useState<Record<string, boolean>>({});
+  const switches = Object.fromEntries(
+    view.automations.map((a) => [a.slug, changed[a.slug] ?? a.on]),
   );
   const [pending, start] = useTransition();
   const hasItems = view.family.length + view.about.length > 0;
@@ -70,7 +73,9 @@ export function ProfileReview({
           Suggested for you
         </h2>
         <p className="mt-1 text-[14px] text-muted">
-          They run on your own AI plan and only message you.
+          {view.moreToSuggest
+            ? "More appear here once I've read your mail, based on what I find."
+            : "Picked from what I found. They run on your own AI plan and only message you."}
         </p>
         <Group as="ul" className="mt-3">
           {view.automations.map((a) => {
@@ -84,7 +89,7 @@ export function ProfileReview({
                 <Switch
                   id={id}
                   label={a.name}
-                  checked={switches[a.slug] ?? false}
+                  checked={switches[a.slug] ?? a.on}
                   onChange={(e) => {
                     const on = e.target.checked;
                     setSwitches((s) => ({ ...s, [a.slug]: on }));

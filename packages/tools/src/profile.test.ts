@@ -121,6 +121,44 @@ describe("profile scan read (ADR-0023)", () => {
     expect(SCAN_LIMITS.previewChars).toBeLessThanOrEqual(200);
   });
 
+  it("counts mail that looks like bills, and mail or events that look like travel", async () => {
+    const mail = (id: string, sender: string, subject: string) => ({
+      messageId: id,
+      sender,
+      subject,
+      preview: { body: "" },
+      messageTimestamp: "2026-09-20T01:00:00Z",
+    });
+    const apps = fakeApps(GOOGLE, {
+      GMAIL_FETCH_EMAILS: () =>
+        data({
+          messages: [
+            mail("b1", "SP Group <bills@sp.example.com>", "Your SP Group bill is ready"),
+            mail("b2", "DBS <alerts@dbs.example.com>", "Payment due on your credit card"),
+            mail("t1", "Agoda <no-reply@agoda.example.com>", "Booking confirmation: Penang"),
+            mail("n1", "School <office@school.example.edu>", "Sports Day"),
+          ],
+        }),
+      GOOGLECALENDAR_EVENTS_LIST: () =>
+        data({
+          items: [
+            {
+              id: "f1",
+              summary: "Flight SQ 118 to Penang",
+              start: { dateTime: "2026-12-12T09:00:00+08:00" },
+              end: { dateTime: "2026-12-12T10:00:00+08:00" },
+            },
+          ],
+        }),
+    });
+    const scanId = await newScan(priya);
+    await readProfileSources(db, apps, priya, scanId, NOW);
+    const [scan] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.profileScans).where(eq(schema.profileScans.id, scanId)),
+    );
+    expect(scan).toMatchObject({ billMails: 2, travelItems: 2 });
+  });
+
   it("reads nothing for a scan that isn't waiting, or someone else's", async () => {
     const arjun = await seedUser(adminUrl, "Arjun");
     const scanId = await newScan(priya);

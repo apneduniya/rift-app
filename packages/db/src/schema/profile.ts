@@ -76,6 +76,12 @@ export const profileScans = app
       mailsRead: integer("mails_read").notNull().default(0),
       eventsRead: integer("events_read").notNull().default(0),
       accountsRead: integer("accounts_read").notNull().default(0),
+      /**
+       * What the read saw, for the suggested automations: mails that look like bills, and mails or
+       * events that look like travel (subject, sender and title keywords; counts only).
+       */
+      billMails: integer("bill_mails").notNull().default(0),
+      travelItems: integer("travel_items").notNull().default(0),
       /** Why it failed, as a short code (`no_plan`, `box_error`, `no_report`, …). */
       error: text("error"),
       /**
