@@ -8,6 +8,7 @@ import {
   withSystem,
 } from "@rift/db";
 import type { AppAccount, AppsClient, ToolResult } from "../context.js";
+import { HANDOVER_SOURCE } from "../tools/apps/calendar-write.js";
 import { dataOf } from "../tools/apps/shared.js";
 import { CALENDAR_TOOLKITS } from "../tools/apps/shared.js";
 import type { Covered } from "../approvals.js";
@@ -114,7 +115,7 @@ export async function syncHandover(
       ...when,
       ...(info.location ? { location: info.location } : {}),
       account: target.label,
-      source: "a handover",
+      source: HANDOVER_SOURCE,
     },
   );
   const id = added.ok ? dataOf(added.data)["id"] : null;

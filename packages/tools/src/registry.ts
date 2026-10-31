@@ -62,7 +62,8 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
    * this, an automatic write is not recorded.
    */
   record?: {
-    summary(args: P): string;
+    /** `data` is the run's result; absent when there is none yet. */
+    summary(args: P, data?: unknown): string;
     undo?(args: P, data: unknown): UndoCall | null;
   };
   /**

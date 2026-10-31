@@ -166,7 +166,7 @@ function fromOutlook(e: OutlookEvent, timeZone: string): CalendarEvent {
 export async function readCalendarEvents(
   apps: AppsClient,
   userId: string,
-  account: AppAccount,
+  account: Pick<AppAccount, "label" | "toolkit">,
   start: Date,
   end: Date,
   timeZone: string,

@@ -24,6 +24,23 @@ export const sha256 = (text: string): string => createHash("sha256").update(text
 
 export const normalise = (text: string): string => text.toLowerCase().replace(/\s+/g, " ").trim();
 
+/** " pay the maid ": whole words, padded so containment stops at word edges. */
+const words = (text: string) =>
+  ` ${text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()} `;
+
+/**
+ * Two names for the same thing, as a repeated request words it: "Pay the maid" and "pay the
+ * maid.", or "Sports Day" and "Sports Day at Maple Grove". Case, punctuation and spacing don't count.
+ */
+export function sameThing(a: string, b: string): boolean {
+  const x = words(a);
+  const y = words(b);
+  return x.trim() !== "" && y.trim() !== "" && (x.includes(y) || y.includes(x));
+}
+
 export const isGroupTurn = (ctx: ToolContext): boolean => ctx.claims.scope.kind === "group";
 
 export const PRIVATE_ONLY =

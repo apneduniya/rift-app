@@ -4,8 +4,8 @@ import type { Prepared } from "../../registry.js";
 import { fail, ok, type ToolContext } from "../../context.js";
 import { ownError, riftTool } from "../../registry.js";
 import { formatLocal, toLocalIso, toUtc } from "../../time.js";
-import { isGroupTurn, PRIVATE_ONLY } from "../common.js";
-import { graphInstant, type GraphTime } from "./calendar.js";
+import { isGroupTurn, PRIVATE_ONLY, sameThing } from "../common.js";
+import { graphInstant, type GraphTime, readCalendarEvents } from "./calendar.js";
 import {
   accountInput,
   addresses,
@@ -64,6 +64,40 @@ async function weekChanged(ctx: ToolContext): Promise<void> {
 
 // ---------------------------------------------------------------------------------------------
 // Add
+
+/** `source` of a Family Week handover's add, which moves an event on purpose: never skipped. */
+export const HANDOVER_SOURCE = "a handover";
+
+/**
+ * The event already on the calendar when a request is repeated: same name, same start (or the
+ * same day, all day). Null when there is none or the calendar can't be read; adding goes ahead.
+ */
+async function alreadyThere(ctx: ToolContext, a: AddArgs): Promise<string | null> {
+  const apps = ctx.apps;
+  if (a.source === HANDOVER_SOURCE) return null;
+  const from = a.date
+    ? safeUtc(`${a.date}T00:00`, a.timeZone)
+    : a.start && safeUtc(a.start, a.timeZone);
+  const to = a.date
+    ? safeUtc(`${nextDay(a.date)}T00:00`, a.timeZone)
+    : a.end && safeUtc(a.end, a.timeZone);
+  if (!apps || !from || !to) return null;
+  const r = await readCalendarEvents(
+    apps,
+    ctx.claims.userId,
+    { label: a.account, toolkit: a.toolkit },
+    from,
+    to,
+    a.timeZone,
+  );
+  if (!r.ok) return null;
+  const same = r.events.find(
+    (e) =>
+      sameThing(e.title, a.title) &&
+      (a.date ? e.allDay && e.day === a.date : !e.allDay && e.start?.getTime() === from.getTime()),
+  );
+  return same ? (same.id ?? "") : null;
+}
 
 const AddInput = z.strictObject({
   title: z.string().min(1).max(200),
@@ -155,7 +189,7 @@ function describeTime(a: { start?: string; end?: string; date?: string; timeZone
 export const calendarAddEvent = riftTool({
   name: "calendar_add_event",
   description:
-    "Add an event to the user's calendar. Without invite it goes only on their calendar; with invite, guests get an invitation (the user approves first).",
+    "Add an event to the user's calendar. Without invite it goes only on their calendar; with invite, guests get an invitation (the user approves first). An event with the same name at the same time isn't added twice (already_there).",
   input: AddInput,
   prepare: prepareAdd,
   // Not marked as echoing outside text: its result is the model's own arguments and an id.
@@ -164,9 +198,12 @@ export const calendarAddEvent = riftTool({
   card: (a) =>
     `📅 Add “${a.title}” on ${describeTime(a)} to ${a.account}'s calendar and invite ${a.others.join(", ")}?`,
   record: {
-    summary: (a) =>
-      `Added “${a.title}” to ${a.account}: ${describeTime(a)}${a.others.length > 0 ? `, invited ${a.others.join(", ")}` : ""}`,
-    // Undo removes it again, only for an event on the person's own calendar with nobody else on it.
+    summary: (a, data) =>
+      (data as { already_there?: unknown } | undefined)?.already_there === true
+        ? `“${a.title}” was already on ${a.account}: ${describeTime(a)}`
+        : `Added “${a.title}” to ${a.account}: ${describeTime(a)}${a.others.length > 0 ? `, invited ${a.others.join(", ")}` : ""}`,
+    // Undo removes it again, only for an event on the person's own calendar with nobody else on it,
+    // and never one that was already there.
     undo: (a, data) => {
       const id = (data as { id?: unknown } | null)?.id;
       return a.others.length === 0 && typeof id === "string"
@@ -177,6 +214,16 @@ export const calendarAddEvent = riftTool({
   async run(ctx, a) {
     const apps = ctx.apps;
     if (!apps) return fail("Calendar isn't connected.");
+    const existing = await alreadyThere(ctx, a);
+    if (existing !== null) {
+      return ok({
+        added: false,
+        already_there: true,
+        account: a.account,
+        when: describeTime(a),
+        tell_user: "Say it was already on their calendar, so you didn't add it again.",
+      });
+    }
     const guests = a.others.length > 0 ? { guests: a.others } : {};
     const r =
       a.toolkit === "outlook"

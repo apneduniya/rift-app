@@ -100,7 +100,7 @@ describe("calendar writes", () => {
       ctx(apps),
     );
     expect(r).toMatchObject({ ok: true, data: { added: true, id: "evt-new" } });
-    expect(apps.calls[0]).toEqual({
+    expect(apps.calls.find((c) => c.action !== "GOOGLECALENDAR_EVENTS_LIST")).toEqual({
       action: "GOOGLECALENDAR_CREATE_EVENT",
       account: "priya@example.com",
       args: expect.objectContaining({
@@ -122,12 +122,35 @@ describe("calendar writes", () => {
       { title: "Holiday", date: "2026-10-20" },
       ctx(apps),
     );
-    expect(apps.calls[0]?.args).toMatchObject({
+    expect(apps.calls.at(-1)?.args).toMatchObject({
       start_datetime: "2026-10-20T00:00:00",
       end_datetime: "2026-10-21T00:00:00",
       is_all_day: true,
       time_zone: "Asia/Singapore",
     });
+  });
+
+  it("doesn't add an event that's already there when a request is repeated", async () => {
+    const sportsDay = {
+      id: "evt-there",
+      summary: "Sports Day at Maple Grove",
+      start: { dateTime: "2026-11-13T08:30:00+08:00" },
+      end: { dateTime: "2026-11-13T12:30:00+08:00" },
+    };
+    const apps = fakeApps(GOOGLE, {
+      GOOGLECALENDAR_EVENTS_LIST: () => data({ items: [sportsDay] }),
+      GOOGLECALENDAR_CREATE_EVENT: created,
+    });
+    const add = (title: string, start: string) =>
+      callTool(tools, "calendar_add_event", { title, start, end: "2026-11-13T12:30" }, ctx(apps));
+    expect(await add("Sports Day", "2026-11-13T08:30")).toMatchObject({
+      ok: true,
+      data: { added: false, already_there: true },
+    });
+    expect(apps.calls.map((c) => c.action)).toEqual(["GOOGLECALENDAR_EVENTS_LIST"]);
+    // Another time, or another name at that time, is a new event.
+    expect(await add("Sports Day", "2026-11-13T09:00")).toMatchObject({ data: { added: true } });
+    expect(await add("Swim gala", "2026-11-13T08:30")).toMatchObject({ data: { added: true } });
   });
 
   it("asks which account when there are several and none is named", async () => {

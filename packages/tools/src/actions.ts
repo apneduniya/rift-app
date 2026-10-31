@@ -27,7 +27,7 @@ export function describeAction(
   result: ToolResult,
 ): { summary: string | null; undo: UndoCall | null } {
   try {
-    const summary = tool.record?.summary(args) ?? null;
+    const summary = tool.record?.summary(args, result.ok ? result.data : undefined) ?? null;
     const undo = result.ok ? (tool.record?.undo?.(args, result.data) ?? null) : null;
     return { summary: summary?.slice(0, 300) ?? null, undo };
   } catch {

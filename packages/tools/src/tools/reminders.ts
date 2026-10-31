@@ -5,16 +5,9 @@ import { z } from "zod";
 import { fail, ok } from "../context.js";
 import { riftTool } from "../registry.js";
 import { formatLocal, toUtc } from "../time.js";
-import { isGroupTurn, ownDescriptor, PRIVATE_ONLY } from "./common.js";
+import { isGroupTurn, ownDescriptor, PRIVATE_ONLY, sameThing } from "./common.js";
 
 const r = schema.reminders;
-
-/** "Pay the maid" and "pay the maid." name the same reminder. */
-const words = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 export const reminderSet = riftTool({
   name: "reminder_set",
@@ -37,7 +30,6 @@ export const reminderSet = riftTool({
     if (due.getTime() <= ctx.now.getTime())
       return fail("That time has already passed. Ask the user when they meant.");
     const repeat = args.repeat ?? null;
-    const asked = words(args.text);
     const id = uuidv7();
     // A request repeated (or retried) for the same time returns the reminder already set.
     const existing = await withUser(ctx.db, ctx.claims.userId, async (tx) => {
@@ -45,11 +37,7 @@ export const reminderSet = riftTool({
         .select({ id: r.id, text: r.text, recurrence: r.recurrence })
         .from(r)
         .where(and(eq(r.status, "scheduled"), eq(r.dueAt, due)));
-      const same = atThatTime.find(
-        (x) =>
-          x.recurrence === repeat &&
-          (words(x.text).includes(asked) || asked.includes(words(x.text))),
-      );
+      const same = atThatTime.find((x) => x.recurrence === repeat && sameThing(x.text, args.text));
       if (same) return same;
       await tx.insert(r).values({
         id,
