@@ -168,7 +168,10 @@ async function Settings({ searchParams }: PageProps<"/settings">) {
           Leave
         </Link>
       </SetRow>
-      <SetRow title="Your account" sub="Your name, how you sign in, sign out everywhere, download your data.">
+      <SetRow
+        title="Your account"
+        sub="Your name, how you sign in, sign out everywhere, download your data."
+      >
         <Link href="/account" className={buttonClass.small}>
           Open
         </Link>
