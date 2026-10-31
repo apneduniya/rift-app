@@ -1,6 +1,6 @@
 import { schoolFeedKeysFromEnv } from "@rift/crypto";
 import { createDatabase } from "@rift/db";
-import { v1Tools } from "@rift/tools";
+import { ExaWeb, v1Tools } from "@rift/tools";
 import { ComposioApps } from "./composio.js";
 import { DevFakeApps } from "./dev-apps.js";
 import { createToolhost } from "./server.js";
@@ -39,6 +39,7 @@ createToolhost({
   ...(process.env["PORTAL_ACTION_KEY"]
     ? { portalActionKey: process.env["PORTAL_ACTION_KEY"] }
     : {}),
+  ...(process.env["EXA_API_KEY"] ? { web: new ExaWeb(process.env["EXA_API_KEY"]) } : {}),
   ...(process.env["COMPOSIO_API_KEY"]
     ? { apps: ComposioApps.withKey(process.env["COMPOSIO_API_KEY"], db) }
     : devFakeApps

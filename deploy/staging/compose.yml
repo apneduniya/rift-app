@@ -239,6 +239,8 @@ services:
       BROWSER_MODE: "off"
       TURN_TOKEN_KEY:
       COMPOSIO_API_KEY:
+      # Web search and page reading for Otie (ADR-0032); unset = the web tools say so.
+      EXA_API_KEY:
       CONNECT_LINK_KEY:
       PORTAL_ACTION_KEY:
       SCHOOL_FEED_KMS_KEY_ID:

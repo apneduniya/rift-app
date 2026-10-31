@@ -3,6 +3,7 @@ import type { KeyProvider } from "@rift/crypto";
 import type { Database } from "@rift/db";
 import type { RiftTool } from "./registry.js";
 import type { TurnClaims } from "./turn-token.js";
+import type { WebClient } from "./web/exa.js";
 
 /** One connected account as the agent sees it: a label, never Composio's ids or tokens. */
 export interface AppAccount {
@@ -71,6 +72,8 @@ export interface ToolContext {
   manifest?: readonly string[];
   /** App connector; absent when no connector is configured. */
   apps?: AppsClient;
+  /** Web search and page reading (ADR-0032); absent when no key is configured. */
+  web?: WebClient;
   /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */
   pageBaseUrl?: string;
   /** The portal's base URL (PUBLIC_URL), for live pages people open signed in (`/p/week`). */

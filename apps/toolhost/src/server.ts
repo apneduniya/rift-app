@@ -49,6 +49,7 @@ import {
   toolMap,
   verifyServiceToken,
   type AppsClient,
+  type WebClient,
   type RiftTool,
   type ToolContext,
   type TriggerMessage,
@@ -68,6 +69,8 @@ export interface ToolhostOptions {
   pageBaseUrl?: string;
   /** App connector (Composio); absent = apps unavailable. */
   apps?: AppsClient;
+  /** Web search and page reading (Exa, ADR-0032); absent = the web tools say it's unavailable. */
+  web?: WebClient;
   /** Portal base URL and signing key for one-tap connect links in chat; absent = no links. */
   connectLinks?: { baseUrl: string; key: string };
   /** Key the portal signs Approvals answers and Undo with (`/portal`); absent = not offered. */
@@ -468,6 +471,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       markTainted: () => markTainted(claims),
       ...(manifest ? { manifest } : {}),
       ...(opts.apps ? { apps: opts.apps } : {}),
+      ...(opts.web ? { web: opts.web } : {}),
       ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
       ...(opts.portalUrl ? { portalUrl: opts.portalUrl } : {}),
       ...(opts.schoolFeedKeys ? { schoolFeedKeys: opts.schoolFeedKeys } : {}),
