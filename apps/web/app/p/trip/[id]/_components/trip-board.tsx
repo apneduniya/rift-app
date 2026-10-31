@@ -53,13 +53,13 @@ export function tripHead(
     ? say(style, {
         direct: "Everything's booked.",
         warm: `The big things are booked. ${view.title} is going to be lovely.`,
-        playful: "Booked. Pack the sunscreen.",
+        playful: "All booked. Now the fun part: packing.",
       })
     : stay && stay.status !== "booked"
       ? say(style, {
           direct: "The stay isn't booked.",
           warm: "The stay isn't booked yet.",
-          playful: "No stay booked yet. Beach camping?",
+          playful: "No stay booked yet. Tent in the lobby?",
         })
       : view.bookings.length === 0
         ? say(style, {

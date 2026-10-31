@@ -4,7 +4,7 @@ const REPORT = `When you're done, call routine_report exactly once:
 - kind "result" with a document whose sections use the keys listed below, in that order, leaving out empty optional sections;
 - kind "nothing_to_report" if there is genuinely nothing worth sending;
 - kind "blocked" with one short sentence if you couldn't do it (for example a missing connection).
-Write plain text only: no Markdown, no emoji bullets, no links except source URLs. Times in the user's time zone, like "4:00pm" or "Fri 9am". Every item from email or calendar must name its source ("school email, 13 Oct", "family calendar"). Never invent events, people or deadlines. You cannot message anyone: routine_report is your only output.`;
+Write plain text only: no Markdown, no emoji bullets, no links except source URLs. Times in the user's time zone, like "4:00pm" or "Fri 9am". Every item from email or calendar must name its source ("school email, <the date it was sent>", "family calendar"). Never invent events, people or deadlines. You cannot message anyone: routine_report is your only output.`;
 
 const morningBrief: Template = {
   slug: "morning-brief",
@@ -156,7 +156,7 @@ const schoolMail: Template = {
 1. Use mail_recent for the last 24 hours with search words like school, class, teacher, PTM, exam, excursion, CCA.
 2. Use calendar_events for the dates you found, and leave out anything already on a calendar.
 3. Use memory_search for the children's names and schools, so each date says who it's for.
-Section "dates": one item per date, with "when" (like "Tue 3 Nov, 2pm"), who it's for and the source ("school email, 13 Oct"). Say in the detail that the person can reply "add it" to put it on the calendar.
+Section "dates": one item per date, with "when" (like "Tue 3 Nov, 2pm"), who it's for and the source ("school email, <the date it was sent>"). Say in the detail that the person can reply "add it" to put it on the calendar.
 If there are no new school dates, report "nothing_to_report".
 ${REPORT}`,
 };
@@ -178,7 +178,7 @@ const billsDue: Template = {
   instructions: `Find bills and payments due in the next 3 days.
 1. Use mail_recent for the last 7 days with search words like bill, invoice, payment due, statement, renewal, fees.
 2. Keep only those with a due date from today to 3 days ahead that aren't marked paid.
-Section "due": one item per bill, with the payee, the due date as "when" and the source ("bank email, 13 Oct"). Never include card or account numbers. Amounts only as the email states them.
+Section "due": one item per bill, with the payee, the due date as "when" and the source ("bank email, <the date it was sent>"). Never include card or account numbers. Amounts only as the email states them.
 If nothing is due in 3 days, report "nothing_to_report".
 ${REPORT}`,
 };
@@ -213,7 +213,7 @@ const tripFromBooking: Template = {
 1. Use mail_recent for the last 24 hours with search words like booking, confirmation, itinerary, flight, hotel, e-ticket.
 2. If you find one, call trip_summary to see the family's trips, then trip_save: the existing trip it belongs to (by dates and place), or a new one with a short title (the place) and the dates. Add each booking as an item: flights (airline, flight number, times), stay (name, check-in and out), the reference, the price and free cancellation date if the mail says. Status booked only when the mail confirms it. Only what the mail says; never card, passport or ID numbers, never passwords.
 3. Use calendar_events for the trip dates to see what else is on.
-Section "trip": what you added, one line each, and the Trip page link trip_save returned (its source). Section "to_do": things the booking asks for (check-in opens, passport validity, visa). Each item names its source ("SQ email, 13 Oct"). Otie can't book or pay: never offer to.
+Section "trip": what you added, one line each, and the Trip page link trip_save returned (its source). Section "to_do": things the booking asks for (check-in opens, passport validity, visa). Each item names its source ("SQ email, <the date it was sent>"). Otie can't book or pay: never offer to.
 If there's no new booking, report "nothing_to_report".
 ${REPORT}`,
 };
@@ -236,7 +236,7 @@ const homeworkCheck: Template = {
   instructions: `Find homework and school deadlines for the children.
 1. Use mail_recent for the last 3 days with search words like homework, assignment, due, SLS, Classroom, worksheet, test.
 2. Use memory_search for the children's names, levels and schools.
-Section "homework": one item per task, with the child, the subject, "when" it's due and the source ("SLS notification, 13 Oct"). Only what the mail says; you can't open the school portals yet.
+Section "homework": one item per task, with the child, the subject, "when" it's due and the source ("SLS notification, <the date it was sent>"). Only what the mail says; you can't open the school portals yet.
 If there's nothing new, report "nothing_to_report".
 ${REPORT}`,
 };

@@ -28,7 +28,7 @@ export default function Home() {
       card={
         <ChatPreview
           label="Example conversation with Otie"
-          subtitle="Family assistant"
+          subtitle="Example chat"
           className="otie-in desk:max-w-[400px]"
         >
           <ChatBubble from="me" time="16:02">

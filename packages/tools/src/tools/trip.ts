@@ -57,7 +57,7 @@ const HHMM = z
 const CURRENCY = z
   .string()
   .regex(/^[A-Z]{3}$/)
-  .describe("3-letter code, e.g. SGD");
+  .describe("The 3-letter code the booking states (SGD, INR, USD…); if it only says $, ask");
 
 const tripArg = z
   .string()

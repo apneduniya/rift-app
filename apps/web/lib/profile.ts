@@ -30,7 +30,8 @@ import {
 import { PROFILE_SUGGESTIONS, template } from "@rift/templates";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { addAutomation, setAutomationOn } from "./automations";
+import { addAutomation, clock, setAutomationOn } from "./automations";
+import { childInFamily, type Found, foundFrom, suggestionReason } from "./suggest";
 
 /**
  * "Here is what I learned" (MVP scope Flow A step 5, ADR-0023): the profile scan's progress, the
@@ -112,14 +113,12 @@ export async function getProfileView(
       ];
     });
     const open = scan && (OPEN_SCAN as readonly string[]).includes(scan.status);
-    const kept = items.filter((i) => i.status !== "removed");
-    const found: Found = {
-      school: kept.some((i) => SCHOOL_KINDS.includes(i.kind)),
-      bills: (scan?.billMails ?? 0) > 0,
-      travel:
-        (scan?.travelItems ?? 0) > 0 ||
-        kept.some((i) => i.kind === "upcoming_date" && TRIP_WORDS.test(i.name)),
-    };
+    const found = foundFrom({
+      items: items.filter((i) => i.status !== "removed"),
+      billMails: scan?.billMails ?? 0,
+      travelItems: scan?.travelItems ?? 0,
+      childInFamily: await childInFamily(tx),
+    });
     return {
       scan: scan
         ? {
@@ -142,24 +141,6 @@ export async function getProfileView(
   });
 }
 
-/** What the scan found that a suggestion depends on. */
-interface Found {
-  school: boolean;
-  bills: boolean;
-  travel: boolean;
-}
-
-const SCHOOL_KINDS: readonly string[] = ["child", "school", "platform"];
-const TRIP_WORDS = /\b(trip|holiday|vacation|flight|travel)\b/i;
-
-/** Which suggestions this person's mail and calendars give a reason for (the summary always). */
-const NEEDS: Record<string, (f: Found) => boolean> = {
-  "school-mail-calendar": (f) => f.school,
-  "homework-check": (f) => f.school,
-  "bills-due": (f) => f.bills,
-  "trip-page": (f) => f.travel,
-};
-
 /**
  * The profile step's suggestions: only those the scan found a reason for, plus any the person
  * already has; what's already set wins over the default.
@@ -178,8 +159,8 @@ async function suggestedAutomations(
   return PROFILE_SUGGESTIONS.flatMap((s) => {
     const t = template(s.slug);
     if (!t) return [];
-    const needs = NEEDS[s.slug];
-    if (needs && !needs(found) && !rows.some((r) => r.slug === s.slug)) return [];
+    const reason = suggestionReason(s.slug, found);
+    if (reason === null && !rows.some((r) => r.slug === s.slug)) return [];
     const existing = rows.find((r) => r.slug === s.slug);
     const on =
       s.on === "setting"
@@ -190,7 +171,8 @@ async function suggestedAutomations(
     return [
       {
         slug: s.slug,
-        name: s.slug === DAILY_SUMMARY ? "6pm summary" : t.name,
+        name:
+          s.slug === DAILY_SUMMARY ? `${clock(settings?.summaryAt ?? "18:00")} summary` : t.name,
         description: t.summary,
         on,
       },

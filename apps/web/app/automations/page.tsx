@@ -108,11 +108,23 @@ async function Automations({ searchParams }: PageProps<"/automations">) {
                 warm: `${bad === 1 ? "One job needs" : `${bad} jobs need`} a look. The rest ran fine.`,
                 playful: `${plural(bad, "job")} tripped up. Easy fix.`,
               })
-            : say(style, {
-                direct: "All running.",
-                warm: "Everything ran on time.",
-                playful: "All humming along.",
-              })
+            : rows.length === 0
+              ? say(style, {
+                  direct: "Nothing set up yet.",
+                  warm: "Nothing running for you yet. Add one and I'll take it from there.",
+                  playful: "Nothing on my to-do list yet.",
+                })
+              : rows.every((r) => !r.lastRun)
+                ? say(style, {
+                    direct: "Nothing has run yet.",
+                    warm: "Nothing has run yet. I'll tell you when it does.",
+                    playful: "Warming up. Nothing has run yet.",
+                  })
+                : say(style, {
+                    direct: "All running.",
+                    warm: "Everything ran on time.",
+                    playful: "All humming along.",
+                  })
         }
       />
       <div className="otie-page">
@@ -120,7 +132,7 @@ async function Automations({ searchParams }: PageProps<"/automations">) {
           {rows.length === 0 ? (
             <Card>
               <EmptyState title="No automations yet.">
-                Pick one of the suggestions. Otie runs it on your plan and tells you what it did.
+                Add one below. Otie runs it on your plan and tells you what it did.
               </EmptyState>
             </Card>
           ) : (
@@ -142,9 +154,16 @@ async function Automations({ searchParams }: PageProps<"/automations">) {
             </Card>
           )}
 
-          {suggestions.length > 0 ? (
+          {/* Suggested only with a reason from this family's mail and members; the rest are just
+              there to add, under their own heading. */}
+          {suggestions.some((s) => s.reason) ? (
             <Card id="suggested" title="Suggested for you">
-              <SuggestionTiles suggestions={suggestions} />
+              <SuggestionTiles suggestions={suggestions.filter((s) => s.reason)} />
+            </Card>
+          ) : null}
+          {suggestions.some((s) => !s.reason) ? (
+            <Card id="more" title="More you can add">
+              <SuggestionTiles suggestions={suggestions.filter((s) => !s.reason)} />
             </Card>
           ) : null}
           <p className="text-[14px] text-muted">{CHAT_HINT}</p>
@@ -166,6 +185,7 @@ function SuggestionTiles({ suggestions }: { suggestions: Suggestion[] }) {
           <b className="text-[15px]">{s.name}</b>
           <span className="text-[13px] text-muted">{s.schedule}</span>
           <span className="text-[13px] text-ink-2">{s.description}</span>
+          {s.reason ? <span className="text-[13px] font-medium text-ok">{s.reason}</span> : null}
           <form action={addSuggestion} className="mt-1.5">
             <input type="hidden" name="slug" value={s.slug} />
             <button className={buttonClass.small} aria-label={`Add ${s.name}`}>

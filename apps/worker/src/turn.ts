@@ -351,6 +351,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       userName: user?.displayName ?? null,
       style: member?.style ?? null,
       timeZone: user?.timeZone ?? "Asia/Singapore",
+      timeZoneAssumed: !user || user.timeZoneSource === "default",
       now: new Date(),
       isGroup: Boolean(conv.groupId),
       profile: facts.map((f) =>

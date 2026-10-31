@@ -152,11 +152,17 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
                     : `${attention} of your accounts need you to sign in again.`,
                 playful: "Something wants a fresh sign-in.",
               })
-            : say(style, {
-                direct: "All connected.",
-                warm: "Everything is connected and working.",
-                playful: "All plugged in.",
-              })
+            : connections.length === 0 && mine.length === 0
+              ? say(style, {
+                  direct: "Nothing connected yet.",
+                  warm: "Nothing is connected yet. Add your mail or calendar when you're ready.",
+                  playful: "Nothing plugged in yet.",
+                })
+              : say(style, {
+                  direct: "All connected.",
+                  warm: "Everything is connected and working.",
+                  playful: "All plugged in.",
+                })
         }
       />
       <div className="otie-page">

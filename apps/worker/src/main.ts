@@ -54,7 +54,10 @@ configureWeekSweep({
 // sender — Resend with RESEND_API_KEY, else the dev outbox outside production.
 const emailSender = pickSender({
   resendApiKey: process.env["RESEND_API_KEY"] || undefined,
-  from: process.env["EMAIL_FROM"] ?? "Otie <hello@otie.example.com>",
+  // Deployed (RIFT_ENV set): the real sender only, never the placeholder.
+  from: process.env["RIFT_ENV"]
+    ? required("EMAIL_FROM")
+    : (process.env["EMAIL_FROM"] ?? "Otie <hello@otie.example.com>"),
   production: process.env["RIFT_ENV"] === "production",
   devOutboxDir: process.env["EMAIL_DEV_OUTBOX_DIR"] ?? null,
 });

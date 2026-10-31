@@ -105,13 +105,25 @@ async function FamilyAndAccess({ searchParams }: PageProps<"/family">) {
         }
         pose="wave"
         line={
-          family
-            ? say(style, {
-                direct: `${n} of you. No shared colours.`,
-                warm: "Everyone has their own colour, so you always know who has what.",
-                playful: `${n} of you, ${n} colours. Tidy.`,
-              })
-            : null
+          !family
+            ? null
+            : n === 1
+              ? say(style, {
+                  direct: "Just you so far.",
+                  warm: "It's just you so far. Invite your partner or add the kids below.",
+                  playful: "Party of one. For now.",
+                })
+              : family.members.every((m) => m.colour)
+                ? say(style, {
+                    direct: `${n} of you. No shared colours.`,
+                    warm: "Everyone has their own colour, so you always know who has what.",
+                    playful: `${n} of you, ${n} colours. Tidy.`,
+                  })
+                : say(style, {
+                    direct: `${n} of you.`,
+                    warm: `${n} of you. Pick a colour for everyone, so you always know who has what.`,
+                    playful: `${n} of you. Some still need a colour.`,
+                  })
         }
       />
       <div className="otie-page">
@@ -197,7 +209,9 @@ function MemberCard({ m }: { m: FamilyMember }) {
   );
 }
 
-const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+/** "12 Nov", in the viewer's time zone. */
+const shortDate = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone }).format(d);
 
 function Invites({ family }: { family: Family }) {
   return (
@@ -217,8 +231,8 @@ function Invites({ family }: { family: Family }) {
                 </span>
                 <span className="block text-[13px] text-muted">
                   {i.status === "expired"
-                    ? `Expired ${DATE.format(i.expiresAt)}`
-                    : `Link works until ${DATE.format(i.expiresAt)}`}
+                    ? `Expired ${shortDate(i.expiresAt, family.timeZone)}`
+                    : `Link works until ${shortDate(i.expiresAt, family.timeZone)}`}
                 </span>
               </span>
               <span className="flex flex-wrap items-center justify-end gap-1.5">

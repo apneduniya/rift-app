@@ -276,6 +276,12 @@ describe("configuration", () => {
     CODE_HASH_KEY: "k".repeat(32),
     WEB_COOKIE_KEY: "c".repeat(32),
   };
+  /** What a hosted environment must set besides the base. */
+  const hosted = {
+    ...base,
+    RIFT_WHATSAPP_NUMBER: "+99911112222",
+    EMAIL_FROM: "Otie <hello@otie.example.com>",
+  };
 
   it("uses fake Google in development without a Google client, never in production", () => {
     expect(parseConfig(base).fakeGoogle).toBe(true);
@@ -319,7 +325,7 @@ describe("configuration", () => {
       allowManaged: true,
     });
     expect(
-      parseConfig({ ...base, COMPOSIO_API_KEY: "k", RIFT_ENV: "production" }).composio
+      parseConfig({ ...hosted, COMPOSIO_API_KEY: "k", RIFT_ENV: "production" }).composio
         ?.allowManaged,
     ).toBe(false);
     expect(parseConfig({ ...base, COMPOSIO_API_KEY: "k", RIFT_DEV_FAKE_APPS: "1" }).fakeApps).toBe(
@@ -329,7 +335,7 @@ describe("configuration", () => {
 
   it("refuses every development shortcut in deployed production, whatever the flags say", () => {
     const prod = parseConfig({
-      ...base,
+      ...hosted,
       RIFT_ENV: "production",
       NODE_ENV: "production",
       RIFT_DEV_FAKE_GOOGLE: "1",
@@ -350,6 +356,22 @@ describe("configuration", () => {
     expect(
       parseConfig({ ...base, NODE_ENV: "production", RIFT_DEV_FAKE_MICROSOFT: "1" }).fakeMicrosoft,
     ).toBe(true);
+  });
+
+  it("refuses development shortcuts and placeholders on staging too", () => {
+    const staging = parseConfig({
+      ...hosted,
+      RIFT_ENV: "staging",
+      RIFT_DEV_FAKE_GOOGLE: "1",
+      RIFT_DEV_FAKE_PLAN: "1",
+      RIFT_DEV_FAKE_APPS: "1",
+    });
+    expect(staging).toMatchObject({ fakeGoogle: false, fakePlan: false, fakeApps: false });
+    expect(staging.production).toBe(false);
+    expect(() => parseConfig({ ...base, RIFT_ENV: "staging" })).toThrow(/RIFT_WHATSAPP_NUMBER/);
+    expect(() =>
+      parseConfig({ ...base, RIFT_ENV: "staging", RIFT_WHATSAPP_NUMBER: "+99911112222" }),
+    ).toThrow(/EMAIL_FROM/);
   });
 
   it("refuses short keys", () => {
@@ -423,7 +445,6 @@ const serialized = (name: string, path?: string) => {
   jar.set(expiredCookie(name, true, path));
   return jar.toString();
 };
-
 describe("cookie prefixes over HTTPS", () => {
   it("expire __Host-/__Secure- cookies with Secure, or browsers ignore the delete", () => {
     expect(serialized(cookieName("rift_google_pending", true))).toBe(

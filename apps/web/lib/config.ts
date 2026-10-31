@@ -32,11 +32,13 @@ const Env = z.object({
   RIFT_DEV_FAKE_APPS: z.string().optional(),
   /** "production" refuses Composio-managed auth (Rift's own OAuth apps only). */
   RIFT_ENV: z.string().optional(),
-  RIFT_WHATSAPP_NUMBER: z.string().default("+99900000000"),
+  /** Required when hosted (RIFT_ENV set); the simulator's number on a developer's machine. */
+  RIFT_WHATSAPP_NUMBER: z.string().optional(),
   RIFT_WA_SIM_URL: z.string().url().optional(),
   /** Email (Resend, decided 2026-10-12). Without a key: dev outbox outside production. */
   RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().min(3).default("Otie <hello@otie.example.com>"),
+  /** Required when hosted (RIFT_ENV set). */
+  EMAIL_FROM: z.string().min(3).optional(),
   /** Signing secret of the Resend webhook (bounces and complaints), `whsec_…`. */
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   /** Signs "Stop reminders" links; the same key as the worker's (≥ 32 chars). */
@@ -118,19 +120,28 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
   // either would let anyone sign in as anyone.
   const deployed = env.RIFT_ENV === "production";
   const production = env.NODE_ENV === "production" || deployed;
+  // Hosted anywhere (staging or production): no development shortcut and no placeholder value,
+  // whatever the flags say. Real testers use staging.
+  const hosted = Boolean(env.RIFT_ENV);
+  const hostedValue = (name: "RIFT_WHATSAPP_NUMBER" | "EMAIL_FROM", dev: string): string => {
+    const v = env[name];
+    if (v) return v;
+    if (hosted) throw new Error(`${name} must be set when RIFT_ENV is set`);
+    return dev;
+  };
   const google =
     env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
       : null;
   // Fake Google only when asked for, or in development without a Google client.
-  const fakeGoogle = !deployed && (env.RIFT_DEV_FAKE_GOOGLE === "1" || (!google && !production));
+  const fakeGoogle = !hosted && (env.RIFT_DEV_FAKE_GOOGLE === "1" || (!google && !production));
   const microsoft =
     env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET
       ? { clientId: env.MICROSOFT_CLIENT_ID, clientSecret: env.MICROSOFT_CLIENT_SECRET }
       : null;
   const fakeMicrosoft =
-    !deployed && (env.RIFT_DEV_FAKE_MICROSOFT === "1" || (!microsoft && !production));
-  const digits = env.RIFT_WHATSAPP_NUMBER.replace(/\D/g, "");
+    !hosted && (env.RIFT_DEV_FAKE_MICROSOFT === "1" || (!microsoft && !production));
+  const digits = hostedValue("RIFT_WHATSAPP_NUMBER", "+99900000000").replace(/\D/g, "");
   if (digits.length < 8) throw new Error("RIFT_WHATSAPP_NUMBER must be a full number");
   return {
     databaseUrl: env.DATABASE_URL,
@@ -143,7 +154,7 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     fakeGoogle,
     microsoft,
     fakeMicrosoft,
-    fakePlan: !deployed && env.RIFT_DEV_FAKE_PLAN === "1",
+    fakePlan: !hosted && env.RIFT_DEV_FAKE_PLAN === "1",
     composio: env.COMPOSIO_API_KEY
       ? {
           apiKey: env.COMPOSIO_API_KEY,
@@ -151,13 +162,12 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
           allowManaged: env.RIFT_ENV !== "production",
         }
       : null,
-    fakeApps:
-      !deployed && (env.RIFT_DEV_FAKE_APPS === "1" || (!env.COMPOSIO_API_KEY && !production)),
+    fakeApps: !hosted && (env.RIFT_DEV_FAKE_APPS === "1" || (!env.COMPOSIO_API_KEY && !production)),
     whatsappNumber: `+${digits}`,
     waSimUrl: env.RIFT_WA_SIM_URL?.replace(/\/$/, "") ?? null,
     email: {
       resendApiKey: env.RESEND_API_KEY || null,
-      from: env.EMAIL_FROM,
+      from: hostedValue("EMAIL_FROM", "Otie <hello@otie.example.com>"),
       webhookSecret: env.RESEND_WEBHOOK_SECRET || null,
       linkKey: env.EMAIL_LINK_KEY ?? null,
       devOutboxDir: deployed ? null : (env.EMAIL_DEV_OUTBOX_DIR ?? null),

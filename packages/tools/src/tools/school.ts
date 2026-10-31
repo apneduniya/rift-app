@@ -138,7 +138,7 @@ function portalRead(
 export const schoolSummary = riftTool({
   name: "school_summary",
   description:
-    "A child's School page: due this week, late work, tests, forms to sign, grades and school announcements, each with its source; where the page gets them (calendar links, school mail, portal logins and their last read); and the page link. Call it first for 'How is Aarav doing?', 'any homework?', 'what's due tomorrow?', tests, forms, and answer from it: say what it knows. A portal with read \"offer\" has a saved login and old or no data: offer a fresh read. Never tell them to add a login listed here. A child gets only their own page. Answer briefly and include the link.",
+    "A child's School page: due this week, late work, tests, forms to sign, grades and school announcements, each with its source; where the page gets them (calendar links, school mail, portal logins and their last read); and the page link. Call it first for 'How is <child> doing?', 'any homework?', 'what's due tomorrow?', tests, forms, and answer from it: say what it knows. A portal with read \"offer\" has a saved login and old or no data: offer a fresh read. Never tell them to add a login listed here. A child gets only their own page. Answer briefly and include the link.",
   input: z.strictObject({ child: childArg.optional() }),
   policy: untrusted("apps.read"),
   async run(ctx, args) {

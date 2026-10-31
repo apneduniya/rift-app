@@ -118,7 +118,7 @@ const AddInput = z.strictObject({
     .max(80)
     .optional()
     .describe(
-      'Where it came from, shown on Family Week ("Maya\'s voice note", "school email"). Default: chat.',
+      'Where it came from, shown on Family Week ("<name>\'s voice note", "school email"). Default: chat.',
     ),
   for_member: z
     .string()

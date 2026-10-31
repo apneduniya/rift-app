@@ -185,7 +185,7 @@ async function Settings({ searchParams }: PageProps<"/settings">) {
         title="Settings"
         sub={`Just for you${first ? `, ${first}` : ""}. The family doesn’t see these.`}
         pose={talkPose(style)}
-        line={style ? STYLE_COPY[style].sample : null}
+        line={style ? `I talk to you like this: ${STYLE_COPY[style].line}` : null}
       />
       <div className="otie-page">
         {settings ? (

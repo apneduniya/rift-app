@@ -2,7 +2,9 @@ import type { Family } from "@/lib/family";
 import { roleLabel } from "@/lib/family";
 import { FamilyManager } from "./family-manager";
 
-const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+/** "12 Nov", in the viewer's time zone. */
+const shortDate = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone }).format(d);
 
 /** The family as plain props for the client manager (no tokens: links are shown only once). */
 export function FamilyView({
@@ -37,7 +39,7 @@ export function FamilyView({
         roleLabel: roleLabel(i.role),
         role: i.role,
         status: i.status,
-        expires: DATE.format(i.expiresAt),
+        expires: shortDate(i.expiresAt, family.timeZone),
       }))}
     />
   );

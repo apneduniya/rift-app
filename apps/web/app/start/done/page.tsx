@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CalendarDays, House, MessageCircle, Users } from "lucide-react";
 import { config } from "@/lib/config";
+import { db } from "@/lib/db";
+import { getFamily } from "@/lib/family";
+import { clock } from "@/lib/automations";
+import { getSettings } from "@/lib/settings";
 import { requireStep } from "@/lib/dal";
 import { describeSignIn, simPersonName, whatsAppLink } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
@@ -25,12 +29,23 @@ export default function DonePage() {
   );
 }
 
-const TRY = ["What does this week look like?", "How is Aarav doing at school?"];
+/** Things to ask, about this family: a child's name only if they have one in the family. */
+function tryAsking(child: string | null): string[] {
+  return [
+    "What does this week look like?",
+    child
+      ? `What's coming up for ${child} at school?`
+      : "Remind me tomorrow at 8am to call the school",
+  ];
+}
 
 async function Done() {
   const p = await requireStep("done");
   const c = config();
   const first = p.displayName?.split(" ")[0] ?? null;
+  const family = await getFamily(db(), p.userId);
+  const child =
+    family?.members.find((m) => m.role === "child" || m.role === "child_profile")?.name ?? null;
   const open = whatsAppLink({
     riftNumber: c.whatsappNumber,
     simUrl: c.waSimUrl,
@@ -46,16 +61,25 @@ async function Done() {
     >
       <FilmHead
         title={`You're all set${first ? `, ${first}` : ""}`}
-        sub="Carry on in WhatsApp. Family Week is ready to open: it shows the family's week from the calendars you connected."
+        sub={
+          p.role === "child"
+            ? "Carry on in WhatsApp. Family Week shows your family's week, from your parents' calendars."
+            : "Carry on in WhatsApp. Family Week is ready to open: it shows the family's week from the calendars you connected."
+        }
       />
       <ChatPreview label="Things to ask Otie" subtitle="Things to ask" className="otie-in mt-8">
-        {TRY.map((t) => (
+        {tryAsking(child).map((t) => (
           <ChatBubble key={t} from="me">
             {t}
           </ChatBubble>
         ))}
       </ChatPreview>
-      {p.member && <SummaryToggle defaultOn={p.member.dailySummary} />}
+      {p.member && (
+        <SummaryToggle
+          defaultOn={p.member.dailySummary}
+          at={clock((await getSettings(db(), p.userId))?.summaryAt ?? "18:00")}
+        />
+      )}
       <div className="mt-6 grid gap-3 tab:grid-cols-3">
         <a href="/p/week" className={`${buttonClass.secondary} min-h-11 text-[14px]`}>
           <CalendarDays aria-hidden className="size-4" />

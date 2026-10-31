@@ -12,6 +12,7 @@ import {
 import { SUGGESTED, template } from "@rift/templates";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { userTimeZone } from "./activity";
+import { foundFor, suggestionReason } from "./suggest";
 
 /**
  * Automations (MVP scope Part 6 C): the scheduled jobs that run on the person's AI plan, with
@@ -52,6 +53,8 @@ export interface Suggestion {
   name: string;
   description: string;
   schedule: string;
+  /** Why it fits this person ("I saw bills in your mail."); null: offered, but no reason seen. */
+  reason: string | null;
 }
 
 export function clock(at: string): string {
@@ -141,12 +144,14 @@ export async function listAutomations(
       });
     }
     const have = new Set(rows.map((r) => r.templateSlug));
+    const found = await foundFor(tx);
     const suggestions = SUGGESTED.filter((t) => t.slug !== "custom" && !have.has(t.slug)).map(
       (t) => ({
         slug: t.slug,
         name: t.name,
         description: t.summary,
         schedule: describeSchedule(t.trigger.rrule, t.trigger.at),
+        reason: suggestionReason(t.slug, found) ?? null,
       }),
     );
     return { automations, suggestions };

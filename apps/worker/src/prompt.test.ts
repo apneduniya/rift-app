@@ -155,4 +155,21 @@ describe("reactions, edits and deletes in the prompt", () => {
     );
     expect(buildPrompt({ ...base, isGroup: false })).not.toContain("Style they picked");
   });
+
+  it("asks once for the time zone when it is only the default", () => {
+    const base = {
+      userName: "Priya",
+      timeZone: "Asia/Singapore",
+      now: at,
+      isGroup: false,
+      profile: [],
+      history: [],
+      incoming: [],
+    };
+    expect(buildPrompt({ ...base, timeZoneAssumed: true })).toContain("only a default");
+    expect(buildPrompt(base)).not.toContain("only a default");
+    expect(buildPrompt({ ...base, timeZoneAssumed: true, isGroup: true })).not.toContain(
+      "only a default",
+    );
+  });
 });

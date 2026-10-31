@@ -95,13 +95,15 @@ try {
       return provider ? ((await boxes.forTurn(userId, provider, need))?.endpoint ?? null) : null;
     },
     release: (endpoint) => boxes.release(endpoint),
-    devHints: process.env["RIFT_ENV"] !== "production",
+    // Developer hints ("run scripts/dev/whisper.sh") only on a developer's machine, never to users.
+    devHints: !process.env["RIFT_ENV"],
   };
 } catch (error: unknown) {
   log(
     `gateway: attachments stay unopened (${error instanceof Error ? error.message : String(error)})`,
   );
 }
+const deployed = Boolean(process.env["RIFT_ENV"]);
 const gateway = new Gateway({
   db,
   adapter,
@@ -110,9 +112,14 @@ const gateway = new Gateway({
   enqueueTurn: turns.enqueue,
   recentSenders,
   riftNumber,
+  // Deployed (RIFT_ENV set): real addresses only, never the local placeholders.
   links: {
-    setupUrl: process.env["SIGNUP_URL"] ?? "http://localhost:3000/start",
-    supportEmail: process.env["RIFT_SUPPORT_EMAIL"] ?? "help@otie.example.com",
+    setupUrl: deployed
+      ? required("SIGNUP_URL")
+      : (process.env["SIGNUP_URL"] ?? "http://localhost:3000/start"),
+    supportEmail: deployed
+      ? required("RIFT_SUPPORT_EMAIL")
+      : (process.env["RIFT_SUPPORT_EMAIL"] ?? "help@otie.example.com"),
   },
   hasAiPlan: (userId) => hasConnectedPlan(db, userId),
   hasOwnPlan: (userId) => hasOwnConnectedPlan(db, userId),

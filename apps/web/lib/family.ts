@@ -167,6 +167,8 @@ export interface Family {
   members: FamilyMember[];
   /** Open invites (pending or expired, not used, revoked or replaced); parents only. */
   invites: FamilyInvite[];
+  /** The viewer's time zone, for the dates shown. */
+  timeZone: string;
 }
 
 /**
@@ -191,14 +193,26 @@ export async function getFamily(db: Database, userId: string): Promise<Family | 
       .where(eq(schema.householdInvites.householdId, me.householdId))
       .orderBy(desc(schema.householdInvites.createdAt));
     const now = Date.now();
+    const [u] = await tx
+      .select({ timeZone: schema.users.timeZone })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId));
     return {
+      timeZone: u?.timeZone ?? "Asia/Singapore",
       householdId: me.householdId,
       name: h?.name ?? null,
       myRole: me.role,
       members: rows.map((r) => ({
         id: r.id,
         userId: r.userId,
-        name: r.name || (r.role === "admin" ? "Family admin" : "Family member"),
+        // No name yet (signed up with an emailed code): their role, until they add one.
+        name:
+          r.name ||
+          (r.role === "admin"
+            ? "Family admin"
+            : r.role === "co_admin"
+              ? "Co-admin"
+              : "Family member"),
         role: r.role,
         colour: r.colour,
         age: r.age,

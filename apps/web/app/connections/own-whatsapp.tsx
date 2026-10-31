@@ -686,7 +686,9 @@ function LinkButton({
             autoComplete="off"
             placeholder={
               whose === "child"
-                ? `${child?.name ?? "Aarav"}'s phone`
+                ? child
+                  ? `${child.name}'s phone`
+                  : "Child's phone"
                 : whose === "other"
                   ? "Work phone"
                   : "My phone"

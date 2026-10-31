@@ -73,7 +73,7 @@ export function scriptReply(
   }
   if (text === "3" || has(text, ["human", "person", "support", "contact"])) {
     return {
-      text: `You can reach the Otie team at ${links.supportEmail}. We usually reply within a day.`,
+      text: `You can reach the Otie team at ${links.supportEmail}. We read every message and reply as soon as we can.`,
     };
   }
   if (

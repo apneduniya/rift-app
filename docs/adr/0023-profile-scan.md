@@ -81,7 +81,7 @@ Option A.
    - bills: mail whose sender or subject looks like a bill (`profile_scans.bill_mails`, keyword count at the read);
    - trip page: mail or events that look like travel (`travel_items`), or an upcoming date naming a trip or holiday.
 
-   While the scan is still reading, the section shows the summary and says more appear once the mail is read. Suggestions that appear later start at their default.
+   While the scan is still reading, the section shows the summary and says more appear once the mail is read. Suggestions that appear later start at their default. The Automations page uses the same reasons (`apps/web/lib/suggest.ts`): "Suggested for you" lists only those with one, each saying why ("I saw bills in your mail."), and the rest sit under "More you can add".
 9. **Deletion.** Removing an account (Connections, flow E7) deletes the scan's sources read from the connections removed, and the candidates left with none. The confirm screen counts them. Sources are keyed on the connection (`connected_account_id`, migration 0059), not its label: an account connected before its address was known is read under a stand-in label ("Gmail account 1a2b"), and the address fills in later. A reconnect moves sources from the connections it retires to the new one. Rows without a connection id (before 0059, or a connection deleted some other way, which sets it null) are matched by address. Saved memory facts and child profiles stay: the person confirmed them, and they can forget them in chat or remove them on Family. Deleting the account deletes everything (cascade).
 
 We will not: read anyone else's mail, store mail content or the digest, offer the scan any read or write tool, share anything before the person confirms it, or create invites at Save.
