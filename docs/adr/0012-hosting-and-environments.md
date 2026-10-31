@@ -97,7 +97,7 @@ Staging runs on one server with Docker Compose: `rift-test-vm`, ap-southeast-1, 
 
 ### As built (2026-10-27, the portal on Vercel)
 
-The portal (`apps/web`) and its shared pages move to **Vercel**, by [ADR-0031](0031-portal-on-vercel.md) (Adarsh, 2026-10-27). They run in the team `<team-slug>`, project `otie-portal`, functions in `sin1`, on `app.heyotie.com` and `share.heyotie.com`. **Postgres stays self-hosted on the server.** So do the vault, toolhost, gateway and worker. In the repository and checked locally (`local-proof.sh`); not yet applied on AWS or Vercel ([vercel.md](../../deploy/staging/vercel.md)).
+The portal (`apps/web`) and its shared pages move to **Vercel**, by [ADR-0031](0031-portal-on-vercel.md) (Adarsh, 2026-10-27). They run in the team `<team-slug>`, project `otie-portal`, functions in `sin1`, on `app.heyotie.com` and `share.heyotie.com`. **Postgres stays self-hosted on the server.** So do the vault, toolhost, gateway and worker. Applied on staging: the portal has served `app.heyotie.com` from Vercel since 2026-10-31 ([vercel.md](../../deploy/staging/vercel.md)).
 
 - **What is exposed for it:**
   - **PgBouncer on the server's Elastic IP, port 6432**, open to the internet (Vercel has no fixed egress on our plan). TLS only, with a private CA; the portal verifies chain and IP. SCRAM. Only `rift_app` to `rift`, enforced in PgBouncer's HBA and again in Postgres's `pg_hba.conf` by PgBouncer's fixed address. Transaction pooling, at most 10 Postgres connections for all of Vercel, 200 clients. Postgres itself is still never published, and the superuser `rift` logs in only on the compose network.
