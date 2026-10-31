@@ -74,6 +74,9 @@ add_env BROWSER_MODE local
 add_env BROWSER_LOCAL_ROOT "$PWD/.box-dev/browser"
 add_env BROWSER_RUNNER_ENTRY "$PWD/apps/browser/dist/main.js"
 add_env BROWSER_DEV_ORIGINS "'{\"https://vle.learning.moe.edu.sg\":\"http://127.0.0.1:4820\",\"https://idp.mims.moe.gov.sg\":\"http://127.0.0.1:4821\"}'"
+# Otie's browser for bookings (ADR-0033): the toolhost runs one local runner per person, on the
+# real public web (its own ports, 4870-4889).
+add_env BROWSE_MODE local
 pw_cache="$HOME/Library/Caches/ms-playwright"; [ -d "$pw_cache" ] || pw_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"
 add_env PLAYWRIGHT_BROWSERS_PATH "$pw_cache"
 # Voice notes (ADR-0014): the whisper.cpp model from scripts/dev/whisper.sh, when it's there.

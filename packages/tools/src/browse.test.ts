@@ -1,0 +1,254 @@
+import { uuidv7 } from "@rift/core";
+import { createDatabase, recordInbound, schema, withSystem, withUser } from "@rift/db";
+import { seed, seedUser } from "@rift/db/testing";
+import type { BrowseStep, Commit } from "@rift/vault";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import type { BrowseClient, BrowseOutcome } from "./browse/client.js";
+import type { ToolContext, ToolResult, TriggerMessage } from "./context.js";
+import { callTool, submitCard, toolMap, V1_TOOLS } from "./index.js";
+
+/**
+ * Otie's browser for bookings (ADR-0033) as the model meets it: read steps run straight away and
+ * come back fenced; pressing a booking button is a card first, with the site, the button and every
+ * detail on the form, and runs once after the person's yes, only if the page is unchanged.
+ */
+const adminUrl = inject("adminUrl");
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+const tools = toolMap(V1_TOOLS);
+
+const PHONE = "+99922220133"; // +999: unassigned, never a real person (AGENTS.md)
+let priya = "";
+let chat = "";
+
+beforeAll(async () => {
+  priya = await seedUser(adminUrl, "Priya", "Asia/Singapore");
+  await seed(adminUrl, [
+    [
+      "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+      [uuidv7(), priya, PHONE],
+    ],
+  ]);
+  const rec = await withSystem(db, (tx) =>
+    recordInbound(tx, {
+      channel: "whatsapp",
+      shard: 0,
+      sender: PHONE,
+      channelMessageId: "b-1",
+      text: "book us a table",
+      media: [],
+      forwarded: false,
+      addressedToRift: true,
+      sentAt: new Date(),
+    }),
+  );
+  chat = rec?.conversationId ?? "";
+});
+
+const COMMIT: Commit = {
+  origin: "https://www.bistro.example.com",
+  label: "Confirm booking",
+  entered: [
+    { label: "Party size", value: "4" },
+    { label: "Your name", value: "Priya Tan" },
+  ],
+  payment: false,
+};
+
+const PAGE: BrowseOutcome = {
+  ok: true,
+  url: "https://www.bistro.example.com/book",
+  title: "Book",
+  snapshot: '- button "Confirm booking" [ref=e9]',
+  truncated: false,
+};
+
+/** A browser that records each step and answers from `commit` (what the page shows now). */
+function fakeBrowser(commit: () => Commit = () => COMMIT) {
+  const steps: BrowseStep[] = [];
+  const closed: string[] = [];
+  const browse: BrowseClient = {
+    async step(_user, step) {
+      steps.push(step);
+      if (step.op === "inspect") return { ...PAGE, ok: true, commit: commit() } as BrowseOutcome;
+      if (step.op === "submit")
+        return JSON.stringify(step.expect) === JSON.stringify(commit())
+          ? { ...PAGE, snapshot: '- heading "Booked" [ref=e1]' }
+          : { ok: false, error: "changed" };
+      if (step.op === "click" && step.ref === "e9") return { ok: false, error: "needs_submit" };
+      return PAGE;
+    },
+    async close(user) {
+      closed.push(user);
+    },
+  };
+  return { browse, steps, closed };
+}
+
+const said = (text: string): TriggerMessage => ({ id: uuidv7(), text, fromUser: true });
+
+function ctx(browse?: BrowseClient, triggers: TriggerMessage[] = []): ToolContext {
+  return {
+    db,
+    claims: {
+      userId: priya,
+      turnId: uuidv7(),
+      conversationId: chat,
+      scope: { kind: "private" },
+      tainted: false,
+      run: { kind: "interactive" },
+    },
+    now: new Date(),
+    timeZone: "Asia/Singapore",
+    triggers,
+    receipts: [],
+    ...(browse ? { browse } : {}),
+  };
+}
+
+function approvalId(r: ToolResult): string {
+  expect(r).toMatchObject({ ok: true, data: { needs_approval: true } });
+  return r.ok ? String((r.data as { approval_id: string }).approval_id) : "";
+}
+
+describe("browser tools (ADR-0033)", () => {
+  it("say so when there is no browser, and never run in routines", async () => {
+    const off = await callTool(tools, "browser_open", { url: "https://example.com" }, ctx());
+    expect(off).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("send the person the link"),
+    });
+    const { browse, steps } = fakeBrowser();
+    const routine = ctx(browse);
+    routine.claims = {
+      ...routine.claims,
+      run: { kind: "automation", routineId: "r1", mode: "do_it" },
+    };
+    const r = await callTool(tools, "browser_open", { url: "https://example.com" }, routine);
+    expect(r).toMatchObject({ ok: false });
+    expect(steps).toEqual([]);
+  });
+
+  it("opens, clicks and types straight away, fenced as outside content", async () => {
+    const { browse, steps } = fakeBrowser();
+    const r = await callTool(tools, "browser_open", { url: PAGE.ok ? PAGE.url : "" }, ctx(browse));
+    expect(r).toMatchObject({
+      ok: true,
+      untrusted: true,
+      data: { source: "web", page: expect.stringContaining("[ref=e9]") },
+    });
+    await callTool(tools, "browser_type", { ref: "e3", text: "Priya Tan" }, ctx(browse));
+    await callTool(tools, "browser_select", { ref: "e2", option: "4" }, ctx(browse));
+    expect(steps).toEqual([
+      { op: "open", url: "https://www.bistro.example.com/book" },
+      { op: "type", ref: "e3", text: "Priya Tan" },
+      { op: "select", ref: "e2", option: "4" },
+    ]);
+  });
+
+  it("points a booking button at browser_submit", async () => {
+    const { browse } = fakeBrowser();
+    const r = await callTool(tools, "browser_click", { ref: "e9" }, ctx(browse));
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("browser_submit") });
+  });
+
+  it("rejects refs that aren't refs", async () => {
+    const { browse, steps } = fakeBrowser();
+    const r = await callTool(tools, "browser_click", { ref: "#book-btn" }, ctx(browse));
+    expect(r).toMatchObject({ ok: false });
+    expect(steps).toEqual([]);
+  });
+
+  it("books only after a card and the person's yes, exactly what the card showed", async () => {
+    const { browse, steps } = fakeBrowser();
+    const ask = await callTool(
+      tools,
+      "browser_submit",
+      { ref: "e9", kind: "booking" },
+      ctx(browse),
+    );
+    const id = approvalId(ask);
+    expect(steps.map((s) => s.op)).toEqual(["inspect"]);
+    const [row] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.id, id)),
+    );
+    expect(row?.capability).toBe("booking.create");
+    const [out] = await withUser(db, priya, (tx) =>
+      tx
+        .select()
+        .from(schema.outboxMessages)
+        .where(eq(schema.outboxMessages.idempotencyKey, `approval:${id}`)),
+    );
+    const text = (out?.payload as { text: string } | undefined)?.text ?? "";
+    expect(text).toContain("Book on bistro.example.com? Otie will press “Confirm booking”.");
+    expect(text).toContain("• Your name: Priya Tan");
+
+    const yes = await callTool(
+      tools,
+      "approval_answer",
+      { approval_id: id, answer: "yes" },
+      ctx(browse, [said("yes")]),
+    );
+    expect(yes).toMatchObject({ ok: true, untrusted: true, data: { approved: true } });
+    expect(steps.map((s) => s.op)).toEqual(["inspect", "inspect", "submit"]);
+    expect(steps[2]).toEqual({ op: "submit", ref: "e9", expect: COMMIT });
+  });
+
+  it("asks again if the form changed between the card and the yes", async () => {
+    let commit = COMMIT;
+    const { browse, steps } = fakeBrowser(() => commit);
+    const id = approvalId(
+      await callTool(tools, "browser_submit", { ref: "e9", kind: "booking" }, ctx(browse)),
+    );
+    commit = { ...COMMIT, entered: [{ label: "Party size", value: "8" }] };
+    const yes = await callTool(
+      tools,
+      "approval_answer",
+      { approval_id: id, answer: "yes" },
+      ctx(browse, [said("yes")]),
+    );
+    expect(yes).toMatchObject({ ok: false, error: expect.stringContaining("changed") });
+    expect(steps.some((s) => s.op === "submit")).toBe(false);
+  });
+
+  it("never offers a card for a payment page", async () => {
+    const { browse, steps } = fakeBrowser(() => ({ ...COMMIT, payment: true }));
+    const r = await callTool(tools, "browser_submit", { ref: "e9", kind: "booking" }, ctx(browse));
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("never pays") });
+    expect(steps.map((s) => s.op)).toEqual(["inspect"]);
+  });
+
+  it("uses browser.submit for forms that aren't bookings", async () => {
+    const { browse } = fakeBrowser();
+    const id = approvalId(
+      await callTool(tools, "browser_submit", { ref: "e9", kind: "other" }, ctx(browse)),
+    );
+    const [row] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.id, id)),
+    );
+    expect(row?.capability).toBe("browser.submit");
+  });
+
+  it("closes the person's browser", async () => {
+    const { browse, closed } = fakeBrowser();
+    expect(await callTool(tools, "browser_close", {}, ctx(browse))).toMatchObject({ ok: true });
+    expect(closed).toEqual([priya]);
+  });
+});
+
+describe("submitCard", () => {
+  it("shows the site, the button and every field, and says there is no payment", () => {
+    expect(submitCard({ ref: "e9", kind: "booking", commit: COMMIT })).toBe(
+      [
+        "Book on bistro.example.com? Otie will press “Confirm booking”.",
+        "",
+        "Details on the form:",
+        "• Party size: 4",
+        "• Your name: Priya Tan",
+        "",
+        "No payment: Otie stops if the site asks for one.",
+      ].join("\n"),
+    );
+  });
+});

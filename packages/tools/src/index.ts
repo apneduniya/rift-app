@@ -32,6 +32,7 @@ import {
 } from "./tools/school.js";
 import { tripSave, tripSummary } from "./tools/trip.js";
 import { calendarSetEventColour } from "./week/colours.js";
+import { browseTools } from "./tools/browse.js";
 import { webPage, webSearch } from "./tools/web.js";
 
 export {
@@ -74,6 +75,8 @@ export {
 } from "./tools/own-whatsapp.js";
 export type { CallOptions, UndoCall } from "./registry.js";
 export { formatLocal, toUtc } from "./time.js";
+export type { BrowseClient, BrowseOutcome, BrowseRefusal } from "./browse/client.js";
+export { BROWSE_NOTICE, submitCard } from "./tools/browse.js";
 export { EXA_API_BASE, ExaWeb, type WebClient, type WebPage, type WebResult } from "./web/exa.js";
 export {
   type ServiceJob,
@@ -174,6 +177,7 @@ export const V1_TOOLS: readonly RiftTool[] = [
   whatsappChatsRead,
   webSearch,
   webPage,
+  ...browseTools,
 ] as readonly RiftTool[];
 
 /**

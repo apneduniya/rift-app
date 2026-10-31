@@ -20,6 +20,7 @@
     "@rift/db": "workspace:*",
     "@rift/policy": "workspace:*",
     "@rift/templates": "workspace:*",
+    "@rift/vault": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "ical.js": "^2.2.1",
     "jose": "^6.2.12",

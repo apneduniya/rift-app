@@ -20,3 +20,4 @@ export * from "./school.js";
 export * from "./profile.js";
 export * from "./trip.js";
 export * from "./own-whatsapp.js";
+export * from "./browse.js";

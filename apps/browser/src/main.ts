@@ -21,9 +21,17 @@ createRunnerServer({
         egress: async (targets: string[]) => {
           await run("sudo", ["-n", helper, ...targets], { timeout: 30_000 });
         },
+        // A browsing session (ADR-0033): public http(s), never private ranges.
+        egressWeb: async () => {
+          await run("sudo", ["-n", helper, "--web"], { timeout: 30_000 });
+        },
       }
     : {}),
   browser: () => chromium.launch({ headless: true }),
+  // Development (local box provider) only: a fake booking site on this machine.
+  ...(process.env["NODE_ENV"] !== "production" && process.env["BROWSE_ALLOW_PRIVATE"] === "1"
+    ? { browseAllowPrivate: true }
+    : {}),
   log: (line) => process.stdout.write(`${line}\n`),
 }).listen(port, process.env["BOX_AGENT_HOST"] ?? "0.0.0.0", () => {
   process.stdout.write(`browser runner listening on :${port}\n`);

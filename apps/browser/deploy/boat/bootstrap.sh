@@ -8,7 +8,8 @@
 #   libraries under /opt/rift (Chromium's own sandbox stays on);
 # - egress: default deny for `rift` (loopback and DNS only) at boot. Before each read the runner
 #   asks the root helper `rift-browser-egress` (its one sudoers rule) to allow exactly the vault
-#   service and that read's portal origins, by host and port;
+#   service and that read's portal origins, by host and port; a browsing session (ADR-0033) asks
+#   for `--web`: public TCP 80/443, never private or link-local ranges;
 # - systemd: rift-browser (the runner, NODE_ENV=production; starts once /etc/rift/box.env holds its
 #   token); /opt/rift/bin/rift-install-token, which the Boat box provider calls once per VM.
 # Never touches `user`: Boat's agent (TCP 8911) and tunnel run as it
@@ -51,9 +52,17 @@ sudo tee /opt/rift/bin/rift-browser-egress >/dev/null <<'SH'
 #!/usr/bin/env bash
 # rift-browser-egress [host:port ...]: the rift user may reach loopback, DNS and exactly these
 # targets over TCP; nothing else. No arguments: deny all. Run as root (sudo, one rule).
+# rift-browser-egress --web: a browsing session (ADR-0033): public TCP 80 and 443, never private,
+# link-local (cloud metadata), carrier-grade NAT or multicast ranges.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 uid=$(id -u rift)
+web=0
+if [ "${1:-}" = "--web" ]; then
+  [ "$#" -eq 1 ] || { echo "--web takes no targets" >&2; exit 2; }
+  web=1
+  shift
+fi
 targets=()
 for t in "$@"; do
   [[ "$t" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*):([0-9]{1,5})$ ]] \
@@ -82,6 +91,18 @@ for t in "${targets[@]}"; do
     ip6tables -A RIFT_EGRESS -p tcp --dport "$port" -d "$ip" -j ACCEPT
   done
 done
+if [ "$web" = 1 ]; then
+  for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 \
+    192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3; do
+    iptables -A RIFT_EGRESS -d "$net" -j REJECT
+  done
+  for net in ::1/128 ::ffff:0:0/96 64:ff9b::/96 fc00::/7 fe80::/10 ff00::/8; do
+    ip6tables -A RIFT_EGRESS -d "$net" -j REJECT
+  done
+  for ipt in iptables ip6tables; do
+    $ipt -A RIFT_EGRESS -p tcp -m multiport --dports 80,443 -j ACCEPT
+  done
+fi
 iptables -A RIFT_EGRESS -j REJECT
 ip6tables -A RIFT_EGRESS -j REJECT
 SH

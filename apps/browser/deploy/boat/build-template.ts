@@ -163,6 +163,29 @@ async function smoke(template: string) {
       "sudo -u rift curl -s -o /dev/null -m 5 https://example.com; echo $?",
       30,
     );
+    // A browsing session (ADR-0033) opens public http(s), never link-local or private ranges,
+    // and its browser loads a real page.
+    const sid = randomUUID();
+    const auth = `-H 'x-rift-box-token: ${token}' -H 'content-type: application/json'`;
+    await run(id, `curl -sf -X POST ${auth} http://127.0.0.1:4900/browse/${sid}`, 60);
+    const web = await run(
+      id,
+      "sudo -u rift curl -s -o /dev/null -m 8 https://example.com; echo $?; sudo -u rift curl -s -o /dev/null -m 5 http://169.254.169.254/; echo $?; sudo -u rift curl -s -o /dev/null -m 5 http://10.0.0.1/; echo $?",
+      60,
+    );
+    const [webOpen, metadata, privateNet] = web.stdout.trim().split("\n");
+    const page = await run(
+      id,
+      `curl -s -X POST ${auth} -d '{"op":"open","url":"https://example.com/"}' http://127.0.0.1:4900/browse/${sid}/steps`,
+      90,
+    );
+    const opened = /"title":"Example Domain"/.test(page.stdout);
+    await run(id, `curl -s -X DELETE ${auth} http://127.0.0.1:4900/browse/${sid}`, 30);
+    log(
+      `smoke: browse egress example.com exit ${webOpen}, metadata exit ${metadata}, 10.0.0.1 exit ${privateNet}; page opened ${opened}`,
+    );
+    if (webOpen !== "0" || metadata === "0" || privateNet === "0" || !opened)
+      throw new Error("browse session check failed");
     const chromium = await run(id, "ls /opt/rift/browsers", 30);
     const user = await run(id, "ps -o user= -C node | sort -u", 30);
     log(

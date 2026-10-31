@@ -46,6 +46,21 @@ export async function seed(
   }
 }
 
+/** One query as the superuser (bypassing RLS and grants), for checking system-only tables. */
+export async function adminQuery<T>(
+  adminUrl: string,
+  text: string,
+  values: unknown[],
+): Promise<T[]> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    return (await client.query(text, values)).rows as T[];
+  } finally {
+    await client.end();
+  }
+}
+
 export async function seedUser(
   adminUrl: string,
   displayName: string,

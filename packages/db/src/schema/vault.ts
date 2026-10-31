@@ -204,10 +204,15 @@ export const browserVmStarts = app
         .notNull()
         .references(() => households.id, { onDelete: "cascade" }),
       reads: integer("reads").notNull(),
+      /** `read`: school portal reads (ADR-0025); `browse`: a browsing session (ADR-0033). */
+      purpose: text("purpose").notNull().default("read"),
       startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
       stoppedAt: timestamp("stopped_at", { withTimezone: true }),
     },
-    (t) => [index("browser_vm_starts_started_idx").on(t.startedAt)],
+    (t) => [
+      index("browser_vm_starts_started_idx").on(t.startedAt),
+      check("browser_vm_starts_purpose", sql`${t.purpose} in ('read', 'browse')`),
+    ],
   )
   .enableRLS();
 

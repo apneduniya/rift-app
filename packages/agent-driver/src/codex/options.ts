@@ -38,6 +38,9 @@ export function codexConfigOverrides(request: TurnRequest): Record<string, JsonV
     // requires approval, but approval policy is never"; live run, 2026-10-18). Rift's action
     // policy (ADR-0010) decides in the toolhost, so Codex approves its calls to Rift.
     [`mcp_servers.${RIFT_MCP_SERVER}.default_tools_approval_mode`]: "approve",
+    // Codex's default is 60 s per tool call; browser_open may start a browser VM and load a slow
+    // booking page first (ADR-0033).
+    [`mcp_servers.${RIFT_MCP_SERVER}.tool_timeout_sec`]: 120,
     "features.shell_tool": false,
     "features.apps": false,
     "features.plugins": false,

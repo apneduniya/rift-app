@@ -49,6 +49,7 @@ import {
   toolMap,
   verifyServiceToken,
   type AppsClient,
+  type BrowseClient,
   type WebClient,
   type RiftTool,
   type ToolContext,
@@ -71,6 +72,8 @@ export interface ToolhostOptions {
   apps?: AppsClient;
   /** Web search and page reading (Exa, ADR-0032); absent = the web tools say it's unavailable. */
   web?: WebClient;
+  /** Otie's browser for bookings (ADR-0033); absent = the browser tools say it's unavailable. */
+  browse?: BrowseClient;
   /** Portal base URL and signing key for one-tap connect links in chat; absent = no links. */
   connectLinks?: { baseUrl: string; key: string };
   /** Key the portal signs Approvals answers and Undo with (`/portal`); absent = not offered. */
@@ -472,6 +475,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       ...(manifest ? { manifest } : {}),
       ...(opts.apps ? { apps: opts.apps } : {}),
       ...(opts.web ? { web: opts.web } : {}),
+      ...(opts.browse ? { browse: opts.browse } : {}),
       ...(opts.pageBaseUrl ? { pageBaseUrl: opts.pageBaseUrl } : {}),
       ...(opts.portalUrl ? { portalUrl: opts.portalUrl } : {}),
       ...(opts.schoolFeedKeys ? { schoolFeedKeys: opts.schoolFeedKeys } : {}),

@@ -241,6 +241,14 @@ services:
       COMPOSIO_API_KEY:
       # Web search and page reading for Otie (ADR-0032); unset = the web tools say so.
       EXA_API_KEY:
+      # Otie's browser for bookings (ADR-0033): one Boat VM per person from the browser template,
+      # made by the toolhost. Off until BROWSE_MODE=boat and BROWSER_BOAT_TEMPLATE are set.
+      BROWSE_MODE: ${BROWSE_MODE:-off}
+      BOAT_API_KEY: ${BOAT_API_KEY:?set BOAT_API_KEY}
+      BOAT_ORG:
+      BROWSER_BOAT_TEMPLATE:
+      BROWSE_DAILY_LIMIT:
+      BROWSE_MAX_LIVE:
       CONNECT_LINK_KEY:
       PORTAL_ACTION_KEY:
       SCHOOL_FEED_KMS_KEY_ID:

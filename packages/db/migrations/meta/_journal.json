@@ -757,6 +757,20 @@
       "when": 1793449325033,
       "tag": "0107_profile_scan_signals",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1793457349140,
+      "tag": "0108_browse_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1793457367466,
+      "tag": "0109_browse_sessions_security",
+      "breakpoints": true
     }
   ]
 }

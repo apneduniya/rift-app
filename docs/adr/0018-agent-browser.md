@@ -8,6 +8,8 @@
 
 
 > **As built (2026-10-18):** the per-task browser VM, runner, redaction and Flow E1 for school portals are recorded in [ADR-0025](0025-vault-and-school-portal-browser.md).
+>
+> **As built (2026-10-31):** the model-driven tools of §2 for bookings, without vault fills or screenshots, one VM per person made by the toolhost, are recorded in [ADR-0033](0033-browser-for-bookings.md).
 
 ## Decision record (2026-10-17, Otie MVP)
 

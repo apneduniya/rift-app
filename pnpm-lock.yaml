@@ -140,6 +140,12 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.1
         version: 1.32.1(@cfworker/json-schema@4.1.1)(zod@4.6.6)
+      '@rift/box-manager':
+        specifier: workspace:*
+        version: link:../../packages/box-manager
+      '@rift/box-runtime':
+        specifier: workspace:*
+        version: link:../../packages/box-runtime
       '@rift/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -152,6 +158,9 @@ importers:
       '@rift/tools':
         specifier: workspace:*
         version: link:../../packages/tools
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -627,6 +636,9 @@ importers:
       '@rift/templates':
         specifier: workspace:*
         version: link:../templates
+      '@rift/vault':
+        specifier: workspace:*
+        version: link:../vault
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)

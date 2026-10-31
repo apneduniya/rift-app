@@ -134,7 +134,7 @@ Rift handles the everyday asks people send any personal agent, using memory and 
 | GN-1 | Answer questions and help think things through (plans, comparisons, explanations), using what Rift knows about the user where relevant. | P0 |
 | GN-2 | Reminders, to-dos and lists from natural language ("remind me Sunday 8pm to pay the maid", "add milk and eggs"), one-off and recurring. | P0 |
 | GN-3 | Notes and "remember this" (where the car is parked, a gift idea, a passport expiry), retrievable later in plain words. | P0 |
-| GN-4 | Plan and draft: trip outlines, weekend plans, message or email drafts (sending is always approval-gated). A trip lives on the family's Trip page (`/p/trip/<id>`, ADR-0029), filled from booking mail and chat; Otie doesn't book or pay in v1. | P0 |
+| GN-4 | Plan and draft: trip outlines, weekend plans, message or email drafts (sending is always approval-gated). A trip lives on the family's Trip page (`/p/trip/<id>`, ADR-0029), filled from booking mail and chat; Otie doesn't book travel or pay in v1. | P0 |
 | GN-5 | Look things up on the web and cite sources. | P1 |
 | GN-6 | Lifestyle tracking by photo, voice or text — e.g. a meal photo (estimates labelled as estimates, at most one clarifying question), a workout, a habit — with dated entries that can be corrected; missing logs are never treated as zero. | P1 |
 | GN-7 | Weekly review of anything the user asked Rift to track, in plain words. | P1 |
@@ -224,7 +224,7 @@ Rule: **Rift can use a secret; Rift cannot read a secret.** Secrets never go in 
 
 ## 7. Out of scope for v0
 
-Dedicated per-user numbers or SIM/eSIM (deferred, DEC-16); bring-your-own WhatsApp number as the agent's number; stored cards and agent-made payments (Rift sends payment links instead); travel and restaurant bookings (DEC-13); password-manager integrations (1Password is Next), org admin, DOCX export (RIFT-4); connectors beyond Google in v0 (other apps arrive through Composio, ADR-0019, as P1); full desktop computer use (the agent browser for vault tasks is in scope, ADR-0018); public sign-up; native mobile apps; wearables; live calls.
+Dedicated per-user numbers or SIM/eSIM (deferred, DEC-16); bring-your-own WhatsApp number as the agent's number; stored cards and agent-made payments (Rift sends payment links instead); travel bookings (DEC-13; restaurant, appointment and class bookings with no payment are in scope since 2026-10-31 through the browser, ADR-0033, to be logged against DEC-13); password-manager integrations (1Password is Next), org admin, DOCX export (RIFT-4); connectors beyond Google in v0 (other apps arrive through Composio, ADR-0019, as P1); full desktop computer use (the agent browser for vault tasks is in scope, ADR-0018); public sign-up; native mobile apps; wearables; live calls.
 
 ## 8. Success metrics
 

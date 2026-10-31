@@ -1,0 +1,319 @@
+import { randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { BrowseResult, BrowseStep } from "@rift/vault";
+import { chromium } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { allowedUrl, BrowseSession, isPrivateAddress } from "./browse.js";
+import { createRunnerServer } from "./server.js";
+
+/**
+ * Browsing for bookings (ADR-0033) against a fake restaurant site with real headless Chromium.
+ * The site counts what reached it, so each test can check that nothing was booked without a
+ * submit. Needs Playwright's Chromium (see runner.test.ts).
+ */
+const bookings: Record<string, string>[] = [];
+const posts: string[] = [];
+
+const page = (title: string, body: string) =>
+  `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
+
+const PAGES: Record<string, string> = {
+  "/": page(
+    "Fake Bistro",
+    `<h1>Fake Bistro</h1>
+     <form role="search" action="/search"><input type="search" name="q" aria-label="Search venues"></form>
+     <a href="/book">Book a table</a> <a href="/pay">Deposit</a> <a href="/sneaky">Times</a>`,
+  ),
+  "/book": page(
+    "Book",
+    `<h1>Book a table</h1>
+     <form method="post" action="/book">
+       <label>Party size <select name="size"><option>2</option><option>4</option></select></label>
+       <label>Your name <input name="name" autocomplete="name"></label>
+       <label>Mobile <input type="tel" name="phone"></label>
+       <button type="submit" onclick="return confirm('Book this table?')">Confirm booking</button>
+       <button type="submit">Next</button>
+     </form>`,
+  ),
+  "/sneaky": page(
+    "Times",
+    `<form id="f" method="post" action="/book"><label>Date <input name="date"></label></form>
+     <button type="button" onclick="document.getElementById('f').submit()">See times</button>`,
+  ),
+  "/widget": page(
+    "Widget",
+    `<div id="w"><label>Guests <input id="g" value="2"></label>
+       <button type="button" onclick="document.getElementById('more').hidden = false">Show more times</button>
+       <div id="more" hidden>7:30 pm</div>
+       <label>Email <input type="email" id="email"></label>
+       <button type="button" onclick="fetch('/hold', {method: 'POST', body: document.getElementById('email').value})">Continue</button></div>`,
+  ),
+  "/pay": page(
+    "Deposit",
+    `<form method="post" action="/pay"><label>Card number <input name="cardnumber" autocomplete="cc-number"></label>
+     <button type="submit">Pay deposit</button></form>`,
+  ),
+};
+
+let site: Server;
+let base = "";
+
+beforeAll(async () => {
+  site = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://site");
+    let raw = "";
+    req.on("data", (c) => (raw += String(c)));
+    req.on("end", () => {
+      res.setHeader("content-type", "text/html");
+      if (req.method === "POST") {
+        posts.push(url.pathname);
+        if (url.pathname === "/book")
+          bookings.push(Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>);
+        return res.end(page("Done", "<h1>Booked</h1>"));
+      }
+      if (url.pathname === "/search")
+        return res.end(page("Results", `<p>Results for ${url.searchParams.get("q") ?? ""}</p>`));
+      res.end(PAGES[url.pathname] ?? page("Missing", "nope"));
+    });
+  });
+  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((r) => site.close(() => r()));
+});
+
+let session: BrowseSession | null = null;
+afterEach(async () => {
+  await session?.close();
+  session = null;
+  bookings.length = 0;
+  posts.length = 0;
+});
+
+const start = () =>
+  (session = new BrowseSession(randomUUID(), {
+    browser: () => chromium.launch({ headless: true }),
+    allowPrivate: true,
+  }));
+
+/** The ref of the first snapshot line that matches. */
+function refOf(r: BrowseResult, match: RegExp): string {
+  if (!r.ok) throw new Error(`step failed: ${r.error}`);
+  const line = r.snapshot.split("\n").find((l) => match.test(l));
+  const ref = line && /\[ref=([a-z0-9]+)\]/.exec(line)?.[1];
+  if (!ref) throw new Error(`no ref for ${match} in\n${r.snapshot}`);
+  return ref;
+}
+
+async function fillBooking(s: BrowseSession): Promise<BrowseResult> {
+  let r = await s.step({ op: "open", url: `${base}/book` });
+  r = await s.step({ op: "select", ref: refOf(r, /combobox "Party size"/), option: "4" });
+  r = await s.step({ op: "type", ref: refOf(r, /textbox "Your name"/), text: "Priya Tan" });
+  return s.step({ op: "type", ref: refOf(r, /textbox "Mobile"/), text: "+65 8000 0000" });
+}
+
+describe("browse session", () => {
+  it("opens a page, follows a link and searches", async () => {
+    const s = start();
+    let r = await s.step({ op: "open", url: `${base}/` });
+    expect(r.ok && r.title).toBe("Fake Bistro");
+    r = await s.step({ op: "type", ref: refOf(r, /searchbox/), text: "laksa", enter: true });
+    expect(r.ok && r.snapshot).toContain("Results for laksa");
+    r = await s.step({ op: "back" });
+    r = await s.step({ op: "click", ref: refOf(r, /link "Book a table"/) });
+    expect(r.ok && r.url).toBe(`${base}/book`);
+  });
+
+  it("refuses a booking button or a details form without submit, and nothing reaches the site", async () => {
+    const s = start();
+    const r = await fillBooking(s);
+    const confirm = await s.step({ op: "click", ref: refOf(r, /button "Confirm booking"/) });
+    expect(confirm).toMatchObject({ ok: false, error: "needs_submit" });
+    // "Next" has no booking words, but it sends a form holding a name and phone number.
+    const next = await s.step({ op: "click", ref: refOf(r, /button "Next"/) });
+    expect(next).toMatchObject({ ok: false, error: "needs_submit" });
+    // Enter in a field that isn't a search box would send the form too.
+    const enter = await s.step({
+      op: "type",
+      ref: refOf(r, /textbox "Your name"/),
+      text: "Priya Tan",
+      enter: true,
+    });
+    expect(enter).toMatchObject({ ok: false, error: "needs_submit" });
+    expect(posts).toEqual([]);
+  });
+
+  it("treats a widget without a form as sending once details are filled in", async () => {
+    const s = start();
+    let r = await s.step({ op: "open", url: `${base}/widget` });
+    r = await s.step({ op: "click", ref: refOf(r, /button "Show more times"/) });
+    expect(r.ok && r.snapshot).toContain("7:30 pm");
+    r = await s.step({ op: "type", ref: refOf(r, /textbox "Email"/), text: "priya@example.com" });
+    const ref = refOf(r, /button "Continue"/);
+    expect(await s.step({ op: "click", ref })).toMatchObject({ ok: false, error: "needs_submit" });
+    const inspected = await s.step({ op: "inspect", ref });
+    expect(inspected.ok && inspected.commit?.entered).toEqual([
+      { label: "Guests", value: "2" },
+      { label: "Email", value: "priya@example.com" },
+    ]);
+    expect(posts).toEqual([]);
+  });
+
+  it("aborts a form that sends itself from an innocent-looking button", async () => {
+    const s = start();
+    const r = await s.step({ op: "open", url: `${base}/sneaky` });
+    const sent = await s.step({ op: "click", ref: refOf(r, /button "See times"/) });
+    expect(sent).toMatchObject({ ok: false, error: "needs_submit" });
+    expect(posts).toEqual([]);
+  });
+
+  it("inspects what a submit would send, then submits exactly that once approved", async () => {
+    const s = start();
+    const r = await fillBooking(s);
+    const ref = refOf(r, /button "Confirm booking"/);
+    const inspected = await s.step({ op: "inspect", ref });
+    if (!inspected.ok || !inspected.commit) throw new Error("no commit");
+    expect(inspected.commit).toEqual({
+      origin: base,
+      label: "Confirm booking",
+      entered: [
+        { label: "Party size", value: "4" },
+        { label: "Your name", value: "Priya Tan" },
+        { label: "Mobile", value: "+65 8000 0000" },
+      ],
+      payment: false,
+    });
+    const done = await s.step({ op: "submit", ref, expect: inspected.commit });
+    expect(done.ok && done.snapshot).toContain("Booked");
+    expect(bookings).toEqual([{ size: "4", name: "Priya Tan", phone: "+65 8000 0000" }]);
+  });
+
+  it("refuses a submit when the page changed after the card", async () => {
+    const s = start();
+    let r = await fillBooking(s);
+    const ref = refOf(r, /button "Confirm booking"/);
+    const inspected = await s.step({ op: "inspect", ref });
+    if (!inspected.ok || !inspected.commit) throw new Error("no commit");
+    r = await s.step({ op: "type", ref: refOf(r, /textbox "Your name"/), text: "Someone Else" });
+    const step: BrowseStep = { op: "submit", ref, expect: inspected.commit };
+    expect(await s.step(step)).toMatchObject({ ok: false, error: "changed" });
+    expect(posts).toEqual([]);
+  });
+
+  it("never types card details or presses a payment button", async () => {
+    const s = start();
+    const r = await s.step({ op: "open", url: `${base}/pay` });
+    expect(
+      await s.step({
+        op: "type",
+        ref: refOf(r, /textbox "Card number"/),
+        text: "4242424242424242",
+      }),
+    ).toMatchObject({ ok: false, error: "payment" });
+    const ref = refOf(r, /button "Pay deposit"/);
+    expect(await s.step({ op: "click", ref })).toMatchObject({ ok: false, error: "payment" });
+    const inspected = await s.step({ op: "inspect", ref });
+    if (!inspected.ok || !inspected.commit) throw new Error("no commit");
+    expect(inspected.commit.payment).toBe(true);
+    expect(await s.step({ op: "submit", ref, expect: inspected.commit })).toMatchObject({
+      ok: false,
+      error: "payment",
+    });
+    expect(posts).toEqual([]);
+  });
+
+  it("only loads public http(s) addresses", async () => {
+    const s = new BrowseSession(randomUUID(), {
+      browser: () => chromium.launch({ headless: true }),
+    });
+    session = s;
+    expect(await s.step({ op: "open", url: `${base}/` })).toMatchObject({
+      ok: false,
+      error: "blocked_url",
+    });
+    expect(await s.step({ op: "snapshot" })).toMatchObject({ ok: false, error: "no_session" });
+  });
+});
+
+describe("allowedUrl", () => {
+  it.each([
+    ["https://www.chope.co/singapore-restaurants", true],
+    ["http://example.com/", true],
+    ["http://127.0.0.1:8080/", false],
+    ["http://10.1.2.3/", false],
+    ["http://169.254.169.254/latest/meta-data/", false],
+    ["http://172.20.0.1/", false],
+    ["http://192.168.1.1/", false],
+    ["http://100.100.1.1/", false],
+    ["http://[::1]/", false],
+    ["http://[fd00::1]/", false],
+    ["http://localhost:3000/", false],
+    ["http://toolhost/", false],
+    ["http://vault.internal/", false],
+    ["file:///etc/passwd", false],
+    ["https://user:pw@example.com/", false],
+    ["javascript:alert(1)", false],
+  ])("%s → %s", (url, ok) => {
+    expect(allowedUrl(url)).toBe(ok);
+  });
+
+  it("knows public addresses", () => {
+    expect(isPrivateAddress("8.8.8.8")).toBe(false);
+    expect(isPrivateAddress("2606:4700::1111")).toBe(false);
+  });
+});
+
+describe("runner server: browse routes", () => {
+  it("starts one session, runs steps, refuses a second, and closes", async () => {
+    const opened: string[] = [];
+    const server = createRunnerServer({
+      token: "t".repeat(32),
+      browser: () => chromium.launch({ headless: true }),
+      browseAllowPrivate: true,
+      egressWeb: async () => {
+        opened.push("web");
+      },
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const headers = {
+      authorization: `Bearer ${"t".repeat(32)}`,
+      "content-type": "application/json",
+    };
+    const id = randomUUID();
+    try {
+      expect((await fetch(`${url}/browse/${id}`, { method: "POST", headers })).status).toBe(200);
+      expect(opened).toEqual(["web"]);
+      expect(
+        (await fetch(`${url}/browse/${randomUUID()}`, { method: "POST", headers })).status,
+      ).toBe(409);
+      const step = await fetch(`${url}/browse/${id}/steps`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ op: "open", url: `${base}/` }),
+      });
+      expect(((await step.json()) as BrowseResult).ok).toBe(true);
+      const bad = await fetch(`${url}/browse/${id}/steps`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ op: "eval", script: "1" }),
+      });
+      expect(bad.status).toBe(400);
+      expect((await fetch(`${url}/browse/${id}`, { method: "DELETE", headers })).status).toBe(200);
+      expect(
+        (
+          await fetch(`${url}/browse/${id}/steps`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ op: "snapshot" }),
+          })
+        ).status,
+      ).toBe(404);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});

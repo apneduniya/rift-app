@@ -13,10 +13,13 @@
   "dependencies": {
     "@composio/core": "0.22.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
+    "@rift/box-manager": "workspace:*",
+    "@rift/box-runtime": "workspace:*",
     "@rift/core": "workspace:*",
     "@rift/crypto": "workspace:*",
     "@rift/db": "workspace:*",
     "@rift/tools": "workspace:*",
+    "@rift/vault": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.6"
   },
