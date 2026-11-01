@@ -145,3 +145,13 @@ export {
   tripSpent,
   type TripStatus,
 } from "./trip.js";
+export {
+  ALERT_AREAS,
+  ALERT_CURRENCIES,
+  type AlertArea,
+  type AlertCurrency,
+  alertDueOk,
+  alertTitle,
+  gmailAlertQuery,
+  mailAlertUrgent,
+} from "./mail-alerts.js";

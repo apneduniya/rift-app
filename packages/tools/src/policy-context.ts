@@ -21,17 +21,20 @@ export function decisionContext(
   const claimed = ctx.claims.run;
   // Unattended runs: a routine, a profile scan (its one tool reports to the person only), or a
   // school mail run (ADR-0024), whose only approved capability is filing School items
-  // (note.write); `callTool` lets it call nothing but school_mail_items anyway.
+  // (note.write); `callTool` lets it call nothing but school_mail_items anyway. A mail alert run
+  // (ADR-0034) is the same with mail_alert: it files tasks, and code sends the messages.
   const unattended =
     claimed.kind === "profile_scan"
       ? { mode: "just_tell_me" as const, routineId: `profile-scan:${claimed.scanId}` }
-      : claimed.kind === "school_mail"
-        ? { mode: "do_it" as const, routineId: "school_mail" }
+      : claimed.kind === "school_mail" || claimed.kind === "mail_alerts"
+        ? { mode: "do_it" as const, routineId: claimed.kind }
         : claimed.kind === "automation"
           ? { mode: claimed.mode, routineId: claimed.routineId }
           : null;
   const manifest: string[] =
-    claimed.kind === "school_mail" ? ["note.write"] : [...(ctx.manifest ?? [])];
+    claimed.kind === "school_mail" || claimed.kind === "mail_alerts"
+      ? ["note.write"]
+      : [...(ctx.manifest ?? [])];
   const run: DecisionContext["run"] =
     unattended === null
       ? { kind: "interactive", chatId: ctx.claims.conversationId }

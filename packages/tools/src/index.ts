@@ -33,6 +33,7 @@ import {
 import { tripSave, tripSummary } from "./tools/trip.js";
 import { calendarSetEventColour } from "./week/colours.js";
 import { browseTools } from "./tools/browse.js";
+import { taskTools } from "./tools/tasks.js";
 import { webPage, webSearch } from "./tools/web.js";
 
 export {
@@ -49,6 +50,7 @@ export {
   actionHash,
   CHAT_ONLY,
   SCHOOL_MAIL_TOOL,
+  MAIL_ALERT_TOOL,
   PROFILE_REPORT,
   callTool,
   type Prepared,
@@ -105,6 +107,12 @@ export {
   type SchoolMail,
   type SchoolMailBatch,
 } from "./school/mail.js";
+export {
+  type AlertMail,
+  type AlertMailBatch,
+  findAlertMail,
+  MAIL_ALERTS_PER_RUN,
+} from "./mail/alerts.js";
 export {
   readProfileSources,
   SCAN_LIMITS,
@@ -178,6 +186,7 @@ export const V1_TOOLS: readonly RiftTool[] = [
   webSearch,
   webPage,
   ...browseTools,
+  ...taskTools,
 ] as readonly RiftTool[];
 
 /**

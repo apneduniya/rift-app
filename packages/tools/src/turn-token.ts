@@ -28,6 +28,11 @@ export const TurnClaimsSchema = z.strictObject({
      */
     z.strictObject({ kind: z.literal("school_mail") }),
     /**
+     * A person's new mail read for alerts (ADR-0034): the turn may call only `mail_alert`.
+     * Unattended, untrusted content; what reaches anyone is rendered by code from typed slots.
+     */
+    z.strictObject({ kind: z.literal("mail_alerts") }),
+    /**
      * A profile scan (ADR-0023): the person's own mail and calendar headers are in the prompt,
      * and the only tool it may call is `profile_report`, for this scan.
      */

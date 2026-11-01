@@ -22,6 +22,18 @@ export const ServiceJobSchema = z.discriminatedUnion("job", [
     userId: z.string().uuid(),
     turnId: z.string().uuid(),
   }),
+  /**
+   * A person's new mail for one mail alert run (ADR-0034): returns the emails to read (none when
+   * it isn't worth waking the box yet), never stored. The worker then runs the model on the
+   * person's own plan. `startedAt`: their watch's start; `boxAwake`: the family's box is running.
+   */
+  z.strictObject({
+    job: z.literal("mail_alerts"),
+    userId: z.string().uuid(),
+    turnId: z.string().uuid(),
+    startedAt: z.iso.datetime(),
+    boxAwake: z.boolean(),
+  }),
   /** Read one person's own mail and calendars for their profile scan (ADR-0023). */
   z.strictObject({
     job: z.literal("profile_scan_read"),

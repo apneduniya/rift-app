@@ -131,6 +131,9 @@ export function descriptorFor<P>(tool: RiftTool<z.ZodType, P>, args: P): PolicyD
 /** The only tool a school mail run may call (ADR-0024). */
 export const SCHOOL_MAIL_TOOL = "school_mail_items";
 
+/** The only tool a mail alert run may call (ADR-0034). */
+export const MAIL_ALERT_TOOL = "mail_alert";
+
 /** Tools that talk to the user in the chat; routine runs use routine_report instead. */
 export const CHAT_ONLY: ReadonlySet<string> = new Set(["send_to_user", "react_to_message"]);
 
@@ -217,6 +220,13 @@ export async function callTool(
       name === SCHOOL_MAIL_TOOL
         ? "school_mail_items is only for school mail runs."
         : `Only ${SCHOOL_MAIL_TOOL} can be used while reading school mail.`,
+    );
+  // A mail alert run (ADR-0034) likewise: it files alerts, and nothing else files them.
+  if ((ctx.claims.run.kind === "mail_alerts") !== (name === MAIL_ALERT_TOOL))
+    return fail(
+      name === MAIL_ALERT_TOOL
+        ? "mail_alert is only for mail alert runs."
+        : `Only ${MAIL_ALERT_TOOL} can be used while reading mail for alerts.`,
     );
   // Routine runs speak only through routine_report and the notification gate (updates-and-pages §3.4).
   // A profile scan (ADR-0023) reads untrusted mail with no outward tools: only its report.
