@@ -1,6 +1,7 @@
 import { ALERT_AREAS, ALERT_CURRENCIES, alertDueOk, alertTitle, localDate } from "@rift/core";
 import {
   addFamilyTask,
+  assignFamilyTask,
   type DutyArea,
   familyDuties,
   type FamilyMemberRow,
@@ -12,12 +13,13 @@ import {
   setFamilyDuty,
   setFamilyTaskDone,
   setMailAlerts,
+  weekMemberReachable,
   withUser,
 } from "@rift/db";
 import { z } from "zod";
 import { fail, ok, type ToolContext } from "../context.js";
-import { MAIL_ALERT_TOOL, riftTool } from "../registry.js";
-import { NOTICE, untrusted } from "./apps/shared.js";
+import { MAIL_ALERT_TOOL, type Prepared, riftTool } from "../registry.js";
+import { NOTICE, outward, untrusted } from "./apps/shared.js";
 import { isGroupTurn, ownDescriptor, PRIVATE_ONLY, sameThing } from "./common.js";
 import { firstName } from "./week.js";
 
@@ -196,19 +198,120 @@ export const taskDone = riftTool({
     const done = args.done ?? true;
     return withUser(ctx.db, ctx.claims.userId, async (tx) => {
       const tasks = await familyTasks(tx, !done);
-      const pool = tasks.filter((t) => (done ? !t.doneAt : t.doneAt));
-      const byId = pool.find((t) => t.id === args.task);
-      const matches = byId ? [byId] : pool.filter((t) => sameThing(t.title, args.task));
-      if (matches.length !== 1 || !matches[0])
-        return fail(
-          matches.length > 1
-            ? `More than one task matches: ${matches.map((t) => `"${t.title}" (${t.id})`).join(", ")}. Use the id.`
-            : `No ${done ? "open" : "done"} task matches "${args.task}". Use tasks_show.`,
-        );
-      const t = matches[0];
+      const found = findTask(
+        tasks.filter((t) => (done ? !t.doneAt : t.doneAt)),
+        args.task,
+      );
+      if (!found.ok) return fail(found.error);
+      const t = found.task;
       if (!(await setFamilyTaskDone(tx, t.id, done)))
         return fail("That task isn't theirs to change.");
       return ok({ task: t.title, done });
+    });
+  },
+});
+
+/** A task among those the user may see, by id or title. */
+function findTask(tasks: readonly FamilyTask[], wanted: string) {
+  const byId = tasks.find((t) => t.id === wanted);
+  const matches = byId ? [byId] : tasks.filter((t) => sameThing(t.title, wanted));
+  if (matches.length === 1 && matches[0]) return { ok: true as const, task: matches[0] };
+  return {
+    ok: false as const,
+    error:
+      matches.length > 1
+        ? `More than one task matches: ${matches.map((t) => `"${t.title}" (${t.id})`).join(", ")}. Use the id.`
+        : `No open task matches "${wanted}". Use tasks_show.`,
+  };
+}
+
+interface AssignArgs {
+  task_id: string;
+  title: string;
+  due: string | null;
+  to_user_id: string;
+  to_member_id: string;
+  to_name: string;
+  /** To the user themself: nobody is messaged. */
+  self: boolean;
+  reachable: boolean;
+}
+
+const dueWords = (due: string | null) =>
+  due
+    ? ` (due ${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${due}T00:00:00Z`))})`
+    : "";
+
+export const taskAssign = riftTool({
+  name: "task_assign",
+  description:
+    "Give a task on the family's list to someone in the family (or the user themself). They are told in their own chat; the user gets a card to confirm first.",
+  input: z.strictObject({
+    task: z.string().min(1).max(120).describe("The task's id from tasks_show, or its title"),
+    to: z.string().min(1).max(60).describe("A family member's name"),
+  }),
+  async prepare(ctx, args): Promise<Prepared<AssignArgs>> {
+    if (chatOnly(ctx) || ctx.claims.run.kind !== "interactive")
+      return { ok: false, error: PRIVATE_ONLY };
+    return withUser(ctx.db, ctx.claims.userId, async (tx) => {
+      const found = findTask(await familyTasks(tx), args.task);
+      if (!found.ok) return { ok: false, error: found.error };
+      const picked = pickMember(await myFamily(tx), args.to);
+      if (!picked.ok) return { ok: false, error: picked.error };
+      const to = picked.member;
+      if (!to.userId) return { ok: false, error: "They aren't on Otie." };
+      if (found.task.assigneeId === to.userId)
+        return { ok: false, error: `It's already ${firstName(to.name)}'s.` };
+      const self = to.userId === ctx.claims.userId;
+      return {
+        ok: true,
+        args: {
+          task_id: found.task.id,
+          title: found.task.title,
+          due: found.task.dueOn,
+          to_user_id: to.userId,
+          to_member_id: to.id,
+          to_name: firstName(to.name),
+          self,
+          reachable: self || (await weekMemberReachable(tx, to.id)),
+        },
+      };
+    });
+  },
+  policy: ownDescriptor<AssignArgs>("list.write"),
+  // Telling someone else is a message from Otie to them: a card first (ADR-0010).
+  stricter: {
+    when: (a) => !a.self,
+    policy: outward<AssignArgs>("whatsapp.send", (a) => ({
+      recipients: [`member:${a.to_member_id}`],
+    })),
+  },
+  facts: (a) => ({ recipientsHaveMessagedRift: a.reachable }),
+  card: (a) =>
+    a.self
+      ? `📋 Take “${a.title}”${dueWords(a.due)} yourself?`
+      : `📋 Give “${a.title}”${dueWords(a.due)} to ${a.to_name} and tell them in their chat?`,
+  async run(ctx, a) {
+    return withUser(ctx.db, ctx.claims.userId, async (tx) => {
+      const me = (await myFamily(tx)).find((m) => m.userId === ctx.claims.userId);
+      const text = a.self
+        ? null
+        : `📋 ${me ? firstName(me.name) : "Someone in your family"} gave you a task: ${a.title}${dueWords(a.due)}. Say "done" when it's sorted.`;
+      const r = await assignFamilyTask(tx, a.task_id, a.to_user_id, text);
+      if (r === "told") return ok({ task: a.title, for: a.to_name, told: true });
+      if (r === "assigned")
+        return ok({
+          task: a.title,
+          for: a.to_name,
+          told: false,
+          ...(a.self
+            ? {}
+            : {
+                note: `${a.to_name} hasn't messaged Otie yet, so they weren't told. It's on their list.`,
+              }),
+        });
+      if (r === "not_allowed") return fail("That task is someone else's private task.");
+      return fail("That task isn't on the list any more. Use tasks_show.");
     });
   },
 });
@@ -266,6 +369,7 @@ export const taskTools = [
   taskAdd,
   tasksShow,
   taskDone,
+  taskAssign,
   familyDutySet,
   mailAlertsSetting,
 ];

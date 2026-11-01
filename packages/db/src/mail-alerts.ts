@@ -304,3 +304,19 @@ export async function forgetMailAlerts(
   );
   return Number(r.rows[0]?.["n"] ?? 0);
 }
+
+/**
+ * Current user: give a task to someone in the family (after their yes on a card), telling them in
+ * their own chat with `text` when they have one.
+ */
+export async function assignFamilyTask(
+  tx: Tx,
+  id: string,
+  userId: string,
+  text: string | null,
+): Promise<"told" | "assigned" | "not_allowed" | "gone"> {
+  const r = await tx.execute(
+    sql`select app_private.family_task_assign(${id}::uuid, ${userId}::uuid, ${text}) as r`,
+  );
+  return r.rows[0]?.["r"] as "told" | "assigned" | "not_allowed" | "gone";
+}

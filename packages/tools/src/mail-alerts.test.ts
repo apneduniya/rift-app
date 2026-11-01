@@ -9,6 +9,7 @@ import {
   withUser,
 } from "@rift/db";
 import { seed, seedUser } from "@rift/db/testing";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { AppsClient, ToolContext } from "./context.js";
 import { callTool, findAlertMail, toolMap, V1_TOOLS } from "./index.js";
@@ -78,11 +79,23 @@ beforeAll(async () => {
   raviChat = await chatFor(ravi, "+99922220141");
 });
 
+/** The texts queued in Ravi's chat. */
+async function raviMessages(): Promise<string[]> {
+  const rows = await withUser(db, ravi, (tx) =>
+    tx
+      .select({ payload: schema.outboxMessages.payload })
+      .from(schema.outboxMessages)
+      .where(eq(schema.outboxMessages.userId, ravi)),
+  );
+  return rows.map((r) => String((r.payload as { text?: string }).text ?? ""));
+}
+
 function ctx(
   user: string,
   chat: string,
   run: ToolContext["claims"]["run"] = { kind: "interactive" },
   turnId = uuidv7(),
+  said?: string,
 ): ToolContext {
   return {
     db,
@@ -96,7 +109,7 @@ function ctx(
     },
     now: new Date("2026-11-02T04:00:00Z"),
     timeZone: "Asia/Singapore",
-    triggers: [],
+    triggers: said ? [{ id: uuidv7(), text: said, fromUser: true }] : [],
     receipts: [],
   };
 }
@@ -363,6 +376,58 @@ describe("family tasks in chat", () => {
     ).toMatchObject({ ok: true, data: { handled_by: "Ravi" } });
     const shown = await callTool(tools, "tasks_show", {}, ctx(maya, mayaChat));
     expect(shown).toMatchObject({ ok: true, data: { who_handles: { bills: "Ravi" } } });
+  });
+
+  it("gives a task to someone else only after a card, and tells them in their chat", async () => {
+    await callTool(
+      tools,
+      "task_add",
+      { title: "Book the plumber", due: "2026-11-20" },
+      ctx(maya, mayaChat),
+    );
+    const ask = await callTool(
+      tools,
+      "task_assign",
+      { task: "Book the plumber", to: "Ravi" },
+      ctx(maya, mayaChat),
+    );
+    expect(ask).toMatchObject({ ok: true, data: { needs_approval: true } });
+    const id = ask.ok ? String((ask.data as { approval_id: string }).approval_id) : "";
+    const [card] = await withUser(db, maya, (tx) =>
+      tx
+        .select()
+        .from(schema.outboxMessages)
+        .where(eq(schema.outboxMessages.idempotencyKey, `approval:${id}`)),
+    );
+    expect((card?.payload as { text?: string } | undefined)?.text).toContain(
+      "📋 Give “Book the plumber” (due Fri 20 Nov) to Ravi and tell them in their chat?",
+    );
+    const raviBefore = await raviMessages();
+    const yes = await callTool(
+      tools,
+      "approval_answer",
+      { approval_id: id, answer: "yes" },
+      ctx(maya, mayaChat, undefined, undefined, "yes"),
+    );
+    expect(yes).toMatchObject({ ok: true, data: { approved: true } });
+    const told = (await raviMessages()).filter((t) => !raviBefore.includes(t));
+    expect(told).toEqual([
+      '📋 Maya gave you a task: Book the plumber (due Fri 20 Nov). Say "done" when it\'s sorted.',
+    ]);
+    const shown = await callTool(tools, "tasks_show", {}, ctx(ravi, raviChat));
+    const tasks = (shown.ok ? shown.data : {}) as { tasks: Array<Record<string, unknown>> };
+    expect(tasks.tasks.find((t) => t["title"] === "Book the plumber")).toMatchObject({
+      for: "Ravi",
+    });
+    // Taking it back yourself needs no card and messages nobody.
+    expect(
+      await callTool(
+        tools,
+        "task_assign",
+        { task: "Book the plumber", to: "Maya" },
+        ctx(maya, mayaChat),
+      ),
+    ).toMatchObject({ ok: true, data: { for: "Maya", told: false } });
   });
 
   it("turns the person's own alerts off and on", async () => {

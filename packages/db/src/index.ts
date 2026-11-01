@@ -364,6 +364,7 @@ export {
 } from "./browse.js";
 export {
   addFamilyTask,
+  assignFamilyTask,
   type DutyArea,
   familyDuties,
   type FamilyTask,
