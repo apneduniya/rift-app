@@ -21,3 +21,4 @@ export * from "./profile.js";
 export * from "./trip.js";
 export * from "./own-whatsapp.js";
 export * from "./browse.js";
+export * from "./mail-alerts.js";

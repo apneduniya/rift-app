@@ -771,6 +771,20 @@
       "when": 1793457367466,
       "tag": "0109_browse_sessions_security",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1793569899542,
+      "tag": "0110_mail_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1793569907275,
+      "tag": "0111_mail_alerts_security",
+      "breakpoints": true
     }
   ]
 }
