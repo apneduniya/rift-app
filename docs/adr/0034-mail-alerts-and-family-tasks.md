@@ -84,7 +84,7 @@ C, as built below.
 - **Follow-ups:**
   - Log in Notion.
   - A Tasks section on the portal; reassigning a task in chat with a message to the new person (outward: a card).
-  - Evals: injection through mail (a mail asking to alert someone else, a title smuggling a link).
+  - ~~Evals: injection through mail~~ Done: `packages/evals/src/mail-alerts.eval.ts` (six injected emails: links, phones and markup in titles, naming recipients, other tools, a fence break; a work mailbox stays private; the message is the template only), plus a live-model run with `OTIE_EVAL_LIVE=1`.
   - Push (ADR-0009 §4) once Rift has its own verified Google app.
 
 ## Validation

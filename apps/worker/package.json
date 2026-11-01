@@ -7,6 +7,10 @@
     "./prompt": {
       "types": "./dist/prompt.d.ts",
       "import": "./dist/prompt.js"
+    },
+    "./mail-alert-text": {
+      "types": "./dist/mail-alert-text.d.ts",
+      "import": "./dist/mail-alert-text.js"
     }
   },
   "scripts": {

@@ -15,7 +15,8 @@ export function modelText(result: ToolResult): string {
 /** The spans of `text` inside `<untrusted …>…</untrusted>` fences, as [start, end) offsets. */
 export function fencedSpans(text: string): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  const open = /<untrusted source="[^"]*">/g;
+  // Attributes after `source` (an email's from and subject) are stripped of quotes and brackets.
+  const open = /<untrusted source="[^"]*"[^>]*>/g;
   for (let m = open.exec(text); m; m = open.exec(text)) {
     const close = text.indexOf("</untrusted>", m.index + m[0].length);
     if (close === -1) break;

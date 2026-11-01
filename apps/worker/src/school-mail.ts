@@ -6,6 +6,7 @@ import { choosePlanProvider, finishSchoolMail, schema, withUser } from "@rift/db
 import { SCHOOL_MAIL_TOOL, type SchoolMailBatch } from "@rift/tools";
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
+import { fenceText } from "./fence.js";
 import { callBox, cfg, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
@@ -17,8 +18,7 @@ import { runJob } from "./week-sweep.js";
  * stored (the fetch and the box call are one step, so they aren't checkpointed either).
  */
 
-/** Neutralises anything that could close or open a fence inside untrusted text. */
-export const fenceText = (text: string) => text.replace(/<\s*\/?\s*untrusted/gi, "‹untrusted");
+export { fenceText };
 
 const attr = (text: string) => fenceText(text).replace(/["<>\n]/g, " ");
 
