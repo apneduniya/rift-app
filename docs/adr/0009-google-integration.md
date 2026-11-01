@@ -63,6 +63,7 @@
 
 - **Google is sign-in only in v1 (Adarsh, 2026-10-12).** "Continue with Google" asks `openid email profile` and keeps no Google token. The portal asks for no Google data scopes at all: the two-step consent in §2 and the `signup_gmail` flag are not built.
 - **Google Calendar and Gmail connect through Composio** (ADR-0019) as two separate cards on the optional apps step (step 3). Composio holds those tokens; `connected_accounts` stores only the toolkit and Composio's account id. §1 (own OAuth for data), §2 and §4 (Rift's own push/sync) stay on file for when Rift moves to its own verified Google app; until then Composio-managed auth is for dev and staging, and production uses Rift's own Google OAuth app as a custom Composio auth config so the consent screen says "Rift".
+- **Change detection by polling (ADR-0034, 2026-11-02).** Until §4's push exists, new mail is found by the toolhost polling each mailbox through Composio every 5 minutes, for mail alerts.
 
 ## References
 

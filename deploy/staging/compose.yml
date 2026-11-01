@@ -162,6 +162,8 @@ services:
       VAULT_URL: http://vault:4650
       # Turns running at once, each in its own household's box on Boat (default 5).
       BOX_CONCURRENCY:
+      # Mail alerts (ADR-0034): every mailbox polled every 5 minutes; "off" stops the sweep.
+      MAIL_ALERTS: ${MAIL_ALERTS:-on}
       TURN_TOKEN_KEY:
       VAULT_TASK_KEY:
       CONNECT_LINK_KEY:

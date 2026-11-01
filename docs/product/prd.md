@@ -167,6 +167,7 @@ Rift handles the everyday asks people send any personal agent, using memory and 
 | RT-1 | Routines have a trigger (time in the user's zone, or an event like "new school email"), the information used, the exact action, the destination, and quiet-hour behaviour — all shown before confirmation. | P0 |
 | RT-2 | Create, pause, edit and delete routines in chat; same in the portal (RIFT-44). | P0 chat / P1 portal |
 | RT-3 | A proactive-message gate: importance check, quiet hours, a daily proactive budget, dedupe, and "batch into the next brief" when not urgent. | P0 |
+| RT-4 | Mail alerts (ADR-0034, Adarsh 2026-11-02): Otie checks every connected mailbox, work ones included, every 5 minutes; an email that needs someone (a bill, form, appointment, travel change, work request) becomes a task on the family's task list and a message to whoever handles that area (set by a parent), within about 5 minutes when urgent and an hour otherwise, after quiet hours; work mailboxes stay with their owner. To be logged in Notion. | P0 |
 | RT-4 | Reminders fire on time (target: within 60 s of the scheduled time, p99). | P0 |
 
 ### 6.7 Approvals and actions

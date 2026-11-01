@@ -37,6 +37,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0031](0031-portal-on-vercel.md) | The portal (and shared pages) on Vercel, `sin1`; Postgres stays on the server, reached through PgBouncer on a public port: TLS only with a private CA (verify-full), only `rift_app` (RLS), transaction pooling capped at 10 connections; the toolhost's `POST /portal` through Caddy; KMS through a Vercel OIDC role limited to two keys | Accepted 2026-10-27 | to be logged |
 | [0032](0032-web-search-exa.md) | Web search and page reading through Exa, as two toolhost tools (`web_search`, `web_page`): read-only and auto, output fenced and the turn tainted; the key in the toolhost only; the boxes' own web tools stay off | Accepted 2026-10-31 | to be logged |
 | [0033](0033-browser-for-bookings.md) | Otie checks availability and books on websites: a browser it drives by typed steps (refs from an AI snapshot, no scripts), one throwaway Boat VM per person made by the toolhost; code decides what commits, and `browser_submit` shows the site, button and every field on a card and presses only after a yes and only if the page is unchanged; never pays; public http(s) only | Accepted 2026-10-31 (site terms check owed) | to be logged |
+| [0034](0034-mail-alerts-and-family-tasks.md) | Mail alerts: each person's mailboxes (work included) polled every 5 minutes through the toolhost; the model reads new mail on their own plan only when worth a box wake-up and reports typed slots (`mail_alert`, the first use of ADR-0010 §3); code files a family task for whoever handles the area and writes the message; work mailboxes stay with their owner | Accepted 2026-11-02 | to be logged |
 
 ## How the ADRs fit together
 
@@ -67,6 +68,8 @@ flowchart LR
     A32["0032 Web search (Exa)"] --> A10
     A33["0033 Browser for bookings"] --> A18
     A33 --> A10
+    A34["0034 Mail alerts & tasks"] --> A10
+    A34 --> A24["0024 School pages"]
     A31 --> A7
     A17["0017 Vault"] --> A18["0018 Agent browser"]
     A18 --> A16

@@ -33,6 +33,7 @@ const morningBrief: Template = {
 1. Use calendar_events for today (and anything that changed since yesterday's brief).
 2. If mail is connected, use mail_recent for the last 24 hours and pick only what needs the user: school notices, bills, deadlines, replies they owe. Skip newsletters and promotions.
 3. Use memory_search for family routines that explain today (who does pickup, regular classes).
+4. Use tasks_show for family tasks that are overdue or due in the next 3 days and are for this user or nobody: they go in "needs_you" with the due date.
 Sections: "today" (events in time order, with who it's for), "changed" (moved or cancelled events, new deadlines), "needs_you" (things to do or answer, with the deadline), "do_first" (the single most important thing, one item). If the day is empty, say so in one line in "today".
 ${REPORT}`,
 };
@@ -122,6 +123,7 @@ const dailySummary: Template = {
 1. If calendar is connected, use calendar_events for the rest of today and all of tomorrow.
 2. If mail is connected, use mail_recent for today and pick only what needs this person: replies they owe, forms, payments, deadlines in the next few days. Skip newsletters and promotions.
 3. Use reminder_list and memory_search for what's due tomorrow and who usually handles it.
+4. Use tasks_show for family tasks for this person (or nobody) that are overdue or due tomorrow.
 Sections: "needs_you" (things to do or answer, with the deadline), "tomorrow" (events in time order, with who it's for), "today" (only things that changed today or that Otie did for them). Leave out anything that doesn't concern this person.
 If nothing needs them and tomorrow has nothing worth a heads-up, report "nothing_to_report": no message is better than an empty one.
 A missing mail or calendar connection is not a reason to report "blocked": use what is connected (reminders, memory), and report "nothing_to_report" if that leaves nothing.

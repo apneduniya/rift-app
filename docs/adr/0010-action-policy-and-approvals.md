@@ -217,6 +217,7 @@ This amends an Accepted ADR (§4 taint) and needs review.
 ## Open questions
 
 - **Typed slots for routines (Adarsh, Shaurya; Q22).** §3's typed-slot exception is not built: nothing computes `typedSlotsOnly`. So a routine run that reads a calendar, the Family Week, School or mail is tainted, and its outward steps become drafts or are skipped. The §3 example ("when school moves an event, WhatsApp my spouse …") can't send by itself until slots are validated by code. Decide whether to build Option B or keep Option A for v1.
+  - **First use (ADR-0034, 2026-11-02).** Mail alerts are built on Option B outside the policy engine: a mail alert run's only tool (`mail_alert`) takes typed slots, checked by code (an area from a fixed list, a title of 3–60 characters with no links, email addresses, phone numbers or formatting, a real date within range, an amount with a currency from a fixed list). Code, not the model, then picks the recipients (the mailbox owner, or the parent a parent set for the area) and renders the message from a fixed template. `typedSlotsOnly` in `decide()` is still not computed, so routines are unchanged.
 
 ## Validation
 

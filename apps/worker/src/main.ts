@@ -14,6 +14,7 @@ import { configureWorker } from "./turn.js";
 import { TURN_QUEUE, turnQueueOptions } from "./queues.js";
 import { configureWeekSweep, jobsUrlFromEnv, weekSweep } from "./week-sweep.js";
 import { schoolSweep } from "./school-sweep.js";
+import { mailAlertSweep } from "./mail-alerts.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -112,6 +113,10 @@ await DBOS.applySchedules([
   { scheduleName: "box-sweep", workflowFn: boxSweep, schedule: "0 * * * * *" },
   { scheduleName: "week-sweep", workflowFn: weekSweep, schedule: "15 * * * * *" },
   { scheduleName: "school-sweep", workflowFn: schoolSweep, schedule: "45 * * * * *" },
+  // Mail alerts (ADR-0034): each person's mailboxes every 5 minutes. MAIL_ALERTS=off stops them.
+  ...(process.env["MAIL_ALERTS"] === "off"
+    ? []
+    : [{ scheduleName: "mail-alert-sweep", workflowFn: mailAlertSweep, schedule: "30 * * * * *" }]),
   // Profile scans (ADR-0023): queued at sign-up, started once the person has their own plan.
   {
     scheduleName: "profile-scan-sweep",

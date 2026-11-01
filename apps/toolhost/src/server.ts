@@ -33,7 +33,9 @@ import {
   answerFromPortal,
   approveByClick,
   CHAT_ONLY,
+  findAlertMail,
   findSchoolMail,
+  MAIL_ALERT_TOOL,
   SCHOOL_MAIL_TOOL,
   PROFILE_REPORT,
   callTool,
@@ -346,6 +348,20 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
     if (!apps) return void res.writeHead(503).end();
     if (job.job === "school_mail")
       return done(await findSchoolMail(opts.db, apps, job.userId, job.turnId, now()));
+    if (job.job === "mail_alerts")
+      return done(
+        await findAlertMail(
+          opts.db,
+          apps,
+          {
+            userId: job.userId,
+            turnId: job.turnId,
+            startedAt: new Date(job.startedAt),
+            boxAwake: job.boxAwake,
+          },
+          now(),
+        ),
+      );
     done(
       job.job === "week_refresh"
         ? await refreshFamilyWeek(opts.db, apps, job.householdId, now(), runJob)
@@ -531,6 +547,9 @@ function offered(name: string, claims: TurnClaims): boolean {
   // A school mail run (ADR-0024) sees one tool; nothing else ever sees it.
   if (claims.run.kind === "school_mail" || name === SCHOOL_MAIL_TOOL)
     return claims.run.kind === "school_mail" && name === SCHOOL_MAIL_TOOL;
+  // A mail alert run (ADR-0034) likewise.
+  if (claims.run.kind === "mail_alerts" || name === MAIL_ALERT_TOOL)
+    return claims.run.kind === "mail_alerts" && name === MAIL_ALERT_TOOL;
   const automation = claims.run.kind === "automation";
   if (CHAT_ONLY.has(name)) return !automation;
   if (name === "routine_report") return automation;

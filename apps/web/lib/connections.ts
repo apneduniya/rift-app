@@ -10,7 +10,9 @@ import {
   forgetAccountData,
   forgetProfileAccount,
   forgetSchoolMail,
+  forgetMailAlerts,
   forgetTripMail,
+  mailAlertItemCount,
   myWhatsAppLink,
   profileAccountItemCount,
   repointProfileSources,
@@ -198,6 +200,8 @@ export async function removeConnection(
       // And the trip items filed from the person's mail (ADR-0029, Adarsh 2026-10-22). A trip
       // item doesn't record which mailbox it came from, so all of theirs go.
       await forgetTripMail(tx);
+      // And the mail alerts read from it, with the tasks filed from them (ADR-0034).
+      await forgetMailAlerts(tx, account, ids);
     }
     const n = await deleteAppAccounts(tx, ids);
     if (n > 0 && n === rows.length) await confirmInChat(tx, userId, account);
@@ -208,7 +212,8 @@ export async function removeConnection(
 
 /**
  * How many items Otie stored from this account (the confirm screen says so): its Family Week
- * items (ADR-0022), the School items filed from its school mail (ADR-0024), the trip items filed
+ * items (ADR-0022), the School items filed from its school mail (ADR-0024), the tasks filed from
+ * its mail alerts (ADR-0034), the trip items filed
  * from the person's mail when it is a mailbox (ADR-0029) and what the profile
  * scan found in it (ADR-0023); mail and calendars are
  * otherwise read live, and memory facts keep their source message, not the account. Anything new
@@ -224,6 +229,7 @@ export async function storedItemCount(db: Database, userId: string, account: str
       (await accountItemCount(tx, account, ids)) +
       (await schoolMailItemCount(tx, account, ids)) +
       (await profileAccountItemCount(tx, account, ids)) +
+      (await mailAlertItemCount(tx, account, ids)) +
       (rows.some((r) => MAILBOXES.has(r.toolkit)) ? await tripMailItemCount(tx) : 0)
     );
   });
