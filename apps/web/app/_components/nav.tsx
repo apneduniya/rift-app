@@ -4,6 +4,7 @@ import {
   CircleCheck,
   House,
   Link2,
+  ListChecks,
   Lock,
   Luggage,
   Repeat,
@@ -16,6 +17,7 @@ import type { ShellData } from "@/lib/shell";
 export type ShellKey =
   | "home"
   | "approvals"
+  | "tasks"
   | "week"
   | `school:${string}`
   | `trip:${string}`
@@ -33,6 +35,7 @@ export interface NavItem {
   icon:
     | "home"
     | "approvals"
+    | "tasks"
     | "week"
     | "school"
     | "trip"
@@ -50,6 +53,7 @@ export const isItem = (e: NavEntry): e is NavItem => "key" in e;
 const ICONS = {
   home: House,
   approvals: CircleCheck,
+  tasks: ListChecks,
   week: CalendarDays,
   school: BookOpen,
   trip: Luggage,
@@ -77,6 +81,7 @@ export function navEntries(s: ShellData): NavEntry[] {
       icon: "approvals",
       count: s.pending,
     },
+    { key: "tasks", href: "/tasks", label: "Tasks", short: "Tasks", icon: "tasks" },
     { group: "Live pages" },
     { key: "week", href: "/p/week", label: "Family Week", short: "Week", icon: "week" },
     ...s.schools.map((c): NavItem => ({

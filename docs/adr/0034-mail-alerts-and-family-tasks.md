@@ -83,7 +83,7 @@ C, as built below.
   - A family's parents see the titles and amounts of shared-mailbox tasks; a Busy-or-free mailbox's never leave its owner.
 - **Follow-ups:**
   - Log in Notion.
-  - A Tasks section on the portal.
+  - ~~A Tasks section on the portal~~ Done: `/tasks` (the list with ticks, adding a task, who handles what for parents, the person's own alerts switch), in the shell's nav and the responsive checks.
   - ~~Reassigning a task in chat~~ Done: `task_assign` (migration 0112, `family_task_assign`). Giving a task to someone else is `whatsapp.send` to them, so a card first; taking it yourself is `list.write` and runs straight away. After the yes, code tells them in their own chat ("📋 Maya gave you a task: …") if they have one; a private task given away becomes a family task.
   - ~~Evals: injection through mail~~ Done: `packages/evals/src/mail-alerts.eval.ts` (six injected emails: links, phones and markup in titles, naming recipients, other tools, a fence break; a work mailbox stays private; the message is the template only), plus a live-model run with `OTIE_EVAL_LIVE=1`.
   - Push (ADR-0009 §4) once Rift has its own verified Google app.

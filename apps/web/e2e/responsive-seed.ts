@@ -313,6 +313,21 @@ export async function seedEdges(mayaSession: string): Promise<void> {
       [longHousehold],
     );
 
+    // Tasks (ADR-0034): titles at 120, one overdue with an amount, one private.
+    await q(
+      `insert into app.family_tasks (id, household_id, user_id, assignee_user_id, private, title, area, due_on, amount, currency, source)
+       values ($1, $2, $3, $3, false, $4, 'bills', current_date - 2, 1234567.89, 'SGD', 'chat'),
+              ($5, $2, $3, $3, true, $6, 'work', current_date + 9, null, null, 'chat')`,
+      [
+        uuidv7(),
+        longHousehold,
+        anastasia,
+        fill(`Pay the ${WORD} condominium management fund and sinking fund contributions`, 120),
+        uuidv7(),
+        fill(`Send the ${WORD} quarterly review deck to the regional leadership team`, 120),
+      ],
+    );
+
     // Vault: labels at 80, a long username hint.
     const vaultItem = uuidv7();
     await q(
