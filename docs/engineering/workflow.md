@@ -87,7 +87,8 @@ The `otie-*` skills in `.agents/skills` hold only what is specific to this repo.
 
 ```bash
 # Theo's tstack (MIT): file-pr, babysit-pr, leaving-pr-comments, sol-loop, council, full-send…
-git clone https://github.com/t3dotgg/tstack /tmp/tstack
+rm -rf /tmp/tstack && git clone https://github.com/t3dotgg/tstack /tmp/tstack
+mkdir -p ~/.claude/skills ~/.codex/skills
 cp -R /tmp/tstack/skills/* ~/.claude/skills/ && cp -R /tmp/tstack/skills/* ~/.codex/skills/
 
 # Claude Code plugins, from the rift-app folder, scoped to this repo only
