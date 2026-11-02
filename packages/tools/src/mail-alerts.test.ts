@@ -332,15 +332,33 @@ describe("mail_alert", () => {
 });
 
 describe("family tasks in chat", () => {
-  it("adds a task for someone, shows it to them, and ticks it off by title", async () => {
+  it("adds a task for someone after a card, tells them, and they tick it off by title", async () => {
+    const ask = await callTool(
+      tools,
+      "task_add",
+      { title: "Renew car insurance", due: "2026-11-30", for: "Ravi" },
+      ctx(maya, mayaChat),
+    );
+    expect(ask).toMatchObject({ ok: true, data: { needs_approval: true } });
+    const before = await raviMessages();
     expect(
       await callTool(
         tools,
-        "task_add",
-        { title: "Renew car insurance", due: "2026-11-30", for: "Ravi" },
-        ctx(maya, mayaChat),
+        "approval_answer",
+        {
+          approval_id: ask.ok ? String((ask.data as { approval_id: string }).approval_id) : "",
+          answer: "yes",
+        },
+        ctx(maya, mayaChat, undefined, undefined, "yes"),
       ),
-    ).toMatchObject({ ok: true });
+    ).toMatchObject({ ok: true, data: { approved: true } });
+    expect((await raviMessages()).filter((t) => !before.includes(t))).toEqual([
+      '📋 Maya gave you a task: Renew car insurance (due Mon 30 Nov). Say "done" when it\'s sorted.',
+    ]);
+    // For yourself: no card.
+    expect(
+      await callTool(tools, "task_add", { title: "Buy stamps", for: "Maya" }, ctx(maya, mayaChat)),
+    ).toMatchObject({ ok: true, data: { added: "Buy stamps" } });
     expect(
       await callTool(tools, "task_add", { title: "x", for: "Nobody" }, ctx(maya, mayaChat)),
     ).toMatchObject({ ok: false, error: expect.stringContaining("No one called") });

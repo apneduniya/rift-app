@@ -112,10 +112,24 @@ function pickMember(
 
 const chatOnly = (ctx: ToolContext) => isGroupTurn(ctx);
 
+const dueWords = (due: string | null) =>
+  due
+    ? ` (due ${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${due}T00:00:00Z`))})`
+    : "";
+
+interface AddArgs {
+  title: string;
+  due: string | null;
+  private: boolean;
+  area: (typeof ALERT_AREAS)[number] | null;
+  /** Someone else in the family it is for: they are told, so the user gets a card first. */
+  to: { userId: string; memberId: string; name: string; reachable: boolean } | null;
+}
+
 export const taskAdd = riftTool({
   name: "task_add",
   description:
-    "Add a task to the family's task list (a bill to pay, a form to sign, something to book), optionally for someone in the family and with a due date. private: true keeps it to the user only.",
+    "Add a task to the family's task list (a bill to pay, a form to sign, something to book), with a due date if they say. for: someone else in the family it's for; they're told in their own chat, after the user says yes on a card. private: true keeps it to the user only.",
   input: z.strictObject({
     title: z.string().min(1).max(120),
     due: YMD.optional().describe("YYYY-MM-DD"),
@@ -123,25 +137,74 @@ export const taskAdd = riftTool({
     private: z.boolean().optional().describe("Only the user sees it"),
     area: z.enum(ALERT_AREAS).optional(),
   }),
-  policy: ownDescriptor("list.write"),
-  async run(ctx, args) {
-    if (chatOnly(ctx)) return fail(PRIVATE_ONLY);
+  async prepare(ctx, args): Promise<Prepared<AddArgs>> {
+    if (chatOnly(ctx)) return { ok: false, error: PRIVATE_ONLY };
+    const base = {
+      title: args.title.trim(),
+      due: args.due ?? null,
+      private: args.private ?? false,
+      area: args.area ?? null,
+    };
+    if (!args.for || args.private) return { ok: true, args: { ...base, to: null } };
     return withUser(ctx.db, ctx.claims.userId, async (tx) => {
-      let assignee: string | null = null;
-      if (args.for && !args.private) {
-        const picked = pickMember(await myFamily(tx), args.for);
-        if (!picked.ok) return fail(picked.error);
-        assignee = picked.member.userId;
-      }
+      const picked = pickMember(await myFamily(tx), args.for ?? "");
+      if (!picked.ok) return { ok: false, error: picked.error };
+      const m = picked.member;
+      if (!m.userId || m.userId === ctx.claims.userId)
+        return { ok: true, args: { ...base, to: null } };
+      return {
+        ok: true,
+        args: {
+          ...base,
+          to: {
+            userId: m.userId,
+            memberId: m.id,
+            name: firstName(m.name),
+            reachable: await weekMemberReachable(tx, m.id),
+          },
+        },
+      };
+    });
+  },
+  policy: ownDescriptor<AddArgs>("list.write"),
+  // A task for someone else tells them: a message from Otie to them, so a card first (ADR-0010).
+  stricter: {
+    when: (a) => a.to !== null,
+    policy: outward<AddArgs>("whatsapp.send", (a) => ({
+      recipients: a.to ? [`member:${a.to.memberId}`] : [],
+    })),
+  },
+  facts: (a) => ({ recipientsHaveMessagedRift: a.to?.reachable ?? true }),
+  card: (a) =>
+    `📋 Add “${a.title}”${dueWords(a.due)} for ${a.to?.name ?? "you"} and tell them in their chat?`,
+  async run(ctx, a) {
+    return withUser(ctx.db, ctx.claims.userId, async (tx) => {
       const id = await addFamilyTask(tx, {
-        title: args.title,
-        due: args.due ?? null,
-        assigneeId: assignee,
-        private: args.private ?? false,
-        area: args.area ?? null,
+        title: a.title,
+        due: a.due,
+        private: a.private,
+        area: a.area,
       });
       if (!id) return fail("They're not in a family on Otie yet, so there's no family task list.");
-      return ok({ added: args.title, id });
+      if (!a.to) return ok({ added: a.title, id });
+      const me = (await myFamily(tx)).find((m) => m.userId === ctx.claims.userId);
+      const r = await assignFamilyTask(
+        tx,
+        id,
+        a.to.userId,
+        `📋 ${me ? firstName(me.name) : "Someone in your family"} gave you a task: ${a.title}${dueWords(a.due)}. Say "done" when it's sorted.`,
+      );
+      return ok({
+        added: a.title,
+        id,
+        for: a.to.name,
+        told: r === "told",
+        ...(r === "told"
+          ? {}
+          : {
+              note: `${a.to.name} hasn't messaged Otie yet, so they weren't told. It's on their list.`,
+            }),
+      });
     });
   },
 });
@@ -236,11 +299,6 @@ interface AssignArgs {
   self: boolean;
   reachable: boolean;
 }
-
-const dueWords = (due: string | null) =>
-  due
-    ? ` (due ${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${due}T00:00:00Z`))})`
-    : "";
 
 export const taskAssign = riftTool({
   name: "task_assign",

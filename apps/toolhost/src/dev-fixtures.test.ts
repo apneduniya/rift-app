@@ -1,4 +1,4 @@
-import { gmailSchoolQuery, schoolMailMatch } from "@rift/core";
+import { gmailAlertQuery, gmailSchoolQuery, schoolMailMatch } from "@rift/core";
 import { describe, expect, it } from "vitest";
 import { extraFixtureMails, fixtureEvents, fixtureMail } from "./dev-fixtures.js";
 
@@ -22,6 +22,25 @@ describe("dev fixtures (fake-connected Gmail and Google Calendar)", () => {
     }
     expect(messages.some((m) => /Mira/.test(m.subject))).toBe(true);
     expect(messages.some((m) => /Aarav/.test(m.subject))).toBe(true);
+  });
+
+  it("answers the mail alert search: only mail after its time, minutes-old extras included", () => {
+    const bill = {
+      id: "bill",
+      daysAgo: 0,
+      hour: 0,
+      minutesAgo: 2,
+      sender: "SP Group <bills@spgroup.example.com>",
+      subject: "Your bill is ready",
+      body: "SGD 182.40 due",
+    };
+    const { messages } = fixtureMail(
+      { query: gmailAlertQuery(new Date(now.getTime() - 10 * 60_000)) },
+      now,
+      [bill],
+    ) as { messages: Mail[] };
+    expect(messages.map((m) => m.messageId)).toEqual(["fixture-bill"]);
+    expect(Date.parse(messages[0]?.messageTimestamp ?? "")).toBe(now.getTime() - 2 * 60_000);
   });
 
   it("keeps to newer_than and search words, like Gmail", () => {

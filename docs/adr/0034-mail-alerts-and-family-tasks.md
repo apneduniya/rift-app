@@ -67,7 +67,7 @@ C, as built below.
   - anything else (a **Busy or free only** mailbox such as work, or `work`/`other`): the owner's own private task, seen by nobody else.
 - When the run ends, code sends each recipient one message for the run's alerts, from a fixed template ("📬 From Priya's mail: • Bill: SP Group electricity, SGD 182.40, due Fri 14 Nov. Added to Family tasks for you."). The owner's message also gets each email's link (built by code from the message id); others don't, since it opens someone else's mailbox.
 - Only to people who have messaged Otie (reply-first); otherwise it goes to the owner. In the recipient's quiet hours it waits until they end (`deliver_after`). A recipient's messages are proactive (the gateway's daily cap applies).
-- Tasks also come from chat (`task_add`, with an assignee and due date), are listed (`tasks_show`) and ticked (`task_done`). The morning brief and evening summary call `tasks_show` for what is due.
+- Tasks also come from chat (`task_add`, with an assignee and due date), are listed (`tasks_show`) and ticked (`task_done`). A task added for someone else tells them, so it asks first on a card, like `task_assign` (live run 2026-11-02: assigning silently left the person unaware). The morning brief and evening summary call `tasks_show` for what is due.
 
 ### Removal and leaving
 
@@ -93,3 +93,11 @@ C, as built below.
 - `packages/db/src/mail-alerts.test.ts`: due people and claims; seen rows once; filing only for the run's refs, the routing rules (shared/private, duties, children never), the daily cap, the task visibility rules, removal and leaving.
 - `packages/tools/src/mail-alerts.test.ts`: the typed slots refuse links, emails, phones and bad dates; only `mail_alert` in a mail run and nowhere else; the finder's windows and filters; the urgent rules.
 - `apps/worker/src/mail-alerts.test.ts`: the message template, recipients, quiet hours and the reply-first fallback.
+
+## Live run (2026-11-02, local stack, real model)
+
+Throwaway database, the WhatsApp simulator, the dev fake inbox, and Claude in the local box. Fictional people only.
+- A bill in Priya's shared mailbox became "Pay SP Group October electricity and water bill · SGD 182.40 · due Sat 14 Nov" for Arjun (bills set to him in chat) about 50 s after the check started; a newsletter was read and ignored. Arjun's "done, paid it" ticked it.
+- An email trying to get a link, a phone number and an outside address sent to the family was read in both mailboxes and filed nothing. A work request became a private task for each mailbox's owner, with the link only to them; Arjun's busy-or-free mailbox shared nothing.
+- Found and fixed: `task_add` for someone else assigned them silently (now a card, then they are told); after a card the model asked a second question, so a "1" looked ambiguous to it (the prompt now settles questions before the card and treats the next "1"/"yes" as the answer).
+- The Tasks page: tick, add, who handles bills and the alerts switch in a real browser on the production build (`apps/web/e2e/tasks.spec.ts`).

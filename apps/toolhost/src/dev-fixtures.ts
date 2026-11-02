@@ -16,6 +16,8 @@ export interface FixtureMail {
   sender: string;
   subject: string;
   body: string;
+  /** Instead of `daysAgo`/`hour`: received this many minutes ago (mail alerts, ADR-0034). */
+  minutesAgo?: number;
 }
 
 const MAILS: readonly FixtureMail[] = [
@@ -132,6 +134,13 @@ export function extraFixtureMails(
   }
 }
 
+function receivedAt(m: FixtureMail, now: Date): Date {
+  if (m.minutesAgo !== undefined) return new Date(now.getTime() - m.minutesAgo * 60_000);
+  const at = new Date(now.getTime() - m.daysAgo * DAY);
+  at.setUTCHours(m.hour - 8, 0, 0, 0);
+  return at;
+}
+
 /** Gmail through Composio's `GMAIL_FETCH_EMAILS` shape: newest first, within `newer_than:Nd`. */
 export function fixtureMail(
   args: Record<string, unknown>,
@@ -140,12 +149,14 @@ export function fixtureMail(
 ): Record<string, unknown> {
   const query = typeof args["query"] === "string" ? args["query"] : "";
   const days = Number(/newer_than:(\d+)d/.exec(query)?.[1] ?? 90);
+  // Mail alerts search by `after:<epoch seconds>` and leave out folders and tabs (ADR-0034).
+  const after = Number(/after:(\d+)/.exec(query)?.[1] ?? 0) * 1000;
   // The School page's search names school senders and subjects; anything else reads the inbox.
   const school = /from:moe\.edu\.sg|subject:homework/.test(query);
   const words = school
     ? []
     : query
-        .replace(/newer_than:\S+|-category:\S+/g, " ")
+        .replace(/newer_than:\S+|after:\S+|-category:\S+|-in:\S+/g, " ")
         .toLowerCase()
         .split(/\s+/)
         .filter(Boolean);
@@ -161,9 +172,9 @@ export function fixtureMail(
     .filter((m) =>
       words.every((w) => `${m.sender} ${m.subject} ${m.body}`.toLowerCase().includes(w)),
     )
-    .map((m) => {
-      const at = new Date(now.getTime() - m.daysAgo * DAY);
-      at.setUTCHours(m.hour - 8, 0, 0, 0);
+    .map((m) => ({ m, at: receivedAt(m, now) }))
+    .filter(({ at }) => at.getTime() >= after)
+    .map(({ m, at }) => {
       return {
         messageId: `fixture-${m.id}`,
         threadId: `fixture-${m.id}`,
