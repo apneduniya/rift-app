@@ -37,6 +37,12 @@ From a clean checkout of the same commit: `vercel-otie deploy --prod --yes`. `.v
 
 ## 4. Roll back
 
-Server: `sudo OTIE_TAG=$(sed -n 's/^OTIE_PREVIOUS_TAG=//p' /etc/otie/deployed.env) deploy/staging/deploy.sh --skip-build`. Migrations are expand-then-contract, so the older code runs on the newer schema. Portal: `vercel-otie rollback` or redeploy the previous deployment. Then open an issue.
+Server, from the checkout. Read the tag as root, and stop if it's empty: an empty `OTIE_TAG` makes `deploy.sh` redeploy `HEAD`, the build you're leaving.
+
+```bash
+sudo sh -c 't=$(sed -n "s/^OTIE_PREVIOUS_TAG=//p" /etc/otie/deployed.env); [ -n "$t" ] || { echo "no previous tag"; exit 1; }; OTIE_TAG=$t deploy/staging/deploy.sh --skip-build'
+```
+
+Migrations are expand-then-contract, so the older code runs on the newer schema. Portal: `vercel-otie rollback` or redeploy the previous deployment. Then open an issue.
 
 Never `docker compose down -v` on the server: it deletes the database.

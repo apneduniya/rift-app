@@ -25,4 +25,6 @@ First step: reproduce with … (test / simulator / eval)
 Done when: …
 ```
 
+**Next skill by lane:** fast and standard → `otie-fix`. Design → `rpi` (HumanLayer: research, design discussion, outline, then thin slices through `otie-fix`). Risk → pstack's `blast-radius` first, then `rpi`.
+
 For a batch (a review with many findings), add a table sorted by severity, and mark which items must land before launch: P0, P1, consent, ban risk, security.

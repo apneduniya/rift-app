@@ -49,10 +49,10 @@ Re-run the reproduction and watch it pass. For UI, take before and after screens
 
 ## 6. Open the PR
 
-- Under 500 changed lines. Title `OT-###: …` or `RIFT-##: …`. Fill `.github/pull_request_template.md`, including the proof.
-- `gh pr create -R apneduniya/rift-app --base launch --fill-first`, then edit the body.
+- Under 500 changed lines. Title `OT-###: …` or `RIFT-##: …`.
+- File it with tstack's `file-pr` skill, base `launch`, and fill `.github/pull_request_template.md`, including the proof.
 - The review bot comments within about 10 minutes. Then follow `otie-babysit`.
 
 ## 7. Leave a lesson
 
-If the cause could recur, add a lint rule, a test or eval at a shared seam, or a `docs/solutions/` entry, in the same PR.
+If the cause could recur, run `ce-compound` (compound-engineering). It picks the strongest guard (a test, a lint rule or a `docs/solutions/` entry) and writes it in the same PR.

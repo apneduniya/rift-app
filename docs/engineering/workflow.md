@@ -81,6 +81,35 @@ flowchart TD
 - The bot only reads code. It never runs the PR's code, installs its dependencies, or pushes. CI runs the tests.
 - Treat its findings like any reviewer's: fix them, or reply with the reason you won't.
 
+## Shared skills
+
+The `otie-*` skills in `.agents/skills` hold only what is specific to this repo. For the rest they call published skills from the people this workflow is built on, so we don't maintain our own copies. Install them once per machine:
+
+```bash
+# Theo's tstack (MIT): file-pr, babysit-pr, leaving-pr-comments, sol-loop, council, full-send…
+git clone https://github.com/t3dotgg/tstack /tmp/tstack
+cp -R /tmp/tstack/skills/* ~/.claude/skills/ && cp -R /tmp/tstack/skills/* ~/.codex/skills/
+
+# Claude Code plugins, from the rift-app folder, scoped to this repo only
+claude plugin marketplace add EveryInc/compound-engineering-plugin   # Kieran Klaassen: ce-compound, ce-plan, ce-debug…
+claude plugin marketplace add cursor/plugins                         # poteto: pstack (blast-radius, tdd, verification)
+claude plugin marketplace add humanlayer/skills                      # Dex Horthy: rpi
+claude plugin install compound-engineering@compound-engineering-plugin --scope local
+claude plugin install pstack@cursor-plugins --scope local
+claude plugin install rpi@skills --scope local
+```
+
+| Step | Skill |
+| --- | --- |
+| Design and risk lanes | `rpi` (research, design discussion, outline), pstack `blast-radius` |
+| Filing a PR | `file-pr` |
+| Babysitting a PR | `babysit-pr`, plus `otie-babysit` for our bot and rounds |
+| Comments posted for you | `leaving-pr-comments` |
+| Compounding | `ce-compound` (writes to `docs/solutions/`) |
+| Hard bugs | `ce-debug`, pstack `tdd` |
+
+When an upstream skill and an `otie-*` skill disagree, the `otie-*` skill and this doc win.
+
 ## Reporting a bug (Saad and testers)
 
 Open an issue with the **Bug report** template: an `OT-###` id, severity, steps, expected vs actual, screenshots, device and browser, and the number type (+91, +92, +65). Use fictional names in screenshots where you can. Never paste a real person's messages, numbers or emails into an issue.

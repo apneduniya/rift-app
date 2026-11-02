@@ -5,16 +5,11 @@ description: Take a rift-app PR from opened to mergeable by working through the 
 
 # Babysit a PR
 
-1. **Collect what's new since the last push:**
-   ```bash
-   gh pr view <n> -R apneduniya/rift-app --json headRefOid,reviews,comments,statusCheckRollup
-   gh api repos/apneduniya/rift-app/pulls/<n>/comments
-   ```
-   Ignore comments on older commits that are already resolved.
-2. **For each finding,** check it against the code (`otie-review` evidence rule).
-   - Real: fix it with the smallest change. Add a test when it was a bug.
-   - Wrong or out of scope: reply on the thread with the reason. Never ignore a finding silently.
-3. **CI failures:** read the failing job's log (`gh run view <id> --log-failed`). Tell real failures apart from flaky ones. Re-run a flaky job once (`gh run rerun <id> --failed`). Never skip or delete a test to get green.
-4. **Push** the fixes as new commits (no force-push), then wait for the bot's next comment. It reviews every new head.
-5. **Stop** after 3 rounds (5 for risk lane). If findings still come, write down what is left and hand it to Adarsh.
-6. **Ready when** the merge gate in `docs/engineering/workflow.md` passes. Post a short summary on the PR: what changed after review, and which findings were answered rather than fixed. Then tell Adarsh it's ready. Don't merge it yourself.
+Follow tstack's `babysit-pr` skill (install: `docs/engineering/workflow.md`, "Shared skills"). It covers waiting (`watch_pull_request` in T3 Code, `pr-wait` elsewhere), verifying findings, flaky CI and rebasing. This file only adds what is specific to rift-app.
+
+- **Our reviewer is the Otie review bot,** not Greptile or Macroscope. It posts one PR review starting with `<!-- otie-review-bot -->` about 10 minutes after each new head. With `pr-wait`, use `--until green`, then read the bot's latest review for the current head before you call the PR ready.
+- **Check each finding against the code** (`otie-review` evidence rule). Fix the real ones with the smallest change and add a test when it was a bug. Answer the rest on the PR with a reason (`leaving-pr-comments`).
+- **CI:** `ci.yml` (`check`, `secrets`) and `e2e.yml` (`e2e (visual)`, `e2e (vault)`, `evals`). Never skip or delete a test to get green.
+- **Push new commits, never force-push.** The bot reviews every new head.
+- **Stop after 3 rounds (5 for risk lane).** If findings still come, write down what is left and hand it to Adarsh.
+- **Ready when** the merge gate in `docs/engineering/workflow.md` passes. Post a short summary on the PR: what changed after review, and which findings were answered rather than fixed. Tell Adarsh it's ready. Only he merges, except as `workflow.md` allows.
