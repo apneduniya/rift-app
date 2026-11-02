@@ -61,6 +61,9 @@ flowchart TD
 - `packages/core/src/fence.ts`, `apps/worker/src/fence.ts`, `apps/worker/src/prompt.ts` (untrusted text)
 - `packages/crypto/`, `packages/vault/`, `apps/vault/`, `apps/browser/`
 - `apps/gateway/` send paths, reply-first, opt-out, outbox
+- `packages/channels/` (`reply-first.ts`, `outbound.ts`, `whatsapp/`): where reply-first and every outbound send are enforced
+- `apps/toolhost/` (app actions through Composio, browsing, fencing tool output)
+- `apps/box/`, `packages/box-*` (the agent sandbox)
 - `apps/web/app/c/`, `apps/web/app/reconnect/`, sign-in, sessions, `proxy.ts`
 - `deploy/`, `infra/`, `.github/workflows/`
 
@@ -113,7 +116,7 @@ When an upstream skill and an `otie-*` skill disagree, the `otie-*` skill and th
 
 ## Reporting a bug (Saad and testers)
 
-Open an issue with the **Bug report** template: an `OT-###` id, severity, steps, expected vs actual, screenshots, device and browser, and the number type (+91, +92, +65). Use fictional names in screenshots where you can. Never paste a real person's messages, numbers or emails into an issue.
+Open an issue with the **Bug report** template. The id is the GitHub issue number: issue #23 is `OT-023`, and its branch is `fix/ot-023-slug` (Saad's PR #14 review kept its earlier OT-001 to OT-011). Give the severity, steps, expected vs actual, screenshots, device and browser, and the number type (+91, +92, +65). Use fictional names in screenshots where you can. Never paste a real person's messages, numbers or emails into an issue.
 
 Severity: **P0** data leak, a send or payment without a yes, or a message to someone who never messaged Otie · **P1** security or privacy hole without a live exploit, or a core flow broken · **P2** wrong behaviour with a workaround · **P3** polish.
 

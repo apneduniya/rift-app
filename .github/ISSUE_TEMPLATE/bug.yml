@@ -1,6 +1,6 @@
 name: Bug report
-description: Something in Otie behaves wrongly. Use fictional names; never paste a real person's messages, numbers or emails.
-title: "OT-###: "
+description: Something in Otie behaves wrongly. Its id is the issue number (#23 is OT-023). Use fictional names; never paste a real person's messages, numbers or emails.
+title: "Bug: "
 labels: ["bug"]
 body:
   - type: dropdown
