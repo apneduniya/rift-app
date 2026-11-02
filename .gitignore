@@ -32,7 +32,8 @@ test-results/
 .idea/
 .vscode/*
 !.vscode/extensions.json
-.claude/
+.claude/*
+!.claude/skills
 .wa-dev/
 .box-dev/
 

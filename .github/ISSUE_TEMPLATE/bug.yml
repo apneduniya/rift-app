@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in Otie behaves wrongly. Use fictional names; never paste a real person's messages, numbers or emails.
+title: "OT-###: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: "P0 data leak, unapproved send/payment, or messaging someone who never messaged Otie · P1 security/privacy hole or core flow broken · P2 wrong with a workaround · P3 polish"
+      options: [P0, P1, P2, P3]
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: "Flow or page (e.g. onboarding /start/ai, WhatsApp chat, /tasks), or file:line for a code finding"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Sign in as …\n2. Send \"…\" to Otie\n3. …"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What happened instead. Paste Otie's reply text if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or recording
+      description: Drag images in. Blur real names and numbers.
+  - type: input
+    id: env
+    attributes:
+      label: Device, browser and number type
+      placeholder: "iPhone 15, Safari 26 · +92 number · staging (app.heyotie.com) or local simulator"
+    validations:
+      required: true
+  - type: textarea
+    id: fix
+    attributes:
+      label: Suggested fix (optional)
