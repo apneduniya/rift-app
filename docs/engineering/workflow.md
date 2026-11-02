@@ -70,7 +70,7 @@ flowchart TD
 - **Every agent bug adds an eval case first** (`packages/evals`). Every code bug adds a test.
 - **Small PRs.** Under 500 changed lines, excluding lockfiles and generated migration snapshots. Split bigger work behind a flag.
 - **Merge gate:** CI green · every bot and human finding fixed or answered with a reason · proof covers every change · branch current with `launch` · no "changes requested".
-- **Merging your own PR.** Until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green. Risk-lane PRs also need a human review (Saad or Harshith). Everyone else never merges their own PR.
+- **Merging your own PR.** Until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green. His own risk-lane PRs need a human review (Saad or Harshith) before he merges them. Everyone else never merges their own PR.
 - **Squash merge** with a Conventional Commit title. No force-pushes to `launch` or `main` (branch protection blocks both).
 
 ## The review bot
