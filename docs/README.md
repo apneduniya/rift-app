@@ -35,7 +35,7 @@ Start here. Each document has one job; the table says which to read for what.
 | Product scope and screens | Notion: Product direction, Screen Reviews (summarised in the PRD) |
 | Decisions (what, who) | Notion: Rift Decisions Log (`DEC-##`) |
 | Technical rationale (why, how) | This repo: `docs/adr/` |
-| Tasks and delivery | Notion: Rift Build Board (`RIFT-##`) |
+| Tasks and delivery | Notion: Rift Build Board (`RIFT-##`); bugs in GitHub issues (`OT-###`, [workflow](engineering/workflow.md)) |
 | Code | This repo |
 
 ## Reading order for a new engineer or coding agent

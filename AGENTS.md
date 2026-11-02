@@ -58,7 +58,7 @@ sudo deploy/staging/deploy.sh        # staging server: env from SSM, build, migr
 ## Sources of truth
 
 - Decisions (what/who): Notion Rift Decisions Log (`DEC-##`). Technical rationale (why/how): `docs/adr/`.
-- Tasks: Notion Rift Build Board (`RIFT-##`). Do not create tickets elsewhere.
+- Tasks and features: Notion Rift Build Board (`RIFT-##`). Bugs: GitHub issues with the Bug report template (`OT-###`). Do not create tickets anywhere else.
 - If code, docs and an ADR disagree, the Accepted ADR wins; fix the others in the same PR or raise it.
 
 ## Hard rules
