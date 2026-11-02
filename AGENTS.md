@@ -78,7 +78,7 @@ When working in `apps/web`, read the version-matched docs in `node_modules/next/
 
 ## Definition of done
 
-Acceptance criteria on the board met · tests and relevant evals pass · docs/ADR updated · PR reviewed and merged by someone other than the author · deployed to staging.
+Acceptance criteria on the board met · tests and relevant evals pass · docs/ADR updated · PR reviewed and merged by someone other than the author (until launch, Adarsh's exception in `docs/engineering/workflow.md`) · deployed to staging.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

@@ -31,7 +31,7 @@ flowchart TD
     PROVE --> PR["Small PR into launch: under 500 lines, OT or RIFT id, template filled"]
     PR --> BOT["Review bot: Codex review and Claude review, only evidenced findings, one comment"]
     PR --> CI["CI: ci.yml, e2e.yml, evals"]
-    BOT --> BABY["Babysit (otie-babysit): fix or answer every finding, max 3 rounds"]
+    BOT --> BABY["Babysit (otie-babysit): fix or answer every finding, max 3 rounds (5 for risk lane)"]
     CI --> BABY
     BABY --> GATE{"Merge gate passes?"}
     GATE -->|"No"| BABY
