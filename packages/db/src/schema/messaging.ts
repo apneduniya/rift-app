@@ -218,10 +218,12 @@ export const lists = app
         withCheck: sql`${t.userId} = ${currentUserId}
         and (${t.householdId} is null or ${t.householdId} in (select app_private.my_household_ids()))`,
       }),
+      // The same household rule as insert: an owner can't move a list into another family.
       pgPolicy("lists_owner_update", {
         for: "update",
         using: sql`${t.userId} = ${currentUserId}`,
-        withCheck: sql`${t.userId} = ${currentUserId}`,
+        withCheck: sql`${t.userId} = ${currentUserId}
+        and (${t.householdId} is null or ${t.householdId} in (select app_private.my_household_ids()))`,
       }),
     ],
   )
