@@ -220,18 +220,49 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
     expect(await textsIn(c.claims.turnId)).toEqual(["Reply yes and I'll add it."]);
   });
 
-  it("tells a repeat from a message of its own", () => {
-    const card = `${CARD}
+  it("doesn't drop a follow-up when the card never reached them", async () => {
+    const c = ctx([said("ask arjun to pick up ravi's uniform on friday")]);
+    const asked = await requestApproval(c, {
+      tool: "family_task_add",
+      capability: "calendar.write_family",
+      hash: `ot-004-${uuidv7()}`,
+      input: {},
+      card: CARD,
+    });
+    const id = asked.ok ? String((asked.data as { approval_id: string }).approval_id) : "";
+    await seed(adminUrl, [
+      [
+        "update app.outbox_messages set status = 'blocked' where idempotency_key = $1",
+        [`approval:${id}`],
+      ],
+    ]);
+    const text = "I've sent you a card to add this for Arjun. Reply yes to confirm.";
+    await callTool(tools, "send_to_user", { text }, c);
+    expect(await textsIn(c.claims.turnId)).toEqual([text]);
+  });
 
-Shall I go ahead? Reply *yes* or *no*.`;
-    expect(repeatsCard("Check the card above.", card)).toBe(true);
-    expect(repeatsCard("Just reply *yes* and it's done.", card)).toBe(true);
-    expect(
-      repeatsCard("I'll add a task for Arjun to pick up Ravi's uniform on Friday.", card),
-    ).toBe(true);
-    expect(repeatsCard("Also, swim moved to 5pm on Thursday.", card)).toBe(false);
-    expect(repeatsCard("Your birthday card for Meera is in the drawer.", card)).toBe(false);
-    expect(repeatsCard("Okay!", card)).toBe(false);
+  it("drops a message only when every word of it is the card or about the card", () => {
+    const card = `${CARD}\n\nShall I go ahead? Reply *yes* or *no*.`;
+    for (const repeat of [
+      "I've sent you a card to add this for Arjun. Reply yes to confirm.",
+      "Check the card above.",
+      "Just reply *yes* and it's done.",
+      "I'll add a task for Arjun to pick up Ravi's uniform on Friday.",
+    ])
+      expect(repeatsCard(repeat, card), repeat).toBe(true);
+    for (const news of [
+      "Also, swim moved to 5pm on Thursday.",
+      "Check the card above. Also, swim moved to 5pm on Thursday.",
+      "Swim is at 5pm. Reply yes on the card for Arjun's task.",
+      "Arjun can't pick up Ravi's school uniform on Friday.",
+      "Wait, not Friday: Arjun's school uniform pickup is Saturday.",
+      "Your card ending 4421 was charged twice.",
+      "Did you get the card from Meera?",
+      "Reply yes to the school's RSVP.",
+      "Your birthday card for Meera is in the drawer.",
+      "Okay!",
+    ])
+      expect(repeatsCard(news, card), news).toBe(false);
   });
 });
 
