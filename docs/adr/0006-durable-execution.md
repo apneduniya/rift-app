@@ -83,3 +83,9 @@ Found in the live Boat walkthrough: when the toolhost refused every `send_to_use
 - [pg-boss scheduling](https://github.com/timgit/pg-boss/blob/master/docs/api/scheduling.md)
 - Lecture: "workflow versus job queue", Stanford CS146S, 2026-10-09
 - [oss-landscape.md §2.3](../research/oss-landscape.md)
+
+## As built: batching (perf, 2026-10-12; fix/ot-003, 2026-11-03)
+
+The 2.5 s wait above was dropped for speed (`b3f13db`): a plain message starts its turn at once. A message that arrives while a turn is queued, waiting or running joins it (the DBOS deduplication ID `turn:<conversation>` holds until the workflow ends), and the turn's next loop picks up what came in during its run.
+
+A forward is different: people forward a school message and then type "can you sort this out?". Answered at once, the forward got its own reply ("Want me to add the PTM? 1 Yes 2 No"), and the note was then read as the answer to it (OT-003). So a forward's turn waits `TURN_FORWARD_WAIT_SECONDS` (default 3; 0 turns it off; DBOS releases delayed workflows about once a second) and the note joins it. Plain messages are never delayed. Attachments already wait for their media step, so a forwarded photo or voice note needs nothing extra.

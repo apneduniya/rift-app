@@ -121,8 +121,13 @@ export function replyFirstGate(
 /**
  * Enqueues a conversation turn on the worker (DBOS client in production). `key` makes it a turn of
  * its own instead of joining one already queued (a message whose attachment just settled).
+ * `forward`: the turn waits a few seconds, so the note sent with a forward joins it (OT-003).
  */
-export type TurnEnqueuer = (conversationId: string, userId: string, key?: string) => Promise<void>;
+export type TurnEnqueuer = (
+  conversationId: string,
+  userId: string,
+  opts?: { key?: string; forward?: boolean },
+) => Promise<void>;
 
 /** Attachments of known users' messages (ADR-0014 as built). Absent: they stay plain markers. */
 export interface GatewayMedia {
@@ -406,7 +411,10 @@ export class Gateway {
       );
       return;
     }
-    await this.opts.enqueueTurn(recorded.conversationId, recorded.userId);
+    // A forward usually comes with a note right after it: wait for it (OT-003).
+    await this.opts.enqueueTurn(recorded.conversationId, recorded.userId, {
+      forward: event.forwarded,
+    });
     // Read, then "typing…" while the turn runs; timer-driven, never holds up the message.
     this.acknowledge(event, true);
   }
@@ -430,7 +438,9 @@ export class Gateway {
       // Never silent: try a turn now; anything still pending is failed by the stale sweep.
       this.opts.log?.(`media: ${String(error)}`);
       const { conversationId, userId, messageId } = job.recorded;
-      await this.opts.enqueueTurn(conversationId, userId, `media:${messageId}`).catch(() => {});
+      await this.opts
+        .enqueueTurn(conversationId, userId, { key: `media:${messageId}` })
+        .catch(() => {});
     }
   }
 
@@ -509,11 +519,9 @@ export class Gateway {
       );
       return;
     }
-    await this.opts.enqueueTurn(
-      recorded.conversationId,
-      recorded.userId,
-      `media:${recorded.messageId}`,
-    );
+    await this.opts.enqueueTurn(recorded.conversationId, recorded.userId, {
+      key: `media:${recorded.messageId}`,
+    });
   }
 
   /**
@@ -525,7 +533,8 @@ export class Gateway {
       failStaleMedia(tx, this.opts.shard, new Date(now - MEDIA_STALE_MS)),
     );
     for (const s of stale)
-      if (s.userId) await this.opts.enqueueTurn(s.conversationId, s.userId, `media:${s.messageId}`);
+      if (s.userId)
+        await this.opts.enqueueTurn(s.conversationId, s.userId, { key: `media:${s.messageId}` });
     return stale.length;
   }
 
