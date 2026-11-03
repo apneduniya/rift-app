@@ -168,6 +168,50 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
   });
 }
 
+/**
+ * The cards this turn queued in this chat (new ones and ones shown again), as sent. Same keys the
+ * worker counts as the turn's reply (`turnReplied`).
+ */
+export async function cardsThisTurn(
+  tx: Tx,
+  conversationId: string,
+  turnId: string,
+): Promise<string[]> {
+  const o = schema.outboxMessages;
+  const rows = await tx
+    .select({ payload: o.payload })
+    .from(o)
+    .where(
+      and(
+        eq(o.conversationId, conversationId),
+        sql`(${o.idempotencyKey} like ${`approval:%:${turnId}`}
+          or ${o.idempotencyKey} in (
+            select 'approval:' || a.id from ${schema.approvalRequests} a where a.turn_id = ${turnId}))`,
+      ),
+    );
+  return rows.map((r) => (r.payload as { text?: string }).text ?? "").filter(Boolean);
+}
+
+const cardWords = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3);
+
+/**
+ * A message that only tells the person about the card they just got ("I've sent you a card to
+ * add … Reply yes to confirm"): it mentions the card or answering it, or most of its words are
+ * the card's own. Anything with news of its own ("Also, swim moved to 5pm") is not.
+ */
+export function repeatsCard(text: string, card: string): boolean {
+  if (/\b(a|the|this|that|your)\s+(approval\s+)?card\b/i.test(text)) return true;
+  if (/\b(reply|answer|say|tap)\s+\W*(yes|1)\b/i.test(text)) return true;
+  const mine = cardWords(text);
+  if (mine.length < 3) return false;
+  const theirs = new Set(cardWords(card));
+  return mine.filter((w) => theirs.has(w)).length / mine.length >= 0.7;
+}
+
 async function queueCard(
   tx: Tx,
   ctx: ToolContext,

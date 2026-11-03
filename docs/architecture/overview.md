@@ -348,6 +348,8 @@ stateDiagram-v2
     Expired --> [*]
 ```
 
+The card is the whole ask: in the turn that raised it, `send_to_user` drops a plain message that only says it again ("I've sent you a card… reply yes"), so the person gets one ask, not two. A message with news of its own still goes.
+
 ### 6.5 Connect a Google account from chat
 
 ```mermaid

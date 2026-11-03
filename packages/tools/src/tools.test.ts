@@ -3,6 +3,7 @@ import { createDatabase, recordInbound, schema, withSystem, withUser } from "@ri
 import { seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { repeatsCard, requestApproval } from "./approvals.js";
 import type { ToolContext, TriggerMessage } from "./context.js";
 import { V1_TOOLS, callTool, toolMap } from "./index.js";
 import type { TurnClaims } from "./turn-token.js";
@@ -180,6 +181,57 @@ describe("send_to_user", () => {
       { id: "1", label: "Yes" },
       { id: "2", label: "No" },
     ]);
+  });
+});
+
+/** What `send_to_user` queued in a turn (cards have their own keys). */
+const textsIn = async (turnId: string) =>
+  (await withUser(db, priya, (tx) => tx.select().from(schema.outboxMessages)))
+    .filter((r) => r.idempotencyKey.startsWith(`${turnId}:`))
+    .map((r) => (r.payload as { text: string }).text);
+
+describe("send_to_user after a card in the same turn (OT-004)", () => {
+  const CARD = "Add a task for Arjun: pick up Ravi's school uniform, Friday 5pm.";
+
+  it("drops a message that only says the card again, and keeps one with news of its own", async () => {
+    const c = ctx([said("ask arjun to pick up ravi's uniform on friday")]);
+    const asked = await requestApproval(c, {
+      tool: "family_task_add",
+      capability: "calendar.write_family",
+      hash: `ot-004-${uuidv7()}`,
+      input: {},
+      card: CARD,
+    });
+    expect(asked).toMatchObject({ ok: true, data: { needs_approval: true } });
+    const repeat = await callTool(
+      tools,
+      "send_to_user",
+      { text: "I've sent you a card to add this for Arjun. Reply yes to confirm." },
+      c,
+    );
+    expect(repeat).toMatchObject({ ok: true, data: { queued: false } });
+    await callTool(tools, "send_to_user", { text: "Also, swim moved to 5pm on Thursday." }, c);
+    expect(await textsIn(c.claims.turnId)).toEqual(["Also, swim moved to 5pm on Thursday."]);
+  });
+
+  it("sends as usual in a turn with no card", async () => {
+    const c = ctx();
+    await callTool(tools, "send_to_user", { text: "Reply yes and I'll add it." }, c);
+    expect(await textsIn(c.claims.turnId)).toEqual(["Reply yes and I'll add it."]);
+  });
+
+  it("tells a repeat from a message of its own", () => {
+    const card = `${CARD}
+
+Shall I go ahead? Reply *yes* or *no*.`;
+    expect(repeatsCard("Check the card above.", card)).toBe(true);
+    expect(repeatsCard("Just reply *yes* and it's done.", card)).toBe(true);
+    expect(
+      repeatsCard("I'll add a task for Arjun to pick up Ravi's uniform on Friday.", card),
+    ).toBe(true);
+    expect(repeatsCard("Also, swim moved to 5pm on Thursday.", card)).toBe(false);
+    expect(repeatsCard("Your birthday card for Meera is in the drawer.", card)).toBe(false);
+    expect(repeatsCard("Okay!", card)).toBe(false);
   });
 });
 

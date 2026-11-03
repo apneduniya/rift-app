@@ -1,6 +1,7 @@
 import { schema, withUser } from "@rift/db";
 import { uuidv7 } from "@rift/core";
 import { z } from "zod";
+import { cardsThisTurn, repeatsCard } from "../approvals.js";
 import { ok, type ToolContext } from "../context.js";
 import { riftTool } from "../registry.js";
 import { ownDescriptor, sha256 } from "./common.js";
@@ -38,11 +39,17 @@ export const sendToUser = riftTool({
       ...(args.multiSelect ? { multiSelect: true } : {}),
     };
     const idempotencyKey = `${ctx.claims.turnId}:${sha256(JSON.stringify(payload))}`;
-    await withUser(
+    const queued = await withUser(
       ctx.db,
       ctx.claims.userId,
-      (tx) =>
-        tx
+      async (tx) => {
+        // A card this turn already says what will happen and how to answer; a second message
+        // saying it again ("I've sent you a card… reply yes") is noise (OT-004).
+        if (!args.choices && receipts.length === 0) {
+          const cards = await cardsThisTurn(tx, ctx.claims.conversationId, ctx.claims.turnId);
+          if (cards.some((card) => repeatsCard(args.text, card))) return false;
+        }
+        await tx
           .insert(schema.outboxMessages)
           .values({
             id: uuidv7(),
@@ -51,9 +58,16 @@ export const sendToUser = riftTool({
             idempotencyKey,
             payload,
           })
-          .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey }),
+          .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+        return true;
+      },
       ctx.claims.scope,
     );
+    if (!queued)
+      return ok({
+        queued: false,
+        skipped: "The user already has the card saying this, so nothing was sent. Don't repeat it.",
+      });
     return ok({ queued: true });
   },
 });
