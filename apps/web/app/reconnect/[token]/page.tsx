@@ -136,7 +136,7 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
               <LogoTile>
                 <Image src={p.logo[0]} alt="" width={p.logo[1]} height={p.logo[2]} />
               </LogoTile>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-auto">
                 <h2 id={`card-${p.id}`}>
                   <span className="block text-base leading-snug font-medium">{p.product}</span>{" "}
                   <span className="block text-[14px] leading-snug text-muted">by {p.company}</span>

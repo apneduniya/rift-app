@@ -192,7 +192,7 @@ function ProviderRow({
           height={provider.logo.height}
         />
       </LogoTile>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-auto">
         <h2 id={`card-${provider.id}`}>
           <span className="block text-[16px] leading-snug font-semibold">{provider.product}</span>{" "}
           <span className="block text-[14px] leading-snug text-muted">by {provider.company}</span>
