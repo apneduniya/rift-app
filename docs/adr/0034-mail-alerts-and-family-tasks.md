@@ -67,7 +67,7 @@ C, as built below.
   - anything else (a **Busy or free only** mailbox such as work, or `work`/`other`): the owner's own private task, seen by nobody else.
 - When the run ends, code sends each recipient one message for the run's alerts, from a fixed template ("📬 From Priya's mail: • Bill: SP Group electricity, SGD 182.40, due Fri 14 Nov. Added to Family tasks for you."). The owner's message also gets each email's link (built by code from the message id); others don't, since it opens someone else's mailbox.
 - Only to people who have messaged Otie (reply-first); otherwise it goes to the owner. In the recipient's quiet hours it waits until they end (`deliver_after`). A recipient's messages are proactive (the gateway's daily cap applies).
-- Tasks also come from chat (`task_add`, with an assignee and due date), are listed (`tasks_show`) and ticked (`task_done`). A task added for someone else tells them, so it asks first on a card, like `task_assign` (live run 2026-11-02: assigning silently left the person unaware). The morning brief and evening summary call `tasks_show` for what is due.
+- Tasks also come from chat (`task_add`, with an assignee and due date), are listed (`tasks_show`) and ticked (`task_done`). A task added for someone else tells them, so it asks first on a card, like `task_assign` (live run 2026-11-02: assigning silently left the person unaware). Passing something on in chat ("tell Arjun to pick up milk") is a task for that person, the only way Otie passes things on; Otie never says someone has to message it first unless the tool says they haven't (OT-006: it gave that reason after Arjun had messaged). The morning brief and evening summary call `tasks_show` for what is due.
 
 ### Removal and leaving
 
