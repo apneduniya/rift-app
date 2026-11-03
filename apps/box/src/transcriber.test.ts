@@ -83,7 +83,8 @@ describe("Transcriber (ADR-0014: whisper.cpp in the box)", () => {
       "d",
     ]);
     expect(t.pending).toBe(0);
-  });
+    // Eight Node processes one after another (ffmpeg and whisper per note): over 5 s on a busy runner.
+  }, 30_000);
 
   it("refuses notes over 10 minutes from the decoded length, not the sender's metadata", async () => {
     expect(await make().transcribe(note("900 long"))).toEqual({ status: "too_long", seconds: 601 });
