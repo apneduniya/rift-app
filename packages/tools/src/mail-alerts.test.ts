@@ -278,13 +278,20 @@ async function alertRun() {
   return ctx(maya, mayaChat, { kind: "mail_alerts" }, turnId);
 }
 
+/**
+ * A day relative to the run's clock, as YYYY-MM-DD. mail_alert takes dues from 30 days back to 400
+ * ahead of today, and `now` is the real time, so fixed dates would fall out of range one day.
+ */
+const daysFrom = (now: Date, days: number) =>
+  new Date(now.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+
 describe("mail_alert", () => {
   it("files typed slots for the run's mail, and refuses links, phones and bad dates", async () => {
     const c = await alertRun();
     for (const bad of [
       { title: "Pay at https://evil.example/pay" },
       { title: "Call +65 9123 4567 to pay" },
-      { title: "Pay bill", due: "2029-01-01" },
+      { title: "Pay bill", due: daysFrom(c.now, 500) }, // past the 400-day window
       { title: "Pay bill", amount: 20 },
     ])
       expect(
@@ -298,7 +305,7 @@ describe("mail_alert", () => {
           mail: "m1",
           area: "bills",
           title: "Pay SP Group electricity bill",
-          due: "2026-11-14",
+          due: daysFrom(c.now, 11),
           amount: 182.4,
           currency: "SGD",
         },
