@@ -32,7 +32,7 @@ import {
   RecentSenders,
   replyFirstGate,
 } from "./gateway.js";
-import { FORWARD_WAIT_SECONDS, turnDelaySeconds } from "./enqueue.js";
+import { FORWARD_WAIT_SECONDS, parseForwardWait, turnDelaySeconds } from "./enqueue.js";
 import { GatewayStats } from "./health.js";
 import { DailySendCap } from "./send-cap.js";
 import { BoxWaker } from "./wake.js";
@@ -1112,5 +1112,16 @@ describe("a forward and the note sent with it (OT-003)", () => {
     expect(turnDelaySeconds(undefined, 0, 5)).toBe(0);
     expect(turnDelaySeconds(true, 0, 0)).toBe(0); // TURN_FORWARD_WAIT_SECONDS=0 turns it off
     expect(turnDelaySeconds(true, 4, 2)).toBe(4);
+  });
+
+  it("reads TURN_FORWARD_WAIT_SECONDS, and a blank or bad value is the default, never 0", () => {
+    const fallback = { seconds: FORWARD_WAIT_SECONDS, invalid: false };
+    expect(parseForwardWait(undefined)).toEqual(fallback);
+    expect(parseForwardWait("")).toEqual(fallback);
+    expect(parseForwardWait("  ")).toEqual(fallback);
+    expect(parseForwardWait("0")).toEqual({ seconds: 0, invalid: false });
+    expect(parseForwardWait(" 5 ")).toEqual({ seconds: 5, invalid: false });
+    expect(parseForwardWait("soon")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
+    expect(parseForwardWait("-1")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
   });
 });

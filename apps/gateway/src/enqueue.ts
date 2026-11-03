@@ -7,6 +7,20 @@ import type { TurnEnqueuer } from "./gateway.js";
  */
 export const FORWARD_WAIT_SECONDS = 3;
 
+/**
+ * `TURN_FORWARD_WAIT_SECONDS` as seconds. Unset or blank (a bare `TURN_FORWARD_WAIT_SECONDS=` in
+ * an env file) is the default, not 0, so it can't turn the wait off by accident; "0" does.
+ * Anything else that isn't a number of seconds is the default too, flagged so it gets logged.
+ */
+export function parseForwardWait(raw: string | undefined): { seconds: number; invalid: boolean } {
+  const text = raw?.trim();
+  if (!text) return { seconds: FORWARD_WAIT_SECONDS, invalid: false };
+  const n = Number(text);
+  return Number.isFinite(n) && n >= 0
+    ? { seconds: n, invalid: false }
+    : { seconds: FORWARD_WAIT_SECONDS, invalid: true };
+}
+
 /** Seconds a new turn waits before it runs: a forward waits for its note, the rest don't. */
 export function turnDelaySeconds(
   forward: boolean | undefined,
