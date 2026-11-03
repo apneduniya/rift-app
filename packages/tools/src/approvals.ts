@@ -16,6 +16,7 @@ import {
   callTool,
   descriptorFor,
   keepUntrusted,
+  notAllowed,
   prepareCall,
   type RiftTool,
   runTool,
@@ -394,7 +395,7 @@ export async function executeApproval(
     ...tool.facts?.(prepared.args),
   });
   if (decision.outcome !== "auto" && decision.outcome !== "auto_notify")
-    return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+    return notAllowed(decision.reason);
 
   const executionId = uuidv7();
   const summary =
@@ -568,8 +569,7 @@ export async function approveByClick(
     ...decisionContext(ctx, hash),
     ...tool.facts?.(prepared.args),
   });
-  if (decision.outcome === "deny")
-    return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+  if (decision.outcome === "deny") return notAllowed(decision.reason);
   if (decision.outcome === "auto" || decision.outcome === "auto_notify") return asCard();
   if (opts.onlyIfReachesNoOne && reachesSomeone(descriptor, prepared.args)) return asCard();
   if (!tool.card) return fail("This needs the user's OK in their chat with Otie.");
