@@ -107,7 +107,9 @@ function ctx(
       tainted: run.kind !== "interactive",
       run,
     },
-    now: new Date("2026-11-02T04:00:00Z"),
+    // The real time: cards are settled against the database clock (24 h), so a fixed date
+    // here made them expire once that day passed.
+    now: new Date(),
     timeZone: "Asia/Singapore",
     triggers: said ? [{ id: uuidv7(), text: said, fromUser: true }] : [],
     receipts: [],
