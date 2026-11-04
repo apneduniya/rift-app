@@ -51,6 +51,7 @@ Re-run the reproduction and watch it pass. For UI, take before and after screens
 
 - Under 500 changed lines. Title `OT-###: …` or `RIFT-##: …`.
 - File it with tstack's `file-pr` skill, base `launch`, and fill `.github/pull_request_template.md`, including the proof.
+- Risk lane: post the blast-radius map as a PR comment and list the risky hunks (file:line) under "Lane" for Adarsh to read.
 - The review bot comments within about 10 minutes. Then follow `otie-babysit`.
 
 ## 7. Leave a lesson

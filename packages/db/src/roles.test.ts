@@ -3,8 +3,10 @@ import { uuidv7 } from "@rift/core";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "./client.js";
-import { withUser } from "./dal.js";
+import { withSystem, withUser } from "./dal.js";
 import {
+  answerInviteRenewal,
+  askInviteRenewal,
   createHouseholdInvite,
   FAMILY_MAX_ACCOUNTS,
   FamilyError,
@@ -14,6 +16,7 @@ import {
   leaveMyFamily,
   redeemHouseholdInvite,
   removeHouseholdMember,
+  resendHouseholdInvite,
   revokeHouseholdInvite,
   saveChildProfile,
 } from "./family.js";
@@ -192,6 +195,22 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
       [hash],
     );
     expect(await withUser(db, f.ravi, (tx) => revokeHouseholdInvite(tx, inv!.id))).toBe(true);
+    // …and resends one (review bot on #36): a co-admin's invite isn't the owner's alone any more.
+    const again = await invite(f.maya, "co_admin", "Dev");
+    const [next] = await q<{ id: string }>(
+      "select id from app.household_invites where token_hash = $1",
+      [again],
+    );
+    expect(
+      await withUser(db, f.ravi, (tx) =>
+        resendHouseholdInvite(tx, {
+          id: next!.id,
+          newId: uuidv7(),
+          newTokenHash: `${uuidv7()}${uuidv7()}`,
+          ttlSeconds: 3600,
+        }),
+      ),
+    ).toBe(true);
   });
 
   it("the owner hands the family to a co-admin, or names one when leaving", async () => {
@@ -224,5 +243,53 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     expect((await told(f.ravi)).at(-1)?.text).toBe(
       "Dev left your family on Otie and made you its owner.",
     );
+  });
+
+  it("brings an expired invite back only while the family has room (resend and Flow E6)", async () => {
+    const f = await family();
+    const old = await invite(f.maya, "adult", "Zara");
+    const [inv] = await q<{ id: string }>(
+      "select id from app.household_invites where token_hash = $1",
+      [old],
+    );
+    await q(
+      "update app.household_invites set expires_at = now() - interval '1 minute', created_at = now() - interval '2 days' where id = $1",
+      [inv!.id],
+    );
+    // 4 members; fill the other 8 places with open invites.
+    for (let i = 4; i < FAMILY_MAX_ACCOUNTS; i++) await invite(f.ravi, "adult", `Adult ${i}`);
+    const resend = () =>
+      withUser(db, f.maya, (tx) =>
+        resendHouseholdInvite(tx, {
+          id: inv!.id,
+          newId: uuidv7(),
+          newTokenHash: `${uuidv7()}${uuidv7()}`,
+          ttlSeconds: 3600,
+        }),
+      );
+    expect(await familyError(resend())).toBe("family_full");
+    // Asked from the expired page, answered "Send new link" in chat: told the family is full.
+    expect(
+      await withSystem(db, (tx) =>
+        askInviteRenewal(tx, { tokenHash: old, outboxId: uuidv7(), payload: { text: "x" } }),
+      ),
+    ).toBe(true);
+    const answer = () =>
+      withSystem(db, (tx) =>
+        answerInviteRenewal(tx, {
+          userId: f.maya,
+          yes: true,
+          newId: uuidv7(),
+          newTokenHash: `${uuidv7()}${uuidv7()}`,
+          ttlSeconds: 3600,
+        }),
+      );
+    expect(await answer()).toEqual({ inviteeName: "Zara", renewed: false, full: true });
+    // Room again (an invite revoked): the same request still works.
+    await q(
+      "update app.household_invites set revoked_at = now() where household_id = $1 and invitee_name = 'Adult 4'",
+      [f.household],
+    );
+    expect(await answer()).toEqual({ inviteeName: "Zara", renewed: true, full: false });
   });
 });
