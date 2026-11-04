@@ -205,17 +205,14 @@ CREATE OR REPLACE FUNCTION app_private.replace_household_invite(
     IF p_ttl <= interval '0' OR p_ttl > interval '7 days' THEN
       RAISE EXCEPTION 'family: bad_ttl';
     END IF;
-    SELECT * INTO v_old FROM app.household_invites WHERE id = p_old AND used_at IS NULL
-      AND replaced_by IS NULL;
-    IF NOT FOUND THEN
-      RETURN false;
-    END IF;
-    PERFORM pg_advisory_xact_lock(hashtextextended('rift.family:' || v_old.household_id::text, 0));
+    -- The invite row first, then the family: the order redeem_household_invite takes them in, so
+    -- a resend racing an accept can't deadlock (review bot on #36).
     SELECT * INTO v_old FROM app.household_invites WHERE id = p_old AND used_at IS NULL
       AND replaced_by IS NULL FOR UPDATE;
     IF NOT FOUND THEN
       RETURN false;
     END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('rift.family:' || v_old.household_id::text, 0));
     IF (v_old.revoked_at IS NOT NULL OR v_old.expires_at <= now())
        AND (SELECT count(*) FROM app.household_members m
             WHERE m.household_id = v_old.household_id AND m.user_id IS NOT NULL)
