@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (Shaurya, 2026-11-04, on WhatsApp). Built in stacked PRs into `launch` (below)
 - **Date:** 2026-11-04
-- **Deciders:** Harshith (data model, security); product: Shaurya
+- **Deciders:** Adarsh (data model, security; the risk-lane reviewer, docs/engineering/workflow.md); product: Shaurya
 - **Notion record:** to be logged
 - **Related:** amends ADR-0021 (roles and invites); touches ADR-0005, 0024, 0025, 0029, 0030, 0033, 0034
 
