@@ -46,7 +46,7 @@ function linkCandidates(text: string): string[] {
 }
 
 /**
- * The link is the person's own (in their own message this turn, ADR-0008) or this turn's web
+ * The link is the person's own (in their own message this turn, ADR-0008) or Otie's recent web
  * search returned it (OT-009). Anything else in a tainted turn may have been built by an
  * injection to carry family data to its server, so the policy asks first.
  */

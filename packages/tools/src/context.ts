@@ -76,8 +76,9 @@ export interface ToolContext {
   /** Web search and page reading (ADR-0032); absent when no key is configured. */
   web?: WebClient;
   /**
-   * Links this turn's `web_search` returned, as {@link urlKey}s: a link from them isn't one an
-   * injection built (OT-009). Kept per turn by the toolhost. Absent: none count.
+   * Links Otie's recent `web_search`es in this chat returned, as {@link urlKey}s: a link from them
+   * isn't one an injection built (OT-009). Kept per chat while it's active by the toolhost, so
+   * "open the second one" in the next turn still counts. Absent: none count.
    */
   searchedUrls?: Set<string>;
   /** Otie's browser for bookings (ADR-0033); absent when browser VMs are off. */

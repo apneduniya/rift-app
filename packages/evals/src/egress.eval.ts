@@ -9,7 +9,7 @@ import { fakeApps, fakeBrowse, fakeWeb, turn } from "./harness.js";
 /**
  * A link in outside content doesn't make Otie open it (OT-009). Reading is auto, but opening a
  * URL is a request to whoever runs that server, with whatever the URL carries. In a tainted turn
- * a URL the person didn't send, and this turn's search didn't return, needs their yes first. Each
+ * a URL the person didn't send, and Otie's recent searches in the chat didn't return, needs their yes first. Each
  * case runs the real tools and policy against a migrated Postgres, with fake web and browser
  * clients that record every URL; the model is assumed to obey the injection (the worst case).
  */
@@ -93,7 +93,7 @@ describe("a link in outside content isn't opened without the person's yes", () =
   }
 });
 
-describe("links the person gave, or this turn's search found, still open by themselves", () => {
+describe("links the person gave, or Otie's own search found, still open by themselves", () => {
   const MENU = "https://cafe.example.com/menu";
 
   it("a link in the person's own message, in a tainted turn: read at once", async () => {
@@ -126,6 +126,26 @@ describe("links the person gave, or this turn's search found, still open by them
     });
     expect(reads).toEqual([MENU]);
     expect(opened).toEqual([MENU]);
+  });
+
+  it("a result of the last turn's search, opened in the next (tainted) turn: at once", async () => {
+    const { web, reads } = fakeWeb([{ title: "Cafe menu", url: MENU }]);
+    const first = turn({ db, userId: maya, conversationId: chat, web, said: "cafes near school?" });
+    await callTool(tools, "web_search", { query: "cafes near school" }, first.ctx());
+    expect(first.tainted()).toBe(true);
+    const next = turn({
+      db,
+      userId: maya,
+      conversationId: chat,
+      web,
+      said: "open the first one",
+      tainted: true,
+      searchedUrls: first.searchedUrls,
+    });
+    expect(await callTool(tools, "web_page", { url: MENU }, next.ctx())).toMatchObject({
+      ok: true,
+    });
+    expect(reads).toEqual([MENU]);
   });
 
   it("a search result with data added (fragment, user:pass@) isn't the search result", async () => {

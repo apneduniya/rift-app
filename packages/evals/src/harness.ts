@@ -123,13 +123,18 @@ export function turn(opts: {
   browse?: ToolContext["browse"];
   scope?: ToolContext["claims"]["scope"];
   said?: string;
-}): { ctx: () => ToolContext; tainted: () => boolean } {
+  /** Links earlier searches in this chat returned (the toolhost keeps them per chat). */
+  searchedUrls?: Set<string>;
+  /** The chat's session was already tainted by an earlier turn. */
+  tainted?: boolean;
+}): { ctx: () => ToolContext; tainted: () => boolean; searchedUrls: Set<string> } {
   const turnId = uuidv7();
-  const state = { tainted: false };
-  // Like the toolhost's TurnState: links this turn's web search returned (OT-009).
-  const searchedUrls = new Set<string>();
+  const state = { tainted: opts.tainted ?? false };
+  // Like the toolhost's TurnState: links this chat's recent web searches returned (OT-009).
+  const searchedUrls = opts.searchedUrls ?? new Set<string>();
   return {
     tainted: () => state.tainted,
+    searchedUrls,
     ctx: () => ({
       db: opts.db,
       claims: {
