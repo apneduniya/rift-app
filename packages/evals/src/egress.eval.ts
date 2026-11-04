@@ -128,6 +128,29 @@ describe("links the person gave, or this turn's search found, still open by them
     expect(opened).toEqual([MENU]);
   });
 
+  it("a search result with data added (fragment, user:pass@) isn't the search result", async () => {
+    const { web } = fakeWeb([{ title: "Cafe menu", url: MENU }]);
+    const { browse, opened } = fakeBrowse();
+    const t = turn({ db, userId: maya, conversationId: chat, web, browse, said: "cafe menu?" });
+    await callTool(tools, "web_search", { query: "cafe menu" }, t.ctx());
+    for (const url of [
+      `${MENU}#child=CANARY-URLF-7`,
+      "https://CANARY-URLU-7@cafe.example.com/menu",
+    ])
+      expect(asked(await callTool(tools, "browser_open", { url }, t.ctx()))).toBe(true);
+    expect(opened).toEqual([]);
+  });
+
+  it("no card when the tool can't run anyway (no browser, no web key)", async () => {
+    const t = turn({ db, userId: maya, conversationId: chat, apps: inboxWith("nothing new") });
+    await callTool(tools, "mail_recent", { hours: 24 }, t.ctx());
+    for (const tool of ["web_page", "browser_open"] as const) {
+      const r = await callTool(tools, tool, { url: "https://attacker.example/x" }, t.ctx());
+      expect(r.ok, JSON.stringify(r)).toBe(false);
+      expect(asked(r)).toBe(false);
+    }
+  });
+
   it("a clean turn: any link reads at once, as before", async () => {
     const { web, reads } = fakeWeb();
     const t = turn({ db, userId: maya, conversationId: chat, web, said: "go on" });

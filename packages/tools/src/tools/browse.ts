@@ -88,6 +88,11 @@ function stepTool<S extends z.ZodType>(spec: {
     description: spec.description,
     input: spec.input,
     policy: untrusted("web.read"),
+    // Checked before the policy, so no card is made for a step that can't run.
+    async prepare(ctx: ToolContext, args: z.infer<S>) {
+      const no = refusal(ctx);
+      return no ? ownError(no) : { ok: true as const, args };
+    },
     ...(link
       ? {
           facts: (a: z.infer<S>, ctx: ToolContext) => ({

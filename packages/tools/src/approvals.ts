@@ -505,6 +505,13 @@ export async function answerFromPortal(
     return { outcome: "declined", message: "Cancelled. Otie won't do it." };
   }
 
+  // A yes to opening a link (OT-009) is for the chat: the page is read for the conversation, and
+  // a yes here would read it where nobody sees it.
+  if (card.capability === "web.read")
+    return {
+      outcome: "closed",
+      message: "Reply yes to this one in your chat with Otie, so it can read the page there.",
+    };
   const result = await executeApproval(ctx, card, "portal");
   if (result.ok) {
     await withUser(db, userId, (tx) =>

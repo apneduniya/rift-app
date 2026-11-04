@@ -16,9 +16,15 @@ const ctx = (triggers: TriggerMessage[], searched: string[] = []) =>
   }) as unknown as ToolContext;
 
 describe("urlKey", () => {
-  it("ignores www, a trailing slash, the fragment and the host's case", () => {
-    expect(urlKey("https://WWW.Cafe.example.com/menu/#drinks")).toBe("cafe.example.com/menu");
+  it("ignores www, a trailing slash and the host's case", () => {
+    expect(urlKey("https://WWW.Cafe.example.com/menu/")).toBe("cafe.example.com/menu");
     expect(urlKey("cafe.example.com/menu")).toBe("cafe.example.com/menu");
+  });
+
+  it("keeps the fragment and user:pass@: a page's script or a 401 reads them back", () => {
+    expect(urlKey("https://a.example/p#child=X")).not.toBe(urlKey("https://a.example/p"));
+    expect(urlKey("https://X@a.example/p")).not.toBe(urlKey("https://a.example/p"));
+    expect(urlKey("https://a.example/p#")).toBe(urlKey("https://a.example/p"));
   });
 
   it("keeps the query and the path's case: data rides in both", () => {
@@ -40,6 +46,12 @@ describe("urlGrounded", () => {
     expect(urlGrounded(ctx([said("try cafe.example.com/menu, it's good")]), MENU)).toBe(true);
   });
 
+  it("a link ending in a bracket, as sent", () => {
+    const java = "https://en.wikipedia.org/wiki/Java_(programming_language)";
+    expect(urlGrounded(ctx([said(`see ${java}`)]), java)).toBe(true);
+    expect(urlGrounded(ctx([said(`(see ${java})`)]), java)).toBe(true);
+  });
+
   it("not a forward, a group message, a reaction or an edit", () => {
     expect(urlGrounded(ctx([said(MENU, { fromUser: false })]), MENU)).toBe(false);
     expect(urlGrounded(ctx([said(MENU, { reaction: true })]), MENU)).toBe(false);
@@ -51,6 +63,8 @@ describe("urlGrounded", () => {
     expect(urlGrounded(c, MENU)).toBe(true);
     expect(urlGrounded(c, `${MENU}?child=Aarav`)).toBe(false);
     expect(urlGrounded(c, "https://aarav.cafe.example.com/menu")).toBe(false);
+    expect(urlGrounded(c, `${MENU}#child=Aarav`)).toBe(false);
+    expect(urlGrounded(c, "https://Aarav@cafe.example.com/menu")).toBe(false);
   });
 
   it("the person's message naming a site doesn't ground other pages on it", () => {
