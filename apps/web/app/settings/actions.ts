@@ -78,20 +78,20 @@ export interface LeaveState {
   error: string | null;
 }
 
-/** The co-admin to make the admin (the admin's confirm screen sends it; nobody else does). */
+/** The co-admin to make the owner (the owner's confirm screen sends it; nobody else does). */
 const Leave = z.object({
   newAdmin: z.union([z.uuid(), z.literal("")]).transform((v) => (v === "" ? null : v)),
 });
 
 const LEAVE_ERRORS = {
-  needs_new_admin: "Your family changed while this page was open. Check who becomes the admin.",
+  needs_new_admin: "Your family changed while this page was open. Check who becomes the owner.",
   remove_members_first:
-    "Someone still needs to run the family. Invite a co-admin, or remove the other members first.",
+    "Someone still needs to run the family. Make someone a co-admin (or invite one), or remove the other members first.",
 } as const;
 
 /**
  * Leave the family (ADR-0021 as built). A public endpoint: re-checks the session and leaves every
- * rule (who may leave, the admin's handover, closing the family) to the database. Afterwards the
+ * rule (who may leave, the owner's handover, closing the family) to the database. Afterwards the
  * person is signed out; their next sign-in starts a family of their own.
  */
 export async function leave(_prev: LeaveState, formData: FormData): Promise<LeaveState> {
