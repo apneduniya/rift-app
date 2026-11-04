@@ -51,7 +51,7 @@ flowchart TD
 | Fast | Copy, config, docs, UI polish | Prompt directly, prove, PR | Adarsh, right after the bot comments |
 | Standard | Bugs, small features | Reproduce first, failing test or eval, fix, prove, PR | Adarsh after reading the evidence |
 | Design | New features, anything cross-cutting | ADR (and DEC in Notion), Adarsh approves, then slices behind a flag, each through Standard | Adarsh |
-| Risk | Any change to the paths below | Blast-radius map with evidence, design lane, both bot reviewers at max effort, Adarsh reads every risky hunk, Saad tests it on staging | Adarsh, after reading every risky hunk |
+| Risk | Any change to the paths below | Blast-radius map with evidence, design lane, both bot reviewers at max effort, Adarsh reads every risky hunk, Saad tests it on staging | Adarsh, after reading every risky hunk (hand-written by him: after a one-day wait) |
 
 **Risk paths.** A PR touching any of these is risk lane, however small. Changes to tests or fixtures alone (`*.test.ts`, `*.spec.ts`, `test/`, `e2e/`, `fixtures/`) don't count:
 
