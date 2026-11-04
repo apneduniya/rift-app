@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { INBOX_MAX_AGE_MS, startInboxSweep, sweepInboxes } from "./retention.js";
 
 const MEMBER = "01a12c9a-3c49-7125-be96-9a19350e0001";
@@ -103,7 +103,8 @@ describe("inbox retention (ADR-0014 §5)", () => {
     file(join(root, "members", MEMBER, "inbox", "secret-name.ogg"), 31 + (Date.now() - NOW) / DAY);
     const lines: string[] = [];
     const stop = startInboxSweep(root, (l) => lines.push(l));
-    await new Promise((r) => setTimeout(r, 50));
+    // Until the first sweep has logged, not a fixed 50 ms: a busy CI runner can take longer.
+    await vi.waitFor(() => expect(lines).toHaveLength(1), { timeout: 5_000 });
     stop();
     expect(lines).toEqual([
       JSON.stringify({ event: "inbox_sweep", deleted: 1, kept: 0, skipped: 0, failed: 0 }),

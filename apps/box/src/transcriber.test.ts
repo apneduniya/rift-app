@@ -59,7 +59,9 @@ const note = (content: string) => {
 const make = (over: Partial<ConstructorParameters<typeof Transcriber>[0]> = {}) =>
   new Transcriber({ whisperBin: whisper, ffmpegBin: ffmpeg, model: small, ...over });
 
-describe("Transcriber (ADR-0014: whisper.cpp in the box)", () => {
+// Every test here starts the fake ffmpeg and whisper as Node processes, two or more per note:
+// well over vitest's 5 s default on a busy CI runner, though each takes well under a second alone.
+describe("Transcriber (ADR-0014: whisper.cpp in the box)", { timeout: 30_000 }, () => {
   it("transcribes with language auto-detection and reports the length", async () => {
     expect(await make().transcribe(note("42 swim"))).toEqual({
       status: "ok",
