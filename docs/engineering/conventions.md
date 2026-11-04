@@ -8,7 +8,7 @@
 - No direct pushes to `main`; no force-pushes to `main` or `launch` (branch protection blocks both).
 - PR title starts with the Build Board id or the bug id: `RIFT-27: onboarding v0 one-tap flow`, `OT-002: honour STOP`.
 - PR description: what, why, how tested, screenshots for UI, and the ADR/DEC it relies on.
-- The author never merges their own PR (until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green, and his own risk-lane PRs after a human review by Saad or Harshith: [workflow.md](workflow.md), "Rules that don't bend"). Security, runtime, infra, data model → Harshith reviews. Product/UX → Shaurya or Adarsh.
+- The author never merges their own PR (until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green, and risk-lane PRs after he has read every risky hunk himself: [workflow.md](workflow.md), "Rules that don't bend"). Security, runtime, infra, data model → Adarsh reviews. Product/UX → Shaurya or Adarsh.
 - CI must be green; never skip or delete tests to merge.
 - Aim for < 500 changed lines per PR; split larger work behind a feature flag.
 - Anything not in the current milestone ships behind a flag that is off in production.

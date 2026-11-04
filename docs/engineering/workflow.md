@@ -6,10 +6,9 @@
 
 | Who | Role |
 | --- | --- |
-| Adarsh | Lead engineer. Owns the design and risk lanes, triage, and merging. |
-| Saad | Tests Otie as a family would and files issues. Takes fast- and standard-lane fixes as small PRs. Reviews code. |
+| Adarsh | Lead engineer and the only senior reviewer. Owns the design and risk lanes, triage, and merging. |
+| Saad | Tests Otie as a family would and files issues. Takes fast- and standard-lane fixes as small PRs. Tests risk-lane changes on staging after they ship; doesn't sign them off. |
 | Shaurya | Product and UX calls, family feedback, legal checks. |
-| Harshith | Security, runtime, infra and data-model reviews when available. |
 | Claude (Opus 5.5) | Default builder. Uses the skills in `.agents/skills`. |
 | Codex (gpt-6.1-sol) | Default reviewer, a different model family from the builder. |
 | Review bot | Runs on the team server every 10 minutes. Reviews each new PR head into `launch` with Codex and Claude, then posts one comment. |
@@ -52,7 +51,7 @@ flowchart TD
 | Fast | Copy, config, docs, UI polish | Prompt directly, prove, PR | Adarsh, right after the bot comments |
 | Standard | Bugs, small features | Reproduce first, failing test or eval, fix, prove, PR | Adarsh after reading the evidence |
 | Design | New features, anything cross-cutting | ADR (and DEC in Notion), Adarsh approves, then slices behind a flag, each through Standard | Adarsh |
-| Risk | Any change to the paths below | Blast-radius map with evidence, design lane, both bot reviewers at high effort, a human review | Adarsh, after reading every risky hunk |
+| Risk | Any change to the paths below | Blast-radius map with evidence, design lane, both bot reviewers at max effort, Adarsh reads every risky hunk, Saad tests it on staging | Adarsh, after reading every risky hunk |
 
 **Risk paths.** A PR touching any of these is risk lane, however small. Changes to tests or fixtures alone (`*.test.ts`, `*.spec.ts`, `test/`, `e2e/`, `fixtures/`) don't count:
 
@@ -73,7 +72,7 @@ flowchart TD
 - **Every agent bug adds an eval case first** (`packages/evals`). Every code bug adds a test.
 - **Small PRs.** Under 500 changed lines, excluding lockfiles and generated migration snapshots. Split bigger work behind a flag.
 - **Merge gate:** CI green · every bot and human finding fixed or answered with a reason · proof covers every change · branch current with `launch` · no "changes requested".
-- **Merging your own PR.** Until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green. His own risk-lane PRs need a human review (Saad or Harshith) before he merges them. Everyone else never merges their own PR.
+- **Merging your own PR.** Until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green. For risk-lane PRs an agent built, Adarsh is the human review: he reads every risky hunk (the PR names them) after the bot review is clean and CI is green, then merges. A risk-lane PR he wrote by hand has no second human, so it waits a day and he re-reads the blast-radius map and the bot review before merging. Everyone else never merges their own PR.
 - **Squash merge** with a Conventional Commit title. No force-pushes to `launch` or `main` (branch protection blocks both).
 
 ## The review bot
