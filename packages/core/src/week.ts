@@ -5,7 +5,7 @@ import { addDays, localDate, toUtc } from "./time.js";
  * the model's summary tool and tests, so "clash" means the same everywhere. No I/O.
  */
 
-export type WeekRole = "admin" | "co_admin" | "child" | "child_profile";
+export type WeekRole = "admin" | "co_admin" | "adult" | "child" | "child_profile";
 
 export interface WeekMember {
   id: string;

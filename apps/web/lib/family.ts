@@ -227,7 +227,7 @@ export async function getFamily(db: Database, userId: string): Promise<Family | 
         .map((i) => ({
           id: i.id,
           name: i.inviteeName,
-          role: i.role === "co_admin" ? "co_admin" : "child",
+          role: i.role === "co_admin" || i.role === "adult" ? i.role : "child",
           forProfile: i.memberId !== null,
           status: i.expiresAt.getTime() > now ? "pending" : "expired",
           expiresAt: i.expiresAt,
@@ -283,6 +283,7 @@ export function roleLabel(role: MemberRole): string {
   return {
     admin: "Admin",
     co_admin: "Co-admin",
+    adult: "Adult",
     child: "Child · own chat",
     child_profile: "Child · profile you manage",
   }[role];

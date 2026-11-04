@@ -12,6 +12,7 @@ import { withSystem, withUser } from "./dal.js";
 import {
   createHouseholdInvite,
   leaveMyFamily,
+  FAMILY_MAX_ACCOUNTS,
   redeemHouseholdInvite,
   removeHouseholdMember,
 } from "./family.js";
@@ -1047,21 +1048,23 @@ async function expectUntouched(l: Awaited<ReturnType<typeof loneWithPlan>>) {
 }
 
 describe("a refused invite changes nothing (redeem_household_invite checks first)", () => {
-  it("`role_taken`: the lone parent keeps their family and their link", async () => {
+  it("`family_full`: the lone parent keeps their family and their link", async () => {
     const host = await seedUser(adminUrl, "Host");
     const household = await withUser(db, host, (tx) => ensureMyHousehold(tx));
     const asCo = await inviteTo(host, "co_admin");
-    // The family gets a co-admin after the invite was sent.
-    const other = await seedUser(adminUrl, "Dev");
-    await seed(adminUrl, [
-      [
-        "insert into app.household_members (id, household_id, user_id, role) values ($1, $2, $3, 'co_admin')",
-        [uuidv7(), household, other],
-      ],
-    ]);
+    // The family fills up (ADR-0035: 12 people with an account) after the invite was sent.
+    for (let i = 1; i < FAMILY_MAX_ACCOUNTS; i++) {
+      const other = await seedUser(adminUrl, `Adult ${i}`);
+      await seed(adminUrl, [
+        [
+          "insert into app.household_members (id, household_id, user_id, role) values ($1, $2, $3, 'adult')",
+          [uuidv7(), household, other],
+        ],
+      ]);
+    }
     const lone = await loneWithPlan("Lee");
     expect((await withUser(db, lone.who, (tx) => redeemHouseholdInvite(tx, asCo))).outcome).toBe(
-      "role_taken",
+      "family_full",
     );
     await expectUntouched(lone);
   });

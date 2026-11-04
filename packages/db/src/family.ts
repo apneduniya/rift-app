@@ -6,8 +6,14 @@ import type { Tx } from "./dal.js";
  * Functions marked "current user" run inside `withUser`; the rest are system entry points.
  */
 
-export type MemberRole = "admin" | "co_admin" | "child" | "child_profile";
-export type InviteRole = "co_admin" | "child";
+/** `admin` is the family's owner (ADR-0035): the database keeps the name, people see "Owner". */
+export type MemberRole = "admin" | "co_admin" | "adult" | "child" | "child_profile";
+export type InviteRole = "co_admin" | "adult" | "child";
+/** Parents: the owner and the co-admins (every "parents only" check). */
+export const isParentRole = (role: MemberRole | null | undefined): boolean =>
+  role === "admin" || role === "co_admin";
+/** At most this many people with an account in a family (`app_private.family_max_accounts`). */
+export const FAMILY_MAX_ACCOUNTS = 12;
 export type MemberColour =
   "cinnamon" | "sage" | "coral" | "plum" | "sky" | "teal" | "gold" | "rose";
 export type ChatStyle = "direct" | "warm" | "playful" | "study_buddy";
@@ -23,7 +29,7 @@ export const MEMBER_COLOURS: readonly MemberColour[] = [
   "rose",
 ];
 
-/** A refusal from a family function ("not_allowed", "co_admin_exists", "bad_member", …). */
+/** A refusal from a family function ("not_allowed", "family_full", "bad_member", …). */
 export class FamilyError extends Error {
   constructor(readonly reason: string) {
     super(`family: ${reason}`);
@@ -106,7 +112,7 @@ export type RedeemOutcome =
   | "expired"
   | "unknown"
   | "in_other_family"
-  | "role_taken";
+  | "family_full";
 
 /** Current user: accept an invite (one transaction, bound to the signed-in person). */
 export async function redeemHouseholdInvite(
@@ -234,7 +240,7 @@ export async function removalPlanEffects(tx: Tx): Promise<RemovalPlanEffect[]> {
 }
 
 /**
- * Current user (admin or co-admin): remove a member (never yourself or the admin), through the
+ * Current user (owner or co-admin, ADR-0035): remove a member (never yourself or the owner), through the
  * same path as leaving. `boxId`: the household box whose sign-in removal was queued, if any.
  */
 export async function removeHouseholdMember(

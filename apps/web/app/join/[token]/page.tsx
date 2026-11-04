@@ -24,7 +24,8 @@ export const metadata: Metadata = { title: "Your family invited you" };
 const ERRORS: Record<string, string> = {
   in_other_family:
     "You're already in another family on Otie with other people in it, so this invite can't add you. Ask them to remove you first, then open this link again.",
-  role_taken: "This family already has a co-admin. Ask for a new invite.",
+  family_full:
+    "This family is full on Otie: 12 people with their own chat. Ask them to make room, then open this link again.",
   used: "This invite has already been used.",
   unknown: "This invite link doesn't work.",
 };

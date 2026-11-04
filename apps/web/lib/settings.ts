@@ -19,7 +19,7 @@ import { pgCode, STYLES_FOR } from "./onboarding";
  * column grants); the worker moves their summary routine to match within a minute.
  */
 export interface SettingsView extends SummarySettings {
-  role: "admin" | "co_admin" | "child" | "child_profile";
+  role: "admin" | "co_admin" | "adult" | "child" | "child_profile";
   style: ChatStyle | null;
   colour: MemberColour | null;
   styles: readonly ChatStyle[];

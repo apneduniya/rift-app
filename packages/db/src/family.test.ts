@@ -78,7 +78,7 @@ describe("families (ADR-0021)", () => {
     expect(rows).toEqual([expect.objectContaining({ userId: admin, role: "admin" })]);
   });
 
-  it("allows one admin and at most one co-admin, and unique colours", async () => {
+  it("allows one owner, any number of co-admins, and unique colours", async () => {
     const { household } = await startFamily();
     const [a, b] = [await seedUser(adminUrl, "A"), await seedUser(adminUrl, "B")];
     const insert = (user: string, role: string, colour: string | null = null) =>
@@ -90,8 +90,9 @@ describe("families (ADR-0021)", () => {
       ]);
     expect(await pgErrorOf(insert(a, "admin"))).toMatch(/one_admin/);
     await insert(a, "co_admin", "sage");
-    expect(await pgErrorOf(insert(b, "co_admin"))).toMatch(/one_co_admin/);
-    expect(await pgErrorOf(insert(b, "child", "sage"))).toMatch(/colour_uq/);
+    await insert(b, "co_admin");
+    const c = await seedUser(adminUrl, "C");
+    expect(await pgErrorOf(insert(c, "child", "sage"))).toMatch(/colour_uq/);
     expect(await pgErrorOf(insert(b, "child_profile"))).toMatch(/profile_shape/);
   });
 
@@ -241,16 +242,24 @@ describe("invites (ADR-0021)", () => {
     expect(plan).toMatchObject({ sharedWithHousehold: false, householdId: null });
   });
 
-  it("allows one co-admin, invited by the admin only", async () => {
+  it("lets any parent invite co-admins, adults and children (ADR-0035)", async () => {
     const { admin } = await startFamily();
     const first = await invite(admin, "co_admin", "Arjun");
     const second = await invite(admin, "co_admin", "Ravi");
     const arjun = await seedUser(adminUrl, "Arjun");
     const ravi = await seedUser(adminUrl, "Ravi");
     expect((await redeem(arjun, first.hash)).outcome).toBe("joined");
-    expect((await redeem(ravi, second.hash)).outcome).toBe("role_taken");
-    expect(await familyError(invite(admin, "co_admin", "Third"))).toBe("co_admin_exists");
-    expect(await familyError(invite(arjun, "co_admin", "Third"))).toBe("not_allowed");
+    expect((await redeem(ravi, second.hash)).outcome).toBe("joined");
+    // A co-admin invites a co-admin and an adult too; an adult invites nobody.
+    const third = await seedUser(adminUrl, "Third");
+    expect((await redeem(third, (await invite(arjun, "co_admin", "Third")).hash)).outcome).toBe(
+      "joined",
+    );
+    const grown = await seedUser(adminUrl, "Kabir");
+    expect((await redeem(grown, (await invite(ravi, "adult", "Kabir")).hash)).outcome).toBe(
+      "joined",
+    );
+    expect(await familyError(invite(grown, "child", "Ethan"))).toBe("not_allowed");
     // A child can't invite anyone.
     const kid = await seedUser(adminUrl, "Aarav");
     expect((await redeem(kid, (await invite(arjun, "child", "Aarav")).hash)).outcome).toBe(
