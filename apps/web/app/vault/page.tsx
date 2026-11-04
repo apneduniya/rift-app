@@ -98,6 +98,24 @@ async function Vault({ searchParams }: { searchParams: PageProps<"/vault">["sear
   const style = shell.style;
   const when = (d: Date) => formatWhen(d, timeZone, now);
 
+  if (page.kind === "adult")
+    return (
+      <AppShell shell={shell} current="vault">
+        <PageHead
+          title="Vault"
+          sub="Where the family's parents keep school logins so Otie can read school portals."
+          pose="eyes"
+        />
+        <div className="otie-page">
+          <Card>
+            <EmptyState title="Only the parents can see what's in it.">
+              The owner and co-admins keep school logins here. Only they can see or change them.
+            </EmptyState>
+          </Card>
+        </div>
+      </AppShell>
+    );
+
   if (page.kind === "child")
     return (
       <AppShell shell={shell} current="vault">
