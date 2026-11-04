@@ -190,3 +190,97 @@ CREATE OR REPLACE FUNCTION app_private.remove_household_member(p_id uuid)
     RETURN QUERY SELECT true, v_box;
   END
   $$;
+--> statement-breakpoint
+
+-- A new link for an invite: under the family lock, and an invite that is no longer live (expired
+-- or revoked) comes back only while the family has room, as `create_household_invite` counts it
+-- (review bot on #36). Replacing a live invite doesn't change the count. Otherwise as 0043.
+CREATE OR REPLACE FUNCTION app_private.replace_household_invite(
+  p_old uuid, p_new_id uuid, p_new_token_hash text, p_ttl interval, p_by uuid
+) RETURNS boolean
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE v_old app.household_invites%ROWTYPE;
+  BEGIN
+    IF p_ttl <= interval '0' OR p_ttl > interval '7 days' THEN
+      RAISE EXCEPTION 'family: bad_ttl';
+    END IF;
+    SELECT * INTO v_old FROM app.household_invites WHERE id = p_old AND used_at IS NULL
+      AND replaced_by IS NULL;
+    IF NOT FOUND THEN
+      RETURN false;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('rift.family:' || v_old.household_id::text, 0));
+    SELECT * INTO v_old FROM app.household_invites WHERE id = p_old AND used_at IS NULL
+      AND replaced_by IS NULL FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN false;
+    END IF;
+    IF (v_old.revoked_at IS NOT NULL OR v_old.expires_at <= now())
+       AND (SELECT count(*) FROM app.household_members m
+            WHERE m.household_id = v_old.household_id AND m.user_id IS NOT NULL)
+         + (SELECT count(*) FROM app.household_invites i
+            WHERE i.household_id = v_old.household_id AND i.used_at IS NULL
+              AND i.revoked_at IS NULL AND i.expires_at > now())
+         >= app_private.family_max_accounts() THEN
+      RAISE EXCEPTION 'family: family_full' USING ERRCODE = 'check_violation';
+    END IF;
+    INSERT INTO app.household_invites
+      (id, household_id, token_hash, role, member_id, invitee_name, invited_by, expires_at)
+    VALUES (p_new_id, v_old.household_id, p_new_token_hash, v_old.role, v_old.member_id,
+            v_old.invitee_name, p_by, now() + p_ttl);
+    UPDATE app.household_invites
+    SET revoked_at = coalesce(revoked_at, now()), replaced_by = p_new_id,
+        renewal_answered_at = CASE WHEN renewal_requested_at IS NOT NULL
+                                   THEN coalesce(renewal_answered_at, now()) END
+    WHERE id = p_old;
+    RETURN true;
+  END
+  $$;
+--> statement-breakpoint
+
+-- Flow E6's answer (gateway): `renewed` only when a new link was really made; `full` when the
+-- family had no room for it, so the parent is told why instead of getting a link that was never
+-- stored. The request stays open for a later yes. Otherwise as 0043.
+DROP FUNCTION app_private.answer_invite_renewal(uuid, boolean, uuid, text, interval);
+--> statement-breakpoint
+CREATE FUNCTION app_private.answer_invite_renewal(
+  p_user uuid, p_yes boolean, p_new_id uuid, p_new_token_hash text, p_ttl interval
+) RETURNS TABLE (invitee_name text, renewed boolean, full_family boolean)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  #variable_conflict use_column
+  DECLARE v_inv app.household_invites%ROWTYPE;
+  BEGIN
+    SELECT i.* INTO v_inv FROM app.household_invites i
+    JOIN app.household_members m ON m.household_id = i.household_id
+    WHERE m.user_id = p_user AND m.role IN ('admin', 'co_admin')
+      AND (i.role <> 'co_admin' OR m.role = 'admin')
+      AND i.renewal_requested_at > now() - interval '7 days' AND i.renewal_answered_at IS NULL
+      AND i.used_at IS NULL AND i.replaced_by IS NULL
+    ORDER BY i.renewal_requested_at DESC LIMIT 1
+    FOR UPDATE OF i;
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+    IF p_yes THEN
+      BEGIN
+        RETURN QUERY SELECT v_inv.invitee_name,
+          app_private.replace_household_invite(v_inv.id, p_new_id, p_new_token_hash, p_ttl,
+                                               p_user),
+          false;
+      EXCEPTION WHEN check_violation THEN
+        RETURN QUERY SELECT v_inv.invitee_name, false, true;
+      END;
+      RETURN;
+    END IF;
+    UPDATE app.household_invites SET renewal_answered_at = now() WHERE id = v_inv.id;
+    RETURN QUERY SELECT v_inv.invitee_name, false, false;
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.answer_invite_renewal(uuid, boolean, uuid, text, interval)
+  FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app_private.answer_invite_renewal(uuid, boolean, uuid, text, interval)
+  TO rift_app;

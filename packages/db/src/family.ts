@@ -164,17 +164,24 @@ export async function askInviteRenewal(
   return r.rows[0]?.["ok"] === true;
 }
 
-/** Flow E6 (gateway): the parent's answer. Null when they have no open request. */
+/**
+ * Flow E6 (gateway): the parent's answer. Null when they have no open request. `renewed` only
+ * when the new link was made; `full` when the family had no room for it (ADR-0035 cap).
+ */
 export async function answerInviteRenewal(
   tx: Tx,
   input: { userId: string; yes: boolean; newId: string; newTokenHash: string; ttlSeconds: number },
-): Promise<{ inviteeName: string; renewed: boolean } | null> {
+): Promise<{ inviteeName: string; renewed: boolean; full: boolean } | null> {
   const r = await tx.execute(
     sql`select * from app_private.answer_invite_renewal(${input.userId}::uuid, ${input.yes}, ${input.newId}::uuid, ${input.newTokenHash}, make_interval(secs => ${input.ttlSeconds}))`,
   );
   const row = r.rows[0];
   if (!row) return null;
-  return { inviteeName: row["invitee_name"] as string, renewed: row["renewed"] === true };
+  return {
+    inviteeName: row["invitee_name"] as string,
+    renewed: row["renewed"] === true,
+    full: row["full_family"] === true,
+  };
 }
 
 /** Current user (admin or co-admin): add or edit a child profile (no phone, parent-managed). */

@@ -178,7 +178,7 @@ CREATE OR REPLACE FUNCTION app_private.ask_invite_renewal(
 
 CREATE OR REPLACE FUNCTION app_private.answer_invite_renewal(
   p_user uuid, p_yes boolean, p_new_id uuid, p_new_token_hash text, p_ttl interval
-) RETURNS TABLE (invitee_name text, renewed boolean)
+) RETURNS TABLE (invitee_name text, renewed boolean, full_family boolean)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
   AS $$
   #variable_conflict use_column
@@ -195,12 +195,18 @@ CREATE OR REPLACE FUNCTION app_private.answer_invite_renewal(
       RETURN;
     END IF;
     IF p_yes THEN
-      PERFORM app_private.replace_household_invite(v_inv.id, p_new_id, p_new_token_hash, p_ttl,
-                                                   p_user);
-    ELSE
-      UPDATE app.household_invites SET renewal_answered_at = now() WHERE id = v_inv.id;
+      BEGIN
+        RETURN QUERY SELECT v_inv.invitee_name,
+          app_private.replace_household_invite(v_inv.id, p_new_id, p_new_token_hash, p_ttl,
+                                               p_user),
+          false;
+      EXCEPTION WHEN check_violation THEN
+        RETURN QUERY SELECT v_inv.invitee_name, false, true;
+      END;
+      RETURN;
     END IF;
-    RETURN QUERY SELECT v_inv.invitee_name, p_yes;
+    UPDATE app.household_invites SET renewal_answered_at = now() WHERE id = v_inv.id;
+    RETURN QUERY SELECT v_inv.invitee_name, false, false;
   END
   $$;
 --> statement-breakpoint
