@@ -3,6 +3,7 @@ import {
   askInviteRenewal,
   createHouseholdInvite,
   type Database,
+  handOverFamily,
   householdInvitePreview,
   type InvitePreview,
   type InviteRole,
@@ -21,6 +22,8 @@ import {
   revokeHouseholdInvite,
   saveChildProfile,
   schema,
+  setMemberRole,
+  type SettableRole,
   withSystem,
   withUser,
 } from "@rift/db";
@@ -30,7 +33,8 @@ import { randomToken, sha256 } from "./seal";
 /**
  * Families and invites (ADR-0021) as plain functions over the database. Invite tokens are 256
  * random bits, shown once (in the link) and stored only as SHA-256; every rule — who may invite,
- * single use, 7 days, revocation, one family per person — is enforced in the database.
+ * single use, 7 days, revocation, one family per person, the family cap, who may change whose
+ * role (ADR-0035) — is enforced in the database.
  */
 
 export const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -102,13 +106,28 @@ export async function removeMember(
   return withUser(db, userId, (tx) => removeHouseholdMember(tx, memberId));
 }
 
+/** Make someone a co-admin, an adult or a child (ADR-0035); the database decides who may. */
+export async function changeRole(
+  db: Database,
+  userId: string,
+  memberId: string,
+  role: SettableRole,
+): Promise<void> {
+  await withUser(db, userId, (tx) => setMemberRole(tx, memberId, role));
+}
+
+/** The owner makes a co-admin the owner, and stays on as a co-admin. */
+export async function handOver(db: Database, userId: string, memberId: string): Promise<void> {
+  await withUser(db, userId, (tx) => handOverFamily(tx, memberId));
+}
+
 /** What leaving would do, for the confirm screen. Null when the person is in no family. */
 export async function leavePreview(db: Database, userId: string): Promise<LeavePreview | null> {
   return withUser(db, userId, (tx) => leaveFamilyPreview(tx));
 }
 
 /**
- * Leave the family; the admin names the co-admin to make the admin (or, alone, closes it). Every
+ * Leave the family; the owner names the co-admin to make the owner (or, alone, closes it). Every
  * rule is the database's. `boxId`: as for `removeMember`.
  */
 export async function leaveFamily(
@@ -173,7 +192,7 @@ export interface Family {
 
 /**
  * The family as this person may see it: members with role and colour for everyone; invites for
- * the admin and co-admin only (RLS). Other members' names come from their membership, never
+ * the owner and co-admins only (RLS). Other members' names come from their membership, never
  * from reading their account.
  */
 export async function getFamily(db: Database, userId: string): Promise<Family | null> {
@@ -209,7 +228,7 @@ export async function getFamily(db: Database, userId: string): Promise<Family | 
         name:
           r.name ||
           (r.role === "admin"
-            ? "Family admin"
+            ? "Family owner"
             : r.role === "co_admin"
               ? "Co-admin"
               : "Family member"),
@@ -278,10 +297,10 @@ export async function askForNewInvite(db: Database, token: string): Promise<bool
   );
 }
 
-/** Role names as people read them. */
+/** Role names as people read them; `admin` is the owner (ADR-0035). */
 export function roleLabel(role: MemberRole): string {
   return {
-    admin: "Admin",
+    admin: "Owner",
     co_admin: "Co-admin",
     adult: "Adult",
     child: "Child · own chat",

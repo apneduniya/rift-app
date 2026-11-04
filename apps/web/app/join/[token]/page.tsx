@@ -65,6 +65,7 @@ async function Join({
   const family = preview.householdName ?? `${preview.inviterName ?? "Your"}'s family`;
   const inviter = preview.inviterName ?? "Your family";
   const coAdmin = preview.role === "co_admin";
+  const adult = preview.role === "adult";
   const signedIn = Boolean(await currentUserId());
   const c = config();
 
@@ -72,7 +73,7 @@ async function Join({
     <GatePage
       eyebrow={coAdmin ? "A family invitation" : "Your family invited you"}
       title={`You belong here, ${preview.inviteeName}.`}
-      sub={`${inviter} invited you to ${family} as ${coAdmin ? "co-admin" : "a child member"}.`}
+      sub={`${inviter} invited you to ${family} as ${coAdmin ? "co-admin" : adult ? "an adult member" : "a child member"}.`}
       pose="wave"
       line={`Hi, ${preview.inviteeName}. I'm Otie.`}
     >
@@ -108,7 +109,9 @@ async function Join({
             <p className="text-[14px] leading-relaxed text-muted">
               {coAdmin
                 ? "Invite the children, manage the family pages and approve what Otie does for the family. Your own accounts stay yours."
-                : "Ask about your homework and deadlines. Your parents see your School page, not your chat."}
+                : adult
+                  ? "Ask about your week, mail and plans. Nobody else in the family can open your chat, and your accounts stay yours."
+                  : "Ask about your homework and deadlines. Your parents see your School page, not your chat."}
             </p>
           </div>
         </li>
@@ -175,7 +178,7 @@ function Expired({ token }: { token: string }) {
     <GatePage
       eyebrow="Invitation expired"
       title="Let's get you a fresh start."
-      sub="This invitation has expired or has been replaced. Your family admin can send you a new one."
+      sub="This invitation has expired or has been replaced. A parent in your family can send you a new one."
       pose="think"
     >
       <Notice>
