@@ -58,6 +58,8 @@ export {
   revokeHouseholdInvite,
   saveChildProfile,
   setHouseholdName,
+  setMemberRole,
+  type SettableRole,
 } from "./family.js";
 export {
   type ChangeTarget,

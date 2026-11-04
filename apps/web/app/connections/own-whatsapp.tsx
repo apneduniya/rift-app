@@ -136,6 +136,11 @@ function ended(p: OwnWhatsAppPhone, timeZone: string): { chip: string; text: str
         chip: "Unlinked",
         text: `It was unlinked when ${p.childName ?? "the child"} left the family on Otie${at}. Otie stopped reading.`,
       };
+    case "role_changed":
+      return {
+        chip: "Unlinked",
+        text: `It was unlinked when a role changed in the family on Otie${at} (only parents read WhatsApp, and only for children). Otie stopped reading.`,
+      };
     default:
       return { chip: "Unlinked", text: `It was unlinked${at}. Otie stopped reading.` };
   }
@@ -674,7 +679,7 @@ function LinkButton({
               ))}
             </select>
             <span className="mt-1 block text-[13px] font-normal text-muted">
-              Both parents see {child ? `${child.name}’s` : "a child’s"} phone and can read the
+              Every parent sees {child ? `${child.name}’s` : "a child’s"} phone and can read the
               groups picked on it. {child?.name ?? "The child"} can&rsquo;t.
             </span>
           </label>

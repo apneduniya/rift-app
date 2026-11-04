@@ -9,6 +9,8 @@ import type { Tx } from "./dal.js";
 /** `admin` is the family's owner (ADR-0035): the database keeps the name, people see "Owner". */
 export type MemberRole = "admin" | "co_admin" | "adult" | "child" | "child_profile";
 export type InviteRole = "co_admin" | "adult" | "child";
+/** The roles a parent can give someone with an account (ADR-0035). */
+export type SettableRole = InviteRole;
 /** Parents: the owner and the co-admins (every "parents only" check). */
 export const isParentRole = (role: MemberRole | null | undefined): boolean =>
   role === "admin" || role === "co_admin";
@@ -237,6 +239,19 @@ export async function removalPlanEffects(tx: Tx): Promise<RemovalPlanEffect[]> {
     relying: Number(row["relying"] ?? 0),
     meRelying: row["me_relying"] === true,
   }));
+}
+
+/**
+ * Current user (owner or co-admin, ADR-0035): move someone with an account between co-admin,
+ * adult and child. Never the owner; a child becomes an adult first (`adult_first`). Leaving
+ * the parents ends their plan sharing and linked WhatsApp; the person is told in their chat.
+ */
+export async function setMemberRole(tx: Tx, memberId: string, role: SettableRole): Promise<void> {
+  await family(
+    tx.execute(
+      sql`select app_private.set_member_role(${memberId}::uuid, ${role}::app.member_role)`,
+    ),
+  );
 }
 
 /** Current user (the owner): make a co-admin the owner; the caller stays on as a co-admin. */

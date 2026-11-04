@@ -16,6 +16,8 @@ import {
   removeHouseholdMember,
   revokeHouseholdInvite,
   saveChildProfile,
+  setMemberRole,
+  type SettableRole,
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { setFamilyDuty } from "./mail-alerts.js";
@@ -23,7 +25,7 @@ import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
 /**
  * Owner, many co-admins, adults (ADR-0035): who may invite and remove, the family cap, that an
- * adult gets no parent powers, and handing the family over. Fictional people only.
+ * adult gets no parent powers, handing the family over, and changing roles. Fictional people only.
  */
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -107,6 +109,8 @@ async function familyError(run: Promise<unknown>): Promise<string> {
   throw new Error("expected a FamilyError");
 }
 
+const setRole = (by: string, member: string, role: SettableRole) =>
+  withUser(db, by, (tx) => setMemberRole(tx, member, role));
 const roleOf = async (member: string) =>
   (await q<{ role: string }>("select role from app.household_members where id = $1", [member]))[0]
     ?.role;
@@ -128,7 +132,7 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     );
   });
 
-  it("an adult gets no parent powers", async () => {
+  it("an adult gets no parent powers, but can handle an area", async () => {
     const f = await family();
     expect(await familyError(invite(f.kabir, "child", "Ethan"))).toBe("not_allowed");
     expect(
@@ -156,6 +160,11 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     ).toMatch(/only a parent/);
     expect(await withUser(db, f.kabir, (tx) => setFamilyDuty(tx, "home", f.kabir))).toBe(
       "not_allowed",
+    );
+    // Adults may handle an area (Shaurya, 2026-11-04); children may not.
+    expect(await withUser(db, f.maya, (tx) => setFamilyDuty(tx, "home", f.kabir))).toBe("ok");
+    expect(await withUser(db, f.maya, (tx) => setFamilyDuty(tx, "bills", f.aarav))).toBe(
+      "not_adult",
     );
   });
 
@@ -224,5 +233,81 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     expect((await told(f.ravi)).at(-1)?.text).toBe(
       "Dev left your family on Otie and made you its owner.",
     );
+  });
+
+  it("any parent promotes and demotes, co-admins included; nobody touches the owner", async () => {
+    const f = await family();
+    await setRole(f.ravi, f.kabirMember, "co_admin");
+    expect(await roleOf(f.kabirMember)).toBe("co_admin");
+    expect((await told(f.kabir)).at(-1)?.text).toBe(
+      "Ravi made you a co-admin in your family on Otie. You can now invite people and run the family's pages.",
+    );
+    // Shaurya, 2026-11-04: a co-admin may demote another co-admin.
+    await setRole(f.kabir, f.raviMember, "adult");
+    expect(await roleOf(f.raviMember)).toBe("adult");
+    // Ravi is an adult now: he can't change anyone.
+    expect(await familyError(setRole(f.ravi, f.kabirMember, "adult"))).toBe("not_allowed");
+    expect(await familyError(setRole(f.kabir, f.mayaMember, "adult"))).toBe("not_allowed");
+    // A child becomes an adult before a co-admin.
+    expect(await familyError(setRole(f.maya, f.aaravMember, "co_admin"))).toBe("adult_first");
+    await setRole(f.maya, f.aaravMember, "adult");
+    expect(await roleOf(f.aaravMember)).toBe("adult");
+    // Co-admins remove co-admins too, never the owner.
+    await setRole(f.maya, f.raviMember, "co_admin");
+    expect(
+      await withUser(db, f.kabir, (tx) => removeHouseholdMember(tx, f.raviMember)),
+    ).toMatchObject({ ok: true });
+    expect(
+      await withUser(db, f.kabir, (tx) => removeHouseholdMember(tx, f.mayaMember)),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("stepping down from parent ends plan sharing and linked WhatsApp; growing up ends a child's phone link", async () => {
+    const f = await family();
+    const [own, childPhone] = [uuidv7(), uuidv7()];
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, signed_in_at) values ($1, $2, $3, 'claude', 'connected', true, now())",
+        [uuidv7(), f.ravi, f.household],
+      ],
+      [
+        "insert into app.own_wa_links (user_id, session_id, status, method, household_id) values ($1, $2, 'linked', 'qr', $3)",
+        [f.ravi, own, f.household],
+      ],
+      [
+        "insert into app.own_wa_links (user_id, session_id, status, method, whose, child_member_id, household_id) values ($1, $2, 'linked', 'qr', 'child', $3, $4)",
+        [f.maya, childPhone, f.aaravMember, f.household],
+      ],
+      ["update app.household_members set style = 'study_buddy' where id = $1", [f.aaravMember]],
+    ]);
+    await setRole(f.maya, f.raviMember, "adult");
+    expect(
+      await q("select shared_with_household from app.ai_plans where owner_user_id = $1", [f.ravi]),
+    ).toEqual([{ shared_with_household: false }]);
+    // Everyone who had no plan of their own relied on Ravi's and is told.
+    expect((await told(f.kabir)).map((m) => m.text)).toContainEqual(
+      expect.stringMatching(/^Ravi isn't a parent in your family any more/),
+    );
+    expect(await told(f.ravi)).toContainEqual({
+      text: "Maya made you an adult in your family on Otie. Your own chat and accounts stay yours; the parents' pages don't.",
+    });
+    await setRole(f.maya, f.aaravMember, "adult");
+    expect(
+      await q(
+        "select session_id, status, end_reason from app.own_wa_links where session_id = any($1) order by session_id",
+        [[own, childPhone].toSorted()],
+      ),
+    ).toEqual(
+      [own, childPhone]
+        .toSorted()
+        .map((s) => ({ session_id: s, status: "ended", end_reason: "role_changed" })),
+    );
+    expect(
+      await q("select style from app.household_members where id = $1", [f.aaravMember]),
+    ).toEqual([{ style: null }]);
+    // Back to a child: no duty in "who handles what".
+    await withUser(db, f.maya, (tx) => setFamilyDuty(tx, "home", f.kabir));
+    await setRole(f.maya, f.kabirMember, "child");
+    expect(await q("select 1 from app.family_duties where user_id = $1", [f.kabir])).toEqual([]);
   });
 });

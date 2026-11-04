@@ -19,7 +19,7 @@ const ROWS = [
   {
     icon: Users,
     title: "Family pages and plans",
-    body: "Both parents can manage these. Children see the pages you choose.",
+    body: "The parents (owner and co-admins) can manage these. Everyone else sees the pages you choose.",
   },
   {
     icon: Lock,

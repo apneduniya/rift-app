@@ -270,7 +270,7 @@ async function AddLogin({
           <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
           {useBy === "me"
             ? "Only you can have Otie use it."
-            : "Both parents can have Otie use it."}{" "}
+            : "Every parent can have Otie use it."}{" "}
           <Link
             href={keep({
               platform: platformId,
@@ -281,7 +281,7 @@ async function AddLogin({
             })}
             className="underline underline-offset-4"
           >
-            {useBy === "me" ? "Let both parents" : "Only me"}
+            {useBy === "me" ? "Let every parent" : "Only me"}
           </Link>
         </p>
         <div className={onShell ? "mt-6" : actionsClass}>

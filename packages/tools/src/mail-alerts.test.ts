@@ -392,7 +392,7 @@ describe("family tasks in chat", () => {
         { area: "bills", person: "Aarav" },
         ctx(maya, mayaChat),
       ),
-    ).toMatchObject({ ok: false, error: expect.stringContaining("No parent called") });
+    ).toMatchObject({ ok: false, error: expect.stringContaining("No grown-up called") });
     expect(
       await callTool(
         tools,
