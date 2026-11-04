@@ -195,6 +195,8 @@ services:
       # Wake on the first message (ADR-0027) is on: a Boat resume takes 7-13 s, and the gateway
       # starts it while the message is stored and queued. BOX_WAKE_ON_MESSAGE=0 turns it off.
       BOX_WAKE_ON_MESSAGE:
+      # Seconds a forward's turn waits for the note sent with it (default 3, 0 off; OT-003).
+      TURN_FORWARD_WAIT_SECONDS:
       WA_DRIVER: ${WA_DRIVER:-baileys}
       WA_RIFT_NUMBER: ${RIFT_WHATSAPP_NUMBER:?set RIFT_WHATSAPP_NUMBER}
       WA_SIM_URL: ws://wa-sim:4800/bot

@@ -233,7 +233,7 @@ describe("gateway media step (ADR-0014 as built)", () => {
     links: { setupUrl: "https://otie.example.com/start", supportEmail: "help@otie.example.com" },
     recentSenders: new RecentSenders(),
     riftNumber: "+99900000000",
-    enqueueTurn: async (c, u, key) => void enqueued.push([c, u, key]),
+    enqueueTurn: async (c, u, o) => void enqueued.push([c, u, o?.key]),
     presence: { setTimer: () => 0, clearTimer: () => undefined },
     media: {
       box: async (_user, need) => {

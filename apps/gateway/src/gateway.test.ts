@@ -32,6 +32,7 @@ import {
   RecentSenders,
   replyFirstGate,
 } from "./gateway.js";
+import { FORWARD_WAIT_SECONDS, parseForwardWait, turnDelaySeconds } from "./enqueue.js";
 import { GatewayStats } from "./health.js";
 import { DailySendCap } from "./send-cap.js";
 import { BoxWaker } from "./wake.js";
@@ -88,6 +89,8 @@ const NEWCOMER = "+99955550003";
 const ARJUN = "+99955550004";
 const RIFT = "+99900000000";
 const enqueued: Array<[string, string]> = [];
+/** Message ids whose turn was told to wait for a note (a forward, OT-003). */
+const waited: string[] = [];
 const timers = new Map<number, { fn: () => void; ms: number }>();
 let timerSeq = 0;
 const recentSenders = new RecentSenders();
@@ -104,7 +107,10 @@ const gateway = new Gateway({
   },
   recentSenders,
   riftNumber: RIFT,
-  enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+  enqueueTurn: async (c, u, o) => {
+    enqueued.push([c, u]);
+    if (o?.forward) waited.push(c);
+  },
   stats,
   // Read/typing timers run only when a test calls `runTimers()` (presence.test.ts covers timing).
   presence: {
@@ -1082,5 +1088,43 @@ describe("pasted passwords (ADR-0017, ADR-0025)", () => {
     expect(JSON.stringify(all)).not.toContain(CANARY);
     await gateway.onInbound(event(PRIYA, "pw-3", "PE on 12 Nov, bring the kit"));
     expect(enqueued).toHaveLength(turns + 1);
+  });
+});
+
+describe("a forward and the note sent with it (OT-003)", () => {
+  it("lets a forward's turn wait for the note sent with it, and starts plain messages at once (OT-003)", async () => {
+    const before = enqueued.length;
+    await gateway.onInbound({
+      ...event(PRIYA, "fw-1", "PTM on Friday 6 Nov, 3pm. Please confirm by Wednesday."),
+      forwarded: true,
+    });
+    expect(enqueued.slice(before)).toHaveLength(1);
+    expect(waited).toEqual([enqueued.at(-1)?.[0]]);
+    await gateway.onInbound(event(PRIYA, "fw-2", "can you sort this out?"));
+    expect(enqueued.slice(before)).toHaveLength(2);
+    expect(waited).toHaveLength(1);
+  });
+
+  it("waits a forward's turn a few seconds, configurable, and never a plain message's", () => {
+    expect(FORWARD_WAIT_SECONDS).toBeGreaterThanOrEqual(2);
+    expect(turnDelaySeconds(true, 0, FORWARD_WAIT_SECONDS)).toBe(FORWARD_WAIT_SECONDS);
+    expect(turnDelaySeconds(false, 0, FORWARD_WAIT_SECONDS)).toBe(0);
+    expect(turnDelaySeconds(undefined, 0, 5)).toBe(0);
+    expect(turnDelaySeconds(true, 0, 0)).toBe(0); // TURN_FORWARD_WAIT_SECONDS=0 turns it off
+    expect(turnDelaySeconds(true, 4, 2)).toBe(4);
+  });
+
+  it("reads TURN_FORWARD_WAIT_SECONDS, and a blank or bad value is the default, never 0", () => {
+    const fallback = { seconds: FORWARD_WAIT_SECONDS, invalid: false };
+    expect(parseForwardWait(undefined)).toEqual(fallback);
+    expect(parseForwardWait("")).toEqual(fallback);
+    expect(parseForwardWait("  ")).toEqual(fallback);
+    expect(parseForwardWait("0")).toEqual({ seconds: 0, invalid: false });
+    expect(parseForwardWait(" 5 ")).toEqual({ seconds: 5, invalid: false });
+    expect(parseForwardWait("soon")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
+    expect(parseForwardWait("-1")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
+    expect(parseForwardWait("30")).toEqual({ seconds: 30, invalid: false });
+    // Milliseconds by mistake would hold every forward for minutes.
+    expect(parseForwardWait("3000")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
   });
 });

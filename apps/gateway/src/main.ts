@@ -11,7 +11,7 @@ import {
   withSystem,
 } from "@rift/db";
 import { BoxWaker } from "./wake.js";
-import { dbosTurnEnqueuer } from "./enqueue.js";
+import { dbosTurnEnqueuer, MAX_FORWARD_WAIT_SECONDS, parseForwardWait } from "./enqueue.js";
 import { Gateway, type GatewayMedia, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
 import { DEFAULT_HEALTH_PORT, GatewayStats, healthSnapshot, startHealthServer } from "./health.js";
@@ -69,7 +69,15 @@ try {
   process.exit(1);
 }
 const riftNumber = process.env["WA_RIFT_NUMBER"] ?? "+99900000000";
-const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"));
+// TURN_FORWARD_WAIT_SECONDS: how long a forward waits for the note sent with it (0 turns it off).
+const forwardWait = parseForwardWait(process.env["TURN_FORWARD_WAIT_SECONDS"]);
+if (forwardWait.invalid)
+  log(
+    `gateway: TURN_FORWARD_WAIT_SECONDS isn't 0–${MAX_FORWARD_WAIT_SECONDS} seconds; using ${forwardWait.seconds}`,
+  );
+const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"), {
+  forwardWaitSeconds: forwardWait.seconds,
+});
 // Attachments go to the household box the person's turns run in (ADR-0014 as built), so the
 // gateway resolves and starts boxes like the worker does (same BOX_MODE and box secret key).
 let media: GatewayMedia | undefined;
