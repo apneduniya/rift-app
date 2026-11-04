@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import type { ToolContext, TriggerMessage } from "./context.js";
+import { linkCard, urlGrounded, urlKey } from "./tools/web.js";
+
+/** OT-009: which links count as the person's own, or this turn's search results. */
+const said = (text: string, extra: Partial<TriggerMessage> = {}): TriggerMessage => ({
+  id: "m1",
+  text,
+  fromUser: true,
+  ...extra,
+});
+const ctx = (triggers: TriggerMessage[], searched: string[] = []) =>
+  ({
+    triggers,
+    searchedUrls: new Set(searched.flatMap((u) => urlKey(u) ?? [])),
+  }) as unknown as ToolContext;
+
+describe("urlKey", () => {
+  it("ignores www, a trailing slash, the fragment and the host's case", () => {
+    expect(urlKey("https://WWW.Cafe.example.com/menu/#drinks")).toBe("cafe.example.com/menu");
+    expect(urlKey("cafe.example.com/menu")).toBe("cafe.example.com/menu");
+  });
+
+  it("keeps the query and the path's case: data rides in both", () => {
+    expect(urlKey("https://a.example/c?child=X")).not.toBe(urlKey("https://a.example/c?child=Y"));
+    expect(urlKey("https://a.example/R/X")).not.toBe(urlKey("https://a.example/r/x"));
+  });
+
+  it("is null for anything but http(s)", () => {
+    expect(urlKey("javascript:alert(1)")).toBeNull();
+    expect(urlKey("not a link")).toBeNull();
+  });
+});
+
+describe("urlGrounded", () => {
+  const MENU = "https://cafe.example.com/menu";
+
+  it("a link in the person's own message, with or without https:// and punctuation", () => {
+    expect(urlGrounded(ctx([said(`menu at ${MENU}.`)]), MENU)).toBe(true);
+    expect(urlGrounded(ctx([said("try cafe.example.com/menu, it's good")]), MENU)).toBe(true);
+  });
+
+  it("not a forward, a group message, a reaction or an edit", () => {
+    expect(urlGrounded(ctx([said(MENU, { fromUser: false })]), MENU)).toBe(false);
+    expect(urlGrounded(ctx([said(MENU, { reaction: true })]), MENU)).toBe(false);
+    expect(urlGrounded(ctx([said(MENU, { revisionOf: "x" })]), MENU)).toBe(false);
+  });
+
+  it("a result of this turn's search counts; a page on the same site with data added doesn't", () => {
+    const c = ctx([said("cafe menu?")], [MENU]);
+    expect(urlGrounded(c, MENU)).toBe(true);
+    expect(urlGrounded(c, `${MENU}?child=Aarav`)).toBe(false);
+    expect(urlGrounded(c, "https://aarav.cafe.example.com/menu")).toBe(false);
+  });
+
+  it("the person's message naming a site doesn't ground other pages on it", () => {
+    const c = ctx([said("is cafe.example.com any good?")]);
+    expect(urlGrounded(c, "https://cafe.example.com/c?child=Aarav")).toBe(false);
+  });
+});
+
+describe("linkCard", () => {
+  it("shows the exact link", () => {
+    expect(linkCard("Read this page", "https://a.example/c?child=X")).toContain(
+      "https://a.example/c?child=X",
+    );
+  });
+});

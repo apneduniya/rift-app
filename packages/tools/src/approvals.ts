@@ -391,7 +391,7 @@ export async function executeApproval(
   };
   const decision = decide(descriptor, prepared.args, {
     ...decisionContext(ctx, hash, [once]),
-    ...tool.facts?.(prepared.args),
+    ...tool.facts?.(prepared.args, ctx),
   });
   if (decision.outcome !== "auto" && decision.outcome !== "auto_notify")
     return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
@@ -566,7 +566,7 @@ export async function approveByClick(
   const hash = actionHash(name, prepared.args);
   const decision = decide(descriptor, prepared.args, {
     ...decisionContext(ctx, hash),
-    ...tool.facts?.(prepared.args),
+    ...tool.facts?.(prepared.args, ctx),
   });
   if (decision.outcome === "deny")
     return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
@@ -654,7 +654,7 @@ export async function runCovered(
   });
   const decision = decide(descriptor, prepared.args, {
     ...decisionContext(ctx, hash, [grant]),
-    ...tool.facts?.(prepared.args),
+    ...tool.facts?.(prepared.args, ctx),
   });
   if (decision.outcome !== "auto" || decision.grantId !== grant.id) return asCard();
 

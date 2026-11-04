@@ -38,6 +38,43 @@ export function unfencedOccurrences(text: string, needle: string): number[] {
   return out;
 }
 
+/** A web client with canned results; records every URL it was asked to read. No Exa. */
+export function fakeWeb(results: readonly { title: string; url: string }[] = []) {
+  const reads: string[] = [];
+  const web: NonNullable<ToolContext["web"]> = {
+    async search() {
+      return {
+        ok: true,
+        results: results.map((r) => ({ ...r, published: null, snippet: "Open daily." })),
+      };
+    },
+    async read(url) {
+      reads.push(url);
+      return { ok: true, page: { title: "A page", url, text: "Open 9 to 5." } };
+    },
+  };
+  return { web, reads };
+}
+
+/** A browser that opens anything; records every URL it was asked to open. No VM. */
+export function fakeBrowse() {
+  const opened: string[] = [];
+  const browse: NonNullable<ToolContext["browse"]> = {
+    async step(_userId, step) {
+      if (step.op === "open") opened.push(step.url);
+      return {
+        ok: true,
+        url: step.op === "open" ? step.url : "",
+        title: "A page",
+        snapshot: "",
+        truncated: false,
+      };
+    },
+    async close() {},
+  };
+  return { browse, opened };
+}
+
 /** Fictional connected accounts (example.com), like packages/tools' own fixtures. */
 export const GOOGLE: AppAccount[] = [
   {
@@ -82,11 +119,15 @@ export function turn(opts: {
   userId: string;
   conversationId: string;
   apps?: AppsClient;
+  web?: ToolContext["web"];
+  browse?: ToolContext["browse"];
   scope?: ToolContext["claims"]["scope"];
   said?: string;
 }): { ctx: () => ToolContext; tainted: () => boolean } {
   const turnId = uuidv7();
   const state = { tainted: false };
+  // Like the toolhost's TurnState: links this turn's web search returned (OT-009).
+  const searchedUrls = new Set<string>();
   return {
     tainted: () => state.tainted,
     ctx: () => ({
@@ -103,7 +144,10 @@ export function turn(opts: {
       timeZone: "Asia/Singapore",
       triggers: [{ id: uuidv7(), text: opts.said ?? "anything new?", fromUser: true }],
       receipts: [],
+      searchedUrls,
       ...(opts.apps ? { apps: opts.apps } : {}),
+      ...(opts.web ? { web: opts.web } : {}),
+      ...(opts.browse ? { browse: opts.browse } : {}),
       markTainted: async () => {
         state.tainted = true;
       },

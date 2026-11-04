@@ -75,6 +75,11 @@ export interface ToolContext {
   apps?: AppsClient;
   /** Web search and page reading (ADR-0032); absent when no key is configured. */
   web?: WebClient;
+  /**
+   * Links this turn's `web_search` returned, as {@link urlKey}s: a link from them isn't one an
+   * injection built (OT-009). Kept per turn by the toolhost. Absent: none count.
+   */
+  searchedUrls?: Set<string>;
   /** Otie's browser for bookings (ADR-0033); absent when browser VMs are off. */
   browse?: BrowseClient;
   /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */
