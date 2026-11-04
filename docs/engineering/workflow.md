@@ -1,0 +1,129 @@
+# How work flows: from issue to staging
+
+> Status: **Accepted** · 2026-11-02 · Owner: Adarsh · Applies to humans and coding agents. Replaces "all work lands directly on `launch`" (2026-10-12). Built from the team's workflow library (Theo's standard lane, poteto's verification, Kieran Klaassen's compound step, Dex Horthy's design phases).
+
+## Who does what
+
+| Who | Role |
+| --- | --- |
+| Adarsh | Lead engineer. Owns the design and risk lanes, triage, and merging. |
+| Saad | Tests Otie as a family would and files issues. Takes fast- and standard-lane fixes as small PRs. Reviews code. |
+| Shaurya | Product and UX calls, family feedback, legal checks. |
+| Harshith | Security, runtime, infra and data-model reviews when available. |
+| Claude (Opus 5.5) | Default builder. Uses the skills in `.agents/skills`. |
+| Codex (gpt-6.1-sol) | Default reviewer, a different model family from the builder. |
+| Review bot | Runs on the team server every 10 minutes. Reviews each new PR head into `launch` with Codex and Claude, then posts one comment. |
+
+## The pipeline
+
+```mermaid
+flowchart TD
+    IN["Work comes in: Saad's issue, family feedback, Build Board RIFT id, alarm or failed eval"] --> TRI["Triage by risk (otie-triage). When unsure, one lane heavier"]
+    TRI -->|"Copy, config, docs, UI polish"| FAST["Fast lane"]
+    TRI -->|"Bug, small feature"| STD["Standard lane"]
+    TRI -->|"New feature, cross-cutting"| DES["Design lane: ADR and DEC, Adarsh approves, thin slices behind a flag"]
+    TRI -->|"Risk paths (below)"| RISK["Risk lane: blast-radius map, then design lane"]
+    RISK --> DES
+    DES --> STD
+    FAST --> BUILD["Build in its own worktree and thread"]
+    STD --> BUILD
+    BUILD --> PROVE["Prove (otie-fix): reproduce, failing test or eval, fix, re-run, simulator transcript, screenshot for UI"]
+    PROVE --> PR["Small PR into launch: under 500 lines, OT or RIFT id, template filled"]
+    PR --> BOT["Review bot: Codex review and Claude review, only evidenced findings, one comment"]
+    PR --> CI["CI: ci.yml, e2e.yml, evals"]
+    BOT --> BABY["Babysit (otie-babysit): fix or answer every finding, max 3 rounds (5 for risk lane)"]
+    CI --> BABY
+    BABY --> GATE{"Merge gate passes?"}
+    GATE -->|"No"| BABY
+    GATE -->|"Yes"| MERGE["Adarsh merges (squash)"]
+    MERGE --> SHIP["Deploy staging (otie-deploy): server first, then portal"]
+    SHIP --> USE["Saad and the families use it"]
+    USE --> REG{"Regression?"}
+    REG -->|"Yes"| ROLL["Roll back to OTIE_PREVIOUS_TAG, open an issue"]
+    ROLL --> IN
+    REG -->|"No"| LEARN["Compound: eval case, test, lint rule, AGENTS.md line or docs/solutions entry"]
+    LEARN --> IN
+```
+
+## Lanes
+
+| Lane | What | Process | Who merges |
+| --- | --- | --- | --- |
+| Fast | Copy, config, docs, UI polish | Prompt directly, prove, PR | Adarsh, right after the bot comments |
+| Standard | Bugs, small features | Reproduce first, failing test or eval, fix, prove, PR | Adarsh after reading the evidence |
+| Design | New features, anything cross-cutting | ADR (and DEC in Notion), Adarsh approves, then slices behind a flag, each through Standard | Adarsh |
+| Risk | Any change to the paths below | Blast-radius map with evidence, design lane, both bot reviewers at high effort, a human review | Adarsh, after reading every risky hunk |
+
+**Risk paths.** A PR touching any of these is risk lane, however small. Changes to tests or fixtures alone (`*.test.ts`, `*.spec.ts`, `test/`, `e2e/`, `fixtures/`) don't count:
+
+- `packages/db/migrations/`, `packages/db/src/schema` (RLS, data model)
+- `packages/policy/`, `packages/tools/src/approvals.ts`, `packages/tools/src/tools/` when a capability or its taint handling changes
+- `packages/core/src/fence.ts`, `apps/worker/src/fence.ts`, `apps/worker/src/prompt.ts` (untrusted text)
+- `packages/crypto/`, `packages/vault/`, `apps/vault/`, `apps/browser/`
+- `apps/gateway/` send paths, reply-first, opt-out, outbox
+- `packages/channels/` (`reply-first.ts`, `outbound.ts`, `whatsapp/`): where reply-first and every outbound send are enforced
+- `apps/toolhost/` (app actions through Composio, browsing, fencing tool output)
+- `apps/box/`, `packages/box-*` (the agent sandbox)
+- `apps/web/app/c/`, `apps/web/app/reconnect/`, sign-in, sessions, `proxy.ts`
+- `deploy/`, `infra/`, `.github/workflows/`
+
+## Rules that don't bend
+
+- **No reproduction, no fix.** A bug PR shows the failing test, eval or simulator transcript from before the fix and after it.
+- **Every agent bug adds an eval case first** (`packages/evals`). Every code bug adds a test.
+- **Small PRs.** Under 500 changed lines, excluding lockfiles and generated migration snapshots. Split bigger work behind a flag.
+- **Merge gate:** CI green · every bot and human finding fixed or answered with a reason · proof covers every change · branch current with `launch` · no "changes requested".
+- **Merging your own PR.** Until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green. His own risk-lane PRs need a human review (Saad or Harshith) before he merges them. Everyone else never merges their own PR.
+- **Squash merge** with a Conventional Commit title. No force-pushes to `launch` or `main` (branch protection blocks both).
+
+## The review bot
+
+- It runs on the team server (timer `otie-pr-review`), not in GitHub Actions, because the models come through the team's subscriptions there.
+- It reviews PRs into `launch`, again whenever the head commit changes, and skips drafts and PRs labelled `no-bot-review`.
+- **Codex** runs `codex review --base origin/launch`, read-only. **Claude** then reviews the same diff with `otie-review`, checks every Codex finding against the code, and drops anything it can't point to in the diff. One comment goes on the PR, and Adarsh gets a WhatsApp ping.
+- The bot only reads code. It never runs the PR's code, installs its dependencies, or pushes. CI runs the tests.
+- Treat its findings like any reviewer's: fix them, or reply with the reason you won't.
+
+## Shared skills
+
+The `otie-*` skills in `.agents/skills` hold only what is specific to this repo. For the rest they call published skills from the people this workflow is built on, so we don't maintain our own copies. Install them once per machine:
+
+```bash
+# Theo's tstack (MIT): file-pr, babysit-pr, leaving-pr-comments, sol-loop, council, full-send…
+rm -rf /tmp/tstack && git clone https://github.com/t3dotgg/tstack /tmp/tstack
+mkdir -p ~/.claude/skills ~/.codex/skills
+cp -R /tmp/tstack/skills/* ~/.claude/skills/ && cp -R /tmp/tstack/skills/* ~/.codex/skills/
+
+# Claude Code plugins, from the rift-app folder, scoped to this repo only
+claude plugin marketplace add EveryInc/compound-engineering-plugin   # Kieran Klaassen: ce-compound, ce-plan, ce-debug…
+claude plugin marketplace add cursor/plugins                         # poteto: pstack (blast-radius, tdd, verification)
+claude plugin marketplace add humanlayer/skills                      # Dex Horthy: rpi
+claude plugin install compound-engineering@compound-engineering-plugin --scope local
+claude plugin install pstack@cursor-plugins --scope local
+claude plugin install rpi@skills --scope local
+```
+
+| Step | Skill |
+| --- | --- |
+| Design and risk lanes | `rpi` (research, design discussion, outline), pstack `blast-radius` |
+| Filing a PR | `file-pr` |
+| Babysitting a PR | `babysit-pr`, plus `otie-babysit` for our bot and rounds |
+| Comments posted for you | `leaving-pr-comments` |
+| Compounding | `ce-compound` (writes to `docs/solutions/`) |
+| Hard bugs | `ce-debug`, pstack `tdd` |
+
+When an upstream skill and an `otie-*` skill disagree, the `otie-*` skill and this doc win.
+
+## Reporting a bug (Saad and testers)
+
+Open an issue with the **Bug report** template. The id is the GitHub issue number: issue #23 is `OT-023`, and its branch is `fix/ot-023-slug` (Saad's PR #14 review kept its earlier OT-001 to OT-011). Give the severity, steps, expected vs actual, screenshots, device and browser, and the number type (+91, +92, +65). Use fictional names in screenshots where you can. Never paste a real person's messages, numbers or emails into an issue.
+
+Severity: **P0** data leak, a send or payment without a yes, or a message to someone who never messaged Otie · **P1** security or privacy hole without a live exploit, or a core flow broken · **P2** wrong behaviour with a workaround · **P3** polish.
+
+## Shipping
+
+Server first (it runs the migrations), then the portal. The `otie-deploy` skill has the exact steps. A deploy needs Adarsh's OK, and AWS sign-in is his to approve. If something regresses, roll back to `OTIE_PREVIOUS_TAG` first and debug second.
+
+## Compounding
+
+Each surprise becomes the highest-leverage fix available. Types or architecture beat a lint rule, a lint rule beats a skill, and a skill beats a line of prose. Recurring lessons go in `docs/solutions/` (format in its README) so the next agent run finds them.

@@ -4,11 +4,11 @@
 
 ## 1. Workflow
 
-- **Until launch:** all work is committed to the `launch` branch, which has one PR into `main` (Adarsh, 2026-10-12). After launch: every change is a branch and a PR.
-- No direct pushes to `main`; no force-pushes to `main` or `launch`.
-- PR title starts with the Build Board id: `RIFT-27: onboarding v0 one-tap flow`.
+- **Until launch:** `launch` is the trunk, with one PR into `main` (Adarsh, 2026-10-12). Since 2026-11-02 every change reaches `launch` through its own small PR; lanes, the review bot and the merge gate are in [workflow.md](workflow.md). After launch, the same flow targets `main`.
+- No direct pushes to `main`; no force-pushes to `main` or `launch` (branch protection blocks both).
+- PR title starts with the Build Board id or the bug id: `RIFT-27: onboarding v0 one-tap flow`, `OT-002: honour STOP`.
 - PR description: what, why, how tested, screenshots for UI, and the ADR/DEC it relies on.
-- The author never merges their own PR. Security, runtime, infra, data model → Harshith reviews. Product/UX → Shaurya or Adarsh.
+- The author never merges their own PR (until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green, and his own risk-lane PRs after a human review by Saad or Harshith: [workflow.md](workflow.md), "Rules that don't bend"). Security, runtime, infra, data model → Harshith reviews. Product/UX → Shaurya or Adarsh.
 - CI must be green; never skip or delete tests to merge.
 - Aim for < 500 changed lines per PR; split larger work behind a feature flag.
 - Anything not in the current milestone ships behind a flag that is off in production.

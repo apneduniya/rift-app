@@ -4,7 +4,18 @@ Instructions for coding agents and humans. Keep this file short; details live in
 
 ## Project state
 
-Building v1 (from 2026-10-12). ADRs 0002–0016 and 0020 are Accepted (0016 "for now"); 0017–0019 are Proposed. **Until launch all work lands on the `launch` branch, with one PR into `main`** (Adarsh, 2026-10-12); commit there in small Conventional Commits and keep `pnpm check` green on every commit.
+Building v1 (from 2026-10-12). ADRs 0002–0016 and 0020 are Accepted (0016 "for now"); 0017–0019 are Proposed. **`launch` is the trunk until launch, with one PR into `main`.** Since 2026-11-02 every change reaches `launch` through its own small PR (under 500 lines), not a direct push. Keep `pnpm check` green on every commit.
+
+## How work flows
+
+Read `docs/engineering/workflow.md`. In short:
+
+1. **Triage** by risk into fast, standard, design or risk lane (`otie-triage` skill). A change to a risk path listed there is risk lane, however small.
+2. **Build in your own branch and worktree.** For bugs, reproduce first (`otie-fix`): a failing test, eval case or simulator transcript before the fix, the same passing after it. No reproduction, no fix.
+3. **Open a small PR into `launch`** with the template filled. The review bot (Codex plus Claude) comments within about 10 minutes; CI runs. Fix or answer every finding (`otie-babysit`).
+4. **Adarsh merges.** Then deploy staging (`otie-deploy`) and leave a lesson behind (an eval, a test, a lint rule or `docs/solutions/`).
+
+Skills live in `.agents/skills/` (Codex) and are linked at `.claude/skills/` (Claude Code): `otie-triage`, `otie-fix`, `otie-review`, `otie-babysit`, `otie-deploy`. They build on published skills (tstack, compound-engineering, pstack, rpi); install those once per machine as in `workflow.md`, "Shared skills".
 
 ## Commands
 
@@ -47,7 +58,7 @@ sudo deploy/staging/deploy.sh        # staging server: env from SSM, build, migr
 ## Sources of truth
 
 - Decisions (what/who): Notion Rift Decisions Log (`DEC-##`). Technical rationale (why/how): `docs/adr/`.
-- Tasks: Notion Rift Build Board (`RIFT-##`). Do not create tickets elsewhere.
+- Tasks and features: Notion Rift Build Board (`RIFT-##`). Bugs: GitHub issues with the Bug report template (`OT-###`). Do not create tickets anywhere else.
 - If code, docs and an ADR disagree, the Accepted ADR wins; fix the others in the same PR or raise it.
 
 ## Hard rules
@@ -67,7 +78,7 @@ When working in `apps/web`, read the version-matched docs in `node_modules/next/
 
 ## Definition of done
 
-Acceptance criteria on the board met · tests and relevant evals pass · docs/ADR updated · PR reviewed and merged by someone other than the author · deployed to staging.
+Acceptance criteria on the board met · tests and relevant evals pass · docs/ADR updated · PR reviewed and merged by someone other than the author (until launch, Adarsh's exception in `docs/engineering/workflow.md`) · deployed to staging.
 
 <!-- BEGIN:turborepo-agent-rules -->
 
