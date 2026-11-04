@@ -37,7 +37,7 @@ export function urlKey(raw: string): string | null {
 function linkCandidates(text: string): string[] {
   return text.split(/\s+/).flatMap((word) => {
     const out: string[] = [];
-    for (let w = word.replace(/^[(\[{<'"]+/, ""); w !== ""; w = w.slice(0, -1)) {
+    for (let w = word.replace(/^[([{<'"]+/, ""); w !== ""; w = w.slice(0, -1)) {
       out.push(w);
       if (!/[.,;:!?)\]}>'"]$/.test(w)) break;
     }
