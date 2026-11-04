@@ -54,7 +54,7 @@ flowchart TD
 | Design | New features, anything cross-cutting | ADR (and DEC in Notion), Adarsh approves, then slices behind a flag, each through Standard | Adarsh |
 | Risk | Any change to the paths below | Blast-radius map with evidence, design lane, both bot reviewers at high effort, a human review | Adarsh, after reading every risky hunk |
 
-**Risk paths.** A PR touching any of these is risk lane, however small:
+**Risk paths.** A PR touching any of these is risk lane, however small. Changes to tests or fixtures alone (`*.test.ts`, `*.spec.ts`, `test/`, `e2e/`, `fixtures/`) don't count:
 
 - `packages/db/migrations/`, `packages/db/src/schema` (RLS, data model)
 - `packages/policy/`, `packages/tools/src/approvals.ts`, `packages/tools/src/tools/` when a capability or its taint handling changes
