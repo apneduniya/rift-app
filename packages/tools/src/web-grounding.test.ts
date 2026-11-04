@@ -52,6 +52,13 @@ describe("urlGrounded", () => {
     expect(urlGrounded(ctx([said(`(see ${java})`)]), java)).toBe(true);
   });
 
+  it("only the whole link the person sent, never a host found inside it", () => {
+    const c = ctx([said("https://schöol.example/report?child=Aarav and my_school.example/r?c=1")]);
+    expect(urlGrounded(c, "https://ol.example/report?child=Aarav")).toBe(false);
+    expect(urlGrounded(c, "https://school.example/r?c=1")).toBe(false);
+    expect(urlGrounded(c, "https://schöol.example/report?child=Aarav")).toBe(true);
+  });
+
   it("not a forward, a group message, a reaction or an edit", () => {
     expect(urlGrounded(ctx([said(MENU, { fromUser: false })]), MENU)).toBe(false);
     expect(urlGrounded(ctx([said(MENU, { reaction: true })]), MENU)).toBe(false);

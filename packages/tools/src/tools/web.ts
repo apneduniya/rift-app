@@ -29,15 +29,20 @@ export function urlKey(raw: string): string | null {
   }
 }
 
-/** Links in a message, with or without `https://`. */
-const LINK =
-  /(?:https?:\/\/)?(?:[^\s/@<>"'`]+@)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#][^\s<>"'`]*)?/gi;
-
-/** The link as matched, then with each trailing punctuation mark a sentence may add removed. */
-function withoutTrailing(link: string): string[] {
-  const out = [link];
-  for (let l = link; /[.,;:!?)\]}'"]$/.test(l);) out.push((l = l.slice(0, -1)));
-  return out;
+/**
+ * A message's words, each read whole as a possible link: as sent, then with each punctuation mark
+ * a sentence may add around it removed. Whole words, so a link can't match from inside another
+ * host (`schöol.example` never yields `ol.example`).
+ */
+function linkCandidates(text: string): string[] {
+  return text.split(/\s+/).flatMap((word) => {
+    const out: string[] = [];
+    for (let w = word.replace(/^[(\[{<'"]+/, ""); w !== ""; w = w.slice(0, -1)) {
+      out.push(w);
+      if (!/[.,;:!?)\]}>'"]$/.test(w)) break;
+    }
+    return out;
+  });
 }
 
 /**
@@ -51,9 +56,7 @@ export function urlGrounded(ctx: ToolContext, url: string): boolean {
   if (ctx.searchedUrls?.has(key)) return true;
   return ctx.triggers
     .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
-    .some((t) =>
-      (t.text.match(LINK) ?? []).some((m) => withoutTrailing(m).some((l) => urlKey(l) === key)),
-    );
+    .some((t) => linkCandidates(t.text).some((l) => urlKey(l) === key));
 }
 
 /** The card for opening a link outside content gave (OT-009), rendered from the exact URL. */
