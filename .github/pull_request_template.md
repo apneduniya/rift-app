@@ -4,7 +4,8 @@
 
 ## Lane
 
-<!-- fast · standard · design · risk (docs/engineering/workflow.md). Risk if it touches any risk path. -->
+<!-- fast · standard · design · risk (docs/engineering/workflow.md). Risk if it touches any risk path.
+     Risk lane: list the risky hunks Adarsh must read (file:line) and link the blast-radius map comment. -->
 
 ## Proof
 

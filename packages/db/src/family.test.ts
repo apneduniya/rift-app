@@ -400,7 +400,7 @@ describe("an expired invite (Flow E6)", () => {
       );
     const stranger = await seedUser(adminUrl, "Stranger");
     expect(await answer(stranger, true)).toBeNull();
-    expect(await answer(admin, true)).toEqual({ inviteeName: "Arjun", renewed: true });
+    expect(await answer(admin, true)).toEqual({ inviteeName: "Arjun", renewed: true, full: false });
     expect(await answer(admin, true)).toBeNull(); // answered
     expect((await preview(fresh.hash))?.status).toBe("valid");
     expect((await preview(inv.hash))?.status).toBe("revoked");
