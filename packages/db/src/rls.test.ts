@@ -8,6 +8,7 @@ import {
   channelIdentities,
   households,
   householdMembers,
+  lists,
   users,
 } from "./schema/index.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
@@ -94,6 +95,40 @@ describe("row-level security (ADR-0007)", () => {
       tx.select().from(channelIdentities).where(eq(channelIdentities.userId, arjun)),
     );
     expect(rows).toEqual([]);
+  });
+
+  it("lets an owner move a list only between no family and their own (OT-001)", async () => {
+    const priya = await seedUser(adminUrl, "Priya");
+    const ravi = await seedUser(adminUrl, "Ravi");
+    const [mine, theirs, list] = [uuidv7(), uuidv7(), uuidv7()];
+    await seed(adminUrl, [
+      [
+        "insert into app.households (id, name) values ($1, 'Shah home'), ($2, 'Rao home')",
+        [mine, theirs],
+      ],
+      [
+        "insert into app.household_members (id, household_id, user_id, role) values (uuidv7(), $1, $2, 'admin'), (uuidv7(), $3, $4, 'admin')",
+        [mine, priya, theirs, ravi],
+      ],
+    ]);
+    await withUser(db, priya, (tx) =>
+      tx.insert(lists).values({ id: list, userId: priya, householdId: mine, name: "Groceries" }),
+    );
+    const move = (householdId: string | null) =>
+      withUser(db, priya, (tx) => tx.update(lists).set({ householdId }).where(eq(lists.id, list)));
+
+    expect(await pgErrorOf(move(theirs))).toMatch(/row-level security/);
+    const seenByRavi = await withUser(db, ravi, (tx) =>
+      tx.select().from(lists).where(eq(lists.id, list)),
+    );
+    expect(seenByRavi).toEqual([]);
+
+    await move(null);
+    await move(mine);
+    const [row] = await withUser(db, priya, (tx) =>
+      tx.select().from(lists).where(eq(lists.id, list)),
+    );
+    expect(row?.householdId).toBe(mine);
   });
 
   it("keeps the audit log append-only and per user", async () => {
