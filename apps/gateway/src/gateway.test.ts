@@ -1123,5 +1123,8 @@ describe("a forward and the note sent with it (OT-003)", () => {
     expect(parseForwardWait(" 5 ")).toEqual({ seconds: 5, invalid: false });
     expect(parseForwardWait("soon")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
     expect(parseForwardWait("-1")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
+    expect(parseForwardWait("30")).toEqual({ seconds: 30, invalid: false });
+    // Milliseconds by mistake would hold every forward for minutes.
+    expect(parseForwardWait("3000")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
   });
 });

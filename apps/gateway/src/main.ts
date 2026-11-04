@@ -11,7 +11,7 @@ import {
   withSystem,
 } from "@rift/db";
 import { BoxWaker } from "./wake.js";
-import { dbosTurnEnqueuer, parseForwardWait } from "./enqueue.js";
+import { dbosTurnEnqueuer, MAX_FORWARD_WAIT_SECONDS, parseForwardWait } from "./enqueue.js";
 import { Gateway, type GatewayMedia, RecentSenders, replyFirstGate } from "./gateway.js";
 import { createAdapter } from "./adapters.js";
 import { DEFAULT_HEALTH_PORT, GatewayStats, healthSnapshot, startHealthServer } from "./health.js";
@@ -72,7 +72,9 @@ const riftNumber = process.env["WA_RIFT_NUMBER"] ?? "+99900000000";
 // TURN_FORWARD_WAIT_SECONDS: how long a forward waits for the note sent with it (0 turns it off).
 const forwardWait = parseForwardWait(process.env["TURN_FORWARD_WAIT_SECONDS"]);
 if (forwardWait.invalid)
-  log(`gateway: TURN_FORWARD_WAIT_SECONDS isn't a number of seconds; using ${forwardWait.seconds}`);
+  log(
+    `gateway: TURN_FORWARD_WAIT_SECONDS isn't 0–${MAX_FORWARD_WAIT_SECONDS} seconds; using ${forwardWait.seconds}`,
+  );
 const turns = await dbosTurnEnqueuer(required("DBOS_DATABASE_URL"), {
   forwardWaitSeconds: forwardWait.seconds,
 });
