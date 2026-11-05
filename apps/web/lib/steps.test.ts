@@ -26,6 +26,9 @@ describe("sign-up steps per role", () => {
       "personality",
       "sharing",
     ]);
+    // An adult (ADR-0035) signs up as a co-admin does, never through the owner's family steps.
+    expect(stepsFor("adult")).toEqual(stepsFor("co_admin"));
+    expect(nextStep("adult", "personality")).toBe("sharing");
     expect(stepsFor("child")).toEqual(["whatsapp", "personality"]);
     expect(stepsFor(null)).toEqual(stepsFor("admin"));
   });

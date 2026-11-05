@@ -22,7 +22,7 @@ export interface ManagerMember {
   id: string;
   name: string;
   roleLabel: string;
-  role: "admin" | "co_admin" | "child" | "child_profile";
+  role: "admin" | "co_admin" | "adult" | "child" | "child_profile";
   colour: string | null;
   age: number | null;
   schoolLevel: string | null;
@@ -37,7 +37,7 @@ export interface ManagerInvite {
   id: string;
   name: string;
   roleLabel: string;
-  role: "co_admin" | "child";
+  role: "co_admin" | "adult" | "child";
   status: "pending" | "expired";
   expires: string;
 }
@@ -57,7 +57,7 @@ export function FamilyManager({
 }: {
   members: ManagerMember[];
   invites: ManagerInvite[];
-  myRole: "admin" | "co_admin" | "child" | "child_profile";
+  myRole: "admin" | "co_admin" | "adult" | "child" | "child_profile";
   canManage: boolean;
   /** A partner the person confirmed on "What I learned" (ADR-0023): the co-admin row, filled in. */
   suggestedPartner?: string | null;

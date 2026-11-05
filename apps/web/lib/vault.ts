@@ -42,7 +42,9 @@ export interface VaultChild {
 }
 
 export type VaultPage =
+  /** Not a parent: a child, or an adult (ADR-0035), sees only who keeps the logins. */
   | { kind: "child" }
+  | { kind: "adult" }
   | {
       kind: "parent";
       paused: boolean;
@@ -59,7 +61,8 @@ const isChild = (m: Pick<FamilyMember, "role">) => m.role === "child" || m.role 
 
 export async function loadVault(db: Database, userId: string): Promise<VaultPage> {
   const family = await getFamily(db, userId);
-  if (!family || !isParent({ role: family.myRole })) return { kind: "child" };
+  if (!family || !isParent({ role: family.myRole }))
+    return { kind: family?.myRole === "adult" ? "adult" : "child" };
   try {
     return await withUser(db, userId, async (tx) => {
       const [items, state, activity] = [

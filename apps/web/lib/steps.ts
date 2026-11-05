@@ -5,25 +5,26 @@
  *
  * - Flow A, the parent who starts the family (admin): sign in → WhatsApp → accounts → AI plan →
  *   what Otie learned → personality → family → school logins → done.
- * - Flow B, the second parent (co-admin): the same up to personality, then what the family sees
- *   from their accounts (sharing) → done.
+ * - Flow B, a co-admin or an adult (ADR-0035): the same up to personality, then what the family
+ *   sees from their accounts (sharing) → done. Only parents are offered to share their AI plan.
  * - Flow C, a child with a phone: sign in → WhatsApp → personality → done.
  * Children without a phone (Flow D) are profiles and never sign up.
  */
 export type Step =
   "whatsapp" | "accounts" | "ai" | "profile" | "personality" | "sharing" | "family" | "school";
 
-export type Role = "admin" | "co_admin" | "child" | "child_profile";
+export type Role = "admin" | "co_admin" | "adult" | "child" | "child_profile";
 
-const STEPS: Record<"admin" | "co_admin" | "child", readonly Step[]> = {
+const STEPS: Record<"admin" | "co_admin" | "adult" | "child", readonly Step[]> = {
   admin: ["whatsapp", "accounts", "ai", "profile", "personality", "family", "school"],
   co_admin: ["whatsapp", "accounts", "ai", "profile", "personality", "sharing"],
+  adult: ["whatsapp", "accounts", "ai", "profile", "personality", "sharing"],
   child: ["whatsapp", "personality"],
 };
 
 /** The steps this person goes through. Someone not yet in a family starts one (admin). */
 export function stepsFor(role: Role | null): readonly Step[] {
-  if (role === "co_admin" || role === "child") return STEPS[role];
+  if (role === "co_admin" || role === "adult" || role === "child") return STEPS[role];
   return STEPS.admin;
 }
 

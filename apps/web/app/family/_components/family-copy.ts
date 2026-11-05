@@ -7,7 +7,7 @@ import { removalPlanLoss } from "@/lib/leave-copy";
 interface FamilyPerson {
   id: string;
   name: string;
-  role: "admin" | "co_admin" | "child" | "child_profile";
+  role: "admin" | "co_admin" | "adult" | "child" | "child_profile";
   colour: string | null;
   planRelying: number;
   iRelyOnPlan: boolean;

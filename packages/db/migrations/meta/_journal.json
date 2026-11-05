@@ -799,6 +799,20 @@
       "when": 1793706837743,
       "tag": "0113_lists_update_household",
       "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1793799047695,
+      "tag": "0114_many_admins",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1793799048617,
+      "tag": "0115_many_admins_invites",
+      "breakpoints": true
     }
   ]
 }

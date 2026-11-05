@@ -102,11 +102,18 @@ export const households = app
 export const householdRole = app.enum("household_role", ["adult"]);
 
 /**
- * A family member's role (Otie, 2026-10-17): one admin (the parent who started the family), at
- * most one co-admin (the second parent), children with their own phone and chat, and young
- * children without a phone, who are profiles the parents manage (no sign-in, no chat).
+ * A family member's role (Otie, 2026-10-17; ADR-0035): one admin (the owner: who started the
+ * family, or was handed it), any number of co-admins (parents), adults (grown-ups with their own
+ * chat and no parent view), children with their own phone and chat, and young children without
+ * a phone, who are profiles the parents manage (no sign-in, no chat).
  */
-export const memberRole = app.enum("member_role", ["admin", "co_admin", "child", "child_profile"]);
+export const memberRole = app.enum("member_role", [
+  "admin",
+  "co_admin",
+  "adult",
+  "child",
+  "child_profile",
+]);
 
 /** Colours a member picks for the family calendar and pages; unique within a family. */
 export const memberColour = app.enum("member_colour", [
@@ -175,9 +182,6 @@ export const householdMembers = app
       uniqueIndex("household_members_one_admin_uq")
         .on(t.householdId)
         .where(sql`${t.role} = 'admin'`),
-      uniqueIndex("household_members_one_co_admin_uq")
-        .on(t.householdId)
-        .where(sql`${t.role} = 'co_admin'`),
       uniqueIndex("household_members_colour_uq").on(t.householdId, t.colour),
       index("household_members_household_idx").on(t.householdId),
       check(

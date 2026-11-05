@@ -68,7 +68,9 @@ export type OwnWaEndReason =
   /** That was Otie's own number. */
   | "otie_number"
   /** The child whose phone it is left the family or was removed. */
-  | "child_left";
+  | "child_left"
+  /** A role change (ADR-0035): the linker stopped being a parent, or the child stopped being one. */
+  | "role_changed";
 
 /** One linked phone the current user may see (their own, or a child's phone of their family). */
 export interface OwnWaLink {

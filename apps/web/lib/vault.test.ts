@@ -96,6 +96,15 @@ describe("Vault on the portal", () => {
 
   it("shows children that the Vault exists, never what is in it", async () => {
     expect(await loadVault(db, kid)).toEqual({ kind: "child" });
+    // An adult (ADR-0035) isn't a parent either: their own wording, nothing inside.
+    const grown = await seedUser(adminUrl, "Kabir");
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, user_id, role) values (uuidv7(), $1, $2, 'adult')",
+        [household, grown],
+      ],
+    ]);
+    expect(await loadVault(db, grown)).toEqual({ kind: "adult" });
     const page = await loadVault(db, maya);
     expect(page).toMatchObject({ kind: "parent", paused: false });
     if (page.kind === "parent") {

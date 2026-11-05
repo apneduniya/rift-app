@@ -45,7 +45,8 @@ export type InviteState =
 
 const REASONS: Record<string, string> = {
   not_allowed: "Only the family's admin can do that.",
-  co_admin_exists: "Your family already has a co-admin.",
+  family_full:
+    "Your family is full: 12 people with their own chat, counting open invites. Remove someone or revoke an invite first.",
   bad_member: "That profile isn't in your family any more.",
   bad_name: "Use a name of 1 to 40 characters.",
 };

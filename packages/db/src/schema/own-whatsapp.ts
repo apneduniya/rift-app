@@ -83,7 +83,7 @@ export const ownWaLinks = app
       ),
       check(
         "own_wa_links_end_reason",
-        sql`${t.endReason} is null or ${t.endReason} in ('unlinked', 'logged_out', 'forbidden', 'other_account', 'pair_expired', 'left_household', 'removed', 'already_linked', 'otie_number', 'child_left')`,
+        sql`${t.endReason} is null or ${t.endReason} in ('unlinked', 'logged_out', 'forbidden', 'other_account', 'pair_expired', 'left_household', 'removed', 'already_linked', 'otie_number', 'child_left', 'role_changed')`,
       ),
       index("own_wa_links_user_idx").on(t.userId),
       index("own_wa_links_household_idx").on(t.householdId),

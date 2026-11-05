@@ -6,8 +6,14 @@ import type { Tx } from "./dal.js";
  * Functions marked "current user" run inside `withUser`; the rest are system entry points.
  */
 
-export type MemberRole = "admin" | "co_admin" | "child" | "child_profile";
-export type InviteRole = "co_admin" | "child";
+/** `admin` is the family's owner (ADR-0035): the database keeps the name, people see "Owner". */
+export type MemberRole = "admin" | "co_admin" | "adult" | "child" | "child_profile";
+export type InviteRole = "co_admin" | "adult" | "child";
+/** Parents: the owner and the co-admins (every "parents only" check). */
+export const isParentRole = (role: MemberRole | null | undefined): boolean =>
+  role === "admin" || role === "co_admin";
+/** At most this many people with an account in a family (`app_private.family_max_accounts`). */
+export const FAMILY_MAX_ACCOUNTS = 12;
 export type MemberColour =
   "cinnamon" | "sage" | "coral" | "plum" | "sky" | "teal" | "gold" | "rose";
 export type ChatStyle = "direct" | "warm" | "playful" | "study_buddy";
@@ -23,7 +29,7 @@ export const MEMBER_COLOURS: readonly MemberColour[] = [
   "rose",
 ];
 
-/** A refusal from a family function ("not_allowed", "co_admin_exists", "bad_member", …). */
+/** A refusal from a family function ("not_allowed", "family_full", "bad_member", …). */
 export class FamilyError extends Error {
   constructor(readonly reason: string) {
     super(`family: ${reason}`);
@@ -106,7 +112,7 @@ export type RedeemOutcome =
   | "expired"
   | "unknown"
   | "in_other_family"
-  | "role_taken";
+  | "family_full";
 
 /** Current user: accept an invite (one transaction, bound to the signed-in person). */
 export async function redeemHouseholdInvite(
@@ -156,17 +162,24 @@ export async function askInviteRenewal(
   return r.rows[0]?.["ok"] === true;
 }
 
-/** Flow E6 (gateway): the parent's answer. Null when they have no open request. */
+/**
+ * Flow E6 (gateway): the parent's answer. Null when they have no open request. `renewed` only
+ * when the new link was made; `full` when the family had no room for it (ADR-0035 cap).
+ */
 export async function answerInviteRenewal(
   tx: Tx,
   input: { userId: string; yes: boolean; newId: string; newTokenHash: string; ttlSeconds: number },
-): Promise<{ inviteeName: string; renewed: boolean } | null> {
+): Promise<{ inviteeName: string; renewed: boolean; full: boolean } | null> {
   const r = await tx.execute(
     sql`select * from app_private.answer_invite_renewal(${input.userId}::uuid, ${input.yes}, ${input.newId}::uuid, ${input.newTokenHash}, make_interval(secs => ${input.ttlSeconds}))`,
   );
   const row = r.rows[0];
   if (!row) return null;
-  return { inviteeName: row["invitee_name"] as string, renewed: row["renewed"] === true };
+  return {
+    inviteeName: row["invitee_name"] as string,
+    renewed: row["renewed"] === true,
+    full: row["full_family"] === true,
+  };
 }
 
 /** Current user (admin or co-admin): add or edit a child profile (no phone, parent-managed). */
@@ -234,7 +247,7 @@ export async function removalPlanEffects(tx: Tx): Promise<RemovalPlanEffect[]> {
 }
 
 /**
- * Current user (admin or co-admin): remove a member (never yourself or the admin), through the
+ * Current user (owner or co-admin, ADR-0035): remove a member (never yourself or the owner), through the
  * same path as leaving. `boxId`: the household box whose sign-in removal was queued, if any.
  */
 export async function removeHouseholdMember(

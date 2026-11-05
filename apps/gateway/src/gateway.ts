@@ -724,7 +724,9 @@ export class Gateway {
     this.acknowledge(event, false);
     const answer = answered.renewed
       ? `Done. Here is ${answered.inviteeName}'s new link, valid 7 days. Forward it to them.\n${this.portalUrl(`/join/${token}`)}`
-      : `Okay. The old link stays blocked. You can send ${answered.inviteeName} a new one from Family and access any time.`;
+      : answered.full
+        ? `Your family is full on Otie (12 people with their own chat, counting open invites), so I couldn't make ${answered.inviteeName} a new link. Remove someone or revoke an invite on Family and access, then reply "Send new link".`
+        : `Okay. The old link stays blocked. You can send ${answered.inviteeName} a new one from Family and access any time.`;
     await this.reply(this.privateTo(event), { text: answer }, `${event.messageId}:invite-renewal`);
     return true;
   }
