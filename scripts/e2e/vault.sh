@@ -123,7 +123,8 @@ docker exec "$PG_NAME" psql -qU rift -d rift -c "alter role rift_app login passw
 MIGRATION_DATABASE_URL=$ADMIN_URL pnpm --filter @rift/gateway seed-dev "Priya:+99910000001" >/dev/null
 SIM_TOKEN=$(hex 24)
 
-start() { local name=$1; shift; (env "$@" > "$E2E/logs/$name.log" 2>&1 & echo $! > "$E2E/$name.pid"); }
+stamp() { node -e 'require("readline").createInterface({input:process.stdin}).on("line",(l)=>console.log(new Date().toISOString().slice(11,23)+" "+l))'; }
+start() { local name=$1; shift; ( (env "$@" 2>&1 | stamp > "$E2E/logs/$name.log") & echo $! > "$E2E/$name.pid"); }
 start wa-sim WA_SIM_PORT=$SIM_PORT WA_SIM_DATA_DIR="$E2E/wa-sim" WA_SIM_BOT_TOKEN=$SIM_TOKEN \
   pnpm --filter @rift/wa-sim exec tsx src/server/main.ts
 start school-sim SCHOOL_SIM_VLE_PORT=$VLE_PORT SCHOOL_SIM_IDP_PORT=$IDP_PORT ${SIM_PUBLIC[@]+"${SIM_PUBLIC[@]}"} \
@@ -167,7 +168,10 @@ RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_CODE_HASH_KEY
   RIFT_E2E_PHONE_URL=http://127.0.0.1:$IDP_PORT/phone \
   RIFT_E2E_SIM_URL=ws://127.0.0.1:$SIM_PORT/ui \
   RIFT_E2E_TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT RIFT_E2E_TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
-  pnpm --filter @rift/web exec playwright test e2e/vault.spec.ts || status=$?
+  pnpm --filter @rift/web exec playwright test e2e/vault.spec.ts --trace on --reporter=list || status=$?
+date -u +%H:%M:%S.%3N > "$E2E/logs/ended.txt"
+docker exec "$PG_NAME" psql -qU rift -d rift -c "select 'task' what, purpose, state, result, created_at, started_at, finished_at, lease_until from app.browser_tasks union all select 'check', kind, state, '', created_at, null, done_at, expires_at from app.vault_checks order by 5" > "$E2E/logs/timing.txt" 2>&1 || true
+for f in "$E2E"/browser/*/agent.log; do [ -f "$f" ] && cp "$f" "$E2E/logs/agent-$(basename "$(dirname "$f")").log"; done
 if [ "$BROWSER" = boat ]; then
   echo "vault e2e: Boat browser VMs"
   docker exec "$PG_NAME" psql -qU rift -d rift -c "select v.reads, round(extract(epoch from (v.stopped_at - v.started_at))::numeric, 1) as seconds_running, v.stopped_at is not null as stopped from app.browser_vm_starts v order by v.started_at"
@@ -194,6 +198,7 @@ if [ $status -ne 0 ]; then
     echo "--- $f" >&2
     tail -40 "$f" >&2
   done
-  [ "${KEEP:-}" = 1 ] || cp -R "$E2E/logs" "${TMPDIR:-/tmp}/otie-vault-e2e-logs" 2>/dev/null || true
+  true
 fi
+cp -R "$E2E/logs" "${TMPDIR:-/tmp}/otie-vault-e2e-logs" 2>/dev/null || true
 exit $status

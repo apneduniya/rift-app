@@ -7,7 +7,7 @@ name: e2e
 on:
   pull_request:
   push:
-    branches: [launch, main]
+    branches: [launch, main, saad/diag-vault-flake]
   workflow_dispatch:
 
 permissions:
@@ -19,13 +19,14 @@ concurrency:
 
 jobs:
   e2e:
-    name: e2e (${{ matrix.suite }})
+    name: e2e (${{ matrix.suite }} ${{ matrix.rep }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        suite: [visual, vault]
+        suite: [vault]
+        rep: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -53,10 +54,10 @@ jobs:
           VISUAL_OUT: ${{ runner.temp }}/otie-visual
           TMPDIR: ${{ runner.temp }}
       # Screenshots and side-by-side sheets (visual) or service logs (vault), only when it failed.
-      - if: failure()
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-${{ matrix.suite }}-${{ github.run_attempt }}
+          name: e2e-${{ matrix.suite }}-${{ matrix.rep }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/otie-visual
             ${{ runner.temp }}/otie-vault-e2e-logs
