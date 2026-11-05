@@ -263,6 +263,50 @@ describe("mail alert run (ADR-0034)", () => {
       waitInstead = false;
     }
   });
+
+  // OT-052: a signed-out plan kept every 5-minute check waking the box, and nobody was told.
+  it("marks the plan signed out on auth_required, so the next check stops before the box, and says so once", async () => {
+    const owner = await seedUser(adminUrl, "Asha Rao");
+    const household = await withUser(db, owner, (tx) => ensureMyHousehold(tx));
+    await chatFor(owner, "+99922220144");
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, signed_in_at) values ($1, $2, $3, 'claude', 'connected', true, now())",
+        [uuidv7(), owner, household],
+      ],
+    ]);
+    const signedOut = {
+      status: "error",
+      errorCode: "auth_required",
+      toolCalls: [],
+      timings: {},
+      mails: 1,
+      waiting: 0,
+    } as const;
+    for (let run = 0; run < 2; run += 1) {
+      const p = await prepareMailAlerts(owner);
+      if (!p) break;
+      await withUser(db, owner, (tx) =>
+        tx.insert(schema.turns).values({
+          id: p.turnId,
+          userId: owner,
+          conversationId: p.conversationId,
+          provider: p.provider,
+          status: "dispatched",
+        }),
+      );
+      await finishMailAlertRun(owner, p, signedOut);
+    }
+    const [plan] = await withUser(db, owner, (tx) =>
+      tx
+        .select({ status: schema.aiPlans.status })
+        .from(schema.aiPlans)
+        .where(eq(schema.aiPlans.ownerUserId, owner)),
+    );
+    expect(plan?.status).toBe("signed_out");
+    const notes = (await outbox(owner)).filter((m) => !m.key.startsWith("mail-alert:"));
+    expect(notes).toHaveLength(1);
+  });
 });
 
 const row = (over: Partial<MailAlertMessage>): MailAlertMessage => ({
