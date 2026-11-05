@@ -24,6 +24,7 @@ import {
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { setFamilyDuty } from "./mail-alerts.js";
+import { OwnWaError, ownWaRelink } from "./own-whatsapp.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
 /**
@@ -376,5 +377,45 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
       [f.household],
     );
     expect(await answer()).toEqual({ inviteeName: "Zara", renewed: true, full: false });
+  });
+
+  it("stepping down ends the school-portal reads they started; a grown-up child's phone can't be relinked", async () => {
+    const f = await family();
+    const [item, task, check, childPhone] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+    const linkId = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.vault_items (id, household_id, member_id, platform, origin, label, added_by) values ($1, $2, $3, 'other', 'https://portal.example.com', 'Aarav portal', $4)",
+        [item, f.household, f.aaravMember, f.ravi],
+      ],
+      [
+        "insert into app.browser_tasks (id, household_id, item_id, requested_by, state) values ($1, $2, $3, $4, 'waiting_check')",
+        [task, f.household, item, f.ravi],
+      ],
+      [
+        "insert into app.vault_checks (id, task_id, item_id, user_id, kind, expires_at) values ($1, $2, $3, $4, 'code', now() + interval '10 minutes')",
+        [check, task, item, f.ravi],
+      ],
+      [
+        "insert into app.own_wa_links (id, user_id, session_id, status, method, whose, child_member_id, household_id) values ($1, $2, $3, 'linked', 'qr', 'child', $4, $5)",
+        [linkId, f.maya, childPhone, f.aaravMember, f.household],
+      ],
+    ]);
+    await setRole(f.maya, f.raviMember, "adult");
+    expect(await q("select state, result from app.browser_tasks where id = $1", [task])).toEqual([
+      { state: "failed", result: "role_changed" },
+    ]);
+    expect(await q("select state from app.vault_checks where id = $1", [check])).toEqual([
+      { state: "expired" },
+    ]);
+    // Aarav grows up: his phone's link ends, and it can't be linked again for the parents.
+    await setRole(f.maya, f.aaravMember, "adult");
+    let reason = "";
+    try {
+      await withUser(db, f.maya, (tx) => ownWaRelink(tx, linkId, "qr"));
+    } catch (e) {
+      reason = e instanceof OwnWaError ? e.reason : String(e);
+    }
+    expect(reason).toBe("unknown_child");
   });
 });
