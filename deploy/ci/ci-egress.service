@@ -1,8 +1,9 @@
 [Unit]
 Description=Egress rules for the CI runner user (rift-app)
-After=network-online.target ufw.service tailscaled.service
-Wants=network-online.target
-Before=actions.runner.apneduniya-rift-app.otie-vps-1.service
+# Owner-match and interface rules load before the interfaces exist, so don't wait for the network:
+# ci's user manager (lingering) and the runner must never start without them.
+After=ufw.service
+Before=user@1002.service actions.runner.apneduniya-rift-app.otie-vps-1.service
 
 [Service]
 Type=oneshot

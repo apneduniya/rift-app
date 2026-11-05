@@ -8,9 +8,9 @@ CI (`ci.yml`, `e2e.yml`) runs on the team's own GitHub Actions runner, not GitHu
 - **User:** `ci`. It has no sudo, isn't in the `docker` or `adarsh` groups, and can't read `/home/adarsh` (750), where the personal tools and the review bot live. Why it's built this way: ADR-0036.
 - **Network:** CI runs every PR's code, so `ci` gets its own egress rules (`deploy/ci/ci-egress`, installed as `/usr/local/sbin/ci-egress` and run at boot by `ci-egress.service`). iptables owner-match on `ci`'s uid and its whole sub-uid range from `/etc/subuid` (a user namespace on the host network sends as host uid 1000000+):
   - **Allowed:** DNS, CI's own loopback ports (3100–3119, 4600–4999, 55440–55449, and 32768–60999 apart from cloudflared's 46107) and the internet.
-  - **Rejected:** every other local port (T3, the model proxy, ssh, …), the box's own public IP, and the tailnet.
+  - **Rejected:** every other local port (T3, the model proxy, ssh, …), the box's own public IP, the tailnet, and Adarsh's own Docker containers (`docker0`, `br-*`: their bridge IPs, and ports published on the public IP, which Docker DNATs onto the bridge). `ci`'s rootless containers are inside rootlesskit's namespace and unaffected.
   - **If you add a personal service:** one that listens on loopback inside 32768–60999 needs adding to `PERSONAL_IN_RANGE`.
-  - **Never open in between:** the script builds the rules in the chain not in use (`CI_EGRESS_A` or `_B`), hooks it, then removes the other, so a re-run or a failure partway leaves the old rules on. The runner unit `Requires=` and comes `After=` `ci-egress.service` (drop-in `deploy/ci/runner-needs-egress.conf`), so it doesn't run without them.
+  - **Never open in between:** the script builds the rules in the chain not in use (`CI_EGRESS_A` or `_B`), hooks it, then removes the other, so a re-run or a failure partway leaves the old rules on. The runner unit and `ci`'s lingering user manager (`user@1002.service`, which runs rootless Docker and any user unit) `Requires=` and come `After=` `ci-egress.service` (drop-ins `deploy/ci/runner-needs-egress.conf` and `deploy/ci/user-ci-needs-egress.conf`), so neither runs without them, also at boot. Restarting `ci-egress.service` therefore restarts both: do it between jobs.
 - **Between jobs:**
   - **Runner hook:** `deploy/ci/job-started.sh` runs before every job (`ACTIONS_RUNNER_HOOK_JOB_STARTED` in the runner's `.env`). It removes Testcontainers' containers, stops every unit a job added to `ci`'s systemd session (services, scopes, timers, sockets, paths), and kills any process left in the runner's own cgroup apart from the runner's chain to the hook. It is installed root-owned at `/usr/local/lib/ci/job-started.sh`, and `.env` is `root:ci 640`, so a job can't rewrite either.
   - **Best effort:** a job runs as `ci`, which owns the runner's own program files (it updates itself), so a determined job could still tamper with the runner for later jobs. ADR-0036 accepts that for now.
@@ -31,6 +31,7 @@ install -m 644 deploy/ci/ci-egress.service /etc/systemd/system/ci-egress.service
 systemctl daemon-reload && systemctl enable --now ci-egress.service
 install -m 755 -D deploy/ci/job-started.sh /usr/local/lib/ci/job-started.sh
 install -m 644 -D deploy/ci/runner-needs-egress.conf /etc/systemd/system/actions.runner.apneduniya-rift-app.otie-vps-1.service.d/needs-egress.conf
+install -m 644 -D deploy/ci/user-ci-needs-egress.conf /etc/systemd/system/user@1002.service.d/needs-egress.conf
 chown root:ci /home/ci/actions-runner/.env && chmod 640 /home/ci/actions-runner/.env
 systemctl daemon-reload && systemctl restart actions.runner.apneduniya-rift-app.otie-vps-1.service
 ```

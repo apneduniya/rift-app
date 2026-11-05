@@ -22,6 +22,10 @@ rules() { # table chain
     $T -A "$C" -o lo -p tcp --dport "$r" -j RETURN
   done
   $T -A "$C" -o tailscale0 -j REJECT
+  # Adarsh's own (root) Docker containers, by bridge IP or a published port DNATed from the public
+  # IP. ci's rootless containers live in rootlesskit's namespace, not on these bridges.
+  $T -A "$C" -o docker0 -j REJECT
+  $T -A "$C" -o br-+ -j REJECT
   if [ "$T" = iptables ]; then
     $T -A "$C" -o lo -d 127.0.0.53,127.0.0.54 -p udp --dport 53 -j RETURN
     $T -A "$C" -o lo -d 127.0.0.53,127.0.0.54 -p tcp --dport 53 -j RETURN
