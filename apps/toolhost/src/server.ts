@@ -94,7 +94,7 @@ const NEEDS_YES =
   "Undoing this needs your yes first: it's waiting on the Approvals page and in your chat.";
 
 /** A tool's error, written for the model, as a line for a person (no tool names or hints). */
-const plain = (error: string): string =>
+export const plain = (error: string): string =>
   error
     .split(/(?<=\.)\s+/)
     .filter((s) => !/\b[a-z]+_[a-z_]+\b/.test(s) && !s.startsWith("Tell the user"))

@@ -17,12 +17,14 @@ import { loadStandingGrants, useStandingGrant } from "./standing-grants.js";
 
 /**
  * What the agent is told when the policy says no. A reason it has to pass on gets plain words, so
- * the user hears the real reason (OT-006: "hasn't messaged Otie" only when that is why).
+ * the user hears the real reason (OT-006: "hasn't messaged Otie" only when that is why). The plain
+ * sentence comes first and stands alone: the portal (toolhost `plain`) shows a person only the
+ * sentences with no snake_case word that don't start "Tell the user".
  */
 export function notAllowed(reason: string): ToolResult {
   if (reason === "whatsapp_first_contact")
     return fail(
-      "Not allowed (whatsapp_first_contact): they haven't messaged Otie yet, and Otie only messages people who have. Nothing was done. Tell the user that, and that it works once they've sent Otie a message.",
+      "They haven't messaged Otie yet, and Otie only messages people who have, so nothing was done. Not allowed (whatsapp_first_contact). Tell the user that, and that it works once they've sent Otie a message.",
     );
   return fail(`Not allowed (${reason}). Tell the user you can't do this.`);
 }
