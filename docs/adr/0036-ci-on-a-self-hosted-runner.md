@@ -33,8 +33,8 @@ Option C, for now. Option D stays the next step if the shared box becomes a prob
 - **Runner:** `otie-vps-1`, labels `self-hosted, otie`, registered to this repo only. Every job in `ci.yml` and `e2e.yml` has `runs-on: [self-hosted, otie]`.
 - **User:** `ci`. No sudo, not in the `docker` or `adarsh` groups. `/home/adarsh` is 750.
 - **Docker:** rootless, for `ci` only, with 200,000 sub-ids for the box isolation test. Containers can't reach the host's loopback (rootless default).
-- **Network** (`/usr/local/sbin/ci-egress`, `ci-egress.service`): iptables owner-match rules for `ci`'s uid. They allow DNS, CI's own loopback ports (3100–3119, 4600–4999, 55440–55449, and the ephemeral range 32768–60999 apart from cloudflared's 46107) and the public internet. They reject every other local port, the box's own public IP (it goes over lo) and the tailnet (`tailscale0`, 100.64.0.0/10, fd7a:115c:a1e0::/48).
-- **Between jobs:** a runner hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED`) removes Testcontainers' containers and stops anything a job started in `ci`'s systemd session. The `check` and `evals` jobs also remove their test containers in an `if: always()` last step. The runner itself ends a job's orphan processes.
+- **Network** (`/usr/local/sbin/ci-egress`, `ci-egress.service`): iptables owner-match rules for `ci`'s uid and its sub-uid range (read from `/etc/subuid`). They allow DNS, CI's own loopback ports (3100–3119, 4600–4999, 55440–55449, and the ephemeral range 32768–60999 apart from cloudflared's 46107) and the public internet. They reject every other local port, the box's own public IP (it goes over lo) and the tailnet (`tailscale0`, 100.64.0.0/10, fd7a:115c:a1e0::/48). The new rules are built in a spare chain and swapped in, so they are never open in between, and the runner unit requires them.
+- **Between jobs (best effort):** a root-owned runner hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED`) removes Testcontainers' containers, stops the units a job added to `ci`'s systemd session (timers, sockets and paths included), and kills processes left in the runner's cgroup. The `check` and `evals` jobs also remove their test containers in an `if: always()` last step.
 - **Not run:** PRs from forks. The repo is private. If that changes, require approval for outside contributors first.
 
 ## Consequences
@@ -44,12 +44,13 @@ Option C, for now. Option D stays the next step if the shared box becomes a prob
   - It's one box. Isolation is user, file, rootless Docker and egress rules, not a separate machine.
   - A new personal service that listens on a loopback port inside 32768–60999 is reachable by CI until it's added to `PERSONAL_IN_RANGE` in `ci-egress`, or moved outside that range.
   - Jobs queue one at a time, about 25–35 minutes per push.
+  - Jobs are not isolated from later jobs. A job runs as `ci`, which owns the runner's program files, so a malicious PR could leave something behind for the next PR's job. Today only Adarsh and Saad open PRs. An ephemeral runner (`--ephemeral` with a supervisor) or option D removes this.
 - Follow-ups (Adarsh): consider option D (its own VM) if CI load or the shared box becomes a problem, and a second runner for capacity.
 
 ## Validation
 
 - Probed as `ci` on 2026-11-05:
-  - T3 (3773), the model proxy (8317), other personal loopback ports, ssh and cloudflared are closed;
+  - T3 (3773), the model proxy (8317), other personal loopback ports, ssh and cloudflared are closed, also as sub-uids 1000001 and 1199999 (2026-11-06);
   - the Tailscale IP and the public IP's 3773 are closed;
   - GitHub, DNS and a Testcontainers-style mapped port are open.
 - PR #48's checks passed on the runner.

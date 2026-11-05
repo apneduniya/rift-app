@@ -1,12 +1,29 @@
 #!/bin/bash
 # Runner hook (ACTIONS_RUNNER_HOOK_JOB_STARTED, docs/engineering/ci-runner.md): before each job,
 # remove what an earlier job may have left on this long-lived host. One job runs at a time.
+# Installed root-owned (/usr/local/lib/ci/job-started.sh), so a job can't rewrite it. Best effort:
+# a job runs as ci, and ci owns the runner's own files (ADR-0036, "Accepted risks").
 export XDG_RUNTIME_DIR=/run/user/1002 DOCKER_HOST=unix:///run/user/1002/docker.sock
 # Testcontainers' containers from a cancelled, failed or timed-out run (Ryuk is off).
 docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -f >/dev/null 2>&1
-# Anything a job started in ci's own systemd session (systemd-run --user, user units): only
-# rootless Docker and the session's own services may live there between jobs.
-for u in $(systemctl --user list-units --type=service,scope --state=running --plain --no-legend | awk '{print $1}'); do
-  case "$u" in docker.service|dbus.service|dbus-broker.service|init.scope) ;; *) systemctl --user stop "$u" 2>/dev/null ;; esac
+# Anything a job started in ci's own systemd session (systemd-run --user, user units, timers,
+# sockets, paths): only rootless Docker and the session's own services may live there.
+for u in $(systemctl --user list-units --type=service,scope,timer,socket,path --all --plain --no-legend | awk '{print $1}'); do
+  case "$u" in
+    docker.service | docker.socket | dbus.service | dbus.socket | dbus-broker.service | init.scope) ;;
+    *.timer | *.socket | *.path | *.service | *.scope) systemctl --user stop "$u" 2>/dev/null ;;
+  esac
+done
+# Processes an earlier job left in the runner's own cgroup (setsid, no RUNNER_TRACKING_ID): at
+# job start only the runner's chain to this hook lives there, so everything else goes.
+keep=" "
+p=$$
+while [ "$p" -gt 1 ]; do
+  keep+="$p "
+  p=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null) || break
+done
+cg=$(sed -n 's/^0:://p' /proc/$$/cgroup)
+for pid in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do
+  case "$keep" in *" $pid "*) ;; *) kill -9 "$pid" 2>/dev/null ;; esac
 done
 exit 0
