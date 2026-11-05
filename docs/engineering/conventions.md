@@ -36,6 +36,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 - All data access goes through the DAL in `packages/db` (`import "server-only"`), which checks the session and sets `app.user_id` for RLS.
 - Server Actions: validate input with zod, re-check auth, return typed results; treat them as public endpoints.
 - Cache Components on; per-user data is dynamic; `"use cache"` only for non-user data or with the user id in the key; tag and invalidate with `updateTag` / `revalidateTag`.
+- Keep what doesn't need the request in the prerendered shell, and put only the request-bound part (session, search params, runtime env) in a small `<Suspense>`. Behind a page-wide `<Loading />`, a streamed part that lands after the first paint (usual on phones) keeps the skeleton up for React's ~300 ms reveal throttle and then swaps the whole page in (the `/start` stutter on phones).
 - Route Handlers for webhooks and OAuth callbacks: verify → persist → enqueue → 2xx fast.
 - Mobile-first (360 px), WCAG 2.2 AA, plain language; never show "OAuth", "cron", "CLI" to users.
 

@@ -218,3 +218,17 @@ test("reduced motion: every animation on Home finishes at once", async ({ browse
   expect(longest).toBeLessThan(5);
   await context.close();
 });
+
+test("the way in paints itself, not a skeleton: /start's prerendered shell holds Otie and the title", async ({
+  request,
+}) => {
+  // Everything before React's first streamed segment is the static shell. Behind a page-wide
+  // <Loading /> that was the skeleton, and on phones it showed for React's ~300 ms reveal
+  // throttle before the whole page jumped in under it. Only the ways in may stream.
+  const html = await (await request.get("/start")).text();
+  const streamed = html.indexOf('<div hidden id="S:');
+  const shell = streamed >= 0 ? html.slice(0, streamed) : html;
+  expect(/<h1[\s>]/.test(shell), "the title is in the shell").toBe(true);
+  expect(/<img[^>]*otie-rise/.test(shell), "Otie is in the shell").toBe(true);
+  expect(shell.includes("animate-pulse"), "no loading skeleton in the shell").toBe(false);
+});
