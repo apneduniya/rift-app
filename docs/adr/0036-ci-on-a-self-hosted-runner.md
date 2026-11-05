@@ -33,7 +33,7 @@ Option C, for now. Option D stays the next step if the shared box becomes a prob
 - **Runner:** `otie-vps-1`, labels `self-hosted, otie`, registered to this repo only. Every job in `ci.yml` and `e2e.yml` has `runs-on: [self-hosted, otie]`.
 - **User:** `ci`. No sudo, not in the `docker` or `adarsh` groups. `/home/adarsh` is 750.
 - **Docker:** rootless, for `ci` only, with 200,000 sub-ids for the box isolation test. Containers can't reach the host's loopback (rootless default).
-- **Network** (`/usr/local/sbin/ci-egress`, `ci-egress.service`): iptables owner-match rules for `ci`'s uid. They allow DNS, CI's own loopback ports (3100–3119, 4600–4899, 55440–55449, and the ephemeral range 32768–60999 apart from cloudflared's 46107) and the public internet. They reject every other local port, the box's own public IP (it goes over lo) and the tailnet (`tailscale0`, 100.64.0.0/10, fd7a:115c:a1e0::/48).
+- **Network** (`/usr/local/sbin/ci-egress`, `ci-egress.service`): iptables owner-match rules for `ci`'s uid. They allow DNS, CI's own loopback ports (3100–3119, 4600–4999, 55440–55449, and the ephemeral range 32768–60999 apart from cloudflared's 46107) and the public internet. They reject every other local port, the box's own public IP (it goes over lo) and the tailnet (`tailscale0`, 100.64.0.0/10, fd7a:115c:a1e0::/48).
 - **Between jobs:** a runner hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED`) removes Testcontainers' containers and stops anything a job started in `ci`'s systemd session. The `check` and `evals` jobs also remove their test containers in an `if: always()` last step. The runner itself ends a job's orphan processes.
 - **Not run:** PRs from forks. The repo is private. If that changes, require approval for outside contributors first.
 

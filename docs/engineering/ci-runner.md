@@ -7,7 +7,7 @@ CI (`ci.yml`, `e2e.yml`) runs on the team's own GitHub Actions runner, not GitHu
 - **Host:** Adarsh's own personal VPS (Contabo, 4 vCPU, 8 GB), not a team or company machine, runner `otie-vps-1`, labels `self-hosted, Linux, X64, otie`, registered to `apneduniya/rift-app` only.
 - **User:** `ci`. It has no sudo, isn't in the `docker` or `adarsh` groups, and can't read `/home/adarsh` (750), where the personal tools and the review bot live. Why it's built this way: ADR-0036.
 - **Network:** CI runs every PR's code, so `ci` gets its own egress rules (`deploy/ci/ci-egress`, installed as `/usr/local/sbin/ci-egress` and run at boot by `ci-egress.service`). iptables owner-match on `ci`'s uid:
-  - **Allowed:** DNS, CI's own loopback ports (3100–3119, 4600–4899, 55440–55449, and 32768–60999 apart from cloudflared's 46107) and the internet.
+  - **Allowed:** DNS, CI's own loopback ports (3100–3119, 4600–4999, 55440–55449, and 32768–60999 apart from cloudflared's 46107) and the internet.
   - **Rejected:** every other local port (T3, the model proxy, ssh, …), the box's own public IP, and the tailnet.
   - **If you add a personal service:** one that listens on loopback inside 32768–60999 needs adding to `PERSONAL_IN_RANGE`.
 - **Between jobs:**
