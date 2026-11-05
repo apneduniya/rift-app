@@ -24,7 +24,7 @@ import {
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { setFamilyDuty } from "./mail-alerts.js";
-import { OwnWaError, ownWaRelink } from "./own-whatsapp.js";
+import { OwnWaError, ownWaRelink, ownWaRequestLink } from "./own-whatsapp.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
 /**
@@ -417,5 +417,41 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
       reason = e instanceof OwnWaError ? e.reason : String(e);
     }
     expect(reason).toBe("unknown_child");
+  });
+
+  it("links WhatsApp under the family lock, so a demotion can't be overtaken", async () => {
+    const f = await family();
+    // Ravi starts a link while Maya demotes him: the demotion waits for the link, then ends it.
+    const c = new pg.Client({ connectionString: inject("appUrl") });
+    await c.connect();
+    try {
+      await c.query("begin");
+      await c.query(
+        "select set_config('app.user_id', $1, true), set_config('app.scope', 'private', true)",
+        [f.ravi],
+      );
+      const [{ l }] = (
+        await c.query<{ l: string }>(
+          "select app_private.own_wa_request_link('qr', 'mine', null, null, null) as l",
+        )
+      ).rows as [{ l: string }];
+      const demote = setRole(f.maya, f.raviMember, "adult");
+      await new Promise((r) => setTimeout(r, 300));
+      await c.query("commit");
+      await demote;
+      expect(await q("select status, end_reason from app.own_wa_links where id = $1", [l])).toEqual(
+        [{ status: "ended", end_reason: "role_changed" }],
+      );
+    } finally {
+      await c.end();
+    }
+    // As an adult he can't start another.
+    let reason = "";
+    try {
+      await withUser(db, f.ravi, (tx) => ownWaRequestLink(tx, { method: "qr", whose: "mine" }));
+    } catch (e) {
+      reason = e instanceof OwnWaError ? e.reason : String(e);
+    }
+    expect(reason).toBe("not_allowed");
   });
 });
