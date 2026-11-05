@@ -196,6 +196,68 @@ CREATE OR REPLACE FUNCTION app_private.mail_alert_file(
   $$;
 --> statement-breakpoint
 
+-- Take the parent's family lock (the one set_member_role holds) and check, under it, that they
+-- are still a parent. Linking WhatsApp then can't race a role change (review bot on #38).
+CREATE FUNCTION app_private.own_wa_lock_parent(p_user uuid) RETURNS uuid
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE v_household uuid;
+  BEGIN
+    SELECT m.household_id INTO v_household FROM app.household_members m WHERE m.user_id = p_user;
+    IF v_household IS NOT NULL THEN
+      PERFORM pg_advisory_xact_lock(hashtextextended('rift.family:' || v_household::text, 0));
+    END IF;
+    SELECT m.household_id INTO v_household FROM app.household_members m
+    WHERE m.user_id = p_user AND m.role IN ('admin', 'co_admin');
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'own_wa: not_allowed' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN v_household;
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.own_wa_lock_parent(uuid) FROM PUBLIC;
+--> statement-breakpoint
+
+-- A new link, under the same lock: the parent and (for a child's phone) the child are checked
+-- where a role change can't overtake them. Otherwise as 0103.
+CREATE OR REPLACE FUNCTION app_private.own_wa_request_link(p_method text, p_whose text, p_child uuid,
+                                                           p_label text, p_number text) RETURNS uuid
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE
+    v_me uuid := app_private.own_wa_parent();
+    v_household uuid;
+    v_label text := nullif(btrim(p_label), '');
+    v_number text;
+    v_link uuid := uuidv7();
+  BEGIN
+    IF p_method IS NULL OR p_method NOT IN ('qr', 'code') THEN
+      RAISE EXCEPTION 'own_wa: bad_method' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    IF p_whose IS NULL OR p_whose NOT IN ('mine', 'child', 'other') THEN
+      RAISE EXCEPTION 'own_wa: bad_whose' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    IF char_length(v_label) > 40 THEN
+      RAISE EXCEPTION 'own_wa: bad_label' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    v_number := app_private.own_wa_pairing_number(p_method, p_number);
+    v_household := app_private.own_wa_lock_parent(v_me);
+    IF (p_whose = 'child') IS DISTINCT FROM (p_child IS NOT NULL) OR (p_child IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM app.household_members m
+      WHERE m.id = p_child AND m.household_id = v_household AND m.role IN ('child', 'child_profile')
+    )) THEN
+      RAISE EXCEPTION 'own_wa: unknown_child' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    INSERT INTO app.own_wa_links (id, user_id, whose, child_member_id, household_id, label,
+                                  session_id, status, method, pairing_number, requested_at)
+      VALUES (v_link, v_me, p_whose, p_child, v_household, v_label, uuidv7(), 'pairing',
+              p_method, v_number, now());
+    RETURN v_link;
+  END
+  $$;
+--> statement-breakpoint
+
 -- Relinking a child's phone needs them to still be a child (review bot on #38): a child who
 -- grew up had their phone's links end as `role_changed`, and linking it again would show their
 -- groups to every parent. Otherwise as 0103.
@@ -211,6 +273,9 @@ CREATE OR REPLACE FUNCTION app_private.own_wa_relink(p_link uuid, p_method text,
       RAISE EXCEPTION 'own_wa: bad_method' USING ERRCODE = 'invalid_parameter_value';
     END IF;
     v_number := app_private.own_wa_pairing_number(p_method, p_number);
+    -- Under the family lock set_member_role takes, so a role change can't slip in between the
+    -- checks below and the link going live (review bot on #38). Family, then links: its order.
+    PERFORM app_private.own_wa_lock_parent(v_me);
     SELECT * INTO v_l FROM app.own_wa_links l WHERE l.id = p_link AND l.user_id = v_me FOR UPDATE;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'own_wa: unknown_link' USING ERRCODE = 'invalid_parameter_value';
