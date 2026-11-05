@@ -212,9 +212,13 @@ export async function runRead(
       const kind = await look();
       // No check on the page. Before any was shown, that's no check at all. After one, the portal
       // has usually moved on, but a slow reload looks empty too (#16): only being back on SLS
-      // ends the wait; otherwise look again, until the check's own deadline.
+      // ends the wait. A login form or an error means the portal gave up on the check (rejected
+      // or expired), so that fails now rather than at the deadline. Otherwise look again.
       if (!kind) {
         if (!shown || (await backOnSls())) break;
+        ensureAllowed();
+        if ((await page.locator('input[type="password"], .login-error, [role=alert]').count()) > 0)
+          throw new ReadError("login_failed");
         if (Date.now() > until) throw new ReadError("check_timeout");
         if (signal.aborted) throw new ReadError("cancelled");
         continue;

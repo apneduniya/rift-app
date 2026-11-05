@@ -201,6 +201,21 @@ describe("browser runner, mims_sls reader (fake portal)", () => {
       expect(result).toMatchObject({ state: "done", items: [{ title: "Art: colour wheel" }] });
     });
   });
+
+  it("stops at once when the portal gives up on the check, not at the deadline", async () => {
+    login = MIRA;
+    let rejected = false;
+    const started = Date.now();
+    const { result } = await read(task({ checkTimeoutMs: 60_000 }), (s) => {
+      if (s.state === "waiting_check" && !rejected) {
+        rejected = true;
+        const p = sim.pending().findLast((x) => x.username === MIRA.username);
+        setTimeout(() => sim.reject(p?.id ?? ""), 500);
+      }
+    });
+    expect(result).toMatchObject({ state: "failed", error: "login_failed" });
+    expect(Date.now() - started).toBeLessThan(30_000);
+  });
 });
 
 describe("browser runner, the VM's egress", () => {

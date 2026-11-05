@@ -155,6 +155,8 @@ export interface SchoolSim {
   pending(): Array<{ id: string; username: string; kind: "singpass" | "code"; code: string }>;
   /** The parent approves on the fake phone (Singpass). */
   approve(id: string): boolean;
+  /** The portal gives up on a check (rejected or expired): its page goes back to the login form. */
+  reject(id: string): boolean;
   /** How many times each username signed in with the right password. */
   signIns(): Record<string, number>;
   close(): Promise<void>;
@@ -415,6 +417,7 @@ export async function startSchoolSim(
       p.approved = true;
       return true;
     },
+    reject: (id) => pending.delete(id),
     signIns: () => ({ ...signIns }),
     close: async () => {
       vle.closeAllConnections();
