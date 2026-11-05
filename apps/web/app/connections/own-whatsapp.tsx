@@ -318,7 +318,8 @@ function Phone({
   const total = p.chats.reduce((n, c) => n + c.savedMessages, 0);
   const end = p.status === "ended" ? ended(p, timeZone) : null;
   const sub = whoseLine(p);
-  const childGone = p.whose === "child" && !p.childName;
+  // A child who left, or grew up (ADR-0035, `role_changed`): their phone can't be linked again.
+  const childGone = p.whose === "child" && (!p.childName || p.endReason === "role_changed");
   const canRelink = view.enabled && view.canLink && p.mine && p.status === "ended" && !childGone;
 
   const chip =

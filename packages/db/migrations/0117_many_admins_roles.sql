@@ -65,6 +65,14 @@ CREATE FUNCTION app_private.set_member_role(p_member uuid, p_role app.member_rol
       LOOP
         PERFORM app_private.own_wa_end_link(v_link, 'role_changed');
       END LOOP;
+      -- School-portal reads they started (Vault, ADR-0025) end too, so a summary or a login check
+      -- never reaches someone who is no longer a parent (review bot on #38), as on close.
+      UPDATE app.browser_tasks SET state = 'failed', result = 'role_changed', finished_at = now(),
+        lease_until = NULL, updated_at = now()
+      WHERE household_id = v_me.household_id AND requested_by = v_target.user_id
+        AND state IN ('queued', 'running', 'waiting_check');
+      UPDATE app.vault_checks c SET state = 'expired'
+      WHERE c.state = 'waiting' AND c.user_id = v_target.user_id;
     END IF;
     IF v_target.role = 'child' THEN
       FOR v_link IN
@@ -184,6 +192,45 @@ CREATE OR REPLACE FUNCTION app_private.mail_alert_file(
             p_area, p_due, p_amount, CASE WHEN p_amount IS NOT NULL THEN upper(p_currency) END,
             'mail', v_seen.id, p_turn);
     RETURN QUERY SELECT 'filed'::text, v_id, v_assignee, v_private;
+  END
+  $$;
+--> statement-breakpoint
+
+-- Relinking a child's phone needs them to still be a child (review bot on #38): a child who
+-- grew up had their phone's links end as `role_changed`, and linking it again would show their
+-- groups to every parent. Otherwise as 0103.
+CREATE OR REPLACE FUNCTION app_private.own_wa_relink(p_link uuid, p_method text, p_number text) RETURNS uuid
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  DECLARE
+    v_me uuid := app_private.own_wa_parent();
+    v_l app.own_wa_links%ROWTYPE;
+    v_number text;
+  BEGIN
+    IF p_method IS NULL OR p_method NOT IN ('qr', 'code') THEN
+      RAISE EXCEPTION 'own_wa: bad_method' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    v_number := app_private.own_wa_pairing_number(p_method, p_number);
+    SELECT * INTO v_l FROM app.own_wa_links l WHERE l.id = p_link AND l.user_id = v_me FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'own_wa: unknown_link' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    IF v_l.whose = 'child' AND NOT EXISTS (
+      SELECT 1 FROM app.household_members c JOIN app.household_members me
+        ON me.household_id = c.household_id AND me.user_id = v_me
+      WHERE c.id = v_l.child_member_id AND c.household_id = v_l.household_id
+        AND c.role IN ('child', 'child_profile')
+    ) THEN
+      RAISE EXCEPTION 'own_wa: unknown_child' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    PERFORM app_private.own_wa_end_link(p_link, 'unlinked');
+    UPDATE app.own_wa_links l
+      SET session_id = uuidv7(), status = 'pairing', method = p_method, pairing_number = v_number,
+          requested_at = now(), linked_at = NULL, ended_at = NULL, end_reason = NULL,
+          pairing_qr = NULL, pairing_code = NULL, pairing_expires_at = NULL, auth_key = NULL,
+          account_hash = NULL
+      WHERE l.id = p_link;
+    RETURN p_link;
   END
   $$;
 --> statement-breakpoint
