@@ -12,10 +12,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job runs on the team's self-hosted runner (otie-vps-1 on the Contabo VPS, user `ci`,
+# rootless Docker, 2026-11-05; docs/engineering/ci-runner.md). Playwright's system libraries are
+# installed there once, so --with-deps runs only on a GitHub-hosted runner. To fall back to GitHub's
+# runners, set runs-on back to ubuntu-latest.
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: [self-hosted, otie]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -25,7 +29,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The browser runner's tests drive headless Chromium against the fake school portal.
-      - run: pnpm --filter @rift/browser-runner exec playwright install --with-deps chromium
+      - run: pnpm --filter @rift/browser-runner exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm check:licences
@@ -34,7 +38,7 @@ jobs:
       - run: pnpm turbo run build --output-logs=errors-only
 
   secrets:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, otie]
     timeout-minutes: 10
     permissions:
       contents: read

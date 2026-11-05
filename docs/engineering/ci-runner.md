@@ -1,0 +1,28 @@
+# CI runner
+
+CI (`ci.yml`, `e2e.yml`) runs on the team's own GitHub Actions runner, not GitHub's (Adarsh, 2026-11-05: Actions billing stopped every job, and the team already has the compute). The workflows are unchanged apart from `runs-on: [self-hosted, otie]`, so PR checks, branch protection and the merge gate in `workflow.md` work as before, for everyone's PRs.
+
+## Where it runs
+
+- **Host:** the Contabo VPS (4 vCPU, 8 GB), runner `otie-vps-1`, labels `self-hosted, Linux, X64, otie`, registered to `apneduniya/rift-app` only.
+- **User:** `ci`. It has no sudo, isn't in the `docker` or `adarsh` groups, and can't read `/home/adarsh` (750), where the personal tools and the review bot live. CI runs every PR's code, so it gets nothing else on the box.
+- **Docker:** rootless, for `ci` only (`/run/user/1002/docker.sock`). Testcontainers and the e2e scripts use it through the runner's `.env`: `DOCKER_HOST`, `XDG_RUNTIME_DIR`, `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE`, and `TESTCONTAINERS_RYUK_DISABLED=true`, because Ryuk can't mount a rootless socket.
+- **Playwright's system libraries** are installed once as root (`npx playwright@<version> install-deps chromium`), so the workflows pass `--with-deps` only on a GitHub-hosted runner. When Playwright is bumped, run it again with the new version.
+- **Service:** `actions.runner.apneduniya-rift-app.otie-vps-1.service` (systemd, runs as `ci`, starts at boot; `loginctl enable-linger ci` keeps rootless Docker up).
+
+## Capacity
+
+One runner, so jobs queue one at a time. A push runs check, secrets, both e2e suites and evals, about 25–35 minutes in all. The e2e suites use fixed ports (55440, 55441, 3102), so they must not run side by side on one host. Add a second runner only with its own ports (`VISUAL_PG_PORT`, `VISUAL_WEB_PORT`, `VISUAL_PG_NAME`) or on another machine.
+
+## Operating it
+
+```bash
+ssh contabo 'systemctl status actions.runner.apneduniya-rift-app.otie-vps-1.service'   # running?
+ssh contabo 'sudo journalctl -u actions.runner.apneduniya-rift-app.otie-vps-1.service -n 50'
+gh api repos/apneduniya/rift-app/actions/runners --jq '.runners[]|"\(.name) \(.status)"'
+ssh contabo 'sudo -iu ci env XDG_RUNTIME_DIR=/run/user/1002 DOCKER_HOST=unix:///run/user/1002/docker.sock docker system prune -af'   # disk filling up
+```
+
+- **Re-register** (a new token from Settings → Actions → Runners, or `gh api -X POST repos/apneduniya/rift-app/actions/runners/registration-token`): `cd /home/ci/actions-runner && ./config.sh --replace --name otie-vps-1 --labels otie --url https://github.com/apneduniya/rift-app --token <token>` as `ci`. Pass the token through a file, never on a shared command line.
+- **Fall back to GitHub's runners:** set `runs-on` back to `ubuntu-latest` in both workflows. `--with-deps` then switches itself back on.
+- **Never** let it run PRs from forks. The repo is private, so it doesn't today. If the repo goes public, require approval for outside contributors first.

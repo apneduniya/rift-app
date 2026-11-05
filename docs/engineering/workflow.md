@@ -71,6 +71,7 @@ flowchart TD
 - **No reproduction, no fix.** A bug PR shows the failing test, eval or simulator transcript from before the fix and after it.
 - **Every agent bug adds an eval case first** (`packages/evals`). Every code bug adds a test.
 - **Small PRs.** Under 500 changed lines, excluding lockfiles and generated migration snapshots. Split bigger work behind a flag.
+- **CI runs on our own runner** (`otie-vps-1` on the Contabo VPS, since 2026-11-05), not GitHub's: [ci-runner.md](ci-runner.md). Jobs queue one at a time, so a push takes about 25–35 minutes.
 - **Merge gate:** CI green · every bot and human finding fixed or answered with a reason · proof covers every change · branch current with `launch` · no "changes requested".
 - **Merging your own PR.** Until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green. For risk-lane PRs an agent built, Adarsh is the human review: he reads every risky hunk (the PR names them) after the bot review is clean and CI is green, then merges. A risk-lane PR he wrote by hand has no second human, so it waits a day and he re-reads the blast-radius map and the bot review before merging. Everyone else never merges their own PR.
 - **Squash merge** with a Conventional Commit title. No force-pushes to `launch` or `main` (branch protection blocks both).

@@ -20,8 +20,8 @@ concurrency:
 jobs:
   e2e:
     name: e2e (${{ matrix.suite }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: [self-hosted, otie]
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +36,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Playwright's Chromium, cached by the pinned Playwright version (the portal's @playwright/test
       # and the browser runner's playwright resolve to the same one). The system libraries are not
-      # in the cache, so install-deps runs every time.
+      # in the cache, so install-deps runs every time on GitHub's runners; the self-hosted runner has
+      # them installed (docs/engineering/ci-runner.md).
       - name: Playwright version
         id: pw
         run: echo "version=$(pnpm --filter @rift/browser-runner exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
@@ -44,7 +45,7 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - run: pnpm --filter @rift/browser-runner exec playwright install --with-deps chromium
+      - run: pnpm --filter @rift/browser-runner exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       # Pull the database image while nothing else runs on the network.
       - run: docker pull pgvector/pgvector:pg18
       - name: pnpm e2e:${{ matrix.suite }}
@@ -67,8 +68,8 @@ jobs:
   # The deterministic evals (packages/evals, ADR-0013 §5): injection, action policy, own-WhatsApp
   # scope, against a Testcontainers Postgres. No secrets: the live-model evals skip themselves.
   evals:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: [self-hosted, otie]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
