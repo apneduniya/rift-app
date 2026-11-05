@@ -1,6 +1,5 @@
 import { BookOpen, Lock, Users } from "lucide-react";
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { APP_CATALOG } from "@/lib/apps";
 import { type Connection, listConnections } from "@/lib/connections";
 import { connector } from "@/lib/connector";
@@ -8,12 +7,19 @@ import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { stepNumber } from "@/lib/steps";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
-import { actionsClass, buttonClass, Group, Loading, Notice } from "../../_components/ui";
+import { actionsClass, buttonClass, Group, Notice } from "../../_components/ui";
 import { SignUpCard } from "../_components/start-card";
 import { finishSharing } from "../actions";
 import { AccountRow } from "../accounts/account-row";
 
 export const metadata: Metadata = { title: "What the family sees" };
+
+/**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
 
 const ROWS = [
   {
@@ -39,11 +45,7 @@ const ROWS = [
  * using the Connections data, after reviewing what is shared and what stays private.
  */
 export default function SharingPage({ searchParams }: PageProps<"/start/sharing">) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Sharing searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Sharing searchParams={searchParams} />;
 }
 
 async function Sharing({

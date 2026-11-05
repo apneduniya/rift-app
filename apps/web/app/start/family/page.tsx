@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getFamily } from "@/lib/family";
@@ -11,7 +10,6 @@ import {
   inputClass,
   labelClass,
   Lead,
-  Loading,
   Screen,
   Title,
 } from "../../_components/ui";
@@ -21,6 +19,13 @@ import { finishFamily } from "../actions";
 export const metadata: Metadata = { title: "Bring in your family" };
 
 /**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
+
+/**
  * Flow A step 7: invite the co-admin and the children. A child with a phone gets their own chat;
  * a young child is a profile the parents manage. Invites can also wait for later (Family and
  * access). Filled in from "What I learned" (ADR-0023): children confirmed there are already
@@ -28,11 +33,7 @@ export const metadata: Metadata = { title: "Bring in your family" };
  * co-admin row.
  */
 export default function FamilyStepPage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <FamilyStep />
-    </Suspense>
-  );
+  return <FamilyStep />;
 }
 
 async function FamilyStep() {

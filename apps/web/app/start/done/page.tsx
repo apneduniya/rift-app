@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { CalendarDays, House, MessageCircle, Users } from "lucide-react";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -10,11 +9,18 @@ import { requireStep } from "@/lib/dal";
 import { describeSignIn, simPersonName, whatsAppLink } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
-import { actionsClass, buttonClass, ChatBubble, ChatPreview, Loading } from "../../_components/ui";
+import { actionsClass, buttonClass, ChatBubble, ChatPreview } from "../../_components/ui";
 import { SignUpCard } from "../_components/start-card";
 import { SummaryToggle } from "./summary-toggle";
 
 export const metadata: Metadata = { title: "You're all set" };
+
+/**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Flow A step 9 (and the end of B and C): sign-up is done (§7, "new design needed"): Otie
@@ -22,11 +28,7 @@ export const metadata: Metadata = { title: "You're all set" };
  * live page, Family Week. The 6pm summary choice (on by default) is saved here.
  */
 export default function DonePage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Done />
-    </Suspense>
-  );
+  return <Done />;
 }
 
 /** Things to ask, about this family: a child's name only if they have one in the family. */

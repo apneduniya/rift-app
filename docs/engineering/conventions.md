@@ -38,6 +38,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 - Cache Components on; per-user data is dynamic; `"use cache"` only for non-user data or with the user id in the key; tag and invalidate with `updateTag` / `revalidateTag`.
 - Route Handlers for webhooks and OAuth callbacks: verify → persist → enqueue → 2xx fast.
 - Mobile-first (360 px), WCAG 2.2 AA, plain language; never show "OAuth", "cron", "CLI" to users.
+- A page that needs the signed-in person throughout (the sign-up steps) exports `instant = false` and renders without a page-wide `<Loading />`, so a tap keeps the current page up until the next is ready instead of a skeleton held for React's ~300 ms minimum. A `redirect()` from such a page reaches the browser in the page data (a 200 error document), so it needs scripts.
 
 ## 4. Agent code (packages/agent, worker)
 

@@ -1,7 +1,6 @@
 import { KeyRound } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { stepNumber } from "@/lib/steps";
@@ -11,7 +10,6 @@ import {
   buttonClass,
   Group,
   Lead,
-  Loading,
   MemberAvatar,
   Notice,
   Screen,
@@ -23,16 +21,19 @@ import { finishSchool } from "../actions";
 export const metadata: Metadata = { title: "Add your children's school logins" };
 
 /**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
+
+/**
  * Flow A step 8: a parent adds each child's school portal logins to the family Vault (ADR-0017,
  * ADR-0025). "Add" opens the add-login form, which posts straight to the vault service and comes
  * back here. Optional: Continue works with none. Children never see this step.
  */
 export default function SchoolPage({ searchParams }: PageProps<"/start/school">) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <School searchParams={searchParams} />
-    </Suspense>
-  );
+  return <School searchParams={searchParams} />;
 }
 
 async function School({
