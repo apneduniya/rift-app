@@ -634,20 +634,32 @@ async function finishTurn(
     );
   }
   // Further messages get the reconnect link from the gateway until the plan is back.
-  if (outcome.errorCode === "auth_required") {
-    await withUser(cfg().db, userId, (tx) =>
-      tx
-        .update(schema.aiPlans)
-        .set({ status: "signed_out" })
-        .where(
-          and(
-            eq(schema.aiPlans.ownerUserId, userId),
-            eq(schema.aiPlans.provider, turn.provider),
-            eq(schema.aiPlans.status, "connected"),
-          ),
-        ),
-    );
-  }
+  if (outcome.errorCode === "auth_required")
+    await withUser(cfg().db, userId, (tx) => markPlanSignedOut(tx, userId, turn.provider));
+}
+
+/**
+ * Marks the person's own plan signed out after a run that failed `auth_required` (call inside
+ * `withUser`). Returns the plan only when this call moved it from connected, so a caller can tell
+ * the person once per sign-out; null if it was already signed out or isn't theirs.
+ */
+export async function markPlanSignedOut(
+  tx: Tx,
+  userId: string,
+  provider: "claude" | "codex",
+): Promise<{ id: string; signedInAt: Date | null } | null> {
+  const [plan] = await tx
+    .update(schema.aiPlans)
+    .set({ status: "signed_out" })
+    .where(
+      and(
+        eq(schema.aiPlans.ownerUserId, userId),
+        eq(schema.aiPlans.provider, provider),
+        eq(schema.aiPlans.status, "connected"),
+      ),
+    )
+    .returning({ id: schema.aiPlans.id, signedInAt: schema.aiPlans.signedInAt });
+  return plan ?? null;
 }
 
 /** Fixed words, written here: no model or tool text ever reaches the fallback. */
@@ -752,14 +764,14 @@ export function sessionScope(scopeKey: string, boxId: string | null, account: st
 
 /** A link to reconnect the AI plan, for the person's own chat only. */
 function reconnectLink(userId: string, turn: OpenedTurn): string | null {
+  return turn.scope.kind === "private" ? planLink(userId, turn.conversationId) : null;
+}
+
+/** The reconnect link for the person's own chat `conversationId`; null if links aren't set up. */
+export function planLink(userId: string, conversationId: string): string | null {
   const r = cfg().reconnect;
-  if (!r || turn.scope.kind !== "private") return null;
-  return connectLinkUrl(
-    r.baseUrl,
-    r.key,
-    { userId, app: "plan", conversationId: turn.conversationId },
-    Date.now(),
-  );
+  if (!r) return null;
+  return connectLinkUrl(r.baseUrl, r.key, { userId, app: "plan", conversationId }, Date.now());
 }
 
 const PLAN_NAME: Record<string, string> = { claude: "Claude", codex: "ChatGPT" };
@@ -778,7 +790,7 @@ async function otherPlan(tx: Tx, provider: "claude" | "codex"): Promise<string |
 }
 
 /** What the user hears when a turn couldn't finish, so they're never left waiting in silence. */
-function noteFor(
+export function noteFor(
   outcome: BoxTurnOutcome,
   reconnect: string | null,
   other: string | null = null,

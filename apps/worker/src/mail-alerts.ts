@@ -12,7 +12,9 @@ import {
   mailWatchChecked,
   mailWatchDue,
   type MailWatchDue,
+  mySummarySettings,
   schema,
+  type Tx,
   withSystem,
   withUser,
 } from "@rift/db";
@@ -21,7 +23,7 @@ import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { alertMessage, mailAlertPrompt } from "./mail-alert-text.js";
 import { localHhMm } from "./routines.js";
-import { callBox, cfg, type OpenedTurn } from "./turn.js";
+import { callBox, cfg, markPlanSignedOut, noteFor, type OpenedTurn, planLink } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
 /**
@@ -143,7 +145,54 @@ export async function finishMailAlertRun(
         outcome: { ...outcome },
       })
       .where(eq(schema.turns.id, p.turnId));
+    if (outcome.errorCode === "auth_required")
+      await signedOutInBackground(tx, userId, p.provider, p.conversationId, outcome);
   });
+}
+
+/**
+ * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):
+ * mark it, so the next check stops before waking the box, and tell them once in their own chat,
+ * with the reconnect link, after their quiet hours. Only the run that moved the plan from
+ * connected queues the message, keyed by the plan's sign-in so it can't repeat for that sign-out.
+ * Call inside `withUser`.
+ */
+export async function signedOutInBackground(
+  tx: Tx,
+  userId: string,
+  provider: "claude" | "codex",
+  conversationId: string,
+  outcome: BoxTurnOutcome,
+  now = new Date(),
+): Promise<boolean> {
+  const plan = await markPlanSignedOut(tx, userId, provider);
+  if (!plan) return false;
+  const text = noteFor(outcome, planLink(userId, conversationId));
+  if (!text) return false;
+  const [user] = await tx
+    .select({ timeZone: schema.users.timeZone })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId));
+  const quiet = await mySummarySettings(tx, userId);
+  const after = quietUntil(
+    now,
+    user?.timeZone ?? "Asia/Singapore",
+    quiet?.quietStart ?? null,
+    quiet?.quietEnd ?? null,
+  );
+  await tx
+    .insert(schema.outboxMessages)
+    .values({
+      id: uuidv7(),
+      userId,
+      conversationId,
+      idempotencyKey: `plan-signed-out:${plan.id}:${plan.signedInAt?.toISOString() ?? "never"}`,
+      payload: { text },
+      proactive: true,
+      ...(after ? { deliverAfter: after } : {}),
+    })
+    .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+  return true;
 }
 
 /** When the recipient's quiet hours end (null: not in them now). */

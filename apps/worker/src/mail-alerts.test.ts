@@ -19,6 +19,7 @@ import { verifyServiceToken, verifyTurnToken } from "@rift/tools";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  type AlertOutcome,
   alertMessage,
   deliverMailAlerts,
   finishMailAlertRun,
@@ -149,6 +150,16 @@ async function chatFor(user: string, phone: string) {
   );
 }
 
+const worker = (over: { devProvider?: "claude" } = { devProvider: "claude" }) => ({
+  db,
+  turnTokenKey: KEY,
+  toolhostUrl: "http://127.0.0.1:4700/mcp",
+  boxes,
+  maxTurns: 8,
+  wallClockMs: 60_000,
+  ...over,
+});
+
 beforeAll(async () => {
   await new Promise<void>((r) => box.listen(0, r));
   await new Promise<void>((r) => jobs.listen(0, r));
@@ -170,15 +181,7 @@ beforeAll(async () => {
   await chatFor(maya, "+99922220142");
   await chatFor(ravi, "+99922220143");
   await withUser(db, maya, (tx) => setFamilyDuty(tx, "bills", ravi));
-  configureWorker({
-    db,
-    turnTokenKey: KEY,
-    toolhostUrl: "http://127.0.0.1:4700/mcp",
-    boxes,
-    devProvider: "claude",
-    maxTurns: 8,
-    wallClockMs: 60_000,
-  });
+  configureWorker(worker());
   configureWeekSweep({
     db,
     jobsUrl: `http://127.0.0.1:${(jobs.address() as AddressInfo).port}/jobs`,
@@ -275,14 +278,14 @@ describe("mail alert run (ADR-0034)", () => {
         [uuidv7(), owner, household],
       ],
     ]);
-    const signedOut = {
+    const signedOut: AlertOutcome = {
       status: "error",
       errorCode: "auth_required",
       toolCalls: [],
       timings: {},
       mails: 1,
       waiting: 0,
-    } as const;
+    };
     for (let run = 0; run < 2; run += 1) {
       const p = await prepareMailAlerts(owner);
       if (!p) break;
@@ -306,6 +309,18 @@ describe("mail alert run (ADR-0034)", () => {
     expect(plan?.status).toBe("signed_out");
     const notes = (await outbox(owner)).filter((m) => !m.key.startsWith("mail-alert:"));
     expect(notes).toHaveLength(1);
+    expect(notes[0]?.key).toMatch(/^plan-signed-out:/);
+    expect((notes[0]?.payload as { text: string } | undefined)?.text).toBe(
+      "I've been signed out of the AI account I use here. Message me privately and I'll send you a link to reconnect.",
+    );
+
+    // The third check: no own plan connected, so no run and no box (devProvider is local only).
+    configureWorker(worker({}));
+    try {
+      expect(await prepareMailAlerts(owner)).toBeNull();
+    } finally {
+      configureWorker(worker());
+    }
   });
 });
 

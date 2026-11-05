@@ -51,6 +51,7 @@ C, as built below.
 ### Reading (the person's own plan, one tool)
 
 - A run of kind `mail_alerts` (turn claims) on the mailbox owner's **own** plan only (ADR-0005; never a plan shared to them, which would show their mail to its owner). The emails are fenced as untrusted, each with its mailbox's kind (`work` or `personal`). The run's own folder, as school mail.
+- **Signed out** (OT-052, 2026-11-06): a run (mail alerts or school mail) that fails `auth_required` marks the plan `signed_out`, as a chat turn does, so the next check stops before waking the box. The run that moved it from connected queues one proactive message in the person's own chat, the chat turn's sign-out wording and reconnect link, after their quiet hours (key `plan-signed-out:<plan>:<signed_in_at>`, so once per sign-out). Before this, every check woke the box and failed until the person happened to chat.
 - Its only tool is `mail_alert {mail, area, title, due?, amount?, currency?}`, once per email that needs someone to act (pay, reply, sign, book, attend, prepare, renew, check a security alert). Skipped: marketing, newsletters, receipts and notices with nothing to do, anything uncertain.
 - **Typed slots** (ADR-0010 §3, first use), validated by code; anything else is refused and the model corrects it or skips:
   - `area` from a fixed list: `bills` (bills, payments, renewals, tax, insurance, fines), `school`, `health`, `travel`, `home` (deliveries, repairs, building, utilities visits), `work`, `other`;
@@ -92,7 +93,7 @@ C, as built below.
 
 - `packages/db/src/mail-alerts.test.ts`: due people and claims; seen rows once; filing only for the run's refs, the routing rules (shared/private, duties, children never), the daily cap, the task visibility rules, removal and leaving.
 - `packages/tools/src/mail-alerts.test.ts`: the typed slots refuse links, emails, phones and bad dates; only `mail_alert` in a mail run and nowhere else; the finder's windows and filters; the urgent rules.
-- `apps/worker/src/mail-alerts.test.ts`: the message template, recipients, quiet hours and the reply-first fallback.
+- `apps/worker/src/mail-alerts.test.ts`: the message template, recipients, quiet hours and the reply-first fallback; a signed-out plan is marked, said once over two runs, and not run again (`school-mail-run.test.ts` the same for school mail).
 
 ## Live run (2026-11-02, local stack, real model)
 
