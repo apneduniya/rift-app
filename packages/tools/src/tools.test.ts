@@ -246,7 +246,7 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
     for (const repeat of [
       "I've sent you a card to add this for Arjun. Reply yes to confirm.",
       "Check the card above.",
-      "Just reply *yes* and it's done.",
+      "Just reply *yes* to the card.",
       "I'll add a task for Arjun to pick up Ravi's uniform on Friday.",
     ])
       expect(repeatsCard(repeat, card), repeat).toBe(true);
@@ -261,6 +261,23 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
       "Reply yes to the school's RSVP.",
       "Your birthday card for Meera is in the drawer.",
       "Okay!",
+    ])
+      expect(repeatsCard(news, card), news).toBe(false);
+  });
+
+  it("keeps news that reuses the card's words: a no, a has, a done (review on #21)", () => {
+    // The card as task_add renders it, with the fixed ask every card ends with.
+    const card =
+      "📋 Add “Renew car insurance” for Ravi and tell them in their chat?\n\nShall I go ahead? Reply *yes* or *no*.";
+    expect(repeatsCard("I'll add Renew car insurance for Ravi. Reply yes to confirm.", card)).toBe(
+      true,
+    );
+    for (const news of [
+      "Ravi has no car insurance.",
+      "Your car insurance is done.",
+      "That's done.",
+      "No, Ravi already renewed it.",
+      "Ravi doesn't have car insurance.",
     ])
       expect(repeatsCard(news, card), news).toBe(false);
   });

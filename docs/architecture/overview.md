@@ -348,7 +348,7 @@ stateDiagram-v2
     Expired --> [*]
 ```
 
-The card is the whole ask: in the turn that raised it, `send_to_user` drops a plain message that only says it again ("I've sent you a card… reply yes"), so the person gets one ask, not two. Only a message where every word is the card's own or only about the card is dropped: one word of news ("also", "can't", another time) keeps all of it, and a card the gateway failed or blocked doesn't count.
+The card is the whole ask: in the turn that raised it, `send_to_user` drops a plain message that only says it again ("I've sent you a card… reply yes"), so the person gets one ask, not two. Only a message where every word is the card's own or only about the card is dropped: one word of news ("also", "can't", "no", "done", another time) keeps all of it. The card's fixed "Shall I go ahead? Reply yes or no" isn't counted as its words, and a card the gateway already failed or blocked doesn't count.
 
 ### 6.5 Connect a Google account from chat
 

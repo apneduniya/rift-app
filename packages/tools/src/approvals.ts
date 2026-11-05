@@ -171,7 +171,9 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
 /**
  * The cards this turn queued in this chat (new ones and ones shown again), as sent. Same keys and
  * status filter the worker uses to count the turn's reply (`turnReplied`): a card the gateway
- * failed or blocked never reached the person, so it doesn't count.
+ * already failed or blocked never reached the person, so it doesn't count. A card still queued
+ * here can fail later, but only for a reason that would stop the follow-up too: both go to the
+ * same chat through the same reply-first gate and connection, and replies aren't capped.
  */
 export async function cardsThisTurn(
   tx: Tx,
@@ -196,16 +198,19 @@ export async function cardsThisTurn(
 
 /**
  * Words that only point at the card or say how to answer it ("I've sent you a card… just reply
- * yes to confirm"). Never a negation, a time, a name or a correction word ("not", "can't",
- * "actually", "instead", "also"): those are news, and keep the message.
+ * yes to confirm"). Never a negation, a time, a name, a correction or a state ("no", "not",
+ * "can't", "actually", "also", "has", "is", "done"): those are news, and keep the message.
  */
 const ABOUT_THE_CARD = new Set(
   (
-    "i ve ll m have has sent send sending here s is it its this that the a an you your card " +
-    "approval above below check see just please reply answer tap type say with yes no or and to " +
-    "confirm approve go ahead shall will for so of on in at once when done"
+    "i ve ll m sent send sending here s it its this the a an you your card approval above below " +
+    "check see just please reply answer tap type say with yes or and to confirm approve go ahead " +
+    "shall will for so of on in at once when"
   ).split(" "),
 );
+
+/** Where a card's fixed ask starts, after what it will do. */
+const CARD_ASK = "\n\nShall I go ahead?";
 
 const words = (text: string) =>
   text
@@ -221,7 +226,9 @@ const words = (text: string) =>
 export function repeatsCard(text: string, card: string): boolean {
   const mine = words(text);
   if (mine.length < 3) return false;
-  const theirs = new Set(words(card));
+  // Only what the card says will happen: its fixed ask ("Reply *yes* or *no*") would make "no"
+  // one of every card's words.
+  const theirs = new Set(words(card.split(CARD_ASK)[0] ?? ""));
   return mine.every((w) => theirs.has(w) || ABOUT_THE_CARD.has(w));
 }
 
@@ -243,8 +250,8 @@ async function queueCard(
       idempotencyKey: key,
       payload: {
         text: always
-          ? `${card}\n\nShall I go ahead? Reply *yes*, *no*, or *always* to allow this for this site from now on.`
-          : `${card}\n\nShall I go ahead? Reply *yes* or *no*.`,
+          ? `${card}${CARD_ASK} Reply *yes*, *no*, or *always* to allow this for this site from now on.`
+          : `${card}${CARD_ASK} Reply *yes* or *no*.`,
         choices: [
           { id: "1", label: "Yes" },
           { id: "2", label: "No" },
