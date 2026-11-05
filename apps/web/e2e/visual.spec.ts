@@ -206,7 +206,8 @@ test("keyboard: skip link, focus visible, the phone menu and a drawer close with
 
 // The signed-in pages block on the server (`instant = false`) instead of a page-wide skeleton,
 // which stayed up for React's ~300 ms minimum with no header or tab bar on every tap and load.
-const SKELETON = /aria-busy="true"[^>]*><span class="sr-only">Loading…<\/span>/;
+// Each page's skeleton was a busy box whose first child is a hidden "Loading…"-style label.
+const SKELETON = /aria-busy="true"[^>]*><span class="sr-only">[^<]*…<\/span>/;
 for (const r of ROUTES.filter((x) => x.signedIn && !x.path.startsWith("/start/")))
   test(`${r.name}: the page comes as one, no loading skeleton first`, async ({ request }) => {
     const res = await request.get(routeUrl(r.path), {
