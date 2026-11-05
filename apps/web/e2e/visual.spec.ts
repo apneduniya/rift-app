@@ -204,6 +204,19 @@ test("keyboard: skip link, focus visible, the phone menu and a drawer close with
   await context.close();
 });
 
+// The signed-in pages block on the server (`instant = false`) instead of a page-wide skeleton,
+// which stayed up for React's ~300 ms minimum with no header or tab bar on every tap and load.
+const SKELETON = /aria-busy="true"[^>]*><span class="sr-only">Loading…<\/span>/;
+for (const r of ROUTES.filter((x) => x.signedIn && !x.path.startsWith("/start/")))
+  test(`${r.name}: the page comes as one, no loading skeleton first`, async ({ request }) => {
+    const res = await request.get(routeUrl(r.path), {
+      headers: { cookie: `rift_session=${r.as ? (SESSIONS[r.as] ?? "") : token}` },
+      maxRedirects: 0,
+    });
+    expect(res.status(), "served, not an error").toBeLessThan(400);
+    expect(SKELETON.test(await res.text()), "no page-wide loading skeleton").toBe(false);
+  });
+
 test("reduced motion: every animation on Home finishes at once", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ reducedMotion: "reduce" });
   await context.addCookies([{ name: "rift_session", value: token, url: baseURL ?? "" }]);

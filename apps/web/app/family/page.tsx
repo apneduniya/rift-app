@@ -2,7 +2,6 @@ import { Lock, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 import { requireProgress } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { type Family, type FamilyMember, getFamily, roleLabel } from "@/lib/family";
@@ -23,7 +22,6 @@ import {
   MemberAvatar,
   memberColourClass,
   Notice,
-  Skeleton,
   StatusChip,
 } from "../_components/ui";
 import { removeMemberForm, revokeForm } from "./actions";
@@ -39,6 +37,13 @@ import { SchoolLinks } from "./_components/school-links";
 export const metadata: Metadata = { title: "Family and access" };
 
 /**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
+
+/**
  * Family and access (MVP scope Part 6 C; integration doc §4.4, WP3) in the approved UI: members as
  * cards in their colours, open invites with Resend and Revoke, and each child's school calendar
  * links. Drawers are search params on this page (§2.1): `?member=<id>`, `?invite=1` and
@@ -50,21 +55,7 @@ export const metadata: Metadata = { title: "Family and access" };
  * member (C5), Undo after removing (C4).
  */
 export default function FamilyPage(props: PageProps<"/family">) {
-  return (
-    <Suspense fallback={<FamilyLoading />}>
-      <FamilyAndAccess {...props} />
-    </Suspense>
-  );
-}
-
-function FamilyLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-14 w-2/3" />
-      <Skeleton className="mt-12 h-56 w-full rounded-card" />
-    </div>
-  );
+  return <FamilyAndAccess {...props} />;
 }
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);

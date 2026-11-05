@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
 import { z } from "zod";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -12,7 +11,7 @@ import { findCard, loadFamilyWeek, type WeekView } from "@/lib/week";
 import { AppShell } from "../../_components/app-shell";
 import { say } from "../../_components/otie";
 import { PageHead } from "../../_components/page-head";
-import { buttonClass, Card, EmptyState, Skeleton } from "../../_components/ui";
+import { buttonClass, Card, EmptyState } from "../../_components/ui";
 import { ItemDrawer } from "./_components/item-drawer";
 import { LiveRefresh, RefreshButton } from "./_components/refresh";
 import { WeekBoard } from "./_components/week-board";
@@ -24,6 +23,13 @@ export const metadata: Metadata = {
 };
 
 /**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
+
+/**
  * Family Week, the first live page (MVP scope Part 6 D; ADR-0022), in the approved Otie UI and
  * the app shell. A fixed URL, signed in only: the viewer's own family's week, read through the
  * database's membership and visibility checks on every request. A forwarded link grants nothing:
@@ -33,27 +39,7 @@ export const metadata: Metadata = {
  * (`?day=<date>`): search params, never new paths (integration doc §2.1).
  */
 export default function FamilyWeekPage({ searchParams }: PageProps<"/p/week">) {
-  return (
-    <Suspense fallback={<WeekLoading />}>
-      <FamilyWeek searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-function WeekLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-4 w-48" />
-      <Skeleton className="mt-4 h-14 w-1/2" />
-      <Skeleton className="mt-12 h-14 w-full rounded-2xl" />
-      <div className="mt-5 grid grid-cols-2 gap-2.5 tab:grid-cols-7">
-        {Array.from({ length: 7 }, (_, n) => (
-          <Skeleton key={n} className="h-96 w-full rounded-2xl" />
-        ))}
-      </div>
-    </div>
-  );
+  return <FamilyWeek searchParams={searchParams} />;
 }
 
 const Id = z.uuid();

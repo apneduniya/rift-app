@@ -2,7 +2,6 @@ import { Lock } from "lucide-react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { returnPage } from "@/lib/names";
@@ -12,7 +11,7 @@ import { loadShell } from "@/lib/shell";
 import { currentStep } from "@/lib/steps";
 import { AppShell } from "../../../_components/app-shell";
 import { PageHead } from "../../../_components/page-head";
-import { Lead, Screen, Skeleton, Title } from "../../../_components/ui";
+import { Lead, Screen, Title } from "../../../_components/ui";
 import { SchoolBoard, schoolHead } from "./_components/school-board";
 
 // No names in the title or previews: chat apps show link previews (ADR-0022).
@@ -22,6 +21,13 @@ export const metadata: Metadata = {
 };
 
 /**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
+
+/**
  * A child's School page (MVP scope Part 6 D, Flow E5; ADR-0024 on ADR-0022's engine), in the
  * approved Otie UI and the app shell (WP6). A fixed, signed-in URL: parents open every child's
  * page, a child only their own, and the database checks it on every read. A forwarded link grants
@@ -29,25 +35,7 @@ export const metadata: Metadata = {
  * its family." The filter (`?show=`) is a search param, so it works without JavaScript.
  */
 export default function SchoolPage({ params, searchParams }: PageProps<"/p/school/[child]">) {
-  return (
-    <Suspense fallback={<SchoolLoading />}>
-      <School params={params} searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-function SchoolLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-4 w-40" />
-      <Skeleton className="mt-4 h-14 w-2/3" />
-      <div className="mt-12 grid gap-6 md:grid-cols-[3fr_2fr]">
-        <Skeleton className="h-72 w-full rounded-card" />
-        <Skeleton className="h-48 w-full rounded-card" />
-      </div>
-    </div>
-  );
+  return <School params={params} searchParams={searchParams} />;
 }
 
 async function School({
