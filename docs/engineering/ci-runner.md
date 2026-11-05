@@ -4,9 +4,9 @@ CI (`ci.yml`, `e2e.yml`) runs on the team's own GitHub Actions runner, not GitHu
 
 ## Where it runs
 
-- **Host:** the Contabo VPS (4 vCPU, 8 GB), runner `otie-vps-1`, labels `self-hosted, Linux, X64, otie`, registered to `apneduniya/rift-app` only.
+- **Host:** Adarsh's own personal VPS (Contabo, 4 vCPU, 8 GB), not a team or company machine, runner `otie-vps-1`, labels `self-hosted, Linux, X64, otie`, registered to `apneduniya/rift-app` only.
 - **User:** `ci`. It has no sudo, isn't in the `docker` or `adarsh` groups, and can't read `/home/adarsh` (750), where the personal tools and the review bot live. CI runs every PR's code, so it gets nothing else on the box.
-- **Docker:** rootless, for `ci` only (`/run/user/1002/docker.sock`). Testcontainers and the e2e scripts use it through the runner's `.env`: `DOCKER_HOST`, `XDG_RUNTIME_DIR`, `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE`, and `TESTCONTAINERS_RYUK_DISABLED=true`, because Ryuk can't mount a rootless socket.
+- **Docker:** rootless, for `ci` only (`/run/user/1002/docker.sock`). `ci` has 200,000 sub-ids (`/etc/subuid` and `/etc/subgid`: `ci:1000000:200000`), because the box isolation test makes members' users in 70000–79999 (`apps/box/deploy/isolation/rift-userctl`), and the default 65,536 can't map them. Changing the range needs a restart of `ci`'s Docker (`systemctl --user restart docker` as `ci`, with `XDG_RUNTIME_DIR=/run/user/1002`). Testcontainers and the e2e scripts use it through the runner's `.env`: `DOCKER_HOST`, `XDG_RUNTIME_DIR`, `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE`, and `TESTCONTAINERS_RYUK_DISABLED=true`, because Ryuk can't mount a rootless socket.
 - **Playwright's system libraries** are installed once as root (`npx playwright@<version> install-deps chromium`), so the workflows pass `--with-deps` only on a GitHub-hosted runner. When Playwright is bumped, run it again with the new version.
 - **Service:** `actions.runner.apneduniya-rift-app.otie-vps-1.service` (systemd, runs as `ci`, starts at boot; `loginctl enable-linger ci` keeps rootless Docker up).
 

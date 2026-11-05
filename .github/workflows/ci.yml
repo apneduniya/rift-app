@@ -12,7 +12,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Every job runs on the team's self-hosted runner (otie-vps-1 on the Contabo VPS, user `ci`,
+# Every job runs on our self-hosted runner (otie-vps-1 on Adarsh's own VPS, user `ci`,
 # rootless Docker, 2026-11-05; docs/engineering/ci-runner.md). Playwright's system libraries are
 # installed there once, so --with-deps runs only on a GitHub-hosted runner. To fall back to GitHub's
 # runners, set runs-on back to ubuntu-latest.
