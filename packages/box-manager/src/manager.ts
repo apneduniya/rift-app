@@ -52,6 +52,8 @@ export const MAX_OPEN_RUN_MS = 30 * 60_000;
  * keeps a stopped sandbox's disk 14 days: https://docs.boat.dev/pricing.md).
  */
 export const STALE_WAKE_MS = 12 * 24 * 60 * 60_000;
+/** How often a start still waiting for health touches its box, well inside the night window. */
+export const HEALTH_TOUCH_MS = 20_000;
 /** How long a cold start may take before the turn gives up (Boat resume: "a few seconds"). */
 export const COLD_START_TIMEOUT_MS = 90_000;
 /**
@@ -356,15 +358,13 @@ export class BoxManager implements Boxes {
       // must never bring the box back.
       const fresh = await store.get(record.id);
       if (!fresh || fresh.status === "destroyed" || fresh.destroyRequestedAt) throw closed();
-      // A start is a use (OT-049): otherwise a sweep in another process sees a running box last
-      // used long ago while this start waits for health, and stops it under the turn.
-      await store.touch(record.id);
       let externalId = record.externalId;
       if (!externalId) {
         const decision = await this.decide(record, need);
         const created = await provider.create({ ...spec, size: decision.class });
         externalId = created.externalId;
         await store.save(record.id, { externalId, status: "running" });
+        await store.touch(record.id);
         await this.started(record, decision, created, false);
       } else {
         const h = handle(record, externalId);
@@ -391,6 +391,7 @@ export class BoxManager implements Boxes {
           });
           externalId = created.externalId;
           await store.save(record.id, { externalId, status: "running" });
+          await store.touch(record.id);
           await this.started(record, decision, created, false);
         } else if (state === "error") {
           await store.save(record.id, { status: "error" });
@@ -413,9 +414,12 @@ export class BoxManager implements Boxes {
               },
             }),
       });
+      // Running and starting counts as used (OT-049): a sweep in another process would otherwise
+      // see a running box last used long ago and stop it under the turn. Touched only once it is
+      // recorded as running, so a start that fails before then leaves the stale wake's clock.
       await store.touch(record.id);
       const endpoint = endpointOf(record, access.url, access.workspaceRoot, access);
-      if (!(await this.waitHealthy(endpoint)))
+      if (!(await this.waitHealthy(endpoint, record.id)))
         throw new BoxUnavailable("unhealthy", "the box agent did not answer after start");
       // Sign-ins of people who left the family while it was stopped go before anything runs.
       await this.flushRemovals(record.id, endpoint);
@@ -587,8 +591,9 @@ export class BoxManager implements Boxes {
     return removed;
   }
 
-  private async waitHealthy(endpoint: BoxEndpoint): Promise<boolean> {
+  private async waitHealthy(endpoint: BoxEndpoint, boxId: string): Promise<boolean> {
     const deadline = this.now().getTime() + this.coldStartMs;
+    let touched = this.now().getTime();
     // Short, flat polls: the agent comes up a few seconds after the machine is ready, and a 2 s
     // back-off used to add up to that much to every cold start. Health goes through the box's
     // route, not the provider's API, so it does not count against API rate limits.
@@ -596,6 +601,11 @@ export class BoxManager implements Boxes {
       if (await this.healthy(endpoint)) return true;
       if (this.now().getTime() + wait > deadline) return false;
       await this.sleep(wait);
+      // A wait can outlast the shortest warm window (night: 60 s; a cold start: up to 90 s).
+      if (this.now().getTime() - touched >= HEALTH_TOUCH_MS) {
+        await this.opts.store.touch(boxId);
+        touched = this.now().getTime();
+      }
     }
   }
 }
