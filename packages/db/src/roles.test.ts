@@ -10,10 +10,14 @@ import {
   createHouseholdInvite,
   FAMILY_MAX_ACCOUNTS,
   FamilyError,
+  handOverFamily,
   type InviteRole,
+  leaveFamilyPreview,
+  leaveMyFamily,
   redeemHouseholdInvite,
   removeHouseholdMember,
   resendHouseholdInvite,
+  revokeHouseholdInvite,
   saveChildProfile,
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
@@ -21,8 +25,8 @@ import { setFamilyDuty } from "./mail-alerts.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
 /**
- * Owner, many co-admins, adults (ADR-0035): who may invite and remove, the family cap, and that
- * an adult gets no parent powers. Fictional people only.
+ * Owner, many co-admins, adults (ADR-0035): who may invite and remove, the family cap, that an
+ * adult gets no parent powers, and handing the family over. Fictional people only.
  */
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -106,6 +110,15 @@ async function familyError(run: Promise<unknown>): Promise<string> {
   throw new Error("expected a FamilyError");
 }
 
+const roleOf = async (member: string) =>
+  (await q<{ role: string }>("select role from app.household_members where id = $1", [member]))[0]
+    ?.role;
+const told = (userId: string) =>
+  q<{ text: string }>(
+    "select payload->>'text' as text from app.outbox_messages where user_id = $1 order by created_at",
+    [userId],
+  );
+
 describe("owner, co-admins and adults (ADR-0035)", () => {
   it("caps a family at 12 people with an account, counting open invites", async () => {
     const f = await family();
@@ -172,6 +185,64 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     expect(await q("select role from app.household_members where user_id = $1", [zara])).toEqual([
       { role: "adult" },
     ]);
+  });
+
+  it("any parent manages any invite, a co-admin's included", async () => {
+    const f = await family();
+    const hash = await invite(f.maya, "co_admin", "Dev");
+    const [inv] = await q<{ id: string }>(
+      "select id from app.household_invites where token_hash = $1",
+      [hash],
+    );
+    expect(await withUser(db, f.ravi, (tx) => revokeHouseholdInvite(tx, inv!.id))).toBe(true);
+    // …and resends one (review bot on #36): a co-admin's invite isn't the owner's alone any more.
+    const again = await invite(f.maya, "co_admin", "Dev");
+    const [next] = await q<{ id: string }>(
+      "select id from app.household_invites where token_hash = $1",
+      [again],
+    );
+    expect(
+      await withUser(db, f.ravi, (tx) =>
+        resendHouseholdInvite(tx, {
+          id: next!.id,
+          newId: uuidv7(),
+          newTokenHash: `${uuidv7()}${uuidv7()}`,
+          ttlSeconds: 3600,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("the owner hands the family to a co-admin, or names one when leaving", async () => {
+    const f = await family();
+    const dev = await person("Dev");
+    const devMember = await join(f.household, dev, "co_admin");
+    expect(await familyError(withUser(db, f.ravi, (tx) => handOverFamily(tx, devMember)))).toBe(
+      "not_allowed",
+    );
+    expect(await familyError(withUser(db, f.maya, (tx) => handOverFamily(tx, f.kabirMember)))).toBe(
+      "bad_member",
+    );
+
+    const preview = await withUser(db, f.maya, (tx) => leaveFamilyPreview(tx));
+    expect(preview).toMatchObject({ canLeave: "hand_over", coAdminMemberId: f.raviMember });
+    expect(preview?.coAdmins.map((c) => c.id)).toEqual([f.raviMember, devMember]);
+    expect(await withUser(db, f.maya, (tx) => leaveMyFamily(tx, f.kabirMember))).toMatchObject({
+      outcome: "needs_new_admin",
+    });
+
+    await withUser(db, f.maya, (tx) => handOverFamily(tx, devMember));
+    expect([await roleOf(f.mayaMember), await roleOf(devMember)]).toEqual(["co_admin", "admin"]);
+    expect((await told(dev)).at(-1)?.text).toBe(
+      "Maya made you the owner of your family on Otie. They stay on as a co-admin.",
+    );
+    expect(await withUser(db, dev, (tx) => leaveMyFamily(tx, f.raviMember))).toMatchObject({
+      outcome: "left",
+    });
+    expect(await roleOf(f.raviMember)).toBe("admin");
+    expect((await told(f.ravi)).at(-1)?.text).toBe(
+      "Dev left your family on Otie and made you its owner.",
+    );
   });
 
   it("brings an expired invite back only while the family has room (resend and Flow E6)", async () => {

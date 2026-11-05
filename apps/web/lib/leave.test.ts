@@ -88,7 +88,7 @@ describe("the leave action", () => {
     expect((await leave({ error: null }, form({ newAdmin: "" }))).error).toMatch(/changed/);
     expect(family.leaveFamily).toHaveBeenCalledWith({}, USER, null);
     family.leaveFamily.mockResolvedValueOnce({ outcome: "remove_members_first", boxId: null });
-    expect((await leave({ error: null }, form({}))).error).toMatch(/Invite a co-admin/);
+    expect((await leave({ error: null }, form({}))).error).toMatch(/Make someone a co-admin/);
     expect(dal.clearSessionCookie).not.toHaveBeenCalled();
     expect(scheduled).toHaveLength(0);
   });
@@ -131,6 +131,7 @@ const base: LeavePreview = {
   childProfiles: 0,
   coAdminMemberId: null,
   coAdminName: null,
+  coAdmins: [],
   sharesPlan: false,
   relying: 0,
   myCalendarItems: 3,
@@ -151,7 +152,7 @@ describe("the confirm screen says exactly what happens", () => {
       "1 item you look after on other people's calendars go back to them.",
       "Your AI plan's sign-in is removed from the family's Otie. Connect it again in your new family.",
       "You're signed out. Next time you sign in, you start a family of your own.",
-      "Otie tells you, and the family's admin, in your own chats.",
+      "Otie tells you, and the family's owner, in your own chats.",
     ]);
   });
 
@@ -177,7 +178,7 @@ describe("the confirm screen says exactly what happens", () => {
     );
   });
 
-  it("the admin hands over to the co-admin in the same step", () => {
+  it("the owner hands over to the co-admin in the same step", () => {
     const s = leaveScreen({
       ...base,
       role: "admin",
@@ -186,11 +187,27 @@ describe("the confirm screen says exactly what happens", () => {
       coAdminName: "Ravi",
     });
     expect(s).toMatchObject({
-      lead: "You're the admin. Before you leave, Ravi becomes the admin.",
-      button: "Make Ravi the admin and leave",
+      lead: "You're the owner. Before you leave, Ravi becomes the owner.",
+      button: "Make Ravi the owner and leave",
       newAdmin: "m-co",
     });
-    expect(s.points[0]).toBe("Ravi becomes the admin of The Chauhans.");
+    expect(s.points[0]).toBe("Ravi becomes the owner of The Chauhans.");
+    // With several co-admins (ADR-0035), the first is named and the owner can pick another.
+    expect(
+      leaveScreen({
+        ...base,
+        role: "admin",
+        canLeave: "hand_over",
+        coAdminMemberId: "m-co",
+        coAdminName: "Ravi",
+        coAdmins: [
+          { id: "m-co", name: "Ravi" },
+          { id: "m-co2", name: "Kabir" },
+        ],
+      }).points[0],
+    ).toBe(
+      "Ravi becomes the owner of The Chauhans. To pick another co-admin, make them the owner on Family and access first.",
+    );
     expect(s.points.at(-1)).toBe(
       "Otie tells you, Ravi and the rest of the family in your own chats.",
     );
@@ -206,11 +223,11 @@ describe("the confirm screen says exactly what happens", () => {
     ).toBe("Otie tells you and Ravi in your own chats.");
   });
 
-  it("the admin with others and no co-admin can't leave yet", () => {
+  it("the owner with others and no co-admin can't leave yet", () => {
     const s = leaveScreen({ ...base, role: "admin", canLeave: "remove_members_first" });
     expect(s.button).toBeNull();
     expect(s.points).toEqual([]);
-    expect(s.lead).toMatch(/Invite a co-admin/);
+    expect(s.lead).toMatch(/make someone a co-admin/);
   });
 
   it("the admin alone closes the family, child profiles included", () => {

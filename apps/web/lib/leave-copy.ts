@@ -11,7 +11,7 @@ export interface LeaveScreen {
   points: string[];
   /** The confirm button; null when they can't leave yet (`lead` says what to do first). */
   button: string | null;
-  /** The co-admin's member id, sent when the admin hands over. */
+  /** The co-admin's member id, sent when the owner hands over. */
   newAdmin: string | null;
 }
 
@@ -22,7 +22,7 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
   if (p.canLeave === "remove_members_first")
     return {
       title: "You run this family",
-      lead: `Someone has to run ${family} after you. Invite a co-admin and make them the admin here, or remove the other members on Family and access first.`,
+      lead: `Someone has to run ${family} after you. On Family and access, make someone a co-admin (or invite one), or remove the other members first.`,
       points: [],
       button: null,
       newAdmin: null,
@@ -30,7 +30,11 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
 
   const points: string[] = [];
   if (p.canLeave === "hand_over" && p.coAdminName)
-    points.push(`${p.coAdminName} becomes the admin of ${family}.`);
+    points.push(
+      p.coAdmins.length > 1
+        ? `${p.coAdminName} becomes the owner of ${family}. To pick another co-admin, make them the owner on Family and access first.`
+        : `${p.coAdminName} becomes the owner of ${family}.`,
+    );
   if (p.closes) {
     points.push(`${family} closes: nobody else in it has an account.`);
     if (p.childProfiles > 0)
@@ -67,21 +71,21 @@ export function leaveScreen(p: LeavePreview): LeaveScreen {
       ? "Otie tells you in your chat."
       : p.canLeave === "hand_over"
         ? p.others > 1
-          ? `Otie tells you, ${p.coAdminName ?? "the new admin"} and the rest of the family in your own chats.`
-          : `Otie tells you and ${p.coAdminName ?? "the new admin"} in your own chats.`
-        : "Otie tells you, and the family's admin, in your own chats.",
+          ? `Otie tells you, ${p.coAdminName ?? "the new owner"} and the rest of the family in your own chats.`
+          : `Otie tells you and ${p.coAdminName ?? "the new owner"} in your own chats.`
+        : "Otie tells you, and the family's owner, in your own chats.",
   );
 
   return {
     title: p.closes ? `Close ${family} and leave?` : `Leave ${family}?`,
     lead:
       p.canLeave === "hand_over"
-        ? `You're the admin. Before you leave, ${p.coAdminName ?? "your co-admin"} becomes the admin.`
+        ? `You're the owner. Before you leave, ${p.coAdminName ?? "your co-admin"} becomes the owner.`
         : "Here is exactly what happens.",
     points,
     button:
       p.canLeave === "hand_over"
-        ? `Make ${p.coAdminName ?? "the co-admin"} the admin and leave`
+        ? `Make ${p.coAdminName ?? "the co-admin"} the owner and leave`
         : p.closes
           ? "Close the family and leave"
           : `Leave ${family}`,

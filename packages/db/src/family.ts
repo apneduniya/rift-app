@@ -246,6 +246,11 @@ export async function removalPlanEffects(tx: Tx): Promise<RemovalPlanEffect[]> {
   }));
 }
 
+/** Current user (the owner): make a co-admin the owner; the caller stays on as a co-admin. */
+export async function handOverFamily(tx: Tx, memberId: string): Promise<void> {
+  await family(tx.execute(sql`select app_private.hand_over_family(${memberId}::uuid)`));
+}
+
 /**
  * Current user (owner or co-admin, ADR-0035): remove a member (never yourself or the owner), through the
  * same path as leaving. `boxId`: the household box whose sign-in removal was queued, if any.
@@ -265,8 +270,8 @@ export type LeaveOutcome =
   "left" | "closed" | "needs_new_admin" | "remove_members_first" | "not_member";
 
 /**
- * Current user: leave the family (ADR-0021 as built). The admin names the co-admin to hand the
- * admin role to (`newAdminMemberId`), or, alone, closes the family. `boxId`: the household box
+ * Current user: leave the family (ADR-0021 as built). The owner names the co-admin to hand the
+ * family to (ADR-0035) (`newAdminMemberId`), or, alone, closes the family. `boxId`: the household box
  * whose sign-in removal was queued, if any.
  */
 export async function leaveMyFamily(
@@ -293,8 +298,10 @@ export interface LeavePreview {
   /** Other members with an account. */
   others: number;
   childProfiles: number;
+  /** The first co-admin (oldest); `coAdmins` lists every one the owner may hand over to. */
   coAdminMemberId: string | null;
   coAdminName: string | null;
+  coAdmins: Array<{ id: string; name: string }>;
   /** Their AI plan is shared with the family. */
   sharesPlan: boolean;
   /** Members who would be left with no AI plan. */
@@ -321,6 +328,7 @@ export async function leaveFamilyPreview(tx: Tx): Promise<LeavePreview | null> {
     childProfiles: Number(row["child_profiles"] ?? 0),
     coAdminMemberId: (row["co_admin_member_id"] as string | null) ?? null,
     coAdminName: (row["co_admin_name"] as string | null) ?? null,
+    coAdmins: (row["co_admins"] as Array<{ id: string; name: string }> | null) ?? [],
     sharesPlan: row["shares_plan"] === true,
     relying: Number(row["relying"] ?? 0),
     myCalendarItems: Number(row["my_calendar_items"] ?? 0),

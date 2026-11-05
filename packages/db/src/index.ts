@@ -34,6 +34,7 @@ export {
   createHouseholdInvite,
   FamilyError,
   FAMILY_MAX_ACCOUNTS,
+  handOverFamily,
   householdInvitePreview,
   isParentRole,
   leaveFamilyPreview,
