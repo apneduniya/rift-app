@@ -12,6 +12,11 @@
 #   ToolhostHealthy   1 when the toolhost's /health answers
 #   BoxStartFailures  turns in the last minute that failed because the box would not start
 #                     (turns.outcome errorCode box_provider, box_unhealthy or box_error)
+#   PeopleSeeingErrors people who got the worker's "couldn't finish" note (`<turn>:note` in the
+#                     outbox) twice or more in the last hour (OT-049: found only because a tester
+#                     told us)
+#   StuckTurns        turns still assembling, dispatched or running 30 minutes after their last
+#                     update, among those updated in the last day: the person got no answer
 #
 # Numbers only: no ids, names or message text leave the server.
 #
@@ -75,6 +80,22 @@ box_failures() {
       and updated_at >= now() - interval '1 minute'" 2>/dev/null | tr -d '[:space:]'
 }
 
+people_seeing_errors() {
+  timeout 15 docker exec "$POSTGRES" psql -qtAX -U "$PG_USER" -d "$PG_DB" -c "
+    select count(*) from (
+      select user_id from app.outbox_messages
+      where idempotency_key like '%:note' and created_at >= now() - interval '1 hour'
+      group by user_id having count(*) >= 2) x" 2>/dev/null | tr -d '[:space:]'
+}
+
+stuck_turns() {
+  timeout 15 docker exec "$POSTGRES" psql -qtAX -U "$PG_USER" -d "$PG_DB" -c "
+    select count(*) from app.turns
+    where status in ('assembling', 'dispatched', 'running')
+      and updated_at < now() - interval '30 minutes'
+      and updated_at >= now() - interval '1 day'" 2>/dev/null | tr -d '[:space:]'
+}
+
 gateway_json=$(health "$GATEWAY" "$GATEWAY_PORT")
 if [ -n "$gateway_json" ]; then
   gateway_healthy=1
@@ -88,6 +109,8 @@ fi
 if [ -n "$(health "$TOOLHOST" "$TOOLHOST_PORT")" ]; then toolhost_healthy=1; else toolhost_healthy=0; fi
 gateway_mib=$(memory_mib "$GATEWAY")
 box_failed=$(box_failures)
+seeing_errors=$(people_seeing_errors)
+stuck=$(stuck_turns)
 
 metric() { # name value unit
   printf '{"MetricName":"%s","Value":%s,"Unit":"%s"}' "$1" "$2" "$3"
@@ -99,6 +122,8 @@ data+=",$(metric ToolhostHealthy "$toolhost_healthy" Count)"
 # Left out when unknown, so a failed read is missing data, never a false zero.
 [ -n "$gateway_mib" ] && data+=",$(metric GatewayMemoryMiB "$gateway_mib" Megabytes)"
 [[ "$box_failed" =~ ^[0-9]+$ ]] && data+=",$(metric BoxStartFailures "$box_failed" Count)"
+[[ "$seeing_errors" =~ ^[0-9]+$ ]] && data+=",$(metric PeopleSeeingErrors "$seeing_errors" Count)"
+[[ "$stuck" =~ ^[0-9]+$ ]] && data+=",$(metric StuckTurns "$stuck" Count)"
 data+="]"
 
 if [ "${PROBE_DRY_RUN:-}" = 1 ]; then

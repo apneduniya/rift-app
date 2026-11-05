@@ -113,6 +113,13 @@ claude plugin install rpi@skills --scope local
 
 When an upstream skill and an `otie-*` skill disagree, the `otie-*` skill and this doc win.
 
+## Watching staging (and prod)
+
+Problems people hit but don't report reach us two ways (OT-049: a box stopped mid-start failed a tester's every message for a night, and only his message told us):
+
+- **Alarms** (`infra/alarms.yaml`, ops runbook "Alerting") email the alert list within minutes, among them `people-seeing-errors` (someone got the couldn't-finish reply twice in an hour) and `stuck-turns` (a turn never finished).
+- **A daily watch run** at 09:00 IST: an agent runs the `otie-watch` skill against staging, read-only. Each new problem becomes a triaged OT issue, P0 and P1 at once to Adarsh, and Adarsh gets a one-message summary on WhatsApp. It never fixes, restarts or deploys: fixes go through `otie-fix` and this pipeline like any other bug, and each one leaves the check better at catching it.
+
 ## Reporting a bug (Saad and testers)
 
 Open an issue with the **Bug report** template. The id is the GitHub issue number: issue #23 is `OT-023`, and its branch is `fix/ot-023-slug` (Saad's PR #14 review kept its earlier OT-001 to OT-011). Give the severity, steps, expected vs actual, screenshots, device and browser, and the number type (+91, +92, +65). Use fictional names in screenshots where you can. Never paste a real person's messages, numbers or emails into an issue.
