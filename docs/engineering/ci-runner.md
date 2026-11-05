@@ -12,7 +12,7 @@ CI (`ci.yml`, `e2e.yml`) runs on the team's own GitHub Actions runner, not GitHu
 
 ## Capacity
 
-One runner, so jobs queue one at a time. A push runs check, secrets, both e2e suites and evals, about 25–35 minutes in all. The e2e suites use fixed ports (55440, 55441, 3102), so they must not run side by side on one host. Add a second runner only with its own ports (`VISUAL_PG_PORT`, `VISUAL_WEB_PORT`, `VISUAL_PG_NAME`) or on another machine.
+One runner, so jobs queue one at a time. Within the check job, `pnpm test` runs two packages at a time (`TURBO_CONCURRENCY: 2` in `ci.yml`): each starts its own Testcontainers Postgres and runs every migration, and up to ten at once on 4 cores left one failing its health check (2026-11-05). A push runs check, secrets, both e2e suites and evals, about 25–35 minutes in all. The e2e suites use fixed ports (55440, 55441, 3102), so they must not run side by side on one host. Add a second runner only with its own ports (`VISUAL_PG_PORT`, `VISUAL_WEB_PORT`, `VISUAL_PG_NAME`) or on another machine.
 
 ## Operating it
 

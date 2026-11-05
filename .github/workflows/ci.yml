@@ -34,7 +34,11 @@ jobs:
       - run: pnpm format:check
       - run: pnpm check:licences
       - run: pnpm typecheck
+      # Two packages at a time: each starts its own Postgres (Testcontainers) and runs every
+      # migration, and on the 4-core runner more at once left a container failing its health check.
       - run: pnpm test
+        env:
+          TURBO_CONCURRENCY: "2"
       - run: pnpm turbo run build --output-logs=errors-only
 
   secrets:
