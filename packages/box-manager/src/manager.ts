@@ -217,7 +217,9 @@ export class BoxManager implements Boxes {
     );
     const fleet = warm && candidates.length > 0 ? await this.fleet() : null;
     for (const box of candidates) {
-      if (box.driver !== this.opts.provider.driver || !box.externalId) continue;
+      // Still starting in this process: a health wait can outlast the night window (OT-049).
+      if (box.driver !== this.opts.provider.driver || !box.externalId || this.inFlight.has(box.id))
+        continue;
       const idleMs = now - box.lastUsedAt.getTime();
       const window: WarmDecision = warm
         ? warmWindow(new Date(now), await this.activity(box, warm), fleet, warm)
@@ -354,6 +356,9 @@ export class BoxManager implements Boxes {
       // must never bring the box back.
       const fresh = await store.get(record.id);
       if (!fresh || fresh.status === "destroyed" || fresh.destroyRequestedAt) throw closed();
+      // A start is a use (OT-049): otherwise a sweep in another process sees a running box last
+      // used long ago while this start waits for health, and stops it under the turn.
+      await store.touch(record.id);
       let externalId = record.externalId;
       if (!externalId) {
         const decision = await this.decide(record, need);
@@ -408,6 +413,7 @@ export class BoxManager implements Boxes {
               },
             }),
       });
+      await store.touch(record.id);
       const endpoint = endpointOf(record, access.url, access.workspaceRoot, access);
       if (!(await this.waitHealthy(endpoint)))
         throw new BoxUnavailable("unhealthy", "the box agent did not answer after start");
