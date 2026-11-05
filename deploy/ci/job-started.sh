@@ -3,6 +3,8 @@
 # remove what an earlier job may have left on this long-lived host. One job runs at a time.
 # Installed root-owned (/usr/local/lib/ci/job-started.sh), so a job can't rewrite it. Best effort:
 # a job runs as ci, and ci owns the runner's own files (ADR-0036, "Accepted risks").
+# The runner runs it with `bash -e`; a unit already gone or a process already exited is fine.
+set +e
 export XDG_RUNTIME_DIR=/run/user/1002 DOCKER_HOST=unix:///run/user/1002/docker.sock
 # Testcontainers' containers from a cancelled, failed or timed-out run (Ryuk is off).
 docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -f >/dev/null 2>&1
