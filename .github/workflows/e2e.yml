@@ -79,3 +79,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm evals
+      # Self-hosted: remove this job's Testcontainers containers even when it failed or timed out
+      # (Ryuk is off; the runner's job-started hook clears them too, docs/engineering/ci-runner.md).
+      - name: Remove test containers
+        if: always() && runner.environment == 'self-hosted'
+        run: docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -f

@@ -1,0 +1,28 @@
+#!/bin/bash
+# Egress rules for the CI runner user (rift-app, docs/engineering/ci-runner.md). CI runs every PR's
+# code, so `ci` may reach the internet and its own test ports, never Adarsh's local services or
+# the tailnet. Idempotent: rebuilds the CI_EGRESS chains and hooks them on OUTPUT for uid ci.
+set -euo pipefail
+UID_CI=$(id -u ci)
+# Personal services that listen inside the ranges CI may use (cloudflared metrics).
+PERSONAL_IN_RANGE="46107"
+for T in iptables ip6tables; do
+  $T -N CI_EGRESS 2>/dev/null || $T -F CI_EGRESS
+  $T -C OUTPUT -m owner --uid-owner "$UID_CI" -j CI_EGRESS 2>/dev/null ||
+    $T -I OUTPUT 1 -m owner --uid-owner "$UID_CI" -j CI_EGRESS
+  $T -A CI_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+  for p in $PERSONAL_IN_RANGE; do $T -A CI_EGRESS -o lo -p tcp --dport "$p" -j REJECT; done
+  # CI's own ports on loopback: e2e portals and fakes, e2e Postgres, and the ephemeral range
+  # (Testcontainers' mapped ports, test servers on port 0).
+  for r in 3100:3119 4600:4899 55440:55449 32768:60999; do
+    $T -A CI_EGRESS -o lo -p tcp --dport "$r" -j RETURN
+  done
+  $T -A CI_EGRESS -o tailscale0 -j REJECT
+done
+iptables -A CI_EGRESS -o lo -d 127.0.0.53,127.0.0.54 -p udp --dport 53 -j RETURN
+iptables -A CI_EGRESS -o lo -d 127.0.0.53,127.0.0.54 -p tcp --dport 53 -j RETURN
+# Everything else local is refused, the box's own public IP included (it goes over lo).
+iptables -A CI_EGRESS -o lo -j REJECT
+iptables -A CI_EGRESS -d 100.64.0.0/10 -j REJECT
+ip6tables -A CI_EGRESS -o lo -j REJECT
+ip6tables -A CI_EGRESS -d fd7a:115c:a1e0::/48 -j REJECT

@@ -1,0 +1,13 @@
+[Unit]
+Description=Egress rules for the CI runner user (rift-app)
+After=network-online.target ufw.service tailscaled.service
+Wants=network-online.target
+Before=actions.runner.apneduniya-rift-app.otie-vps-1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ci-egress
+
+[Install]
+WantedBy=multi-user.target
