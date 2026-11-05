@@ -361,6 +361,7 @@ export {
 } from "./profile.js";
 export {
   type BrowseStart,
+  browseSessionAllowed,
   browseSessionEnd,
   browseSessionStart,
   browseSessionsLost,

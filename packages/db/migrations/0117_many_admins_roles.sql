@@ -119,6 +119,12 @@ CREATE OR REPLACE FUNCTION app_private.family_duty_set(p_area text, p_user uuid)
     v_user uuid := app_private.current_user_id();
     v_household uuid;
   BEGIN
+    -- Under the family lock set_member_role holds, so a role change can't overtake the checks
+    -- below (review bot on #38): a child never ends up holding an area.
+    SELECT m.household_id INTO v_household FROM app.household_members m WHERE m.user_id = v_user;
+    IF v_household IS NOT NULL THEN
+      PERFORM pg_advisory_xact_lock(hashtextextended('rift.family:' || v_household::text, 0));
+    END IF;
     SELECT m.household_id INTO v_household FROM app.household_members m
     WHERE m.user_id = v_user AND m.role IN ('admin', 'co_admin');
     IF v_user IS NULL OR v_household IS NULL OR p_area NOT IN ('bills', 'school', 'health',
@@ -298,6 +304,50 @@ CREATE OR REPLACE FUNCTION app_private.own_wa_relink(p_link uuid, p_method text,
     RETURN p_link;
   END
   $$;
+--> statement-breakpoint
+
+-- Plan sharing turned on, under the family lock (review bot on #38): a demotion and a share
+-- landing together can't leave a non-parent's plan shared. The UPDATE already holds the plan's
+-- row here, and set_member_role takes the family lock before plan rows, so this only tries the
+-- lock: while a role change runs, the share fails (`family: busy`, try again) instead of
+-- deadlocking. Otherwise as 0043.
+CREATE OR REPLACE FUNCTION app_private.check_plan_sharing() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+  BEGIN
+    IF NEW.shared_with_household AND NEW.household_id IS NOT NULL THEN
+      IF NOT pg_try_advisory_xact_lock(hashtextextended('rift.family:' || NEW.household_id::text, 0)) THEN
+        RAISE EXCEPTION 'family: busy' USING ERRCODE = 'lock_not_available';
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM app.household_members m
+        WHERE m.user_id = NEW.owner_user_id AND m.household_id = NEW.household_id
+          AND m.role IN ('admin', 'co_admin')
+      ) THEN
+        RAISE EXCEPTION 'plan sharing: only a parent who runs the family can share a plan'
+          USING ERRCODE = 'check_violation';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END
+  $$;
+--> statement-breakpoint
+
+-- Toolhost, before each booking-browser step (ADR-0033): this person may still browse, i.e. is
+-- still a parent of an open family. A parent demoted mid-session loses the browser at their next
+-- step (review bot on #38), not at the 30-minute cap.
+CREATE FUNCTION app_private.browse_session_allowed(p_user uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+  AS $$
+    SELECT EXISTS (
+      SELECT 1 FROM app.household_members m
+      WHERE m.user_id = p_user AND m.role IN ('admin', 'co_admin')
+        AND app_private.household_open(m.household_id))
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_private.browse_session_allowed(uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app_private.browse_session_allowed(uuid) TO rift_app;
 --> statement-breakpoint
 
 REVOKE ALL ON FUNCTION

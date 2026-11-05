@@ -22,6 +22,12 @@ export async function browseSessionStart(
   return rows(r)[0]?.["outcome"] as BrowseStart;
 }
 
+/** Before each step: this person may still browse (a parent of an open family, ADR-0035). */
+export async function browseSessionAllowed(tx: Tx, userId: string): Promise<boolean> {
+  const r = await tx.execute(sql`select app_private.browse_session_allowed(${userId}) as ok`);
+  return rows(r)[0]?.["ok"] === true;
+}
+
 /** The session's VM exists: `driver:externalId`. */
 export async function browseSessionVm(tx: Tx, id: string, boxRef: string): Promise<void> {
   await tx.execute(sql`select app_private.browse_session_vm(${id}, ${boxRef})`);

@@ -454,4 +454,38 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     }
     expect(reason).toBe("not_allowed");
   });
+
+  it("sharing a plan while a role change holds the family fails fast instead of racing it", async () => {
+    const f = await family();
+    const plan = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household) values ($1, $2, $3, 'claude', 'connected', false)",
+        [plan, f.ravi, f.household],
+      ],
+    ]);
+    const holder = new pg.Client({ connectionString: adminUrl });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(
+        "select pg_advisory_xact_lock(hashtextextended('rift.family:' || $1, 0))",
+        [f.household],
+      );
+      expect(
+        await pgErrorOf(
+          seed(adminUrl, [
+            ["update app.ai_plans set shared_with_household = true where id = $1", [plan]],
+          ]),
+        ),
+      ).toMatch(/family: busy/);
+      await holder.query("rollback");
+    } finally {
+      await holder.end();
+    }
+    // Free again: the share goes through.
+    await seed(adminUrl, [
+      ["update app.ai_plans set shared_with_household = true where id = $1", [plan]],
+    ]);
+  });
 });
