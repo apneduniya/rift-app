@@ -56,7 +56,7 @@ Everything is CloudWatch and one SNS topic with email subscriptions ([infra/alar
 | Gateway or toolhost unhealthy | probe: `/health` answers inside each container | `GatewayHealthy`, `ToolhostHealthy` |
 | Gateway memory | probe: `docker stats` of the gateway; `/health` `ownWhatsApp.sessions` | `GatewayMemoryMiB`, `OwnWaSessions` |
 | Box failing to start | probe: turns failed in the last minute with `box_provider`, `box_unhealthy` or `box_error` (`turns.outcome`) | `BoxStartFailures` |
-| Someone got a couldn't-finish reply twice in an hour | probe: people with 2 or more `<turn>:note` rows in the outbox in the last hour | `PeopleSeeingErrors` |
+| Someone got a couldn't-finish reply twice in an hour | probe: people with 2 or more `<turn>:note` or `<turn>:no_reply` rows in the outbox in the last hour | `PeopleSeeingErrors` |
 | Turns that never finished | probe: turns still `assembling`, `dispatched` or `running` 30 minutes after their last update (updated in the last day) | `StuckTurns` |
 | Migration failed | `infra/scripts/migrate.sh` | `MigrationFailed` |
 | Nightly backup failed | `infra/scripts/pg-backup.sh` (cron, 18:30 UTC) | `BackupFailed` |
@@ -141,9 +141,9 @@ Turns failed because the household box wouldn't start (`box_provider`: Boat refu
 
 #### People seeing errors
 
-Someone got "Sorry, something went wrong on my side" (or the signed-out or lost-message note) twice or more in an hour. They are probably still trying.
+Someone got "Sorry, something went wrong on my side" (or the signed-out, lost-message or "couldn't finish that" reply) twice or more in an hour. They are probably still trying.
 
-1. Who and why: `select t.user_id, t.outcome->>'errorCode', count(*) from app.turns t where t.status = 'failed' and t.updated_at > now() - interval '1 hour' group by 1, 2;`
+1. Who and why: `select t.user_id, t.outcome->>'errorCode', count(*) from app.turns t where t.status in ('failed', 'no_reply') and t.updated_at > now() - interval '1 hour' group by 1, 2;`
 2. `box_*`: see "Box failing to start" and `docker logs -t otie-worker` around the turn's time (`box_start` and `box_stop` lines for their box; OT-049 was a stop during a start). `auth_required`: their plan is signed out, the note already sent a reconnect link. Anything else: the worker log for that turn.
 3. File or update the issue (`otie-watch` skill, step 2). P1 if it is every message they send.
 

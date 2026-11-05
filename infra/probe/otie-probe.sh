@@ -12,8 +12,8 @@
 #   ToolhostHealthy   1 when the toolhost's /health answers
 #   BoxStartFailures  turns in the last minute that failed because the box would not start
 #                     (turns.outcome errorCode box_provider, box_unhealthy or box_error)
-#   PeopleSeeingErrors people who got the worker's "couldn't finish" note (`<turn>:note` in the
-#                     outbox) twice or more in the last hour (OT-049: found only because a tester
+#   PeopleSeeingErrors people who got one of the worker's "couldn't finish" replies (`<turn>:note`
+#                     or `<turn>:no_reply` in the outbox) twice or more in the last hour (OT-049: found only because a tester
 #                     told us)
 #   StuckTurns        turns still assembling, dispatched or running 30 minutes after their last
 #                     update, among those updated in the last day: the person got no answer
@@ -84,7 +84,8 @@ people_seeing_errors() {
   timeout 15 docker exec "$POSTGRES" psql -qtAX -U "$PG_USER" -d "$PG_DB" -c "
     select count(*) from (
       select user_id from app.outbox_messages
-      where idempotency_key like '%:note' and created_at >= now() - interval '1 hour'
+      where (idempotency_key like '%:note' or idempotency_key like '%:no_reply')
+        and created_at >= now() - interval '1 hour'
       group by user_id having count(*) >= 2) x" 2>/dev/null | tr -d '[:space:]'
 }
 
