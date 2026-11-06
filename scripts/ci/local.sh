@@ -28,19 +28,21 @@ done
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root" || exit 1
 git_dir=$(cd "$(git rev-parse --git-common-dir)" && pwd)
-git fetch -q origin launch
+git fetch -q origin launch || exit 1
 
 # What to check: a PR's head (fetched, so it needn't be checked out here) or any ref.
 if [[ "$target" =~ ^[0-9]+$ ]]; then
   git fetch -q origin "pull/$target/head" || exit 1
   sha=$(gh pr view "$target" --json headRefOid -q .headRefOid) || exit 1
   base=$(gh pr view "$target" --json baseRefName -q .baseRefName) || exit 1
-  git fetch -q origin "$base"
-  base_sha=$(git merge-base "origin/$base" "$sha")
+  git fetch -q origin "$base" || exit 1
+  base_sha=$(git merge-base "origin/$base" "$sha") || exit 1
 else
   sha=$(git rev-parse --verify "$target^{commit}") || exit 1
-  base_sha=$(git merge-base origin/launch "$sha")
+  base_sha=$(git merge-base origin/launch "$sha") || exit 1
 fi
+# No base means gitleaks would scan nothing and pass.
+[ -n "$base_sha" ] || { echo "No merge base for $sha." >&2; exit 1; }
 short=${sha:0:12}
 
 # The toolchain: no bun shim ahead of pnpm (check:licences breaks under it), Docker on the current
@@ -57,20 +59,21 @@ export PATH DOCKER_HOST TURBO_FORCE=true \
   TURBO_CONCURRENCY=${TURBO_CONCURRENCY:-3}
 docker info >/dev/null 2>&1 || { echo "Docker isn't running (start OrbStack)." >&2; exit 1; }
 
-# One run at a time on a machine: the e2e suites use fixed ports. The lock is a symlink to the
-# owner's pid, made in one step; a lock whose owner is gone is taken over.
+# One run at a time on a machine: the e2e suites use fixed ports. An flock on the lock file, held
+# through fd 9 for the life of this run and anything it leaves running; the system releases it
+# when they exit, crashed or not, so there's no stale lock to take over. perl's flock where the
+# flock command is missing (macOS).
 lock=${TMPDIR:-/tmp}/otie-ci.lock
-until ln -s "$$" "$lock" 2>/dev/null; do
-  owner=$(readlink "$lock" 2>/dev/null) || continue
-  if ! kill -0 "$owner" 2>/dev/null; then
-    # Only if it's still that dead owner's lock (another waiter may have taken it over).
-    [ "$(readlink "$lock" 2>/dev/null)" = "$owner" ] && rm -f "$lock"
-    continue
-  fi
-  echo "Waiting for the local CI run already going (pid $owner)…" >&2
-  sleep 20
-done
-trap 'rm -f "$lock"' EXIT
+exec 9>"$lock"
+take_lock() { # 1 = don't wait
+  if command -v flock >/dev/null; then
+    if [ "$1" = 1 ]; then flock -n 9; else flock 9; fi
+  else perl -MFcntl=:flock -e 'open(my $f, ">&=", 9) or die; flock($f, LOCK_EX | ($ARGV[0] ? LOCK_NB : 0)) or exit 1' "$1"; fi
+}
+if ! take_lock 1; then
+  echo "Waiting for the local CI run already going…" >&2
+  take_lock 0 || exit 1
+fi
 
 # A clean checkout, so nothing uncommitted here gets into the result.
 work=${OTIE_CI_DIR:-${TMPDIR:-/tmp}/otie-ci}/$short
@@ -80,7 +83,6 @@ git worktree remove --force "$work" 2>/dev/null
 git worktree add -q --detach "$work" "$sha" || exit 1
 cleanup() {
   git -C "$repo_root" worktree remove --force "$work" 2>/dev/null
-  rm -f "$lock"
 }
 trap cleanup EXIT
 
