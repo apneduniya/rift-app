@@ -55,6 +55,17 @@ export PATH DOCKER_HOST TESTCONTAINERS_RYUK_DISABLED=true TURBO_FORCE=true \
   TURBO_CONCURRENCY=${TURBO_CONCURRENCY:-3}
 docker info >/dev/null 2>&1 || { echo "Docker isn't running (start OrbStack)." >&2; exit 1; }
 
+# One run at a time on a machine: the e2e suites use fixed ports, and the cleanup below can only
+# tell this run's Testcontainers apart from those already running when nothing else starts any.
+lock=${TMPDIR:-/tmp}/otie-ci.lock
+until mkdir "$lock" 2>/dev/null; do
+  if ! kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; then rm -rf "$lock"; continue; fi
+  echo "Waiting for the local CI run already going (pid $(cat "$lock/pid"))…" >&2
+  sleep 20
+done
+echo $$ >"$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+
 # A clean checkout, so nothing uncommitted here gets into the result.
 work=${OTIE_CI_DIR:-${TMPDIR:-/tmp}/otie-ci}/$short
 logs=$work-logs
@@ -63,10 +74,11 @@ git worktree remove --force "$work" 2>/dev/null
 git worktree add -q --detach "$work" "$sha" || exit 1
 before=$(docker ps -aq --filter label=org.testcontainers=true | sort)
 cleanup() {
-  # Only the Testcontainers this run started: another run's stay up.
+  # Only the Testcontainers this run started (other tools' stay up).
   comm -13 <(printf '%s\n' "$before") <(docker ps -aq --filter label=org.testcontainers=true | sort) |
     xargs docker rm -f >/dev/null 2>&1
   git -C "$repo_root" worktree remove --force "$work" 2>/dev/null
+  rm -rf "$lock"
 }
 trap cleanup EXIT
 

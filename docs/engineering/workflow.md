@@ -95,6 +95,7 @@ scripts/ci/local.sh <pr> --full   # plus e2e (visual), e2e (vault) and evals, ab
 - It checks out the PR's head in a clean worktree and runs the same steps as `ci.yml` and `e2e.yml`. Turborepo's cache is off, so the tests really run. gitleaks runs from its Docker image over the PR's commits.
 - Each job's result goes on the commit as a status: `local/check`, `local/secrets`, `local/e2e (visual)`, `local/e2e (vault)`, `local/evals`. GitHub shows them on the PR like checks. Logs stay on the machine (the script prints the path).
 - **When:** the author (or their agent) runs it after each push. Before merging, the head needs `--full` once if the PR changes code under `apps/` or `packages/`; docs-only PRs need check and secrets. Adarsh can re-run it when he merges.
+- One run at a time per machine: a second run waits for the first (the e2e suites use fixed ports).
 - It runs the PR's code on your machine. Run it on team PRs only, and read anyone else's diff first.
 - Needs Node 24, pnpm, a signed-in `gh` and Docker running (OrbStack on a Mac: the script takes the socket from the docker context).
 - To turn GitHub Actions back on: `gh workflow enable ci && gh workflow enable e2e`, and change this section and the merge gate back.
