@@ -641,6 +641,30 @@ describe("linking WhatsApp in Otie sign-up (ADR-0015)", () => {
     expect(adapter.sent.at(-1)?.message.text).toContain("https://otie.example.com/signin");
     await setup.stop();
   });
+
+  it("answers someone whose plan is signed out with a fresh reconnect link, not a turn (OT-052)", async () => {
+    // What the held "Message me and I'll send you a link" from a background run relies on.
+    const signedOut = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://otie.example.com/start", supportEmail: "help@otie.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+      hasAiPlan: async () => false,
+      connectLinks: { baseUrl: "https://otie.example.com", key: KEY },
+    });
+    const before = enqueued.length;
+    await signedOut.onInbound(event(PRIYA, "so1", "hi, send me the link"));
+    expect(enqueued).toHaveLength(before);
+    expect(adapter.sent.at(-1)).toMatchObject({ target: { to: PRIYA } });
+    expect(adapter.sent.at(-1)?.message.text).toMatch(
+      /I need your AI account connected .*https:\/\/otie\.example\.com\/c\/\S+$/,
+    );
+    await signedOut.stop();
+  });
 });
 
 describe("an expired invite (Flow E6)", () => {
