@@ -41,7 +41,7 @@ const PEOPLE = ["Maya", "Arjun", "Aarav", "Ethan", "Priya", "Wei", "Anika", "Rav
 
 const SHELL: ShellData = {
   name: "Maya Tan",
-  roleLabel: "Parent · admin",
+  roleLabel: "Parent · owner",
   family: "Tan family",
   colour: "sky",
   style: "warm",

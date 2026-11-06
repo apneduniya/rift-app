@@ -55,9 +55,9 @@ async function Start({
         <Notice className="mt-6">Something went wrong signing in. Please try again.</Notice>
       )}
       <Small className="mt-6 text-[14px] desk:text-center">
-        You&rsquo;ll be your family&rsquo;s admin, and you can invite your partner and your children
-        later in sign-up. Otie only gets your name and email from Google or Microsoft, or just your
-        email address.
+        You&rsquo;ll be your family&rsquo;s owner, and you can invite your partner, other adults and
+        your children later in sign-up. Otie only gets your name and email from Google or Microsoft,
+        or just your email address.
       </Small>
       <div className={actionsClass}>
         <SignInButtons

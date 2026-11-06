@@ -61,9 +61,9 @@ C, as built below.
 
 ### Routing and the family task list (code, not the model)
 
-- **Who handles what** (`family_duties`): a parent (admin, co-admin) sets one adult per area, in chat (`family_duty_set`): "bills go to Rahul". `work` and `other` can't be assigned.
+- **Who handles what** (`family_duties`): a parent (admin, co-admin) sets one grown-up per area (a parent, or since ADR-0035 an adult; never a child), in chat (`family_duty_set`): "bills go to Rahul". `work` and `other` can't be assigned.
 - An alert becomes a **family task** (`family_tasks`, system-only, `app_private` functions):
-  - mail from a mailbox shared as **Family items**, in an area other than `work` or `other`: a family task, seen by the family's parents and the assignee, assigned to whoever handles the area (still a parent in the family), else to the owner;
+  - mail from a mailbox shared as **Family items**, in an area other than `work` or `other`: a family task, seen by the family's parents and the assignee, assigned to whoever handles the area (still a parent or an adult in the family), else to the owner;
   - anything else (a **Busy or free only** mailbox such as work, or `work`/`other`): the owner's own private task, seen by nobody else.
 - When the run ends, code sends each recipient one message for the run's alerts, from a fixed template ("📬 From Priya's mail: • Bill: SP Group electricity, SGD 182.40, due Fri 14 Nov. Added to Family tasks for you."). The owner's message also gets each email's link (built by code from the message id); others don't, since it opens someone else's mailbox.
 - Only to people who have messaged Otie (reply-first); otherwise it goes to the owner. In the recipient's quiet hours it waits until they end (`deliver_after`). A recipient's messages are proactive (the gateway's daily cap applies).

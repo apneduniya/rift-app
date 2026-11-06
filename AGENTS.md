@@ -40,6 +40,7 @@ pnpm e2e:vault                       # Vault + school-portal reads end to end in
 pnpm e2e:visual                      # Otie UI acceptance: every route at 1440/820/390 beside the prototype, zero CSP violations (production build, :55441); not in pnpm check
 pnpm e2e:responsive                  # every route and state (long, empty, child, expired) at 320–1920 plus landscape/short: overflow, overlap, 44px taps, 16px inputs, sticky bars, dialogs, focus; findings in /tmp/otie-responsive (RESPONSIVE_SHOTS=1 for screenshots); not in pnpm check
 VISUAL_SPEC=e2e/tasks.spec.ts scripts/e2e/visual.sh   # the Tasks page in a browser (tick, add, who handles what, alerts), production build; not in pnpm check
+VISUAL_SPEC=e2e/family-roles.spec.ts scripts/e2e/visual.sh   # roles on Family and access (invite an adult, promote, demote, make owner; ADR-0035), production build; not in pnpm check
 pnpm --filter @rift/browser-runner exec playwright install chromium   # once, for the runner's tests
 pnpm evals                           # agent evals (packages/evals): injection, action policy, own-WhatsApp scope; Docker; not in pnpm check
 OTIE_EVAL_LIVE=1 ANTHROPIC_API_KEY=… pnpm evals   # plus the live-model injection evals (costs money; OTIE_EVAL_MODEL to pick)

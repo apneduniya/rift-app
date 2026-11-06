@@ -17,7 +17,6 @@ export function FamilyView({
   const canManage = family.myRole === "admin" || family.myRole === "co_admin";
   return (
     <FamilyManager
-      myRole={family.myRole}
       canManage={canManage}
       suggestedPartner={suggestedPartner}
       members={family.members.map((m) => ({
