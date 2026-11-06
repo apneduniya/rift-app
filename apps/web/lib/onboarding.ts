@@ -22,6 +22,7 @@ import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { planEligible, type Provider } from "./box";
 import { randomToken, sha256 } from "./seal";
 import {
+  currentStep,
   landingPath as stepLanding,
   nextStep,
   pathFor as stepPath,
@@ -392,14 +393,24 @@ type Tx = Parameters<Parameters<typeof withUser>[2]>[0];
 
 /**
  * Moves the person past `from` (only if they are there): to the next step for their role, or,
- * after the last one, sign-up is complete (status active).
+ * after the last one, sign-up is complete (status active). "There" is the step their saved one
+ * resolves to (`currentStep`): after a role change the saved step can be one the new role doesn't
+ * have, and the page they were sent to must still move them on (review bot on #38).
  */
 async function advance(tx: Tx, userId: string, from: Step): Promise<void> {
   const [m] = await tx
     .select({ role: schema.householdMembers.role })
     .from(schema.householdMembers)
     .where(eq(schema.householdMembers.userId, userId));
-  const to = nextStep(m?.role ?? null, from);
+  const role = m?.role ?? null;
+  const [u] = await tx
+    .select({ status: schema.users.status, step: schema.users.onboardingStep })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .for("update");
+  if (!u || u.status !== "onboarding" || u.step === null) return;
+  if (currentStep({ status: u.status, step: u.step, role }) !== from) return;
+  const to = nextStep(role, from);
   await tx
     .update(schema.users)
     .set(
@@ -411,7 +422,7 @@ async function advance(tx: Tx, userId: string, from: Step): Promise<void> {
       and(
         eq(schema.users.id, userId),
         eq(schema.users.status, "onboarding"),
-        eq(schema.users.onboardingStep, from),
+        eq(schema.users.onboardingStep, u.step),
       ),
     );
 }

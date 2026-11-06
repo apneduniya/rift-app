@@ -26,8 +26,15 @@ import {
   Skeleton,
   StatusChip,
 } from "../_components/ui";
-import { removeMemberForm, revokeForm } from "./actions";
-import { removeConsequence, removeTitle, takenBy } from "./_components/family-copy";
+import { changeRoleForm, handOverForm, removeMemberForm, revokeForm } from "./actions";
+import {
+  removeConsequence,
+  removeTitle,
+  roleChangeConsequence,
+  roleChoices,
+  roleRefusal,
+  takenBy,
+} from "./_components/family-copy";
 import {
   InviteDrawerForm,
   ProfileForm,
@@ -44,8 +51,9 @@ export const metadata: Metadata = { title: "Family and access" };
  * links. Drawers are search params on this page (§2.1): `?member=<id>`, `?invite=1` and
  * `?add=child`, rendered by the server, so they work as links and Back closes them.
  *
- * Access is unchanged (D7 open): everyone in the family sees the members; only the admin and
- * co-admin invite, edit child profiles and remove (the database decides every one of those).
+ * Access (ADR-0035): everyone in the family sees the members; the owner and co-admins invite
+ * anyone, edit child profiles, remove anyone but the owner, and move people between co-admin,
+ * adult and child; only the owner hands the family over (the database decides every one).
  * Not built, so not shown (§5): who can open each page (C10), a parent recolouring another chat
  * member (C5), Undo after removing (C4).
  */
@@ -110,7 +118,7 @@ async function FamilyAndAccess({ searchParams }: PageProps<"/family">) {
             : n === 1
               ? say(style, {
                   direct: "Just you so far.",
-                  warm: "It's just you so far. Invite your partner or add the kids below.",
+                  warm: "It's just you so far. Invite your family or add the kids below.",
                   playful: "Party of one. For now.",
                 })
               : family.members.every((m) => m.colour)
@@ -279,16 +287,7 @@ function FamilyDrawer({
   const close = "/family";
   const taken = (except?: string) => takenBy(family.members, except);
 
-  if (canManage && one(sp["invite"])) {
-    const hasCoAdmin =
-      family.members.some((m) => m.role === "co_admin") ||
-      family.invites.some((i) => i.role === "co_admin");
-    const coAdmin =
-      family.myRole !== "admin"
-        ? { allowed: false, why: "Only the admin can invite a co-admin." }
-        : hasCoAdmin
-          ? { allowed: false, why: "Your family already has a co-admin." }
-          : { allowed: true, why: null };
+  if (canManage && one(sp["invite"]))
     return (
       <Drawer
         eyebrow="Family and access"
@@ -296,10 +295,9 @@ function FamilyDrawer({
         sub="They get their own chat with Otie. The link works once, for 7 days."
         closeHref={close}
       >
-        <InviteDrawerForm coAdmin={coAdmin} />
+        <InviteDrawerForm />
       </Drawer>
     );
-  }
 
   if (canManage && one(sp["add"]) === "child")
     return (
@@ -322,12 +320,11 @@ function FamilyDrawer({
         <p className="text-ink-2">This person is no longer in the family.</p>
       </Drawer>
     );
-  const mayRemove =
-    canManage &&
-    !m.isMe &&
-    m.role !== "admin" &&
-    (m.role !== "co_admin" || family.myRole === "admin");
+  const mayRemove = canManage && !m.isMe && m.role !== "admin";
   const editProfile = canManage && m.role === "child_profile";
+  const choices = canManage && !m.isMe && m.userId ? roleChoices(m.role) : [];
+  const mayHandOver = family.myRole === "admin" && m.role === "co_admin";
+  const refused = roleRefusal(one(sp["error"]));
   const consequence = removeConsequence(m);
   return (
     <Drawer
@@ -350,7 +347,7 @@ function FamilyDrawer({
             </ConfirmDialog>
           ) : (
             <span className="flex-1 text-[13px] text-muted">
-              {m.isMe ? "This is you." : m.role === "admin" ? "The admin can’t be removed." : null}
+              {m.isMe ? "This is you." : m.role === "admin" ? "The owner can’t be removed." : null}
             </span>
           )}
           <Link href={close} replace scroll={false} className={`${buttonClass.quiet} ml-auto`}>
@@ -377,6 +374,49 @@ function FamilyDrawer({
         </div>
       </section>
 
+      {refused ? (
+        <Notice role="alert" className="mb-6">
+          {refused}
+        </Notice>
+      ) : null}
+      {choices.length > 0 || mayHandOver ? (
+        <section aria-labelledby="dr-role" className="mb-6">
+          <h3 id="dr-role" className="mb-2.5 text-[13px] font-semibold text-muted">
+            Role
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {choices.map((c) => (
+              <ConfirmDialog
+                key={c.role}
+                trigger={c.label}
+                triggerClassName={`${buttonClass.small} min-h-11`}
+                title={`${c.label.replace("Make", `Make ${m.name}`)}?`}
+                confirmLabel={c.label}
+                action={changeRoleForm}
+                fields={{ id: m.id, role: c.role }}
+              >
+                <p>{c.says}</p>
+                <p className="mt-2">{roleChangeConsequence(m.role, c.role)}</p>
+              </ConfirmDialog>
+            ))}
+            {mayHandOver ? (
+              <ConfirmDialog
+                trigger="Make owner"
+                triggerClassName={`${buttonClass.small} min-h-11`}
+                title={`Make ${m.name} the owner?`}
+                confirmLabel="Make owner"
+                action={handOverForm}
+                fields={{ id: m.id }}
+              >
+                <p>
+                  {m.name} runs the family from now on and can&rsquo;t be removed. You stay on as a
+                  co-admin. Otie tells {m.name} in their chat.
+                </p>
+              </ConfirmDialog>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
       {editProfile ? (
         <section aria-labelledby="dr-profile" className="mb-6">
           <h3 id="dr-profile" className="mb-2.5 text-[13px] font-semibold text-muted">

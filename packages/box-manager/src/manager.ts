@@ -52,6 +52,8 @@ export const MAX_OPEN_RUN_MS = 30 * 60_000;
  * keeps a stopped sandbox's disk 14 days: https://docs.boat.dev/pricing.md).
  */
 export const STALE_WAKE_MS = 12 * 24 * 60 * 60_000;
+/** How often a start still waiting for health touches its box, well inside the night window. */
+export const HEALTH_TOUCH_MS = 20_000;
 /** How long a cold start may take before the turn gives up (Boat resume: "a few seconds"). */
 export const COLD_START_TIMEOUT_MS = 90_000;
 /**
@@ -217,7 +219,9 @@ export class BoxManager implements Boxes {
     );
     const fleet = warm && candidates.length > 0 ? await this.fleet() : null;
     for (const box of candidates) {
-      if (box.driver !== this.opts.provider.driver || !box.externalId) continue;
+      // Still starting in this process: a health wait can outlast the night window (OT-049).
+      if (box.driver !== this.opts.provider.driver || !box.externalId || this.inFlight.has(box.id))
+        continue;
       const idleMs = now - box.lastUsedAt.getTime();
       const window: WarmDecision = warm
         ? warmWindow(new Date(now), await this.activity(box, warm), fleet, warm)
@@ -359,6 +363,7 @@ export class BoxManager implements Boxes {
         const decision = await this.decide(record, need);
         const created = await provider.create({ ...spec, size: decision.class });
         externalId = created.externalId;
+        await store.touch(record.id);
         await store.save(record.id, { externalId, status: "running" });
         await this.started(record, decision, created, false);
       } else {
@@ -385,6 +390,7 @@ export class BoxManager implements Boxes {
             size: decision.class,
           });
           externalId = created.externalId;
+          await store.touch(record.id);
           await store.save(record.id, { externalId, status: "running" });
           await this.started(record, decision, created, false);
         } else if (state === "error") {
@@ -393,6 +399,11 @@ export class BoxManager implements Boxes {
         }
       }
       const access = await provider.endpoint(handle(record, externalId));
+      // Starting counts as used (OT-049): a sweep in another process would otherwise see a running
+      // box last used long ago and stop it under the turn. Touched once the start has succeeded and
+      // before the box is recorded as running (no gap), so a failed start leaves the stale wake's
+      // clock alone.
+      await store.touch(record.id);
       await store.save(record.id, {
         status: "running",
         endpoint: access.url,
@@ -409,7 +420,7 @@ export class BoxManager implements Boxes {
             }),
       });
       const endpoint = endpointOf(record, access.url, access.workspaceRoot, access);
-      if (!(await this.waitHealthy(endpoint)))
+      if (!(await this.waitHealthy(endpoint, record.id)))
         throw new BoxUnavailable("unhealthy", "the box agent did not answer after start");
       // Sign-ins of people who left the family while it was stopped go before anything runs.
       await this.flushRemovals(record.id, endpoint);
@@ -581,8 +592,9 @@ export class BoxManager implements Boxes {
     return removed;
   }
 
-  private async waitHealthy(endpoint: BoxEndpoint): Promise<boolean> {
+  private async waitHealthy(endpoint: BoxEndpoint, boxId: string): Promise<boolean> {
     const deadline = this.now().getTime() + this.coldStartMs;
+    let touched = this.now().getTime();
     // Short, flat polls: the agent comes up a few seconds after the machine is ready, and a 2 s
     // back-off used to add up to that much to every cold start. Health goes through the box's
     // route, not the provider's API, so it does not count against API rate limits.
@@ -590,6 +602,11 @@ export class BoxManager implements Boxes {
       if (await this.healthy(endpoint)) return true;
       if (this.now().getTime() + wait > deadline) return false;
       await this.sleep(wait);
+      // A wait can outlast the shortest warm window (night: 60 s; a cold start: up to 90 s).
+      if (this.now().getTime() - touched >= HEALTH_TOUCH_MS) {
+        await this.opts.store.touch(boxId);
+        touched = this.now().getTime();
+      }
     }
   }
 }

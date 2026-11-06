@@ -94,6 +94,21 @@ afterEach(async () => {
 const open = { op: "open" as const, url: "https://example.com/" };
 
 describe("browser sessions (ADR-0033)", () => {
+  it("ends the session at the next step once its owner is no longer a parent (ADR-0035)", async () => {
+    const user = await parent();
+    const { provider, destroyed } = fakeProvider();
+    sessions = new BrowserSessions({ db, provider, sleep: async () => undefined });
+    expect(await sessions.step(user, open)).toMatchObject({ ok: true });
+    // Demoted to an adult mid-session (as set_member_role does it).
+    await admin("update app.household_members set role = 'adult' where user_id = $1", [user]);
+    expect(await sessions.step(user, { op: "snapshot" })).toEqual({
+      ok: false,
+      error: "not_allowed",
+    });
+    expect(destroyed).toHaveLength(1);
+    expect(await admin("select 1 from app.browse_sessions where user_id = $1", [user])).toEqual([]);
+  });
+
   it("makes one VM on the first open, reuses it, and destroys it on close", async () => {
     const user = await parent();
     const { provider, created, destroyed } = fakeProvider();

@@ -136,6 +136,11 @@ function ended(p: OwnWhatsAppPhone, timeZone: string): { chip: string; text: str
         chip: "Unlinked",
         text: `It was unlinked when ${p.childName ?? "the child"} left the family on Otie${at}. Otie stopped reading.`,
       };
+    case "role_changed":
+      return {
+        chip: "Unlinked",
+        text: `It was unlinked when a role changed in the family on Otie${at} (only parents read WhatsApp, and only for children). Otie stopped reading.`,
+      };
     default:
       return { chip: "Unlinked", text: `It was unlinked${at}. Otie stopped reading.` };
   }
@@ -313,7 +318,9 @@ function Phone({
   const total = p.chats.reduce((n, c) => n + c.savedMessages, 0);
   const end = p.status === "ended" ? ended(p, timeZone) : null;
   const sub = whoseLine(p);
-  const childGone = p.whose === "child" && !p.childName;
+  // The child left or grew up (ADR-0035): not among the family's children now, so no relink.
+  const childGone =
+    p.whose === "child" && (!p.childName || !view.children.some((c) => c.id === p.childId));
   const canRelink = view.enabled && view.canLink && p.mine && p.status === "ended" && !childGone;
 
   const chip =
@@ -674,7 +681,7 @@ function LinkButton({
               ))}
             </select>
             <span className="mt-1 block text-[13px] font-normal text-muted">
-              Both parents see {child ? `${child.name}’s` : "a child’s"} phone and can read the
+              Every parent sees {child ? `${child.name}’s` : "a child’s"} phone and can read the
               groups picked on it. {child?.name ?? "The child"} can&rsquo;t.
             </span>
           </label>

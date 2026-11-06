@@ -513,7 +513,7 @@ function LoginDrawer({
             <input type="hidden" name="id" value={l.id} />
             {(
               [
-                ["parents", "Both parents"],
+                ["parents", "Every parent"],
                 ["me", "Only me"],
               ] as const
             ).map(([value, label]) => (
@@ -531,7 +531,7 @@ function LoginDrawer({
           </form>
         ) : (
           <p className="text-[14px] font-semibold">
-            {l.useBy === "me" ? "Only the parent who added it" : "Both parents"}
+            {l.useBy === "me" ? "Only the parent who added it" : "Every parent"}
           </p>
         )}
         {l.addedByMe ? null : (

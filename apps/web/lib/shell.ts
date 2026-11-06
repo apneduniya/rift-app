@@ -37,8 +37,9 @@ export interface ShellData {
 }
 
 const ROLE_LABEL: Record<string, string> = {
-  admin: "Parent · admin",
+  admin: "Parent · owner",
   co_admin: "Parent · co-admin",
+  adult: "Adult · own chat",
   child: "Child · own chat",
   child_profile: "Child · profile",
 };
