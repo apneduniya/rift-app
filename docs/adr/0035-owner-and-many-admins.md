@@ -62,7 +62,7 @@ Option B, with Shaurya's answers of 2026-11-04.
    - **Invites:** any parent invites a co-admin, an adult or a child, and revokes, resends or renews any invite. `role_taken` and `co_admin_exists` are gone.
    - **Changing a role** (`set_member_role(member, role)`; Shaurya: "existing admin and owner can promote anyone like how whatsapp or discord does", and a co-admin may demote another co-admin, "say mom/father demote any child who was marked as admin"):
      - any parent moves anyone with an account between co-admin, adult and child, the WhatsApp way;
-     - never the owner (`not_allowed`); a child becomes an adult before a co-admin (`adult_first`); a child profile has no account (`bad_member`);
+     - never the owner (`not_allowed`); any role to any other in one step, a child straight to co-admin included (amended 2026-11-07, Adarsh: "make it simple"; migration 0118 dropped `adult_first`); a child profile has no account (`bad_member`);
      - stepping down from parent ends what only parents have, in the same transaction: plan sharing (whoever relied on the plan is told) and every WhatsApp they linked (ADR-0030, end reason `role_changed`);
      - a child who stops being a child: their phone's links end (`role_changed`) and the study-buddy style is cleared;
      - someone becoming a child loses any duty in "who handles what";

@@ -43,7 +43,6 @@ export function roleRefusal(reason: string | null): string | null {
   return (
     {
       not_allowed: "Only the family's owner or a co-admin can change roles, and never the owner's.",
-      adult_first: "Make them an adult first, then a co-admin.",
       bad_member: "They aren't in your family with their own chat any more.",
       handover_not_allowed: "Only the family's owner can hand the family over.",
       handover_bad_member: "They aren't a co-admin any more, so they can't take over the family.",
@@ -70,9 +69,10 @@ export function roleChoices(
     label: "Make a child",
     says: "Their own chat and School page; the parents see their School page.",
   };
-  if (role === "co_admin") return [adult];
+  // Any role to any other in one step (Adarsh, 2026-11-07: "make it simple").
+  if (role === "co_admin") return [adult, child];
   if (role === "adult") return [co, child];
-  if (role === "child") return [adult];
+  if (role === "child") return [co, adult];
   return [];
 }
 

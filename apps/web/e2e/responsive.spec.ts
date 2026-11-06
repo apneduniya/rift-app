@@ -105,7 +105,7 @@ const EXTRA: Case[] = [
       ["family-member", "/family?member=:longmember"],
       ["family-co-admin", "/family?member=:longco"],
       ["family-adult", "/family?member=:longadult"],
-      ["family-role-refused", "/family?member=:longadult&error=adult_first"],
+      ["family-role-refused", "/family?member=:longadult&error=not_allowed"],
       ["family-invite", "/family?invite=1"],
       ["connections", "/connections"],
       ["connections-groups", "/connections?groups=:longlink"],
