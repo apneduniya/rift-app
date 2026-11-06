@@ -97,7 +97,7 @@ scripts/ci/local.sh <pr> --full   # plus e2e (visual), e2e (vault) and evals, ab
 - **When:** the author (or their agent) runs it after each push. Before merging, the head needs `--full` once if the PR changes code under `apps/` or `packages/`; docs-only PRs need check and secrets. Adarsh can re-run it when he merges.
 - One run at a time per machine: a second run waits for the first (the e2e suites use fixed ports).
 - It runs the PR's code on your machine. Run it on team PRs only, and read anyone else's diff first.
-- Needs Node 24, pnpm, a signed-in `gh` and Docker running (OrbStack on a Mac: the script takes the socket from the docker context).
+- Needs Node 24, pnpm, a signed-in `gh` and Docker running (OrbStack on a Mac: the script takes the socket from the docker context, and `turbo.json` passes `DOCKER_HOST` and the Testcontainers settings through to the tests).
 - To turn GitHub Actions back on: `gh workflow enable ci && gh workflow enable e2e`, and change this section and the merge gate back.
 
 ## Shared skills

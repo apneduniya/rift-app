@@ -43,28 +43,34 @@ else
 fi
 short=${sha:0:12}
 
-# The toolchain: no bun shim ahead of pnpm (check:licences breaks under it), Docker on OrbStack's
-# socket, no Ryuk (it can't reach OrbStack's socket; containers are removed below instead), and no
-# Turborepo cache hits: its cache is shared by every worktree, and CI means the tests ran.
+# The toolchain: no bun shim ahead of pnpm (check:licences breaks under it), Docker on the current
+# context's socket (OrbStack's; turbo.json passes it through to the tests), and no Turborepo cache
+# hits: its cache is shared by every worktree, and CI means the tests ran. Testcontainers' Ryuk
+# removes each test session's containers; it mounts the socket as the Docker VM sees it.
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/\.bun/' | paste -sd: -)
 if [ -z "${DOCKER_HOST:-}" ]; then
   DOCKER_HOST=$(docker context inspect -f '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
   [ -n "$DOCKER_HOST" ] || unset DOCKER_HOST
 fi
-export PATH DOCKER_HOST TESTCONTAINERS_RYUK_DISABLED=true TURBO_FORCE=true \
+export PATH DOCKER_HOST TURBO_FORCE=true \
+  TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=${TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE:-/var/run/docker.sock} \
   TURBO_CONCURRENCY=${TURBO_CONCURRENCY:-3}
 docker info >/dev/null 2>&1 || { echo "Docker isn't running (start OrbStack)." >&2; exit 1; }
 
-# One run at a time on a machine: the e2e suites use fixed ports, and the cleanup below can only
-# tell this run's Testcontainers apart from those already running when nothing else starts any.
+# One run at a time on a machine: the e2e suites use fixed ports. The lock is a symlink to the
+# owner's pid, made in one step; a lock whose owner is gone is taken over.
 lock=${TMPDIR:-/tmp}/otie-ci.lock
-until mkdir "$lock" 2>/dev/null; do
-  if ! kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; then rm -rf "$lock"; continue; fi
-  echo "Waiting for the local CI run already going (pid $(cat "$lock/pid"))…" >&2
+until ln -s "$$" "$lock" 2>/dev/null; do
+  owner=$(readlink "$lock" 2>/dev/null) || continue
+  if ! kill -0 "$owner" 2>/dev/null; then
+    # Only if it's still that dead owner's lock (another waiter may have taken it over).
+    [ "$(readlink "$lock" 2>/dev/null)" = "$owner" ] && rm -f "$lock"
+    continue
+  fi
+  echo "Waiting for the local CI run already going (pid $owner)…" >&2
   sleep 20
 done
-echo $$ >"$lock/pid"
-trap 'rm -rf "$lock"' EXIT
+trap 'rm -f "$lock"' EXIT
 
 # A clean checkout, so nothing uncommitted here gets into the result.
 work=${OTIE_CI_DIR:-${TMPDIR:-/tmp}/otie-ci}/$short
@@ -72,13 +78,9 @@ logs=$work-logs
 rm -rf "$logs" && mkdir -p "$logs"
 git worktree remove --force "$work" 2>/dev/null
 git worktree add -q --detach "$work" "$sha" || exit 1
-before=$(docker ps -aq --filter label=org.testcontainers=true | sort)
 cleanup() {
-  # Only the Testcontainers this run started (other tools' stay up).
-  comm -13 <(printf '%s\n' "$before") <(docker ps -aq --filter label=org.testcontainers=true | sort) |
-    xargs docker rm -f >/dev/null 2>&1
   git -C "$repo_root" worktree remove --force "$work" 2>/dev/null
-  rm -rf "$lock"
+  rm -f "$lock"
 }
 trap cleanup EXIT
 
