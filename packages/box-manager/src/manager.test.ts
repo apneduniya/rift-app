@@ -119,6 +119,120 @@ describe("BoxManager (ADR-0016 §1a, §4)", () => {
     expect(provider.ops()).not.toContain("destroy");
   });
 
+  it("never stops a box that is still starting, from another process's sweep (OT-049)", async () => {
+    // The worker's sweep ran while the gateway's start waited for health, saw a running box last
+    // used an hour ago and stopped it: the turn failed with box_unhealthy (staging, 2026-11-05).
+    let sweeper: BoxManager | undefined;
+    let polls = 0;
+    const { provider, store, manager, advance } = setup({
+      healthy: async () => {
+        if (++polls === 2) await sweeper?.sweep();
+        return polls > 2;
+      },
+    });
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    store.plan("asha", "claude");
+    sweeper = new BoxManager({
+      provider,
+      store,
+      healthy: async () => true,
+      now: () => store.now(),
+      metrics: async () => null,
+      log: () => {},
+    });
+    const box = [...store.boxes.values()][0]!;
+    box.status = "stopped";
+    for (const [id] of provider.state) provider.state.set(id, "stopped");
+    advance(60 * 60_000);
+    box.lastUsedAt = new Date(Date.now() - 60 * 60_000);
+    polls = 0;
+
+    expect(await manager.forTurn("asha", "claude")).not.toBeNull();
+    expect(provider.ops()).toEqual(["create", "start"]);
+    expect(store.boxes.get(box.id)?.status).toBe("running");
+  });
+
+  it("never stops a box its own process is still starting, however long the health wait", async () => {
+    let self: BoxManager | undefined;
+    let polls = 0;
+    const { provider, store, manager, idle } = setup({
+      healthy: async () => {
+        if (++polls === 2 && self) {
+          idle(); // a wait past the idle window (the night window is 60 s, a cold start up to 90 s)
+          await self.sweep();
+        }
+        return polls > 2;
+      },
+    });
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    store.plan("asha", "claude");
+    const box = [...store.boxes.values()][0]!;
+    box.status = "stopped";
+    for (const [id] of provider.state) provider.state.set(id, "stopped");
+    self = manager;
+    polls = 0;
+
+    expect(await manager.forTurn("asha", "claude")).not.toBeNull();
+    expect(provider.ops()).toEqual(["create", "start"]);
+  });
+
+  it("keeps touching a box through a long health wait, past the night window (OT-049)", async () => {
+    // Another process sweeps with a 60 s window while this start waits 70 s for health.
+    let sweeper: BoxManager | undefined;
+    let swept = false;
+    let started = 0;
+    const { provider, store, manager } = setup({
+      healthy: async () => {
+        const waited = store.now().getTime() - started;
+        if (sweeper && !swept && waited > 65_000) {
+          swept = true;
+          await sweeper.sweep();
+        }
+        return waited > 70_000;
+      },
+    });
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    store.plan("asha", "claude");
+    const box = [...store.boxes.values()][0]!;
+    box.status = "stopped";
+    for (const [id] of provider.state) provider.state.set(id, "stopped");
+    sweeper = new BoxManager({
+      provider,
+      store,
+      idleMs: 60_000,
+      healthy: async () => true,
+      now: () => store.now(),
+      metrics: async () => null,
+      log: () => {},
+    });
+    started = store.now().getTime();
+
+    expect(await manager.forTurn("asha", "claude")).not.toBeNull();
+    expect(swept).toBe(true);
+    expect(provider.ops()).toEqual(["create", "start"]);
+  });
+
+  it("retries a failed stale wake on the next sweep: a failed start doesn't count as a use", async () => {
+    const { provider, store, manager } = setup();
+    store.household("home-a", "asha");
+    await manager.forSignIn("asha");
+    store.plan("asha", "claude");
+    const box = [...store.boxes.values()][0]!;
+    box.status = "stopped";
+    box.lastUsedAt = new Date(0);
+    for (const [id] of provider.state) provider.state.set(id, "stopped");
+    const start = provider.start.bind(provider);
+    provider.start = async () => {
+      throw new Error("provider 503");
+    };
+    expect((await manager.sweep()).failed).toBe(1);
+    provider.start = start;
+    expect((await manager.sweep()).woken).toBe(1);
+  });
+
   it("wakes a signed-in box stopped for days, before the substrate drops its disk", async () => {
     const { provider, store, manager } = setup();
     store.household("home-a", "asha");
