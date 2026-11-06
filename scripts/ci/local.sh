@@ -81,10 +81,16 @@ logs=$work-logs
 rm -rf "$logs" && mkdir -p "$logs"
 git worktree remove --force "$work" 2>/dev/null
 git worktree add -q --detach "$work" "$sha" || exit 1
+jobs=() settled=" "
 cleanup() {
+  # A run stopped part-way (Ctrl-C, a crash) doesn't leave its statuses pending for ever.
+  for j in "${jobs[@]}"; do
+    case "$settled" in *" $j "*) ;; *) status "$j" error "interrupted on $(hostname -s)" ;; esac
+  done
   git -C "$repo_root" worktree remove --force "$work" 2>/dev/null
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 status() { # context state description
   [ "$post" = 1 ] || return 0
@@ -121,6 +127,7 @@ echo "Local CI on ${short} (logs in $logs)"
 failed=0
 if ! pnpm install --frozen-lockfile >"$logs/install.log" 2>&1; then
   for j in "${jobs[@]}"; do status "$j" error "pnpm install failed on $(hostname -s)"; done
+  settled=" ${jobs[*]} "
   echo "  install   FAILED (see $logs/install.log)"
   exit 1
 fi
@@ -135,6 +142,7 @@ for j in "${jobs[@]}"; do
   fi
   took=$((SECONDS - start))
   status "$j" "$state" "$state on $(hostname -s) in ${took}s"
+  settled+="$j "
   printf '  %-13s %s (%ss, %s)\n' "$j" "$state" "$took" "$log"
 done
 exit "$failed"
