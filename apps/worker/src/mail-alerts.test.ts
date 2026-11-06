@@ -199,7 +199,11 @@ afterAll(async () => {
 const outbox = (user: string) =>
   withUser(db, user, (tx) =>
     tx
-      .select({ payload: schema.outboxMessages.payload, key: schema.outboxMessages.idempotencyKey })
+      .select({
+        payload: schema.outboxMessages.payload,
+        key: schema.outboxMessages.idempotencyKey,
+        deliverAfter: schema.outboxMessages.deliverAfter,
+      })
       .from(schema.outboxMessages)
       .where(eq(schema.outboxMessages.userId, user)),
   );
@@ -312,7 +316,7 @@ describe("mail alert run (ADR-0034)", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]?.key).toMatch(/^plan-signed-out:/);
     expect((notes[0]?.payload as { text: string } | undefined)?.text).toBe(
-      "I've been signed out of your AI account, so I've paused checking your mail. Message me and I'll send you a link to reconnect.",
+      "I've been signed out of your AI account, so I've paused checking your mail. Sign in to it again in Otie's settings.",
     );
 
     // The third check: no own plan connected, so no run and no box (devProvider is local only).
@@ -324,8 +328,9 @@ describe("mail alert run (ADR-0034)", () => {
     }
   });
 
-  it("puts the reconnect link only in a message sent now, never in one held for quiet hours", async () => {
-    // Review bot on #54: a link signed at 23:30 and delivered at 07:00 has long expired.
+  it("points to Settings, which doesn't expire, whether the message goes now or waits for quiet hours", async () => {
+    // Review bot on #54: a signed link expires while a message waits (quiet hours, an outage), and
+    // "message me for a link" fails when a shared plan still answers. Settings works for both.
     configureWorker({
       ...worker(),
       reconnect: {
@@ -373,14 +378,10 @@ describe("mail alert run (ADR-0034)", () => {
         ).toBe(true);
         const [note] = (await outbox(user)).filter((m) => m.key.startsWith("plan-signed-out:"));
         const text = (note?.payload as { text: string } | undefined)?.text;
-        if (quiet)
-          expect(text).toBe(
-            "I've been signed out of your AI account, so I've paused checking your mail. Message me and I'll send you a link to reconnect.",
-          );
-        else
-          expect(text).toMatch(
-            /^I've been signed out of your AI account, so I've paused checking your mail\. Reconnect it here, it takes a minute: https:\/\/rift\.example\.com\/c\/\S+$/,
-          );
+        expect(text).toBe(
+          "I've been signed out of your AI account, so I've paused checking your mail. Sign in to it again in Otie's settings, it takes a minute: https://rift.example.com/settings",
+        );
+        expect(Boolean(note?.deliverAfter)).toBe(quiet);
       }
     } finally {
       configureWorker(worker());

@@ -23,7 +23,7 @@ import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { alertMessage, mailAlertPrompt } from "./mail-alert-text.js";
 import { localHhMm } from "./routines.js";
-import { callBox, cfg, markPlanSignedOut, type OpenedTurn, planLink } from "./turn.js";
+import { callBox, cfg, markPlanSignedOut, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
 /**
@@ -157,8 +157,10 @@ const SIGNED_OUT_PAUSED =
 /**
  * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):
  * mark it, so the next check stops before waking the box, and tell them once in their own chat.
- * The reconnect link is signed now and lasts 30 minutes, so it goes only in a message sent now; one
- * held for quiet hours asks them to message Otie for a fresh link. Only the run that moved the plan from
+ * It points to Settings on the portal ("Sign in again"), never a signed reconnect link: that lasts
+ * 30 minutes, and this message can wait longer (quiet hours, a WhatsApp outage), while "message me
+ * for a link" fails when a plan shared with them still answers (review bot on #54). Only the run
+ * that moved the plan from
  * connected queues the message, keyed by the plan's sign-in so it can't repeat for that sign-out.
  * Call inside `withUser`.
  */
@@ -184,10 +186,10 @@ export async function signedOutInBackground(
     quiet?.quietEnd ?? null,
   );
   if (outcome.errorCode !== "auth_required") return false;
-  const link = after ? null : planLink(userId, conversationId);
-  const text = link
-    ? `${SIGNED_OUT_PAUSED} Reconnect it here, it takes a minute: ${link}`
-    : `${SIGNED_OUT_PAUSED} Message me and I'll send you a link to reconnect.`;
+  const portal = cfg().reconnect?.baseUrl.replace(/\/$/, "");
+  const text = portal
+    ? `${SIGNED_OUT_PAUSED} Sign in to it again in Otie's settings, it takes a minute: ${portal}/settings`
+    : `${SIGNED_OUT_PAUSED} Sign in to it again in Otie's settings.`;
   await tx
     .insert(schema.outboxMessages)
     .values({
