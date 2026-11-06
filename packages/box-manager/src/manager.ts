@@ -363,8 +363,8 @@ export class BoxManager implements Boxes {
         const decision = await this.decide(record, need);
         const created = await provider.create({ ...spec, size: decision.class });
         externalId = created.externalId;
-        await store.save(record.id, { externalId, status: "running" });
         await store.touch(record.id);
+        await store.save(record.id, { externalId, status: "running" });
         await this.started(record, decision, created, false);
       } else {
         const h = handle(record, externalId);
@@ -390,8 +390,8 @@ export class BoxManager implements Boxes {
             size: decision.class,
           });
           externalId = created.externalId;
-          await store.save(record.id, { externalId, status: "running" });
           await store.touch(record.id);
+          await store.save(record.id, { externalId, status: "running" });
           await this.started(record, decision, created, false);
         } else if (state === "error") {
           await store.save(record.id, { status: "error" });
@@ -399,6 +399,11 @@ export class BoxManager implements Boxes {
         }
       }
       const access = await provider.endpoint(handle(record, externalId));
+      // Starting counts as used (OT-049): a sweep in another process would otherwise see a running
+      // box last used long ago and stop it under the turn. Touched once the start has succeeded and
+      // before the box is recorded as running (no gap), so a failed start leaves the stale wake's
+      // clock alone.
+      await store.touch(record.id);
       await store.save(record.id, {
         status: "running",
         endpoint: access.url,
@@ -414,10 +419,6 @@ export class BoxManager implements Boxes {
               },
             }),
       });
-      // Running and starting counts as used (OT-049): a sweep in another process would otherwise
-      // see a running box last used long ago and stop it under the turn. Touched only once it is
-      // recorded as running, so a start that fails before then leaves the stale wake's clock.
-      await store.touch(record.id);
       const endpoint = endpointOf(record, access.url, access.workspaceRoot, access);
       if (!(await this.waitHealthy(endpoint, record.id)))
         throw new BoxUnavailable("unhealthy", "the box agent did not answer after start");
