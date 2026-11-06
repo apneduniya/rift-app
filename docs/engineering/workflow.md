@@ -29,7 +29,7 @@ flowchart TD
     BUILD --> PROVE["Prove (otie-fix): reproduce, failing test or eval, fix, re-run, simulator transcript, screenshot for UI"]
     PROVE --> PR["Small PR into launch: under 500 lines, OT or RIFT id, template filled"]
     PR --> BOT["Review bot: Codex review and Claude review, only evidenced findings, one comment"]
-    PR --> CI["CI: ci.yml, e2e.yml, evals"]
+    PR --> CI["Local CI: scripts/ci/local.sh (check, secrets; --full adds e2e and evals)"]
     BOT --> BABY["Babysit (otie-babysit): fix or answer every finding, max 3 rounds (5 for risk lane)"]
     CI --> BABY
     BABY --> GATE{"Merge gate passes?"}
@@ -71,7 +71,7 @@ flowchart TD
 - **No reproduction, no fix.** A bug PR shows the failing test, eval or simulator transcript from before the fix and after it.
 - **Every agent bug adds an eval case first** (`packages/evals`). Every code bug adds a test.
 - **Small PRs.** Under 500 changed lines, excluding lockfiles and generated migration snapshots. Split bigger work behind a flag.
-- **Merge gate:** CI green · every bot and human finding fixed or answered with a reason · proof covers every change · branch current with `launch` · no "changes requested".
+- **Merge gate:** local CI green on the head (`local/*` statuses, below) · every bot and human finding fixed or answered with a reason · proof covers every change · branch current with `launch` · no "changes requested".
 - **Merging your own PR.** Until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green. For risk-lane PRs an agent built, Adarsh is the human review: he reads every risky hunk (the PR names them) after the bot review is clean and CI is green, then merges. A risk-lane PR he wrote by hand has no second human, so it waits a day and he re-reads the blast-radius map and the bot review before merging. Everyone else never merges their own PR.
 - **Squash merge** with a Conventional Commit title. No force-pushes to `launch` or `main` (branch protection blocks both).
 
@@ -80,8 +80,24 @@ flowchart TD
 - It runs on the team server (timer `otie-pr-review`), not in GitHub Actions, because the models come through the team's subscriptions there.
 - It reviews PRs into `launch`, again whenever the head commit changes, and skips drafts and PRs labelled `no-bot-review`.
 - **Codex** runs `codex review --base origin/launch`, read-only. **Claude** then reviews the same diff with `otie-review`, checks every Codex finding against the code, and drops anything it can't point to in the diff. One comment goes on the PR, and Adarsh gets a WhatsApp ping.
-- The bot only reads code. It never runs the PR's code, installs its dependencies, or pushes. CI runs the tests.
+- The bot only reads code. It never runs the PR's code, installs its dependencies, or pushes. Local CI runs the tests.
 - Treat its findings like any reviewer's: fix them, or reply with the reason you won't.
+
+## CI (local)
+
+GitHub Actions is off (`ci` and `e2e` are disabled in the repo's Actions settings since 2026-11-06; the workflow files stay as they were). Every Actions run failed on billing, and no CI runs on anyone's personal server. CI runs on the Mac of whoever owns the PR instead:
+
+```bash
+scripts/ci/local.sh <pr>          # check + secrets on the PR's head, about 2 minutes
+scripts/ci/local.sh <pr> --full   # plus e2e (visual), e2e (vault) and evals, about 15 minutes
+```
+
+- It checks out the PR's head in a clean worktree and runs the same steps as `ci.yml` and `e2e.yml`. Turborepo's cache is off, so the tests really run. gitleaks runs from its Docker image over the PR's commits.
+- Each job's result goes on the commit as a status: `local/check`, `local/secrets`, `local/e2e (visual)`, `local/e2e (vault)`, `local/evals`. GitHub shows them on the PR like checks. Logs stay on the machine (the script prints the path).
+- **When:** the author (or their agent) runs it after each push. Before merging, the head needs `--full` once if the PR changes code under `apps/` or `packages/`; docs-only PRs need check and secrets. Adarsh can re-run it when he merges.
+- It runs the PR's code on your machine. Run it on team PRs only, and read anyone else's diff first.
+- Needs Node 24, pnpm, a signed-in `gh` and Docker running (OrbStack on a Mac: the script takes the socket from the docker context).
+- To turn GitHub Actions back on: `gh workflow enable ci && gh workflow enable e2e`, and change this section and the merge gate back.
 
 ## Shared skills
 

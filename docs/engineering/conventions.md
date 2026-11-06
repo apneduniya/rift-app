@@ -75,7 +75,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 
 Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) must have tests before merge.
 
-**What runs where.** `pnpm check` (CI job `check`) runs lint, format, licences, typecheck and every package's `test`. The e2e suites and the evals run outside it, in `.github/workflows/e2e.yml`, on pushes to `launch` and `main` and on every PR: one job each for `e2e:visual` (about 7 minutes), `e2e:vault` and `evals`. Locally they need Docker.
+**What runs where.** `pnpm check` (CI job `check`) runs lint, format, licences, typecheck and every package's `test`. The e2e suites and the evals run outside it: `e2e:visual` (about 7 minutes), `e2e:vault` and `evals`, each its own job. CI is local for now (`scripts/ci/local.sh <pr> [--full]`, `docs/engineering/workflow.md`, "CI (local)"); `--full` runs the e2e suites and the evals. They need Docker.
 
 **Evals** (`packages/evals`, ADR-0013 §5). `*.eval.ts` files, run with `pnpm evals`; the package has no `test` script, so `pnpm check` never runs them.
 
@@ -87,7 +87,7 @@ Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) 
 ## 7. Security hygiene
 
 - Secrets only in AWS Secrets Manager / local `.env` (gitignored); `.env.example` documents names only.
-- gitleaks + `pnpm audit` + licence check in CI (`pnpm check:licences`, part of `pnpm check`; exceptions only per ADR-0020); Renovate for updates (grouped, reviewed).
+- gitleaks (CI job `secrets`) + `pnpm audit` + licence check in CI (`pnpm check:licences`, part of `pnpm check`; exceptions only per ADR-0020); Renovate for updates (grouped, reviewed).
 - Licence allowlist: MIT, Apache-2.0, BSD-2/3, ISC, PostgreSQL, MPL-2.0 (unmodified). Anything else needs an ADR. Never copy AGPL/GPL/SSPL/BSL/Elastic/source-available code.
 - **Fonts** ([ADR-0028](../adr/0028-open-font-licence-for-self-hosted-fonts.md)): SIL OFL 1.1 is allowed for font files only. Fonts are unmodified and self-hosted through `next/font`, and loaded only in `apps/web/app/layout.tsx`. `pnpm check:licences` does not see fonts, so review this list:
 

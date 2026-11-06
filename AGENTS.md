@@ -12,7 +12,7 @@ Read `docs/engineering/workflow.md`. In short:
 
 1. **Triage** by risk into fast, standard, design or risk lane (`otie-triage` skill). A change to a risk path listed there is risk lane, however small.
 2. **Build in your own branch and worktree.** For bugs, reproduce first (`otie-fix`): a failing test, eval case or simulator transcript before the fix, the same passing after it. No reproduction, no fix.
-3. **Open a small PR into `launch`** with the template filled. The review bot (Codex plus Claude) comments within about 10 minutes; CI runs. Fix or answer every finding (`otie-babysit`).
+3. **Open a small PR into `launch`** with the template filled. The review bot (Codex plus Claude) comments within about 10 minutes. CI is local: run `scripts/ci/local.sh <pr>` after each push (GitHub Actions is off). Fix or answer every finding (`otie-babysit`).
 4. **Adarsh merges.** Then deploy staging (`otie-deploy`) and leave a lesson behind (an eval, a test, a lint rule or `docs/solutions/`).
 
 Skills live in `.agents/skills/` (Codex) and are linked at `.claude/skills/` (Claude Code): `otie-triage`, `otie-fix`, `otie-review`, `otie-babysit`, `otie-deploy`. They build on published skills (tstack, compound-engineering, pstack, rpi); install those once per machine as in `workflow.md`, "Shared skills".
@@ -22,6 +22,7 @@ Skills live in `.agents/skills/` (Codex) and are linked at `.claude/skills/` (Cl
 ```bash
 pnpm install          # Node 24 (see .nvmrc), pnpm 10
 pnpm check            # lint + format check + typecheck + tests (what CI runs)
+scripts/ci/local.sh <pr> [--full]   # CI for a PR on this machine, results posted as local/* statuses (GitHub Actions is off)
 pnpm test             # Vitest via Turborepo
 pnpm lint             # oxlint
 pnpm format           # Prettier (docs/ is excluded)
