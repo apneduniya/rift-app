@@ -19,6 +19,7 @@ import { verifyServiceToken, verifyTurnToken } from "@rift/tools";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  type AlertOutcome,
   alertMessage,
   deliverMailAlerts,
   finishMailAlertRun,
@@ -26,6 +27,7 @@ import {
   prepareMailAlerts,
   quietUntil,
   readAndAlert,
+  signedOutInBackground,
   skipCheck,
 } from "./mail-alerts.js";
 import { configureWorker } from "./turn.js";
@@ -149,6 +151,16 @@ async function chatFor(user: string, phone: string) {
   );
 }
 
+const worker = (over: { devProvider?: "claude" } = { devProvider: "claude" }) => ({
+  db,
+  turnTokenKey: KEY,
+  toolhostUrl: "http://127.0.0.1:4700/mcp",
+  boxes,
+  maxTurns: 8,
+  wallClockMs: 60_000,
+  ...over,
+});
+
 beforeAll(async () => {
   await new Promise<void>((r) => box.listen(0, r));
   await new Promise<void>((r) => jobs.listen(0, r));
@@ -170,15 +182,7 @@ beforeAll(async () => {
   await chatFor(maya, "+99922220142");
   await chatFor(ravi, "+99922220143");
   await withUser(db, maya, (tx) => setFamilyDuty(tx, "bills", ravi));
-  configureWorker({
-    db,
-    turnTokenKey: KEY,
-    toolhostUrl: "http://127.0.0.1:4700/mcp",
-    boxes,
-    devProvider: "claude",
-    maxTurns: 8,
-    wallClockMs: 60_000,
-  });
+  configureWorker(worker());
   configureWeekSweep({
     db,
     jobsUrl: `http://127.0.0.1:${(jobs.address() as AddressInfo).port}/jobs`,
@@ -195,7 +199,11 @@ afterAll(async () => {
 const outbox = (user: string) =>
   withUser(db, user, (tx) =>
     tx
-      .select({ payload: schema.outboxMessages.payload, key: schema.outboxMessages.idempotencyKey })
+      .select({
+        payload: schema.outboxMessages.payload,
+        key: schema.outboxMessages.idempotencyKey,
+        deliverAfter: schema.outboxMessages.deliverAfter,
+      })
       .from(schema.outboxMessages)
       .where(eq(schema.outboxMessages.userId, user)),
   );
@@ -261,6 +269,114 @@ describe("mail alert run (ADR-0034)", () => {
       expect(rows).toEqual([]);
     } finally {
       waitInstead = false;
+    }
+  });
+
+  // OT-052: a signed-out plan kept every 5-minute check waking the box, and nobody was told.
+  it("marks the plan signed out on auth_required, so the next check stops before the box, and says so once", async () => {
+    const owner = await seedUser(adminUrl, "Asha Rao");
+    const household = await withUser(db, owner, (tx) => ensureMyHousehold(tx));
+    await chatFor(owner, "+99922220144");
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, signed_in_at) values ($1, $2, $3, 'claude', 'connected', true, now())",
+        [uuidv7(), owner, household],
+      ],
+    ]);
+    const signedOut: AlertOutcome = {
+      status: "error",
+      errorCode: "auth_required",
+      toolCalls: [],
+      timings: {},
+      mails: 1,
+      waiting: 0,
+    };
+    for (let run = 0; run < 2; run += 1) {
+      const p = await prepareMailAlerts(owner);
+      if (!p) break;
+      await withUser(db, owner, (tx) =>
+        tx.insert(schema.turns).values({
+          id: p.turnId,
+          userId: owner,
+          conversationId: p.conversationId,
+          provider: p.provider,
+          status: "dispatched",
+        }),
+      );
+      await finishMailAlertRun(owner, p, signedOut);
+    }
+    const [plan] = await withUser(db, owner, (tx) =>
+      tx
+        .select({ status: schema.aiPlans.status })
+        .from(schema.aiPlans)
+        .where(eq(schema.aiPlans.ownerUserId, owner)),
+    );
+    expect(plan?.status).toBe("signed_out");
+    const notes = (await outbox(owner)).filter((m) => !m.key.startsWith("mail-alert:"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.key).toMatch(/^plan-signed-out:/);
+    expect((notes[0]?.payload as { text: string } | undefined)?.text).toBe(
+      "I've been signed out of your AI account, so I've paused checking your mail. Sign in to it again in Otie's settings.",
+    );
+
+    // The third check: no own plan connected, so no run and no box (devProvider is local only).
+    configureWorker(worker({}));
+    try {
+      expect(await prepareMailAlerts(owner)).toBeNull();
+    } finally {
+      configureWorker(worker());
+    }
+  });
+
+  it("points to Settings, which doesn't expire, whether the message goes now or waits for quiet hours", async () => {
+    // Review bot on #54: a signed link expires while a message waits (quiet hours, an outage), and
+    // "message me for a link" fails when a shared plan still answers. Settings works for both.
+    configureWorker({
+      ...worker(),
+      reconnect: {
+        baseUrl: "https://rift.example.com",
+        key: "test-only-connect-link-key-0123456789",
+      },
+    });
+    const night = new Date("2026-11-05T17:30:00Z"); // 01:30 in Singapore
+    try {
+      for (const [name, phone, quiet] of [
+        ["Asha Rao", "+99922220145", false],
+        ["Kiran Rao", "+99922220146", true],
+      ] as const) {
+        const user = await seedUser(adminUrl, name);
+        const household = await withUser(db, user, (tx) => ensureMyHousehold(tx));
+        await chatFor(user, phone);
+        const [{ id: conversation } = { id: "" }] = await withUser(db, user, (tx) =>
+          tx
+            .select({ id: schema.conversations.id })
+            .from(schema.conversations)
+            .where(eq(schema.conversations.userId, user)),
+        );
+        await seed(adminUrl, [
+          [
+            "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, signed_in_at) values ($1, $2, $3, 'claude', 'connected', now())",
+            [uuidv7(), user, household],
+          ],
+          [
+            "update app.household_members set quiet_start = $2, quiet_end = $3 where user_id = $1",
+            [user, quiet ? "22:00" : null, quiet ? "07:00" : null],
+          ],
+        ]);
+        expect(
+          await withUser(db, user, (tx) =>
+            signedOutInBackground(tx, user, "claude", conversation, night),
+          ),
+        ).toBe(true);
+        const [note] = (await outbox(user)).filter((m) => m.key.startsWith("plan-signed-out:"));
+        const text = (note?.payload as { text: string } | undefined)?.text;
+        expect(text).toBe(
+          "I've been signed out of your AI account, so I've paused checking your mail. Sign in to it again in Otie's settings, it takes a minute: https://rift.example.com/settings",
+        );
+        expect(Boolean(note?.deliverAfter)).toBe(quiet);
+      }
+    } finally {
+      configureWorker(worker());
     }
   });
 });

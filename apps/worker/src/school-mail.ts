@@ -7,6 +7,7 @@ import { SCHOOL_MAIL_TOOL, type SchoolMailBatch } from "@rift/tools";
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { fenceText } from "./fence.js";
+import { signedOutInBackground } from "./mail-alerts.js";
 import { callBox, cfg, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
@@ -155,6 +156,8 @@ export async function finishSchoolMailRun(
         outcome: { ...outcome },
       })
       .where(eq(schema.turns.id, p.turnId));
+    if (outcome.errorCode === "auth_required")
+      await signedOutInBackground(tx, userId, p.provider, p.conversationId);
   });
 }
 
