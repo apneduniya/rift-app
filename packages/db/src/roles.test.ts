@@ -19,14 +19,17 @@ import {
   resendHouseholdInvite,
   revokeHouseholdInvite,
   saveChildProfile,
+  setMemberRole,
+  type SettableRole,
 } from "./family.js";
 import { ensureMyHousehold } from "./identity.js";
 import { setFamilyDuty } from "./mail-alerts.js";
+import { OwnWaError, ownWaRelink, ownWaRequestLink } from "./own-whatsapp.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
 
 /**
  * Owner, many co-admins, adults (ADR-0035): who may invite and remove, the family cap, that an
- * adult gets no parent powers, and handing the family over. Fictional people only.
+ * adult gets no parent powers, handing the family over, and changing roles. Fictional people only.
  */
 const adminUrl = inject("adminUrl");
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -110,6 +113,8 @@ async function familyError(run: Promise<unknown>): Promise<string> {
   throw new Error("expected a FamilyError");
 }
 
+const setRole = (by: string, member: string, role: SettableRole) =>
+  withUser(db, by, (tx) => setMemberRole(tx, member, role));
 const roleOf = async (member: string) =>
   (await q<{ role: string }>("select role from app.household_members where id = $1", [member]))[0]
     ?.role;
@@ -131,7 +136,7 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     );
   });
 
-  it("an adult gets no parent powers", async () => {
+  it("an adult gets no parent powers, but can handle an area", async () => {
     const f = await family();
     expect(await familyError(invite(f.kabir, "child", "Ethan"))).toBe("not_allowed");
     expect(
@@ -159,6 +164,11 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     ).toMatch(/only a parent/);
     expect(await withUser(db, f.kabir, (tx) => setFamilyDuty(tx, "home", f.kabir))).toBe(
       "not_allowed",
+    );
+    // Adults may handle an area (Shaurya, 2026-11-04); children may not.
+    expect(await withUser(db, f.maya, (tx) => setFamilyDuty(tx, "home", f.kabir))).toBe("ok");
+    expect(await withUser(db, f.maya, (tx) => setFamilyDuty(tx, "bills", f.aarav))).toBe(
+      "not_adult",
     );
   });
 
@@ -245,6 +255,82 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     );
   });
 
+  it("any parent promotes and demotes, co-admins included; nobody touches the owner", async () => {
+    const f = await family();
+    await setRole(f.ravi, f.kabirMember, "co_admin");
+    expect(await roleOf(f.kabirMember)).toBe("co_admin");
+    expect((await told(f.kabir)).at(-1)?.text).toBe(
+      "Ravi made you a co-admin in your family on Otie. You can now invite people and run the family's pages.",
+    );
+    // Shaurya, 2026-11-04: a co-admin may demote another co-admin.
+    await setRole(f.kabir, f.raviMember, "adult");
+    expect(await roleOf(f.raviMember)).toBe("adult");
+    // Ravi is an adult now: he can't change anyone.
+    expect(await familyError(setRole(f.ravi, f.kabirMember, "adult"))).toBe("not_allowed");
+    expect(await familyError(setRole(f.kabir, f.mayaMember, "adult"))).toBe("not_allowed");
+    // A child becomes an adult before a co-admin.
+    expect(await familyError(setRole(f.maya, f.aaravMember, "co_admin"))).toBe("adult_first");
+    await setRole(f.maya, f.aaravMember, "adult");
+    expect(await roleOf(f.aaravMember)).toBe("adult");
+    // Co-admins remove co-admins too, never the owner.
+    await setRole(f.maya, f.raviMember, "co_admin");
+    expect(
+      await withUser(db, f.kabir, (tx) => removeHouseholdMember(tx, f.raviMember)),
+    ).toMatchObject({ ok: true });
+    expect(
+      await withUser(db, f.kabir, (tx) => removeHouseholdMember(tx, f.mayaMember)),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("stepping down from parent ends plan sharing and linked WhatsApp; growing up ends a child's phone link", async () => {
+    const f = await family();
+    const [own, childPhone] = [uuidv7(), uuidv7()];
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, signed_in_at) values ($1, $2, $3, 'claude', 'connected', true, now())",
+        [uuidv7(), f.ravi, f.household],
+      ],
+      [
+        "insert into app.own_wa_links (user_id, session_id, status, method, household_id) values ($1, $2, 'linked', 'qr', $3)",
+        [f.ravi, own, f.household],
+      ],
+      [
+        "insert into app.own_wa_links (user_id, session_id, status, method, whose, child_member_id, household_id) values ($1, $2, 'linked', 'qr', 'child', $3, $4)",
+        [f.maya, childPhone, f.aaravMember, f.household],
+      ],
+      ["update app.household_members set style = 'study_buddy' where id = $1", [f.aaravMember]],
+    ]);
+    await setRole(f.maya, f.raviMember, "adult");
+    expect(
+      await q("select shared_with_household from app.ai_plans where owner_user_id = $1", [f.ravi]),
+    ).toEqual([{ shared_with_household: false }]);
+    // Everyone who had no plan of their own relied on Ravi's and is told.
+    expect((await told(f.kabir)).map((m) => m.text)).toContainEqual(
+      expect.stringMatching(/^Ravi isn't a parent in your family any more/),
+    );
+    expect(await told(f.ravi)).toContainEqual({
+      text: "Maya made you an adult in your family on Otie. Your own chat and accounts stay yours; the parents' pages don't.",
+    });
+    await setRole(f.maya, f.aaravMember, "adult");
+    expect(
+      await q(
+        "select session_id, status, end_reason from app.own_wa_links where session_id = any($1) order by session_id",
+        [[own, childPhone].toSorted()],
+      ),
+    ).toEqual(
+      [own, childPhone]
+        .toSorted()
+        .map((s) => ({ session_id: s, status: "ended", end_reason: "role_changed" })),
+    );
+    expect(
+      await q("select style from app.household_members where id = $1", [f.aaravMember]),
+    ).toEqual([{ style: null }]);
+    // Back to a child: no duty in "who handles what".
+    await withUser(db, f.maya, (tx) => setFamilyDuty(tx, "home", f.kabir));
+    await setRole(f.maya, f.kabirMember, "child");
+    expect(await q("select 1 from app.family_duties where user_id = $1", [f.kabir])).toEqual([]);
+  });
+
   it("brings an expired invite back only while the family has room (resend and Flow E6)", async () => {
     const f = await family();
     const old = await invite(f.maya, "adult", "Zara");
@@ -291,5 +377,164 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
       [f.household],
     );
     expect(await answer()).toEqual({ inviteeName: "Zara", renewed: true, full: false });
+  });
+
+  it("stepping down ends the school-portal reads they started; a grown-up child's phone can't be relinked", async () => {
+    const f = await family();
+    const [item, task, check, childPhone] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+    const [mayaTask, mayaCheck, onlyRavi] = [uuidv7(), uuidv7(), uuidv7()];
+    const linkId = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.vault_items (id, household_id, member_id, platform, origin, label, added_by) values ($1, $2, $3, 'other', 'https://portal.example.com', 'Aarav portal', $4)",
+        [item, f.household, f.aaravMember, f.ravi],
+      ],
+      [
+        "insert into app.browser_tasks (id, household_id, item_id, requested_by, state) values ($1, $2, $3, $4, 'waiting_check')",
+        [task, f.household, item, f.ravi],
+      ],
+      [
+        "insert into app.vault_checks (id, task_id, item_id, user_id, kind, expires_at) values ($1, $2, $3, $4, 'code', now() + interval '10 minutes')",
+        [check, task, item, f.ravi],
+      ],
+      // A login of Ravi's for Aarav's other portal, "only me".
+      [
+        "insert into app.vault_items (id, household_id, member_id, platform, origin, label, added_by, use_by) values ($1, $2, $3, 'other', 'https://sports.example.com', 'Aarav sports', $4, 'me')",
+        [onlyRavi, f.household, f.aaravMember, f.ravi],
+      ],
+      // Maya's read of the login Ravi saved waits on his check.
+      [
+        "insert into app.browser_tasks (id, household_id, item_id, requested_by, state) values ($1, $2, $3, $4, 'waiting_check')",
+        [mayaTask, f.household, item, f.maya],
+      ],
+      [
+        "insert into app.vault_checks (id, task_id, item_id, user_id, kind, expires_at) values ($1, $2, $3, $4, 'code', now() + interval '10 minutes')",
+        [mayaCheck, mayaTask, item, f.ravi],
+      ],
+      [
+        "insert into app.own_wa_links (id, user_id, session_id, status, method, whose, child_member_id, household_id) values ($1, $2, $3, 'linked', 'qr', 'child', $4, $5)",
+        [linkId, f.maya, childPhone, f.aaravMember, f.household],
+      ],
+    ]);
+    await setRole(f.maya, f.raviMember, "adult");
+    expect(await q("select state, result from app.browser_tasks where id = $1", [task])).toEqual([
+      { state: "failed", result: "role_changed" },
+    ]);
+    expect(await q("select state from app.vault_checks where id = $1", [check])).toEqual([
+      { state: "expired" },
+    ]);
+    // His "only me" login goes (nobody could use, remove or replace it); the shared one stays.
+    expect(
+      (
+        await q<{ id: string }>("select id from app.vault_items where id = any($1)", [
+          [item, onlyRavi],
+        ])
+      ).map((r) => r.id),
+    ).toEqual([item]);
+    // Maya's read fails too, so she can start a new one now, not after the runner times out.
+    expect(
+      await q("select state, result from app.browser_tasks where id = $1", [mayaTask]),
+    ).toEqual([{ state: "failed", result: "role_changed" }]);
+    // Aarav grows up: his phone's link ends, and it can't be linked again for the parents.
+    await setRole(f.maya, f.aaravMember, "adult");
+    let reason = "";
+    try {
+      await withUser(db, f.maya, (tx) => ownWaRelink(tx, linkId, "qr"));
+    } catch (e) {
+      reason = e instanceof OwnWaError ? e.reason : String(e);
+    }
+    expect(reason).toBe("unknown_child");
+  });
+
+  it("links WhatsApp under the family lock, so a demotion can't be overtaken", async () => {
+    const f = await family();
+    // Ravi starts a link while Maya demotes him: the demotion waits for the link, then ends it.
+    const c = new pg.Client({ connectionString: inject("appUrl") });
+    await c.connect();
+    try {
+      await c.query("begin");
+      await c.query(
+        "select set_config('app.user_id', $1, true), set_config('app.scope', 'private', true)",
+        [f.ravi],
+      );
+      const [{ l }] = (
+        await c.query<{ l: string }>(
+          "select app_private.own_wa_request_link('qr', 'mine', null, null, null) as l",
+        )
+      ).rows as [{ l: string }];
+      const demote = setRole(f.maya, f.raviMember, "adult");
+      await new Promise((r) => setTimeout(r, 300));
+      await c.query("commit");
+      await demote;
+      expect(await q("select status, end_reason from app.own_wa_links where id = $1", [l])).toEqual(
+        [{ status: "ended", end_reason: "role_changed" }],
+      );
+    } finally {
+      await c.end();
+    }
+    // As an adult he can't start another.
+    let reason = "";
+    try {
+      await withUser(db, f.ravi, (tx) => ownWaRequestLink(tx, { method: "qr", whose: "mine" }));
+    } catch (e) {
+      reason = e instanceof OwnWaError ? e.reason : String(e);
+    }
+    expect(reason).toBe("not_allowed");
+  });
+
+  it("sharing a plan while a role change holds the family fails fast instead of racing it", async () => {
+    const f = await family();
+    const plan = uuidv7();
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household) values ($1, $2, $3, 'claude', 'connected', false)",
+        [plan, f.ravi, f.household],
+      ],
+    ]);
+    const holder = new pg.Client({ connectionString: adminUrl });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(
+        "select pg_advisory_xact_lock(hashtextextended('rift.family:' || $1, 0))",
+        [f.household],
+      );
+      expect(
+        await pgErrorOf(
+          seed(adminUrl, [
+            ["update app.ai_plans set shared_with_household = true where id = $1", [plan]],
+          ]),
+        ),
+      ).toMatch(/family: busy/);
+      await holder.query("rollback");
+    } finally {
+      await holder.end();
+    }
+    // Free again: the share goes through.
+    await seed(adminUrl, [
+      ["update app.ai_plans set shared_with_household = true where id = $1", [plan]],
+    ]);
+    // A plan that stays shared still saves a sign-out or a usage limit while the family is busy:
+    // a turn finishing then must not lose them (review bot on #38).
+    const busy = new pg.Client({ connectionString: adminUrl });
+    await busy.connect();
+    try {
+      await busy.query("begin");
+      await busy.query("select pg_advisory_xact_lock(hashtextextended('rift.family:' || $1, 0))", [
+        f.household,
+      ]);
+      await seed(adminUrl, [
+        [
+          "update app.ai_plans set status = 'signed_out', limited_until = now() + interval '1 hour' where id = $1",
+          [plan],
+        ],
+      ]);
+      await busy.query("rollback");
+    } finally {
+      await busy.end();
+    }
+    expect(await q("select status from app.ai_plans where id = $1", [plan])).toEqual([
+      { status: "signed_out" },
+    ]);
   });
 });

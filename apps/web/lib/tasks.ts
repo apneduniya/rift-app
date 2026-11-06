@@ -32,7 +32,7 @@ export interface TasksPage {
   open: FamilyTask[];
   done: FamilyTask[];
   duties: Partial<Record<DutyArea, string>>;
-  /** Parents who can handle an area, by user id. */
+  /** Grown-ups who can handle an area (parents and adults), by user id. */
   adults: Array<{ userId: string; name: string }>;
   isParent: boolean;
   alertsOn: boolean;
@@ -46,15 +46,19 @@ export async function loadTasks(db: Database, userId: string): Promise<TasksPage
       myFamily(tx),
       mailAlertsOn(tx),
     ]);
+    // Who can handle an area: parents and adults (ADR-0035), never a child.
     const adults = family
-      .filter((m) => m.userId && (m.role === "admin" || m.role === "co_admin"))
+      .filter(
+        (m) => m.userId && (m.role === "admin" || m.role === "co_admin" || m.role === "adult"),
+      )
       .map((m) => ({ userId: m.userId as string, name: m.name }));
+    const me = family.find((m) => m.userId === userId);
     return {
       open: all.filter((t) => !t.doneAt),
       done: all.filter((t) => t.doneAt),
       duties: Object.fromEntries(duties.map((d) => [d.area, d.userId])),
       adults,
-      isParent: adults.some((a) => a.userId === userId),
+      isParent: me?.role === "admin" || me?.role === "co_admin",
       alertsOn,
     };
   });

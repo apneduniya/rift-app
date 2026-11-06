@@ -277,6 +277,26 @@ describe("Flows B and C: joining through an invite", () => {
     });
   });
 
+  it("someone made a child mid-sign-up finishes from the step they're sent to (review bot on #38)", async () => {
+    const maya = await founder();
+    const { token } = await inviteMember(db, maya, { role: "co_admin", name: "Arjun" });
+    const arjun = (await signIn(db, person(), "Arjun"))!.userId;
+    expect(await acceptInvite(db, arjun, token)).toBe("joined");
+    await linkWhatsApp(arjun);
+    await connectMail(arjun);
+    expect(await finishAccountsStep(db, arjun)).toBe(true);
+    expect((await getProgress(db, arjun))?.step).toBe("ai");
+    // Made a child (set_member_role): "ai" isn't a child's step, so the portal sends him on to
+    // personality, and finishing it ends his sign-up instead of sending him back there.
+    await seed(inject("adminUrl"), [
+      ["update app.household_members set role = 'child' where user_id = $1", [arjun]],
+    ]);
+    const p = await getProgress(db, arjun);
+    expect(p && pathFor(p)).toBe("/start/personality");
+    expect((await savePersonality(db, arjun, { style: "playful", colour: "teal" })).ok).toBe(true);
+    expect((await getProgress(db, arjun))?.status).toBe("active");
+  });
+
   it("a child with a phone links WhatsApp, picks a style and is done; no plan of their own", async () => {
     const maya = await founder();
     await recordConnectedPlan(db, maya, "claude", "max");
