@@ -146,7 +146,7 @@ export async function finishMailAlertRun(
       })
       .where(eq(schema.turns.id, p.turnId));
     if (outcome.errorCode === "auth_required")
-      await signedOutInBackground(tx, userId, p.provider, p.conversationId, outcome);
+      await signedOutInBackground(tx, userId, p.provider, p.conversationId);
   });
 }
 
@@ -162,14 +162,13 @@ const SIGNED_OUT_PAUSED =
  * for a link" fails when a plan shared with them still answers (review bot on #54). Only the run
  * that moved the plan from
  * connected queues the message, keyed by the plan's sign-in so it can't repeat for that sign-out.
- * Call inside `withUser`.
+ * Call inside `withUser`, after a run failed `auth_required` (the callers check).
  */
 export async function signedOutInBackground(
   tx: Tx,
   userId: string,
   provider: "claude" | "codex",
   conversationId: string,
-  outcome: BoxTurnOutcome,
   now = new Date(),
 ): Promise<boolean> {
   const plan = await markPlanSignedOut(tx, userId, provider);
@@ -185,7 +184,6 @@ export async function signedOutInBackground(
     quiet?.quietStart ?? null,
     quiet?.quietEnd ?? null,
   );
-  if (outcome.errorCode !== "auth_required") return false;
   const portal = cfg().reconnect?.baseUrl.replace(/\/$/, "");
   const text = portal
     ? `${SIGNED_OUT_PAUSED} Sign in to it again in Otie's settings, it takes a minute: ${portal}/settings`

@@ -157,7 +157,7 @@ export async function finishSchoolMailRun(
       })
       .where(eq(schema.turns.id, p.turnId));
     if (outcome.errorCode === "auth_required")
-      await signedOutInBackground(tx, userId, p.provider, p.conversationId, outcome);
+      await signedOutInBackground(tx, userId, p.provider, p.conversationId);
   });
 }
 

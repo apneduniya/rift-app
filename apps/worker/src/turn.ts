@@ -768,7 +768,7 @@ function reconnectLink(userId: string, turn: OpenedTurn): string | null {
 }
 
 /** The reconnect link for the person's own chat `conversationId`; null if links aren't set up. */
-export function planLink(userId: string, conversationId: string): string | null {
+function planLink(userId: string, conversationId: string): string | null {
   const r = cfg().reconnect;
   if (!r) return null;
   return connectLinkUrl(r.baseUrl, r.key, { userId, app: "plan", conversationId }, Date.now());
@@ -790,7 +790,7 @@ async function otherPlan(tx: Tx, provider: "claude" | "codex"): Promise<string |
 }
 
 /** What the user hears when a turn couldn't finish, so they're never left waiting in silence. */
-export function noteFor(
+function noteFor(
   outcome: BoxTurnOutcome,
   reconnect: string | null,
   other: string | null = null,

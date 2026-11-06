@@ -643,7 +643,7 @@ describe("linking WhatsApp in Otie sign-up (ADR-0015)", () => {
   });
 
   it("answers someone whose plan is signed out with a fresh reconnect link, not a turn (OT-052)", async () => {
-    // What the held "Message me and I'll send you a link" from a background run relies on.
+    // Someone signed out with no other plan who messages Otie gets a link back, not silence.
     const signedOut = new Gateway({
       db,
       adapter,

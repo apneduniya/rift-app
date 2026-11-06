@@ -338,14 +338,6 @@ describe("mail alert run (ADR-0034)", () => {
         key: "test-only-connect-link-key-0123456789",
       },
     });
-    const signedOut: AlertOutcome = {
-      status: "error",
-      errorCode: "auth_required",
-      toolCalls: [],
-      timings: {},
-      mails: 0,
-      waiting: 0,
-    };
     const night = new Date("2026-11-05T17:30:00Z"); // 01:30 in Singapore
     try {
       for (const [name, phone, quiet] of [
@@ -373,7 +365,7 @@ describe("mail alert run (ADR-0034)", () => {
         ]);
         expect(
           await withUser(db, user, (tx) =>
-            signedOutInBackground(tx, user, "claude", conversation, signedOut, night),
+            signedOutInBackground(tx, user, "claude", conversation, night),
           ),
         ).toBe(true);
         const [note] = (await outbox(user)).filter((m) => m.key.startsWith("plan-signed-out:"));
