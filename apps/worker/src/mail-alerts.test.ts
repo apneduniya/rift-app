@@ -312,7 +312,7 @@ describe("mail alert run (ADR-0034)", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]?.key).toMatch(/^plan-signed-out:/);
     expect((notes[0]?.payload as { text: string } | undefined)?.text).toBe(
-      "I've been signed out of the AI account I use here. Message me privately and I'll send you a link to reconnect.",
+      "I've been signed out of your AI account, so I've paused checking your mail. Message me and I'll send you a link to reconnect.",
     );
 
     // The third check: no own plan connected, so no run and no box (devProvider is local only).
@@ -375,11 +375,11 @@ describe("mail alert run (ADR-0034)", () => {
         const text = (note?.payload as { text: string } | undefined)?.text;
         if (quiet)
           expect(text).toBe(
-            "I've been signed out of the AI account I use here. Message me privately and I'll send you a link to reconnect.",
+            "I've been signed out of your AI account, so I've paused checking your mail. Message me and I'll send you a link to reconnect.",
           );
         else
           expect(text).toMatch(
-            /Reconnect it here, it takes a minute: https:\/\/rift\.example\.com\/c\/\S+$/,
+            /^I've been signed out of your AI account, so I've paused checking your mail\. Reconnect it here, it takes a minute: https:\/\/rift\.example\.com\/c\/\S+$/,
           );
       }
     } finally {

@@ -23,7 +23,7 @@ import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { alertMessage, mailAlertPrompt } from "./mail-alert-text.js";
 import { localHhMm } from "./routines.js";
-import { callBox, cfg, markPlanSignedOut, noteFor, type OpenedTurn, planLink } from "./turn.js";
+import { callBox, cfg, markPlanSignedOut, type OpenedTurn, planLink } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
 /**
@@ -150,6 +150,10 @@ export async function finishMailAlertRun(
   });
 }
 
+/** What a background run says when it finds the person's own plan signed out: nobody asked anything. */
+const SIGNED_OUT_PAUSED =
+  "I've been signed out of your AI account, so I've paused checking your mail.";
+
 /**
  * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):
  * mark it, so the next check stops before waking the box, and tell them once in their own chat.
@@ -179,8 +183,11 @@ export async function signedOutInBackground(
     quiet?.quietStart ?? null,
     quiet?.quietEnd ?? null,
   );
-  const text = noteFor(outcome, after ? null : planLink(userId, conversationId));
-  if (!text) return false;
+  if (outcome.errorCode !== "auth_required") return false;
+  const link = after ? null : planLink(userId, conversationId);
+  const text = link
+    ? `${SIGNED_OUT_PAUSED} Reconnect it here, it takes a minute: ${link}`
+    : `${SIGNED_OUT_PAUSED} Message me and I'll send you a link to reconnect.`;
   await tx
     .insert(schema.outboxMessages)
     .values({
