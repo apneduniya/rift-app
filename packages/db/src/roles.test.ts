@@ -507,10 +507,9 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     await busy.connect();
     try {
       await busy.query("begin");
-      await busy.query(
-        "select pg_advisory_xact_lock(hashtextextended('rift.family:' || $1, 0))",
-        [f.household],
-      );
+      await busy.query("select pg_advisory_xact_lock(hashtextextended('rift.family:' || $1, 0))", [
+        f.household,
+      ]);
       await seed(adminUrl, [
         [
           "update app.ai_plans set status = 'signed_out', limited_until = now() + interval '1 hour' where id = $1",
