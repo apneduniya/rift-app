@@ -71,6 +71,13 @@ CREATE FUNCTION app_private.set_member_role(p_member uuid, p_role app.member_rol
         lease_until = NULL, updated_at = now()
       WHERE household_id = v_me.household_id AND requested_by = v_target.user_id
         AND state IN ('queued', 'running', 'waiting_check');
+      -- Another parent's read waiting on their login check (they saved the login) fails too,
+      -- or it stays in waiting_check until the runner times out (review bot on #38).
+      UPDATE app.browser_tasks t SET state = 'failed', result = 'role_changed', finished_at = now(),
+        lease_until = NULL, updated_at = now()
+      WHERE t.household_id = v_me.household_id AND t.state = 'waiting_check'
+        AND t.id IN (SELECT c.task_id FROM app.vault_checks c
+                     WHERE c.user_id = v_target.user_id AND c.state = 'waiting');
       UPDATE app.vault_checks c SET state = 'expired'
       WHERE c.state = 'waiting' AND c.user_id = v_target.user_id;
     END IF;
@@ -310,13 +317,18 @@ CREATE OR REPLACE FUNCTION app_private.own_wa_relink(p_link uuid, p_method text,
 -- landing together can't leave a non-parent's plan shared. The UPDATE already holds the plan's
 -- row here, and set_member_role takes the family lock before plan rows, so this only tries the
 -- lock: while a role change runs, the share fails (`family: busy`, try again) instead of
--- deadlocking. Otherwise as 0043.
+-- deadlocking. Only when sharing starts or moves: the trigger fires on every update, and a plan
+-- that stays shared (a turn marking it signed out or rate-limited) mustn't fail on a busy family
+-- (review bot on #38). Otherwise as 0043.
 CREATE OR REPLACE FUNCTION app_private.check_plan_sharing() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
   AS $$
   BEGIN
     IF NEW.shared_with_household AND NEW.household_id IS NOT NULL THEN
-      IF NOT pg_try_advisory_xact_lock(hashtextextended('rift.family:' || NEW.household_id::text, 0)) THEN
+      IF (TG_OP = 'INSERT' OR NOT OLD.shared_with_household
+          OR OLD.owner_user_id IS DISTINCT FROM NEW.owner_user_id
+          OR OLD.household_id IS DISTINCT FROM NEW.household_id)
+        AND NOT pg_try_advisory_xact_lock(hashtextextended('rift.family:' || NEW.household_id::text, 0)) THEN
         RAISE EXCEPTION 'family: busy' USING ERRCODE = 'lock_not_available';
       END IF;
       IF NOT EXISTS (
