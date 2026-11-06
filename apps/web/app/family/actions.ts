@@ -208,7 +208,7 @@ export async function handOverForm(formData: FormData): Promise<void> {
     await handOver(db(), userId, id.data);
   } catch (error) {
     if (!(error instanceof FamilyError)) throw error;
-    reason = error.reason;
+    reason = `handover_${error.reason}`;
   }
   redirect(`/family?member=${id.data}${reason ? `&error=${reason}` : ""}`);
 }

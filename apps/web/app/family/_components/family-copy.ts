@@ -45,6 +45,8 @@ export function roleRefusal(reason: string | null): string | null {
       not_allowed: "Only the family's owner or a co-admin can change roles, and never the owner's.",
       adult_first: "Make them an adult first, then a co-admin.",
       bad_member: "They aren't in your family with their own chat any more.",
+      handover_not_allowed: "Only the family's owner can hand the family over.",
+      handover_bad_member: "They aren't a co-admin any more, so they can't take over the family.",
     }[reason] ?? "That didn't work. Try again."
   );
 }
@@ -82,7 +84,7 @@ export function roleChangeConsequence(
   const lines: string[] = [];
   if (from === "co_admin")
     lines.push(
-      "An AI plan they share stops being shared, and any WhatsApp they linked for Otie to read is unlinked.",
+      "An AI plan they share stops being shared, and any WhatsApp they linked for Otie to read is unlinked. Logins they saved for only themselves are deleted, and school-portal reads they started stop. Making them a co-admin again doesn't bring the logins back.",
     );
   if (from === "child")
     lines.push("A phone of theirs a parent linked for Otie to read is unlinked.");
