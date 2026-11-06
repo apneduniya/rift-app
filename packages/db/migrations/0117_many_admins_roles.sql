@@ -80,6 +80,12 @@ CREATE FUNCTION app_private.set_member_role(p_member uuid, p_role app.member_rol
                      WHERE c.user_id = v_target.user_id AND c.state = 'waiting');
       UPDATE app.vault_checks c SET state = 'expired'
       WHERE c.state = 'waiting' AND c.user_id = v_target.user_id;
+      -- A login only they could use ("only me") can't be used, removed or saved again by anyone
+      -- now (only a parent who added it may), so it goes, as when they leave (vault_member_gone,
+      -- review bot on #38). Logins for both parents stay the family's.
+      DELETE FROM app.vault_items i
+      WHERE i.household_id = v_me.household_id AND i.use_by = 'me'
+        AND i.added_by = v_target.user_id;
     END IF;
     IF v_target.role = 'child' THEN
       FOR v_link IN

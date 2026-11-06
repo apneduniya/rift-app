@@ -382,7 +382,7 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
   it("stepping down ends the school-portal reads they started; a grown-up child's phone can't be relinked", async () => {
     const f = await family();
     const [item, task, check, childPhone] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()];
-    const [mayaTask, mayaCheck] = [uuidv7(), uuidv7()];
+    const [mayaTask, mayaCheck, onlyRavi] = [uuidv7(), uuidv7(), uuidv7()];
     const linkId = uuidv7();
     await seed(adminUrl, [
       [
@@ -396,6 +396,11 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
       [
         "insert into app.vault_checks (id, task_id, item_id, user_id, kind, expires_at) values ($1, $2, $3, $4, 'code', now() + interval '10 minutes')",
         [check, task, item, f.ravi],
+      ],
+      // A login of Ravi's for Aarav's other portal, "only me".
+      [
+        "insert into app.vault_items (id, household_id, member_id, platform, origin, label, added_by, use_by) values ($1, $2, $3, 'other', 'https://sports.example.com', 'Aarav sports', $4, 'me')",
+        [onlyRavi, f.household, f.aaravMember, f.ravi],
       ],
       // Maya's read of the login Ravi saved waits on his check.
       [
@@ -418,6 +423,14 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     expect(await q("select state from app.vault_checks where id = $1", [check])).toEqual([
       { state: "expired" },
     ]);
+    // His "only me" login goes (nobody could use, remove or replace it); the shared one stays.
+    expect(
+      (
+        await q<{ id: string }>("select id from app.vault_items where id = any($1)", [
+          [item, onlyRavi],
+        ])
+      ).map((r) => r.id),
+    ).toEqual([item]);
     // Maya's read fails too, so she can start a new one now, not after the runner times out.
     expect(
       await q("select state, result from app.browser_tasks where id = $1", [mayaTask]),
