@@ -49,7 +49,6 @@ const REASONS: Record<string, string> = {
   not_allowed: "Only the family's owner or a co-admin can do that.",
   family_full:
     "Your family is full: 12 people with their own chat, counting open invites. Remove someone or revoke an invite first.",
-  adult_first: "Make them an adult first, then a co-admin.",
   bad_member: "That profile isn't in your family any more.",
   bad_name: "Use a name of 1 to 40 characters.",
 };

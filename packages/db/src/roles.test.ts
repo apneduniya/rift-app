@@ -268,8 +268,9 @@ describe("owner, co-admins and adults (ADR-0035)", () => {
     // Ravi is an adult now: he can't change anyone.
     expect(await familyError(setRole(f.ravi, f.kabirMember, "adult"))).toBe("not_allowed");
     expect(await familyError(setRole(f.kabir, f.mayaMember, "adult"))).toBe("not_allowed");
-    // A child becomes an adult before a co-admin.
-    expect(await familyError(setRole(f.maya, f.aaravMember, "co_admin"))).toBe("adult_first");
+    // Any role to any other in one step: a child straight to co-admin (0118), and back down.
+    await setRole(f.maya, f.aaravMember, "co_admin");
+    expect(await roleOf(f.aaravMember)).toBe("co_admin");
     await setRole(f.maya, f.aaravMember, "adult");
     expect(await roleOf(f.aaravMember)).toBe("adult");
     // Co-admins remove co-admins too, never the owner.

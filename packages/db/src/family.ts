@@ -250,7 +250,7 @@ export async function removalPlanEffects(tx: Tx): Promise<RemovalPlanEffect[]> {
 
 /**
  * Current user (owner or co-admin, ADR-0035): move someone with an account between co-admin,
- * adult and child. Never the owner; a child becomes an adult first (`adult_first`). Leaving
+ * adult and child, in one step. Never the owner. Leaving
  * the parents ends their plan sharing and linked WhatsApp; the person is told in their chat.
  */
 export async function setMemberRole(tx: Tx, memberId: string, role: SettableRole): Promise<void> {

@@ -827,6 +827,13 @@
       "when": 1793799475188,
       "tag": "0117_many_admins_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1793990575147,
+      "tag": "0118_roles_any_to_any",
+      "breakpoints": true
     }
   ]
 }
