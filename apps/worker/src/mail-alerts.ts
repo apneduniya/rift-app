@@ -152,8 +152,9 @@ export async function finishMailAlertRun(
 
 /**
  * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):
- * mark it, so the next check stops before waking the box, and tell them once in their own chat,
- * with the reconnect link, after their quiet hours. Only the run that moved the plan from
+ * mark it, so the next check stops before waking the box, and tell them once in their own chat.
+ * The reconnect link is signed now and lasts 30 minutes, so it goes only in a message sent now; one
+ * held for quiet hours asks them to message Otie for a fresh link. Only the run that moved the plan from
  * connected queues the message, keyed by the plan's sign-in so it can't repeat for that sign-out.
  * Call inside `withUser`.
  */
@@ -167,8 +168,6 @@ export async function signedOutInBackground(
 ): Promise<boolean> {
   const plan = await markPlanSignedOut(tx, userId, provider);
   if (!plan) return false;
-  const text = noteFor(outcome, planLink(userId, conversationId));
-  if (!text) return false;
   const [user] = await tx
     .select({ timeZone: schema.users.timeZone })
     .from(schema.users)
@@ -180,6 +179,8 @@ export async function signedOutInBackground(
     quiet?.quietStart ?? null,
     quiet?.quietEnd ?? null,
   );
+  const text = noteFor(outcome, after ? null : planLink(userId, conversationId));
+  if (!text) return false;
   await tx
     .insert(schema.outboxMessages)
     .values({

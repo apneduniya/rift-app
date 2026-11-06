@@ -27,6 +27,7 @@ import {
   prepareMailAlerts,
   quietUntil,
   readAndAlert,
+  signedOutInBackground,
   skipCheck,
 } from "./mail-alerts.js";
 import { configureWorker } from "./turn.js";
@@ -318,6 +319,69 @@ describe("mail alert run (ADR-0034)", () => {
     configureWorker(worker({}));
     try {
       expect(await prepareMailAlerts(owner)).toBeNull();
+    } finally {
+      configureWorker(worker());
+    }
+  });
+
+  it("puts the reconnect link only in a message sent now, never in one held for quiet hours", async () => {
+    // Review bot on #54: a link signed at 23:30 and delivered at 07:00 has long expired.
+    configureWorker({
+      ...worker(),
+      reconnect: {
+        baseUrl: "https://rift.example.com",
+        key: "test-only-connect-link-key-0123456789",
+      },
+    });
+    const signedOut: AlertOutcome = {
+      status: "error",
+      errorCode: "auth_required",
+      toolCalls: [],
+      timings: {},
+      mails: 0,
+      waiting: 0,
+    };
+    const night = new Date("2026-11-05T17:30:00Z"); // 01:30 in Singapore
+    try {
+      for (const [name, phone, quiet] of [
+        ["Asha Rao", "+99922220145", false],
+        ["Kiran Rao", "+99922220146", true],
+      ] as const) {
+        const user = await seedUser(adminUrl, name);
+        const household = await withUser(db, user, (tx) => ensureMyHousehold(tx));
+        await chatFor(user, phone);
+        const [{ id: conversation } = { id: "" }] = await withUser(db, user, (tx) =>
+          tx
+            .select({ id: schema.conversations.id })
+            .from(schema.conversations)
+            .where(eq(schema.conversations.userId, user)),
+        );
+        await seed(adminUrl, [
+          [
+            "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, signed_in_at) values ($1, $2, $3, 'claude', 'connected', now())",
+            [uuidv7(), user, household],
+          ],
+          [
+            "update app.household_members set quiet_start = $2, quiet_end = $3 where user_id = $1",
+            [user, quiet ? "22:00" : null, quiet ? "07:00" : null],
+          ],
+        ]);
+        expect(
+          await withUser(db, user, (tx) =>
+            signedOutInBackground(tx, user, "claude", conversation, signedOut, night),
+          ),
+        ).toBe(true);
+        const [note] = (await outbox(user)).filter((m) => m.key.startsWith("plan-signed-out:"));
+        const text = (note?.payload as { text: string } | undefined)?.text;
+        if (quiet)
+          expect(text).toBe(
+            "I've been signed out of the AI account I use here. Message me privately and I'll send you a link to reconnect.",
+          );
+        else
+          expect(text).toMatch(
+            /Reconnect it here, it takes a minute: https:\/\/rift\.example\.com\/c\/\S+$/,
+          );
+      }
     } finally {
       configureWorker(worker());
     }
