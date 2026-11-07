@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { Suspense } from "react";
 import { userTimeZone } from "@/lib/activity";
-import { APP_CATALOG, CONNECTABLE_TOOLKITS } from "@/lib/apps";
+import { APP_CATALOG, CONNECTABLE_TOOLKITS, googleRow } from "@/lib/apps";
 import { type Connection, listConnections } from "@/lib/connections";
 import { connector } from "@/lib/connector";
 import { requireStep } from "@/lib/dal";
@@ -21,19 +21,13 @@ import { AccountRow } from "./account-row";
 
 export const metadata: Metadata = { title: "Connect your mail and calendars" };
 
-/**
- * The ways to add an account here: Google (Gmail, then Calendar straight after: `connectPlan`) and
- * Microsoft (Outlook). `logos`: the catalog apps whose logos the row shows.
- */
-const ADD = [
-  {
-    app: "google",
-    logos: ["gmail", "google-calendar"],
-    label: "Gmail and Google Calendar",
-    provider: "Google",
-  },
-  { app: "outlook", logos: ["outlook"], label: "Outlook mail and calendar", provider: "Microsoft" },
-] as const;
+/** Outlook's row; Google's comes from what is connected already (`googleRow`). */
+const OUTLOOK = {
+  app: "outlook",
+  logos: ["outlook"],
+  label: "Outlook mail and calendar",
+  provider: "Microsoft",
+} as const;
 
 const BASE = "/start/accounts";
 
@@ -95,6 +89,12 @@ async function Accounts({
           ? "Connect at least one mail or calendar account to continue."
           : null;
   const anyConnected = connections.some((c) => c.status === "ok");
+  const ok = (toolkit: string) =>
+    connections.some((c) => c.apps.some((a) => a.toolkit === toolkit && a.status === "ok"));
+  const add = [
+    { ...googleRow({ gmail: ok("gmail"), calendar: ok("googlecalendar") }), provider: "Google" },
+    OUTLOOK,
+  ];
 
   return (
     <StartFrame
@@ -135,7 +135,7 @@ async function Accounts({
         {connections.length > 0 ? "Add another account" : "Add an account"}
       </h2>
       <ul className="otie-in mt-3 grid grid-cols-1 gap-3">
-        {ADD.map((a) => {
+        {add.map((a) => {
           return (
             <li
               key={a.app}

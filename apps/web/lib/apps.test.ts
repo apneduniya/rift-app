@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connectableApp, connectPlan } from "./apps";
+import { connectableApp, connectPlan, googleRow } from "./apps";
 
 describe("connectPlan: what one tap on Add starts", () => {
   it("Google is Gmail, then Google Calendar straight after", () => {
@@ -17,5 +17,19 @@ describe("connectPlan: what one tap on Add starts", () => {
 
   it("is not a way round the catalog: a bundle's apps still go through connectableApp", () => {
     expect(connectableApp(connectPlan("nope").first)).toBeNull();
+  });
+});
+
+describe("googleRow: the accounts step's Google row", () => {
+  it("offers both in one tap, or only the one still missing", () => {
+    expect(googleRow({ gmail: false, calendar: false }).app).toBe("google");
+    expect(googleRow({ gmail: true, calendar: true }).app).toBe("google");
+    // Gmail already there (bot review on #59): Calendar alone, no second Gmail sign-in.
+    expect(googleRow({ gmail: true, calendar: false })).toEqual({
+      app: "google-calendar",
+      logos: ["google-calendar"],
+      label: "Google Calendar",
+    });
+    expect(googleRow({ gmail: false, calendar: true }).app).toBe("gmail");
   });
 });
