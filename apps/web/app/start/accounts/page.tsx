@@ -21,11 +21,18 @@ import { AccountRow } from "./account-row";
 
 export const metadata: Metadata = { title: "Connect your mail and calendars" };
 
-/** The ways to add an account here: Google (Gmail + Calendar) and Microsoft (Outlook). */
+/**
+ * The ways to add an account here: Google (Gmail, then Calendar straight after: `connectPlan`) and
+ * Microsoft (Outlook). `logos`: the catalog apps whose logos the row shows.
+ */
 const ADD = [
-  { app: "gmail", label: "Gmail", provider: "Google" },
-  { app: "google-calendar", label: "Google Calendar", provider: "Google" },
-  { app: "outlook", label: "Outlook mail and calendar", provider: "Microsoft" },
+  {
+    app: "google",
+    logos: ["gmail", "google-calendar"],
+    label: "Gmail and Google Calendar",
+    provider: "Google",
+  },
+  { app: "outlook", logos: ["outlook"], label: "Outlook mail and calendar", provider: "Microsoft" },
 ] as const;
 
 const BASE = "/start/accounts";
@@ -129,14 +136,17 @@ async function Accounts({
       </h2>
       <ul className="otie-in mt-3 grid grid-cols-1 gap-3">
         {ADD.map((a) => {
-          const app = APP_CATALOG.find((x) => x.id === a.app);
           return (
             <li
               key={a.app}
               className="flex min-h-[68px] items-center gap-3.5 rounded-option border border-line bg-white px-4"
             >
               <LogoTile>
-                {app?.logo && <Image src={app.logo} alt="" width={24} height={24} />}
+                {a.logos.map((id) => {
+                  const logo = APP_CATALOG.find((x) => x.id === id)?.logo;
+                  const size = a.logos.length > 1 ? 16 : 24;
+                  return logo && <Image key={id} src={logo} alt="" width={size} height={size} />;
+                })}
               </LogoTile>
               <div className="min-w-0 flex-1">
                 <p className="text-[16px] leading-snug font-semibold">{a.label}</p>
