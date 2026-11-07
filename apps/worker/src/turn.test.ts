@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { type Boxes, BoxManager, SharedBoxes } from "@rift/box-manager";
@@ -29,7 +29,8 @@ import {
   cfg,
   configureWorker,
   conversationTurn,
-  NO_REPLY_FALLBACK,
+  noReplyText,
+  NUDGE_PROMPT,
   planSession,
   ROTATED_NOTE,
   SESSION_TAINT_IDLE_MS,
@@ -72,6 +73,7 @@ const box = createServer((req: IncomingMessage, res) => {
     if (req.headers.authorization !== `Bearer ${BOX_TOKEN}`) return void res.writeHead(401).end();
     const r = JSON.parse(body) as Record<string, unknown>;
     received.push(r);
+    if (r["prompt"] === NUDGE_PROMPT) return void nudged(r, res);
     if (String(r["prompt"]).includes("running the user's routine")) {
       // Plays the agent: files the routine's result the way routine_report would.
       void routineReporter(String(r["turnId"])).then(() => {
@@ -92,6 +94,14 @@ const box = createServer((req: IncomingMessage, res) => {
       res.end(
         `${JSON.stringify({ type: "result", turnId: r["turnId"], subtype: "error_during_execution", isError: true })}\n`,
       );
+      return;
+    }
+    // The run failed with a given code (`fail-test:<code>`), or the box answered HTTP 520.
+    const failWith = /fail-test:(\w+)/.exec(String(r["prompt"]))?.[1];
+    if (failWith === "http_520") return void res.writeHead(520).end();
+    if (failWith) {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.end(`${JSON.stringify({ type: "error", turnId: r["turnId"], code: failWith })}\n`);
       return;
     }
     if (String(r["prompt"]).includes("signed-out-test")) {
@@ -140,8 +150,10 @@ const box = createServer((req: IncomingMessage, res) => {
     }
     // Every reply tool refused (by the toolhost or the CLI): error results, nothing queued.
     const refused = String(r["prompt"]).includes("refused-reply-test");
-    // Only a reaction came in: the agent rightly calls no tool.
-    const quiet = String(r["prompt"]).includes("[reacted 🫡]");
+    // Only a reaction came in: the agent rightly calls no tool. Or the model searched its memory
+    // and ended without answering (OT-054: a ChatGPT plan).
+    const quiet =
+      String(r["prompt"]).includes("[reacted 🫡]") || String(r["prompt"]).includes("silent-");
     const calls = quiet ? [] : refused ? ["t1", "t2"] : ["t1"];
     // The agent's only answer is an approval card (raised in this turn).
     const card = String(r["prompt"]).includes("approval-card-test");
@@ -171,6 +183,33 @@ const box = createServer((req: IncomingMessage, res) => {
     });
   });
 });
+
+/**
+ * The model asked once more to answer (the reply nudge). It plays on according to the turn's first
+ * request (the same turn id in the token): `silent-once-test` answers now, `silent-twice-test`
+ * still says nothing, `refused-reply-test` is refused again.
+ */
+function nudged(r: Record<string, unknown>, res: ServerResponse): void {
+  const turnToken = (r["mcp"] as { turnToken: string }).turnToken;
+  void verifyTurnToken(turnToken, KEY).then(async (claims) => {
+    const first = String(received.find((x) => x["turnId"] === claims.turnId)?.["prompt"]);
+    const answers = first.includes("silent-once-test");
+    const refused = first.includes("refused-reply-test");
+    if (answers) await queueReply(turnToken, "Here's the Family Week link.");
+    const line = (o: object) => res.write(`${JSON.stringify({ turnId: r["turnId"], ...o })}\n`);
+    res.writeHead(200, { "content-type": "application/x-ndjson" });
+    line({ type: "session_init", sessionId: "sess-2" });
+    if (answers || refused) {
+      line({ type: "tool_call", id: "n1", name: "mcp__rift__send_to_user", input: {} });
+      if (refused) line({ type: "tool_result", id: "n1", output: "not allowed", isError: true });
+    }
+    line({ type: "result", subtype: "success", isError: false });
+    res.end();
+  });
+}
+
+/** The last turn the box was asked to run, not counting a reply nudge. */
+const lastTurn = () => received.findLast((r) => r["prompt"] !== NUDGE_PROMPT);
 
 /** Plays the toolhost's approval gate: a card for this turn, queued as `approval:<id>`. */
 async function queueCard(turnToken: string): Promise<void> {
@@ -308,7 +347,7 @@ describe("conversation turn (ADR-0006, ADR-0016 §4)", () => {
     await (
       await DBOS.startWorkflow(conversationTurn)(rec?.conversationId ?? "", priya)
     ).getResult();
-    expect(received.at(-1)?.["resumeId"]).toBe("sess-1");
+    expect(lastTurn()?.["resumeId"]).toBe("sess-1");
     const before = received.length;
     await (
       await DBOS.startWorkflow(conversationTurn)(rec?.conversationId ?? "", priya)
@@ -543,11 +582,11 @@ describe("routine runs (updates-and-pages §3.6–3.8)", () => {
       await DBOS.startWorkflow(routineRun)(routineId, priya, scheduledFor.toISOString())
     ).getResult();
 
-    const prompt = String(received.at(-1)?.["prompt"]);
+    const prompt = String(lastTurn()?.["prompt"]);
     expect(prompt).toContain('routine "Morning brief"');
-    expect(received.at(-1)?.["resumeId"]).toBeUndefined();
+    expect(lastTurn()?.["resumeId"]).toBeUndefined();
     const token = await verifyTurnToken(
-      (received.at(-1)?.["mcp"] as { turnToken: string } | undefined)?.turnToken ?? "",
+      (lastTurn()?.["mcp"] as { turnToken: string } | undefined)?.turnToken ?? "",
       KEY,
     );
     expect(token.run).toMatchObject({ kind: "automation", routineId, mode: "do_it" });
@@ -643,7 +682,7 @@ describe("quoted replies", () => {
     await (
       await DBOS.startWorkflow(conversationTurn)(rec?.conversationId ?? "", priya)
     ).getResult();
-    expect(String(received.at(-1)?.["prompt"])).toContain(
+    expect(String(lastTurn()?.["prompt"])).toContain(
       'User: (replying to User: "Ava has swim on Fridays") make that Saturdays',
     );
   });
@@ -692,7 +731,7 @@ describe("reactions, edits and deletes", () => {
       }),
     );
     await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
-    const prompt = String(received.at(-1)?.["prompt"]);
+    const prompt = String(lastTurn()?.["prompt"]);
     expect(prompt).toContain('User: (replying to Otie: "Shall I set it for 6pm?") [reacted 👍]');
     expect(prompt).toContain(
       'User: (replying to User: "set a reminder for swim") [edited: "set a reminder for tennis"]',
@@ -715,7 +754,7 @@ describe("reactions, edits and deletes", () => {
     expect(received).toHaveLength(before);
     await inbound("rd2", "anyway, what's on today?");
     await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
-    const prompt = String(received.at(-1)?.["prompt"]);
+    const prompt = String(lastTurn()?.["prompt"]);
     expect(prompt).toContain("User: [deleted]");
     expect(prompt).not.toContain("card number");
   });
@@ -836,7 +875,7 @@ describe("attachments (ADR-0014 as built)", () => {
       }),
     );
     await (await DBOS.startWorkflow(conversationTurn)(conversationId, priya)).getResult();
-    const prompt = String(received.at(-1)?.["prompt"]);
+    const prompt = String(lastTurn()?.["prompt"]);
     expect(prompt).toContain("User: [voice note, 0:42] Aarav has swim Tue and Thu at 4");
     expect(prompt.indexOf("[voice note, 0:42]")).toBeLessThan(prompt.indexOf("add these please"));
   });
@@ -868,7 +907,7 @@ async function newPerson(phone: string) {
     );
     conversationId = rec?.conversationId ?? "";
     await (await DBOS.startWorkflow(conversationTurn)(conversationId, id)).getResult();
-    const req = received.at(-1) ?? {};
+    const req = lastTurn() ?? {};
     const claims = await verifyTurnToken((req["mcp"] as { turnToken: string }).turnToken, KEY);
     return { req, tainted: claims.tainted, resumeId: req["resumeId"] ?? null };
   };
@@ -944,7 +983,7 @@ describe("session taint (ADR-0010 as built, fix/session-taint)", () => {
       }),
     );
     await (await DBOS.startWorkflow(conversationTurn)(rec?.conversationId ?? "", maya)).getResult();
-    const req = received.at(-1) ?? {};
+    const req = lastTurn() ?? {};
     const claims = await verifyTurnToken((req["mcp"] as { turnToken: string }).turnToken, KEY);
     return { req, tainted: claims.tainted, resumeId: req["resumeId"] ?? null };
   };
@@ -1121,7 +1160,7 @@ async function silentPerson(phone: string) {
     );
     const conversationId = rec?.conversationId ?? "";
     await (await DBOS.startWorkflow(conversationTurn)(conversationId, id)).getResult();
-    const req = received.at(-1) ?? {};
+    const req = lastTurn() ?? {};
     const claims = await verifyTurnToken((req["mcp"] as { turnToken: string }).turnToken, KEY);
     const [row] = await withUser(db, id, (tx) =>
       tx.select().from(schema.turns).where(eq(schema.turns.id, claims.turnId)),
@@ -1141,22 +1180,27 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     const p = await silentPerson("+99944440091");
     const { turnId, row } = await p.turn("refused-reply-test: what's on today?");
     expect(row?.status).toBe("no_reply");
+    // Asked once more to answer (the reply nudge), and refused again.
+    const send = "mcp__rift__send_to_user";
     expect(row?.outcome).toMatchObject({
       status: "success",
-      failedTools: ["mcp__rift__send_to_user", "mcp__rift__send_to_user"],
-      noReply: { reason: "reply_failed", replyCalls: 2, replyErrors: 2 },
+      failedTools: [send, send, send],
+      nudge: { status: "success" },
+      noReply: { reason: "reply_failed", replyCalls: 3, replyErrors: 3, nudged: true },
     });
     const out = await p.outbox();
     expect(out).toHaveLength(1);
     expect(out[0]?.idempotencyKey).toBe(`${turnId}:no_reply`);
     // Fixed words only: nothing the model or a tool wrote.
-    expect(out[0]?.payload).toEqual({ text: NO_REPLY_FALLBACK });
+    expect(out[0]?.payload).toEqual({
+      text: "Sorry, I had an answer for you but it couldn't be sent. Please send your message again.",
+    });
     expect(out[0]).toMatchObject({ status: "queued", proactive: false });
     const audit = await p.audit();
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({
       actor: "system",
-      data: { turn: turnId, reason: "reply_failed", replyCalls: 2, replyErrors: 2 },
+      data: { turn: turnId, reason: "reply_failed", replyCalls: 3, replyErrors: 3, nudged: true },
     });
 
     // Once per turn: a later silent turn gets its own one fallback, nothing more for this one.
@@ -1164,6 +1208,83 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     const keys = (await p.outbox()).map((o) => o.idempotencyKey).toSorted();
     expect(keys).toEqual([`${turnId}:no_reply`, `${next.turnId}:no_reply`].toSorted());
     expect(await p.audit()).toHaveLength(2);
+  });
+
+  it("a model that ends without answering is asked once more, and its answer goes out (OT-054)", async () => {
+    const p = await silentPerson("+99944440098");
+    const before = received.length;
+    const { turnId, row } = await p.turn("silent-once-test: send me the Family Week link");
+    expect(row?.status).toBe("completed");
+    expect(row?.outcome).toMatchObject({
+      status: "success",
+      sessionId: "sess-2",
+      toolCalls: ["mcp__rift__send_to_user"],
+      nudge: { status: "success" },
+    });
+    expect(row?.outcome).not.toHaveProperty("noReply");
+    // Two box runs: the turn, then the nudge in the same session with only the reply tools.
+    const [first, second] = received.slice(before);
+    expect(received.length - before).toBe(2);
+    expect(second).toMatchObject({
+      prompt: NUDGE_PROMPT,
+      resumeId: "sess-1",
+      allowedTools: ["mcp__rift__send_to_user", "mcp__rift__react_to_message"],
+    });
+    expect(second?.["turnId"]).not.toBe(first?.["turnId"]);
+    const token = (second?.["mcp"] as { turnToken: string } | undefined)?.turnToken ?? "";
+    const claims = await verifyTurnToken(token, KEY);
+    expect(claims).toMatchObject({ turnId, tainted: false, run: { kind: "interactive" } });
+    // The answer, and no fallback under it.
+    const out = await p.outbox();
+    expect(out.map((o) => (o.payload as { text: string }).text)).toEqual([
+      "Here's the Family Week link.",
+    ]);
+    expect(await p.audit()).toHaveLength(0);
+  });
+
+  it("still nothing after the nudge: a fallback that says which AI stopped, once", async () => {
+    const p = await silentPerson("+99944440099");
+    const before = received.length;
+    const { turnId, row } = await p.turn("silent-twice-test: what's on this week?");
+    expect(received.length - before).toBe(2); // Nudged once, never twice.
+    expect(row?.status).toBe("no_reply");
+    expect(row?.outcome).toMatchObject({
+      nudge: { status: "success" },
+      noReply: { reason: "no_reply_tool", replyCalls: 0, nudged: true },
+    });
+    const out = await p.outbox();
+    expect(out.map((o) => o.idempotencyKey)).toEqual([`${turnId}:no_reply`]);
+    expect(out[0]?.payload).toEqual({
+      text: "Sorry, Claude stopped without giving me an answer for you, even after I asked it again. Please send your message again.",
+    });
+  });
+
+  it("the fallback names the plan and whether it was asked again", () => {
+    const none = { reason: "no_reply_tool", replyCalls: 0, replyErrors: 0 } as const;
+    expect(noReplyText({ ...none, nudged: true }, "codex")).toBe(
+      "Sorry, ChatGPT stopped without giving me an answer for you, even after I asked it again. Please send your message again.",
+    );
+    expect(noReplyText({ ...none, nudged: false }, "claude")).toBe(
+      "Sorry, Claude stopped without giving me an answer for you. Please send your message again.",
+    );
+  });
+
+  it("a failed turn's note says what failed: the box, the time limit or the plan's CLI (OT-054)", async () => {
+    const notes: string[] = [];
+    // A person each: the fake box reads the code from the prompt, which replays earlier messages.
+    for (const [i, code] of ["http_520", "turn_timeout", "process_exited", "closed"].entries()) {
+      const p = await silentPerson(`+9994444008${i + 5}`);
+      const { turnId, row } = await p.turn(`fail-test:${code} hello`);
+      expect(row?.status).toBe("failed");
+      const note = (await p.outbox()).find((o) => o.idempotencyKey === `${turnId}:note`);
+      notes.push((note?.payload as { text: string } | undefined)?.text ?? "");
+    }
+    expect(notes).toEqual([
+      "Sorry, I couldn't start up in time to answer that. It's a problem on my side, not yours: please send it again in a minute.",
+      "Sorry, that took me too long and I had to stop. Please send it again, or split it into smaller asks.",
+      "Sorry, Claude ran into a problem while answering that. Please send it again in a moment.",
+      "Sorry, something went wrong on my side. Could you try again in a moment?",
+    ]);
   });
 
   it("a turn that already replied and then failed adds no 'something went wrong' note", async () => {
