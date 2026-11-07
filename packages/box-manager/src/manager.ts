@@ -383,6 +383,13 @@ export class BoxManager implements Boxes {
         } else if (state === "starting") {
           // Another process is waking it at the class it chose (and records it): wait for it.
           await provider.start(h, spec);
+        } else if (state === "running") {
+          // Up, yet its agent didn't answer the warm check: start it anyway, so the provider can
+          // repair it. A Boat resume cut short before the token went in leaves a running box
+          // whose agent never starts, and only a start checks the token (OT-055).
+          const repaired = await provider.start(h, spec);
+          if (repaired && repaired.tokenReinstalled)
+            this.log({ event: "box_token_reinstalled", boxId: record.id, driver: record.driver });
         } else if (state === "missing") {
           // The substrate lost it (e.g. a stopped disk past retention): members sign in again.
           const decision = await this.decide(record, need);

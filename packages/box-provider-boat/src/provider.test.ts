@@ -187,6 +187,21 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(JSON.stringify(cmds)).not.toContain(TOKEN);
   });
 
+  it("repairs a box already running without its token: Boat's 409, then the check (OT-055)", async () => {
+    const { p, calls } = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "sandbox_running" }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    const h = { boxId: "b", externalId: ID };
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ tokenReinstalled: true });
+    expect(calls.filter((c) => c.path.endsWith("/files"))).toHaveLength(1);
+  });
+
   it("counts a token another process installed first as done (two starts at once)", async () => {
     const { p } = provider({
       [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
