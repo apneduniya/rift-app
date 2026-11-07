@@ -185,6 +185,34 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(JSON.stringify(cmds)).not.toContain(TOKEN);
   });
 
+  it("counts a token another process installed first as done (two starts at once)", async () => {
+    const { p } = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      // Missing; our install fails (the other helper already took the /tmp file); now present.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    const h = { boxId: "b", externalId: ID };
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ tokenReinstalled: true });
+
+    // Still missing after a failed install: that's a real failure.
+    const broken = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 1, timedOut: false }]],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    await expect(broken.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+      name: "BoxUnavailable",
+      reason: "provider",
+    });
+  });
+
   it("leaves a token that's there alone, and reports a check that can't run", async () => {
     const h = { boxId: "b", externalId: ID };
     const there = provider({

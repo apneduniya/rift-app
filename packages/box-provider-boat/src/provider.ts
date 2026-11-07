@@ -197,7 +197,13 @@ export class BoatBoxProvider implements BoxProvider {
     }
     const up = sizeOf(await this.waitUp(box.externalId));
     if (await this.hasToken(box.externalId)) return up;
-    await this.installToken(box.externalId, spec.agentToken);
+    try {
+      await this.installToken(box.externalId, spec.agentToken);
+    } catch (error) {
+      // Another process waking the same box installed it first: its helper removed the /tmp file
+      // ours wrote, so ours failed, but the token is there.
+      if (!(await this.hasToken(box.externalId))) throw error;
+    }
     return { ...up, tokenReinstalled: true };
   }
 
