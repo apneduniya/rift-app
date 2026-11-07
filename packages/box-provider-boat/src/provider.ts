@@ -72,6 +72,7 @@ const STARTING: readonly SandboxState[] = ["init", "provisioning", "provisioned"
 const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
 /** The template's root-owned helper that moves the token into the agent's EnvironmentFile. */
 const INSTALL_TOKEN = "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env";
+const HAS_TOKEN = "test -f /etc/rift/box.env";
 
 /**
  * Size classes → Boat machine types (https://docs.boat.dev/machines.md, read 2026-10-18):
@@ -170,7 +171,10 @@ export class BoatBoxProvider implements BoxProvider {
   /**
    * Resume, at `spec.size` if set (Boat: "A running sandbox cannot change size. Stop it first,
    * then resume it with the new size"). Memory is not restored on resume; the workspace is. The
-   * token lives in /etc/rift (kept by Boat snapshots), so a resume needs nothing else.
+   * token in /etc/rift usually comes back too, but not always: an archived box Boat restores onto
+   * another machine gets /etc from the template, without the token, and the agent's unit never
+   * starts (OT-055, staging 2026-11-07: `ConditionPathExists=/etc/rift/box.env` unmet, every turn
+   * `box_unhealthy` after 90 s). So a resume checks for it and installs it again when it's gone.
    */
   async start(box: BoxHandle, spec: BoxSpec): Promise<BoxStarted> {
     const type = this.typeFor(spec.size);
@@ -191,7 +195,10 @@ export class BoatBoxProvider implements BoxProvider {
         await this.guard(() => this.api.resume(box.externalId, this.ttl, type), [409]);
       }
     }
-    return sizeOf(await this.waitUp(box.externalId));
+    const up = sizeOf(await this.waitUp(box.externalId));
+    if (await this.hasToken(box.externalId)) return up;
+    await this.installToken(box.externalId, spec.agentToken);
+    return { ...up, tokenReinstalled: true };
   }
 
   async stop(box: BoxHandle): Promise<void> {
@@ -297,6 +304,14 @@ export class BoatBoxProvider implements BoxProvider {
     const result = await this.retryStarting(() => this.api.command(id, INSTALL_TOKEN, 60));
     if (result.exitCode !== 0 || result.timedOut)
       throw new BoxUnavailable("provider", "could not install the box agent token");
+  }
+
+  /** Whether the agent's token file is in place (`test -f`, as `user`: /etc/rift is 0755). */
+  private async hasToken(id: string): Promise<boolean> {
+    const result = await this.retryStarting(() => this.api.command(id, HAS_TOKEN, 30));
+    if (result.timedOut || result.exitCode === null)
+      throw new BoxUnavailable("provider", "could not check the box agent token");
+    return result.exitCode === 0;
   }
 
   /** Boat answers `409 sandbox_starting` / `sandbox_restoring` right after a start; retry. */

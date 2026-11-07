@@ -403,6 +403,20 @@ describe("BoxManager dynamic sizing (ADR-0016, 2026-10-18)", () => {
     expect(store.starts.at(-1)).toMatchObject({ class: "standard", reason: "provider_kept" });
   });
 
+  it("logs a resume that had to install the agent's token again (OT-055)", async () => {
+    const { provider, manager, events, idle, boxId } = await running();
+    idle();
+    await manager.sweep();
+    provider.tokenReinstalled = true;
+    await manager.forTurn("asha", "claude");
+    expect(events.filter((e) => e.event !== "box_stop").map((e) => e.event)).toEqual([
+      "box_start",
+      "box_start",
+      "box_token_reinstalled",
+    ]);
+    expect(events.at(-1)).toEqual({ event: "box_token_reinstalled", boxId, driver: "fake" });
+  });
+
   it("resizes an idle running box up for an explicit need: stop, then start at the class", async () => {
     const { provider, store, manager, events, setMetrics, boxId } = await running();
     provider.resizable = true;

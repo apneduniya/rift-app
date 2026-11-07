@@ -28,12 +28,14 @@ function fakeBoat(routes: Record<string, Array<[number, unknown]>>) {
 const ID = "bx_23456789";
 const sandbox = (state: string) => ({ ok: true, sandbox: { id: ID, state } });
 const TOKEN = "t".repeat(43);
+const DONE = { ok: true, exitCode: 0, timedOut: false };
 
 function provider(
   routes: Record<string, Array<[number, unknown]>>,
   over: Partial<BoatBoxProviderOptions> = {},
 ) {
-  const boat = fakeBoat(routes);
+  // A resume checks the agent's token is there (OT-055): present unless a test says otherwise.
+  const boat = fakeBoat({ [`POST /sandboxes/${ID}/commands`]: [[200, DONE]], ...routes });
   const p = new BoatBoxProvider({
     apiKey: "boat_test_not_real",
     template: "rift-box-v1",
@@ -140,12 +142,67 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       `POST /sandboxes/${ID}/resume`,
       `GET /sandboxes/${ID}`,
+      `POST /sandboxes/${ID}/commands`, // the token is there: nothing to install
       `PATCH /sandboxes/${ID}`,
       `POST /sandboxes/${ID}/stop`,
       `DELETE /sandboxes/${ID}`,
     ]);
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ ttlSeconds: 1800 });
     expect(calls.at(-1)?.headers.get("x-ascii-confirm-delete")).toBe(ID);
+  });
+
+  it("installs the agent's token again when a resume comes back without it (OT-055)", async () => {
+    const { p, calls } = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("idle")]],
+      // Restored onto another machine: /etc from the template, so `test -f` fails; then the
+      // install helper runs.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(
+      await p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN }),
+    ).toEqual({
+      tokenReinstalled: true,
+    });
+    const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
+    expect(cmds).toEqual([
+      { command: "test -f /etc/rift/box.env", timeoutSeconds: 30 },
+      {
+        command: "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env",
+        timeoutSeconds: 60,
+      },
+    ]);
+    // The token travels only in a file body, never in a command line.
+    expect(calls.find((c) => c.path.endsWith("/files"))?.body).toEqual({
+      path: "/tmp/rift-box-token.env",
+      content: `BOX_AGENT_TOKEN=${TOKEN}\n`,
+      encoding: "utf8",
+    });
+    expect(JSON.stringify(cmds)).not.toContain(TOKEN);
+  });
+
+  it("leaves a token that's there alone, and reports a check that can't run", async () => {
+    const h = { boxId: "b", externalId: ID };
+    const there = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+    });
+    expect(await there.p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+    expect(there.calls.some((c) => c.path.endsWith("/files"))).toBe(false);
+
+    const stuck = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: null, timedOut: true }]],
+    });
+    await expect(stuck.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+      name: "BoxUnavailable",
+      reason: "provider",
+    });
   });
 
   it("sends the route token as Boat's _port_auth cookie, never as ?_token (spike 2026-10-18)", async () => {
@@ -295,6 +352,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       `POST /sandboxes/${ID}/resume`,
       `GET /sandboxes/${ID}`,
       `GET /sandboxes/${ID}`,
+      `POST /sandboxes/${ID}/commands`, // the token check (OT-055)
     ]);
     expect(calls[2]?.body).toEqual({ ttlSeconds: 1800, type: "large" });
   });
@@ -351,7 +409,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const h = { boxId: "b", externalId: ID };
     expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ size: "small" });
     // No state read before the resume: "a resume during `stopping` takes back the same machine".
-    expect(calls.map((c) => c.method)).toEqual(["POST", "GET"]);
+    expect(calls.map((c) => c.method)).toEqual(["POST", "GET", "POST"]); // resume, up, token check
   });
 
   it("waits for the archive and resumes again when Boat turns a resume of a stopping box away", async () => {
