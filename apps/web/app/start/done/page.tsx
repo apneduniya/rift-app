@@ -51,6 +51,9 @@ async function Done() {
     simUrl: c.waSimUrl,
     simName: simPersonName(p.displayName, p.userId),
   });
+  // The row hints match what this person can do there (only parents add family or change roles).
+  const isChild = p.role === "child";
+  const manages = family?.myRole === "admin" || family?.myRole === "co_admin";
   return (
     <StartFrame
       step={p.status === "onboarding" ? stepNumber(p.role, "done") : undefined}
@@ -87,14 +90,18 @@ async function Done() {
               href: "/p/week",
               icon: CalendarDays,
               label: "Family Week",
-              hint: "The family's week, from your calendars",
+              hint: isChild
+                ? "The family's week, from your parents' calendars"
+                : "The family's week, from your calendars",
             },
             { href: "/home", icon: House, label: "Your Otie home", hint: "Today, asks and pages" },
             {
               href: "/family",
               icon: Users,
               label: "Family and access",
-              hint: "Add family, change who can do what",
+              hint: manages
+                ? "Add family, change who can do what"
+                : "Who's in the family and what they can do",
             },
             {
               href: "/account",
