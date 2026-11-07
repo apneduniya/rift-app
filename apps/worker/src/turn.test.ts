@@ -195,6 +195,17 @@ function nudged(r: Record<string, unknown>, res: ServerResponse): void {
     const first = String(received.find((x) => x["turnId"] === claims.turnId)?.["prompt"]);
     const answers = first.includes("silent-once-test");
     const refused = first.includes("refused-reply-test");
+    if (first.includes("silent-signout-test")) {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.end(`${JSON.stringify({ type: "error", turnId: r["turnId"], code: "auth_required" })}\n`);
+      return;
+    }
+    // The stream breaks mid-way: a line that isn't JSON (the box client throws).
+    if (first.includes("silent-broken-test")) {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.end('{"type":"session_init",\n');
+      return;
+    }
     if (answers) await queueReply(turnToken, "Here's the Family Week link.");
     const line = (o: object) => res.write(`${JSON.stringify({ turnId: r["turnId"], ...o })}\n`);
     res.writeHead(200, { "content-type": "application/x-ndjson" });
@@ -1257,6 +1268,32 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     expect(out[0]?.payload).toEqual({
       text: "Sorry, Claude stopped without giving me an answer for you, even after I asked it again. Please send your message again.",
     });
+  });
+
+  it("a nudge whose stream breaks still ends the turn with the fallback (bot review on #58)", async () => {
+    const p = await silentPerson("+99944440084");
+    const { turnId, row } = await p.turn("silent-broken-test: what's on this week?");
+    expect(row?.status).toBe("no_reply");
+    expect(row?.outcome).toMatchObject({
+      status: "success",
+      nudge: { status: "error", errorCode: "nudge_threw" },
+      noReply: { reason: "no_reply_tool", nudged: true },
+    });
+    expect((await p.outbox()).map((o) => o.idempotencyKey)).toEqual([`${turnId}:no_reply`]);
+  });
+
+  it("signed out between the turn and its nudge: the sign-out note, not 'stopped' (bot review on #58)", async () => {
+    const p = await silentPerson("+99944440083");
+    const { turnId, row } = await p.turn("silent-signout-test: what's on this week?");
+    expect(row?.status).toBe("failed");
+    expect(row?.outcome).toMatchObject({
+      status: "error",
+      errorCode: "auth_required",
+      nudge: { status: "error", errorCode: "auth_required" },
+    });
+    const out = await p.outbox();
+    expect(out.map((o) => o.idempotencyKey)).toEqual([`${turnId}:note`]);
+    expect((out[0]?.payload as { text: string } | undefined)?.text).toContain("signed out");
   });
 
   it("the fallback names the plan and whether it was asked again", () => {

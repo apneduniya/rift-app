@@ -589,7 +589,20 @@ async function nudge(
     },
     c.turnTokenKey,
   );
-  const second = await run(turnToken);
+  // A stream that breaks mid-way throws (box-client): the first run's outcome must still stand,
+  // so the person gets the fallback rather than a turn left running.
+  const second: BoxTurnOutcome = await run(turnToken).catch(() => ({
+    status: "error",
+    errorCode: "nudge_threw",
+    toolCalls: [],
+    timings: {},
+  }));
+  // Signed out between the two runs: the turn ends as a sign-out, so the person gets the
+  // reconnect link and the plan is marked (finishTurn), not "stopped without an answer".
+  const signedOut =
+    second.errorCode === "auth_required"
+      ? { status: "error" as const, errorCode: "auth_required" }
+      : {};
   const failedTools = [...(first.failedTools ?? []), ...(second.failedTools ?? [])];
   const limited =
     first.limitedUntil === undefined && second.limitedUntil === undefined
@@ -603,6 +616,7 @@ async function nudge(
       ? { sessionId: second.sessionId ?? first.sessionId }
       : {}),
     ...limited,
+    ...signedOut,
     nudge: {
       status: second.status,
       ...(second.errorCode ? { errorCode: second.errorCode } : {}),
