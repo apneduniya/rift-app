@@ -1277,9 +1277,14 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     expect(row?.outcome).toMatchObject({
       status: "success",
       nudge: { status: "error", errorCode: "nudge_threw" },
-      noReply: { reason: "no_reply_tool", nudged: true },
+      noReply: { reason: "no_reply_tool", nudged: false },
     });
-    expect((await p.outbox()).map((o) => o.idempotencyKey)).toEqual([`${turnId}:no_reply`]);
+    const out = await p.outbox();
+    expect(out.map((o) => o.idempotencyKey)).toEqual([`${turnId}:no_reply`]);
+    // The second ask never reached the model, so the fallback doesn't say it was asked again.
+    expect(out[0]?.payload).toEqual({
+      text: "Sorry, Claude stopped without giving me an answer for you. Please send your message again.",
+    });
   });
 
   it("signed out between the turn and its nudge: the sign-out note, not 'stopped' (bot review on #58)", async () => {

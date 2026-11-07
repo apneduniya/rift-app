@@ -584,7 +584,7 @@ async function nudge(
       turnId: turn.turnId,
       conversationId: turn.conversationId,
       scope: turn.scope,
-      tainted: turn.tainted || Boolean(first.session?.tainted) || Boolean(row?.taintedAt),
+      tainted: turn.tainted || Boolean(row?.taintedAt),
       run: turn.run ?? { kind: "interactive" },
     },
     c.turnTokenKey,
@@ -783,7 +783,7 @@ export interface NoReply {
   reason: "reply_failed" | "no_reply_tool";
   replyCalls: number;
   replyErrors: number;
-  /** The model was asked once more to answer (the reply nudge), and still didn't. */
+  /** The model ran a reply nudge (asked once more to answer), and still didn't. */
   nudged: boolean;
 }
 
@@ -794,7 +794,9 @@ function noReplyReason(outcome: BoxTurnOutcome): NoReply {
     reason: replyCalls > 0 ? "reply_failed" : "no_reply_tool",
     replyCalls,
     replyErrors,
-    nudged: outcome.nudge !== undefined,
+    // Only a nudge the model actually ran: one that never reached it (a broken stream, the box)
+    // asked nothing again.
+    nudged: outcome.nudge?.status === "success",
   };
 }
 
