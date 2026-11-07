@@ -5,7 +5,7 @@ import { choosePlanProvider, type Database, schema, type Scope, type Tx, withUse
 import { signTurnToken, type TurnClaims, V1_TOOLS } from "@rift/tools";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { type BoxNeed, type Boxes, BoxUnavailable } from "@rift/box-manager";
-import { type BoxTurnOutcome, runBoxTurn } from "./box-client.js";
+import { type BoxTurnOutcome, mergeLimit, runBoxTurn } from "./box-client.js";
 import { buildPrompt, type PromptMessage, type PromptQuote } from "./prompt.js";
 
 export { ROTATED_NOTE } from "./prompt.js";
@@ -497,25 +497,40 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
     },
     c.turnTokenKey,
   );
+  const run = {
+    provider: turn.provider,
+    account: target.account,
+    mode: "queue" as const,
+    cwd: join(target.endpoint.workspaceRoot, folder),
+    maxTurns: c.maxTurns,
+    wallClockMs: c.wallClockMs,
+    ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
+  };
   try {
-    const outcome = await runBoxTurn(target.endpoint, {
-      provider: turn.provider,
-      account: target.account,
+    const first = await runBoxTurn(target.endpoint, {
+      ...run,
       turnId: turn.turnId,
       prompt: ownWordsOnly ? (turn.rotatedPrompt ?? turn.prompt) : turn.prompt,
-      mode: "queue",
-      cwd: join(target.endpoint.workspaceRoot, folder),
       ...(resumeId ? { resumeId } : {}),
       mcp: { url: c.toolhostUrl, turnToken },
       allowedTools: [...(turn.allowedTools ?? MCP_TOOLS)],
-      maxTurns: c.maxTurns,
-      wallClockMs: c.wallClockMs,
-      ...(c.model && turn.provider === "claude" ? { model: c.model } : {}),
       // Claude opens photos with its Read tool from the prompt's path; Codex takes image input.
       ...(turn.provider === "codex" && turn.images?.length
         ? { images: turn.images.map((p) => join(target.endpoint.workspaceRoot, folder, p)) }
         : {}),
     });
+    const outcome = (await silent(userId, turn, first))
+      ? await nudge(userId, turn, first, (t) =>
+          runBoxTurn(target.endpoint, {
+            ...run,
+            turnId: uuidv7(), // The box agent refuses a turn id it is still finishing.
+            prompt: NUDGE_PROMPT,
+            resumeId: first.sessionId ?? "",
+            mcp: { url: c.toolhostUrl, turnToken: t },
+            allowedTools: [...REPLY_TOOLS],
+          }),
+        )
+      : first;
     return {
       ...outcome,
       account: target.account,
@@ -524,6 +539,90 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
   } finally {
     await c.boxes.release(target.endpoint).catch(() => undefined);
   }
+}
+
+/**
+ * What the model is told when it ended a turn without answering someone who is waiting (a ChatGPT
+ * plan did, twice, after a memory search: OT-054). Fixed words; only the reply tools are open, so
+ * nothing the first run did is done again.
+ */
+export const NUDGE_PROMPT =
+  "You ended your last turn without answering the user, and they are still waiting. Answer their last message now with send_to_user, using what you already found. If you couldn't find what they asked for, say so plainly. Don't repeat anything you already did.";
+
+/** The model finished, someone is waiting, and nothing reached them: worth asking it once more. */
+async function silent(userId: string, turn: OpenedTurn, outcome: BoxTurnOutcome): Promise<boolean> {
+  if (outcome.status !== "success" || !turn.awaitsReply || !outcome.sessionId) return false;
+  return withUser(
+    cfg().db,
+    userId,
+    async (tx) => (await turnStillAsked(tx, turn)) && !(await turnReplied(tx, turn)),
+    turn.scope,
+  );
+}
+
+/**
+ * Asks the model once more, in the session it just used, to answer (`run` runs it with a fresh turn
+ * token). The turn's taint so far, a tool's included, carries over. The first run's outcome stands,
+ * with the second's tool calls added: if this one fails too, `finishTurn` sends the fallback.
+ */
+async function nudge(
+  userId: string,
+  turn: OpenedTurn,
+  first: BoxTurnOutcome,
+  run: (turnToken: string) => Promise<BoxTurnOutcome>,
+): Promise<BoxTurnOutcome> {
+  const c = cfg();
+  const [row] = await withUser(c.db, userId, (tx) =>
+    tx
+      .select({ taintedAt: schema.turns.taintedAt })
+      .from(schema.turns)
+      .where(eq(schema.turns.id, turn.turnId)),
+  );
+  const turnToken = await signTurnToken(
+    {
+      userId,
+      turnId: turn.turnId,
+      conversationId: turn.conversationId,
+      scope: turn.scope,
+      tainted: turn.tainted || Boolean(row?.taintedAt),
+      run: turn.run ?? { kind: "interactive" },
+    },
+    c.turnTokenKey,
+  );
+  // A stream that breaks mid-way throws (box-client): the first run's outcome must still stand,
+  // so the person gets the fallback rather than a turn left running.
+  const second: BoxTurnOutcome = await run(turnToken).catch(() => ({
+    status: "error",
+    errorCode: "nudge_threw",
+    toolCalls: [],
+    timings: {},
+  }));
+  // Signed out between the two runs: the turn ends as a sign-out, so the person gets the
+  // reconnect link and the plan is marked (finishTurn), not "stopped without an answer".
+  const signedOut =
+    second.errorCode === "auth_required"
+      ? { status: "error" as const, errorCode: "auth_required" }
+      : {};
+  const failedTools = [...(first.failedTools ?? []), ...(second.failedTools ?? [])];
+  const limited =
+    first.limitedUntil === undefined && second.limitedUntil === undefined
+      ? {}
+      : { limitedUntil: mergeLimit(first.limitedUntil, second.limitedUntil ?? null) };
+  return {
+    ...first,
+    toolCalls: [...first.toolCalls, ...second.toolCalls],
+    ...(failedTools.length > 0 ? { failedTools } : {}),
+    ...((second.sessionId ?? first.sessionId)
+      ? { sessionId: second.sessionId ?? first.sessionId }
+      : {}),
+    ...limited,
+    ...signedOut,
+    nudge: {
+      status: second.status,
+      ...(second.errorCode ? { errorCode: second.errorCode } : {}),
+      ...(second.timings.totalMs === undefined ? {} : { totalMs: second.timings.totalMs }),
+    },
+  };
 }
 
 async function finishTurn(
@@ -662,8 +761,19 @@ export async function markPlanSignedOut(
   return plan ?? null;
 }
 
-/** Fixed words, written here: no model or tool text ever reaches the fallback. */
-export const NO_REPLY_FALLBACK = "Sorry, I couldn't finish that — please try again in a moment.";
+/**
+ * The fallback's words, by why nothing reached the person: fixed lines written here, naming the
+ * plan, so no model or tool text ever reaches it. They say what happened (a bare "couldn't finish"
+ * left testers unsure whether Otie itself was broken, OT-054).
+ */
+export function noReplyText(noReply: NoReply, provider: string): string {
+  const ai = PLAN_NAME[provider] ?? "The AI";
+  if (noReply.reason === "reply_failed")
+    return "Sorry, I had an answer for you but it couldn't be sent. Please send your message again.";
+  return noReply.nudged
+    ? `Sorry, ${ai} stopped without giving me an answer for you, even after I asked it again. Please send your message again.`
+    : `Sorry, ${ai} stopped without giving me an answer for you. Please send your message again.`;
+}
 
 /** The tools that answer the person in their chat (an approval card counts too, by its row). */
 const REPLY_TOOLS = new Set(["send_to_user", "react_to_message"].map((t) => `mcp__rift__${t}`));
@@ -673,12 +783,21 @@ export interface NoReply {
   reason: "reply_failed" | "no_reply_tool";
   replyCalls: number;
   replyErrors: number;
+  /** The model ran a reply nudge (asked once more to answer), and still didn't. */
+  nudged: boolean;
 }
 
 function noReplyReason(outcome: BoxTurnOutcome): NoReply {
   const replyCalls = outcome.toolCalls.filter((t) => REPLY_TOOLS.has(t)).length;
   const replyErrors = (outcome.failedTools ?? []).filter((t) => REPLY_TOOLS.has(t)).length;
-  return { reason: replyCalls > 0 ? "reply_failed" : "no_reply_tool", replyCalls, replyErrors };
+  return {
+    reason: replyCalls > 0 ? "reply_failed" : "no_reply_tool",
+    replyCalls,
+    replyErrors,
+    // Only a nudge the model actually ran: one that never reached it (a broken stream, the box)
+    // asked nothing again.
+    nudged: outcome.nudge?.status === "success",
+  };
 }
 
 /**
@@ -739,7 +858,10 @@ async function sendNoReplyFallback(
       userId,
       conversationId: turn.conversationId,
       idempotencyKey: `${turn.turnId}:no_reply`,
-      payload: { text: NO_REPLY_FALLBACK, ...(turn.answering ? { replyTo: turn.answering } : {}) },
+      payload: {
+        text: noReplyText(noReply, turn.provider),
+        ...(turn.answering ? { replyTo: turn.answering } : {}),
+      },
     })
     .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey })
     .returning({ id: schema.outboxMessages.id });
@@ -789,6 +911,15 @@ async function otherPlan(tx: Tx, provider: "claude" | "codex"): Promise<string |
   return p?.provider ?? null;
 }
 
+/** The plan's CLI failed mid-answer (agent-driver error codes), as opposed to Otie's own parts. */
+const CLI_FAILURES = new Set([
+  "process_exited",
+  "protocol_error",
+  "spawn_failed",
+  "crash_loop",
+  "no_result",
+]);
+
 /** What the user hears when a turn couldn't finish, so they're never left waiting in silence. */
 function noteFor(
   outcome: BoxTurnOutcome,
@@ -812,5 +943,13 @@ function noteFor(
       : "I've been signed out of the AI account I use here. Message me privately and I'll send you a link to reconnect.";
   if (outcome.errorCode === "recovered")
     return "Sorry, I lost track of your last message while restarting. Could you send it again?";
-  return "Sorry, something went wrong on my side. Could you try again in a moment?";
+  // Say what failed, so nobody wonders whether it was them or Otie as a whole (OT-054).
+  if (outcome.errorCode?.startsWith("box_") || outcome.errorCode?.startsWith("http_5"))
+    return "Sorry, I couldn't start up in time to answer that. It's a problem on my side, not yours: please send it again in a minute.";
+  if (outcome.errorCode === "turn_timeout")
+    return "Sorry, that took me too long and I had to stop. Please send it again, or split it into smaller asks.";
+  const ai = PLAN_NAME[provider ?? ""];
+  return ai && CLI_FAILURES.has(outcome.errorCode ?? "")
+    ? `Sorry, ${ai} ran into a problem while answering that. Please send it again in a moment.`
+    : "Sorry, something went wrong on my side. Could you try again in a moment?";
 }
