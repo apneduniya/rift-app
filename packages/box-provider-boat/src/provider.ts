@@ -73,6 +73,7 @@ const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
 /** The template's root-owned helper that moves the token into the agent's EnvironmentFile. */
 const INSTALL_TOKEN = "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env";
 const HAS_TOKEN = "test -f /etc/rift/box.env";
+const INSTALL_TOKEN_IF_MISSING = `${HAS_TOKEN} && rm -f /tmp/rift-box-token.env || ${INSTALL_TOKEN}`;
 
 /**
  * Size classes → Boat machine types (https://docs.boat.dev/machines.md, read 2026-10-18):
@@ -198,7 +199,9 @@ export class BoatBoxProvider implements BoxProvider {
     const up = sizeOf(await this.waitUp(box.externalId));
     if (await this.hasToken(box.externalId)) return up;
     try {
-      await this.installToken(box.externalId, spec.agentToken);
+      // Checked again inside the box, just before the helper: a second process waking the same
+      // box then neither reinstalls nor restarts the agent under the first one's turn.
+      await this.installToken(box.externalId, spec.agentToken, INSTALL_TOKEN_IF_MISSING);
     } catch (error) {
       // Another process waking the same box installed it first: its helper removed the /tmp file
       // ours wrote, so ours failed, but the token is there.
@@ -303,11 +306,11 @@ export class BoatBoxProvider implements BoxProvider {
    * /home/user), moved by a root-owned helper into /etc/rift/box.env (0600 root), which the
    * agent's systemd unit reads. The command text holds no secret.
    */
-  private async installToken(id: string, token: string): Promise<void> {
+  private async installToken(id: string, token: string, command = INSTALL_TOKEN): Promise<void> {
     await this.retryStarting(() =>
       this.api.writeFile(id, "/tmp/rift-box-token.env", `BOX_AGENT_TOKEN=${token}\n`),
     );
-    const result = await this.retryStarting(() => this.api.command(id, INSTALL_TOKEN, 60));
+    const result = await this.retryStarting(() => this.api.command(id, command, 60));
     if (result.exitCode !== 0 || result.timedOut)
       throw new BoxUnavailable("provider", "could not install the box agent token");
   }

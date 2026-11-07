@@ -172,7 +172,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(cmds).toEqual([
       { command: "test -f /etc/rift/box.env", timeoutSeconds: 30 },
       {
-        command: "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env",
+        // Checked again inside the box first: a second waker neither reinstalls nor restarts.
+        command:
+          "test -f /etc/rift/box.env && rm -f /tmp/rift-box-token.env || sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env",
         timeoutSeconds: 60,
       },
     ]);
