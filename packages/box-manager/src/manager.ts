@@ -70,6 +70,8 @@ export const ASSUMED_CLASS: BoxClass = "standard";
 /** A sizing event, logged for cost reporting. Ids and codes only, never content. */
 export type BoxSizeEvent =
   | ({ event: "box_start"; boxId: string } & BoxStartRecord)
+  /** A resume found the agent's token gone and installed it again (OT-055). */
+  | { event: "box_token_reinstalled"; boxId: string; driver: string }
   | {
       event: "box_resize_skipped";
       boxId: string;
@@ -381,6 +383,13 @@ export class BoxManager implements Boxes {
         } else if (state === "starting") {
           // Another process is waking it at the class it chose (and records it): wait for it.
           await provider.start(h, spec);
+        } else if (state === "running") {
+          // Up, yet its agent didn't answer the warm check: start it anyway, so the provider can
+          // repair it. A Boat resume cut short before the token went in leaves a running box
+          // whose agent never starts, and only a start checks the token (OT-055).
+          const repaired = await provider.start(h, spec);
+          if (repaired && repaired.tokenReinstalled)
+            this.log({ event: "box_token_reinstalled", boxId: record.id, driver: record.driver });
         } else if (state === "missing") {
           // The substrate lost it (e.g. a stopped disk past retention): members sign in again.
           const decision = await this.decide(record, need);
@@ -454,6 +463,8 @@ export class BoxManager implements Boxes {
     };
     await this.opts.store.recordStart(record.id, start);
     this.log({ event: "box_start", boxId: record.id, ...start });
+    if (applied && applied.tokenReinstalled)
+      this.log({ event: "box_token_reinstalled", boxId: record.id, driver: record.driver });
   }
 
   /**

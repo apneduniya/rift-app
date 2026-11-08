@@ -13,7 +13,8 @@
 # - the egress firewall (install-firewall.sh): rift-firewall at every boot (Boat snapshots don't keep
 #   firewall rules) and rift-firewall-refresh every 10 min; rift-box (the agent; starts once
 #   /etc/rift/box.env holds its token);
-# - /opt/rift/bin/rift-install-token: root helper the box provider calls once per box;
+# - /opt/rift/bin/rift-install-token: root helper the box provider calls at create, and again on a
+#   resume that finds the token gone (a restore onto another machine brings /etc back without it);
 # - voice notes (ADR-0014): whisper.cpp built from its pinned tag, the `small` and `base` models
 #   (SHA-256 checked), ffmpeg, and poppler-utils for Claude Code's paged PDF reads.
 # Boat facts used: https://docs.boat.dev/hosting/firewall.md (never block `user`: Boat's agent on

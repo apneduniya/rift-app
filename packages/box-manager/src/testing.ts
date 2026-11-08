@@ -34,6 +34,8 @@ export class FakeBoxProvider implements BoxProvider {
   resizable = false;
   /** Make every start keep this size whatever `spec.size` asks (e.g. a refused shrink). */
   keepSize: BoxClass | undefined;
+  /** Make every start report that the agent's token had to be installed again (OT-055). */
+  tokenReinstalled = false;
   /** Prices and start limit, for the warm window's fleet rules (unset: free, no limit). */
   pricing: BoxPricing | undefined;
   private next = 1;
@@ -53,7 +55,10 @@ export class FakeBoxProvider implements BoxProvider {
     this.specs.push(spec);
     this.state.set(box.externalId, "running");
     this.tokens.set(box.externalId, spec.agentToken);
-    return this.keepSize ? { size: this.keepSize } : {};
+    return {
+      ...(this.keepSize ? { size: this.keepSize } : {}),
+      ...(this.tokenReinstalled ? { tokenReinstalled: true as const } : {}),
+    };
   }
   /** The size each create or start asked for, in order. */
   sizes(): Array<BoxClass | undefined> {
