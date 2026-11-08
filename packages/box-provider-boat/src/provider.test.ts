@@ -35,7 +35,7 @@ const DONE = { ok: true, exitCode: 0, timedOut: false };
 const MISSING = { ok: true, exitCode: 1, timedOut: false };
 /** The one command a resume runs to see the template's system files are all there (OT-056). */
 const SYSTEM_CHECK =
-  "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -s /etc/rift/egress-hosts";
+  "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
 
 function provider(
   routes: Record<string, Array<[number, unknown]>>,
@@ -309,14 +309,14 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(JSON.stringify(cmds)).not.toContain(TOKEN);
   });
 
-  it("counts system files another process put back as done, and fails when they stay gone", async () => {
+  it("counts a repair another process finished first as done, and fails the wake when ours fails", async () => {
     const h = { boxId: "b", externalId: ID };
+    // Missing; by the time our run takes the lock the other installer is done, so the check inside
+    // the lock passes and the run exits 0; then the token is there.
     const raced = provider({
       [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
       [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
-      // Missing; our run fails; the other process's run finished; then the token is there.
       [`POST /sandboxes/${ID}/commands`]: [
-        [200, MISSING],
         [200, MISSING],
         [200, DONE],
       ],
@@ -326,16 +326,25 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       systemRepaired: true,
     });
 
-    const broken = provider({
-      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
-      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
-      [`POST /sandboxes/${ID}/commands`]: [[200, MISSING]],
-      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
-    });
-    await expect(broken.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
-      name: "BoxUnavailable",
-      reason: "provider",
-    });
+    // Our installer fails part-way (its files may all be written by then): the wake fails, and no
+    // token step runs on a box whose agent wasn't restarted.
+    for (const failed of [MISSING, { ok: true, exitCode: null, timedOut: true }]) {
+      const broken = provider({
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+        [`POST /sandboxes/${ID}/commands`]: [
+          [200, MISSING],
+          [200, failed],
+          [200, DONE],
+        ],
+        [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      });
+      await expect(broken.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+        name: "BoxUnavailable",
+        reason: "provider",
+      });
+      expect(broken.calls.filter((c) => c.path.endsWith("/commands"))).toHaveLength(2);
+    }
   });
 
   it("refuses an egress host that isn't a plain hostname", () => {

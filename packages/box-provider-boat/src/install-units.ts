@@ -83,4 +83,6 @@ systemctl daemon-reload
 systemctl enable rift-box.service
 # Starts the agent only when its token is in place (ConditionPathExists); restart picks up a new unit.
 if [ -f /etc/rift/box.env ]; then systemctl restart rift-box.service; fi
+# Last, so a run that failed part-way leaves no marker and the provider's check runs it again.
+touch /etc/rift/units-installed
 `;

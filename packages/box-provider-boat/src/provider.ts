@@ -87,6 +87,8 @@ const SYSTEM_FILES = [
   "/etc/systemd/system/rift-firewall.service",
   "/etc/rift/userctl.conf",
   "/etc/codex/config.toml",
+  // Written last by install-units.sh: a run that failed part-way leaves it out, so it runs again.
+  "/etc/rift/units-installed",
 ];
 const UNITS_FILE = "/tmp/rift-install-units.sh";
 const UNITS_LOCK = "/tmp/rift-install-units.lock";
@@ -99,6 +101,8 @@ function systemCheck(hosts: readonly string[]): string {
   return [
     ...SYSTEM_FILES.map((f) => `test -f ${f}`),
     "test -s /etc/rift/egress-hosts",
+    // /etc/sudoers.d is 0750 root: `user` has passwordless sudo, as the token helper uses.
+    "sudo -n test -f /etc/sudoers.d/rift-userctl",
     ...hosts.map((h) => `grep -qxF ${h} /etc/rift/egress-hosts`),
   ].join(" && ");
 }
@@ -249,7 +253,8 @@ export class BoatBoxProvider implements BoxProvider {
    * /etc/rift/egress-hosts, userctl.conf and Codex's config, so the agent never started and the
    * egress firewall was off). One `test` when all is there; otherwise the installer from the
    * template's bootstrap, run under a lock with the check repeated inside it, so a second process
-   * waking the same box doesn't restart the agent again. Whether it repaired anything.
+   * waking the same box doesn't restart the agent again. A failed run fails the wake. Whether it
+   * repaired anything.
    */
   private async repairSystem(id: string): Promise<boolean> {
     const ok = systemCheck(this.opts.egressHosts ?? []);
@@ -262,10 +267,11 @@ export class BoatBoxProvider implements BoxProvider {
     await this.retryStarting(() => this.api.writeFile(id, UNITS_FILE, INSTALL_UNITS_SH));
     const hosts = (this.opts.egressHosts ?? []).join(" ");
     const run = `flock ${UNITS_LOCK} sh -c '${ok} || sudo bash ${UNITS_FILE} ${hosts}'`;
+    // Exit 0 also when another waker's installer finished first: the check inside the lock passed.
+    // Anything else is our installer failing or running out of time: the wake fails, and the
+    // marker it writes last is missing, so the next start runs it again.
     const result = await this.retryStarting(() => this.api.command(id, run.trim(), 180));
     if (result.exitCode === 0 && !result.timedOut) return true;
-    const again = await this.retryStarting(() => this.api.command(id, check, 60));
-    if (again.exitCode === 0 && !again.timedOut) return true;
     throw new BoxUnavailable("provider", "could not put back the box's system files");
   }
 
