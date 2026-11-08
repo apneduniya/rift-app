@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { connectableApp } from "@/lib/apps";
+import { connectableApp, connectPath } from "@/lib/apps";
 import { config } from "@/lib/config";
 import { settleNewConnection } from "@/lib/connections";
 import { connector } from "@/lib/connector";
@@ -20,7 +20,7 @@ export async function GET(): Promise<NextResponse> {
   const c = config();
   let path = "/start/accounts";
   const back = (q = "") => NextResponse.redirect(new URL(`${path}${q}`, c.publicUrl));
-  const pending = unseal<{ app?: string; account?: string }>(
+  const pending = unseal<{ app?: string; account?: string; next?: string; another?: boolean }>(
     jar.get(cookieName(APPS_COOKIE, c.secureCookies, true))?.value,
     c.cookieKey,
   );
@@ -56,5 +56,11 @@ export async function GET(): Promise<NextResponse> {
   await settleNewConnection(db(), connector(), userId, app.toolkit, pending.account).catch(
     () => null,
   );
+  // "Add Google": Gmail is done, so straight on to Google Calendar (the cookie is signed).
+  const next = connectableApp(pending.next ?? null);
+  if (next)
+    return NextResponse.redirect(
+      new URL(connectPath(next.id, pending.another === true), c.publicUrl),
+    );
   return back();
 }

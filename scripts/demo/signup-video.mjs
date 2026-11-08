@@ -129,7 +129,8 @@ try {
   for (const [i, id] of APPS.entries()) {
     const app = APP[id];
     if (!app) throw new Error(`OTIE_APPS: no app ${id}`);
-    const add = portal.getByRole("link", { name: `Add ${app.label}` });
+    // Google's row is "Gmail and Google Calendar", or just the app still missing.
+    const add = portal.getByRole("link", { name: new RegExp(`^Add .*${app.label}`) });
     await add.scrollIntoViewIfNeeded();
     await add.hover();
     await beat(800);
