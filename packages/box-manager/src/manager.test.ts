@@ -417,6 +417,19 @@ describe("BoxManager dynamic sizing (ADR-0016, 2026-10-18)", () => {
     expect(events.at(-1)).toEqual({ event: "box_token_reinstalled", boxId, driver: "fake" });
   });
 
+  it("logs a resume that had to put back the box's system files (OT-056)", async () => {
+    const { provider, manager, events, idle, boxId } = await running();
+    idle();
+    await manager.sweep();
+    provider.systemRepaired = true;
+    provider.tokenReinstalled = true;
+    await manager.forTurn("asha", "claude");
+    expect(events.slice(-2)).toEqual([
+      { event: "box_system_repaired", boxId, driver: "fake" },
+      { event: "box_token_reinstalled", boxId, driver: "fake" },
+    ]);
+  });
+
   it("starts a running box whose agent doesn't answer, so the provider can repair it (OT-055)", async () => {
     // A resume cut short before the token went in: Boat says running, the agent never started.
     let answers = true;

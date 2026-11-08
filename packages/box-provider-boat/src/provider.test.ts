@@ -1,5 +1,8 @@
 import { boxHeaders, boxHealthy, BoxUnavailable } from "@rift/box-manager";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { INSTALL_UNITS_SH } from "./install-units.js";
 import { BoatBoxProvider, type BoatBoxProviderOptions } from "./provider.js";
 
 /** Fake Boat API: answers by "METHOD path" with canned responses; records every request. */
@@ -29,6 +32,10 @@ const ID = "bx_23456789";
 const sandbox = (state: string) => ({ ok: true, sandbox: { id: ID, state } });
 const TOKEN = "t".repeat(43);
 const DONE = { ok: true, exitCode: 0, timedOut: false };
+const MISSING = { ok: true, exitCode: 1, timedOut: false };
+/** The one command a resume runs to see the template's system files are all there (OT-056). */
+const SYSTEM_CHECK =
+  "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -s /etc/rift/egress-hosts";
 
 function provider(
   routes: Record<string, Array<[number, unknown]>>,
@@ -142,6 +149,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       `POST /sandboxes/${ID}/resume`,
       `GET /sandboxes/${ID}`,
+      `POST /sandboxes/${ID}/commands`, // the system files are there (OT-056)
       `POST /sandboxes/${ID}/commands`, // the token is there: nothing to install
       `PATCH /sandboxes/${ID}`,
       `POST /sandboxes/${ID}/stop`,
@@ -156,8 +164,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
       [`GET /sandboxes/${ID}`]: [[200, sandbox("idle")]],
       // Restored onto another machine: /etc from the template, so `test -f` fails; then the
-      // install helper runs.
+      // install helper runs. The system files are there (the first check).
       [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
         [200, { ok: true, exitCode: 1, timedOut: false }],
         [200, DONE],
       ],
@@ -170,6 +179,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     });
     const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
     expect(cmds).toEqual([
+      { command: SYSTEM_CHECK, timeoutSeconds: 30 },
       { command: "test -f /etc/rift/box.env", timeoutSeconds: 30 },
       {
         // Checked again inside the box first: a second waker neither reinstalls nor restarts.
@@ -192,6 +202,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "sandbox_running" }]],
       [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
       [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
         [200, { ok: true, exitCode: 1, timedOut: false }],
         [200, DONE],
       ],
@@ -208,6 +219,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
       // Missing; our install fails (the other helper already took the /tmp file); now present.
       [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
         [200, { ok: true, exitCode: 1, timedOut: false }],
         [200, { ok: true, exitCode: 1, timedOut: false }],
         [200, DONE],
@@ -221,7 +233,10 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const broken = provider({
       [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
       [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
-      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 1, timedOut: false }]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+      ],
       [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
     });
     await expect(broken.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
@@ -248,6 +263,94 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       name: "BoxUnavailable",
       reason: "provider",
     });
+  });
+
+  it("puts back the system files a restore lost, before the token, and says so (OT-056)", async () => {
+    const { p, calls } = provider(
+      {
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("idle")]],
+        // System files gone; the installer runs; the token is gone too, so its helper runs.
+        [`POST /sandboxes/${ID}/commands`]: [
+          [200, MISSING],
+          [200, DONE],
+          [200, MISSING],
+          [200, DONE],
+        ],
+        [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      },
+      { egressHosts: ["tools.example.test"] },
+    );
+    expect(
+      await p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN }),
+    ).toEqual({ systemRepaired: true, tokenReinstalled: true });
+    const check = `${SYSTEM_CHECK} && grep -qxF tools.example.test /etc/rift/egress-hosts`;
+    const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
+    expect(cmds.slice(0, 2)).toEqual([
+      { command: check, timeoutSeconds: 30 },
+      {
+        // Under a lock, checked again inside it: a second waker doesn't restart the agent again.
+        command: `flock /tmp/rift-install-units.lock sh -c '${check} || sudo bash /tmp/rift-install-units.sh tools.example.test'`,
+        timeoutSeconds: 180,
+      },
+    ]);
+    const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
+    expect(files[0]).toEqual({
+      path: "/tmp/rift-install-units.sh",
+      content: INSTALL_UNITS_SH,
+      encoding: "utf8",
+    });
+    // The installer goes in first: the token's helper restarts the agent, which needs its unit.
+    expect((files[1] as { path: string }).path).toBe("/tmp/rift-box-token.env");
+    expect(JSON.stringify(cmds)).not.toContain(TOKEN);
+  });
+
+  it("counts system files another process put back as done, and fails when they stay gone", async () => {
+    const h = { boxId: "b", externalId: ID };
+    const raced = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      // Missing; our run fails; the other process's run finished; then the token is there.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, MISSING],
+        [200, MISSING],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(await raced.p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
+      systemRepaired: true,
+    });
+
+    const broken = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [[200, MISSING]],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    await expect(broken.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+      name: "BoxUnavailable",
+      reason: "provider",
+    });
+  });
+
+  it("refuses an egress host that isn't a plain hostname", () => {
+    expect(
+      () =>
+        new BoatBoxProvider({
+          apiKey: "boat_test_not_real",
+          template: "rift-box-v1",
+          egressHosts: ["tools.example.test; reboot"],
+        }),
+    ).toThrow(/bad egress host/);
+  });
+
+  it("sends the installer the template's bootstrap runs, unchanged", () => {
+    const sh = readFileSync(
+      fileURLToPath(new URL("../../../apps/box/deploy/boat/install-units.sh", import.meta.url)),
+      "utf8",
+    );
+    expect(INSTALL_UNITS_SH).toBe(sh);
   });
 
   it("sends the route token as Boat's _port_auth cookie, never as ?_token (spike 2026-10-18)", async () => {
@@ -397,6 +500,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       `POST /sandboxes/${ID}/resume`,
       `GET /sandboxes/${ID}`,
       `GET /sandboxes/${ID}`,
+      `POST /sandboxes/${ID}/commands`, // the system files check (OT-056)
       `POST /sandboxes/${ID}/commands`, // the token check (OT-055)
     ]);
     expect(calls[2]?.body).toEqual({ ttlSeconds: 1800, type: "large" });
@@ -454,7 +558,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const h = { boxId: "b", externalId: ID };
     expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ size: "small" });
     // No state read before the resume: "a resume during `stopping` takes back the same machine".
-    expect(calls.map((c) => c.method)).toEqual(["POST", "GET", "POST"]); // resume, up, token check
+    expect(calls.map((c) => c.method)).toEqual(["POST", "GET", "POST", "POST"]); // resume, up, system files, token
   });
 
   it("waits for the archive and resumes again when Boat turns a resume of a stopping box away", async () => {

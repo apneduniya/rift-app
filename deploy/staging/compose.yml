@@ -36,6 +36,8 @@ x-box-env: &box-env
   BOX_MODE: boat
   BOAT_API_KEY: ${BOAT_API_KEY:?set BOAT_API_KEY}
   BOAT_TEMPLATE: ${BOAT_TEMPLATE:?set BOAT_TEMPLATE}
+  # The template's extra egress host, to put back if a Boat restore loses it (OT-056).
+  BOAT_EGRESS_HOSTS: ${STAGING_TOOLS_HOST:?set STAGING_TOOLS_HOST}
   BOAT_ORG:
   BOAT_API_BASE:
   # The plan's starts a day (200 on $20, 840 on $100): the warm window's start-pressure rule.
