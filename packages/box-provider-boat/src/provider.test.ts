@@ -179,7 +179,10 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     });
     const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
     expect(cmds).toEqual([
-      { command: SYSTEM_CHECK, timeoutSeconds: 30 },
+      {
+        command: `flock -s /tmp/rift-install-units.lock sh -c '${SYSTEM_CHECK}'`,
+        timeoutSeconds: 60,
+      },
       { command: "test -f /etc/rift/box.env", timeoutSeconds: 30 },
       {
         // Checked again inside the box first: a second waker neither reinstalls nor restarts.
@@ -287,7 +290,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const check = `${SYSTEM_CHECK} && grep -qxF tools.example.test /etc/rift/egress-hosts`;
     const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
     expect(cmds.slice(0, 2)).toEqual([
-      { command: check, timeoutSeconds: 30 },
+      // Under the lock (shared): it can't pass while another waker's installer is part-way through.
+      { command: `flock -s /tmp/rift-install-units.lock sh -c '${check}'`, timeoutSeconds: 60 },
       {
         // Under a lock, checked again inside it: a second waker doesn't restart the agent again.
         command: `flock /tmp/rift-install-units.lock sh -c '${check} || sudo bash /tmp/rift-install-units.sh tools.example.test'`,

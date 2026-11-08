@@ -253,14 +253,18 @@ export class BoatBoxProvider implements BoxProvider {
    */
   private async repairSystem(id: string): Promise<boolean> {
     const ok = systemCheck(this.opts.egressHosts ?? []);
-    const first = await this.retryStarting(() => this.api.command(id, ok, 30));
+    // Under the lock too (shared): a check that passes then means no installer is part-way
+    // through, so a second waker neither starts a turn on a half-repaired box nor has its agent
+    // restarted under it.
+    const check = `flock -s ${UNITS_LOCK} sh -c '${ok}'`;
+    const first = await this.retryStarting(() => this.api.command(id, check, 60));
     if (first.exitCode === 0 && !first.timedOut) return false;
     await this.retryStarting(() => this.api.writeFile(id, UNITS_FILE, INSTALL_UNITS_SH));
     const hosts = (this.opts.egressHosts ?? []).join(" ");
     const run = `flock ${UNITS_LOCK} sh -c '${ok} || sudo bash ${UNITS_FILE} ${hosts}'`;
     const result = await this.retryStarting(() => this.api.command(id, run.trim(), 180));
     if (result.exitCode === 0 && !result.timedOut) return true;
-    const again = await this.retryStarting(() => this.api.command(id, ok, 30));
+    const again = await this.retryStarting(() => this.api.command(id, check, 60));
     if (again.exitCode === 0 && !again.timedOut) return true;
     throw new BoxUnavailable("provider", "could not put back the box's system files");
   }
