@@ -87,7 +87,7 @@ const SYSTEM_FILES = [
   "/etc/systemd/system/rift-firewall.service",
   "/etc/rift/userctl.conf",
   "/etc/codex/config.toml",
-  // Written last by install-units.sh: a run that failed part-way leaves it out, so it runs again.
+  // Removed first and written last by install-units.sh: a run that failed part-way leaves it out.
   "/etc/rift/units-installed",
 ];
 const UNITS_FILE = "/tmp/rift-install-units.sh";

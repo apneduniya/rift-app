@@ -15,6 +15,9 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 WORKSPACE=/home/user/workspace
 HERE=/opt/rift/box/deploy/boat
+# Gone until this run finishes: a run that fails part-way must leave no marker, even when the box
+# had one from before (the template, or an earlier repair).
+rm -f /etc/rift/units-installed
 
 # Codex's system config layer (lowest precedence, read by every \`codex\` the agent starts, including
 # the sign-in and health app-servers that get no per-turn \`-c\` flags). Plugins off: otherwise every
@@ -36,7 +39,17 @@ for host in "$@"; do
   [[ "$host" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "bad host: $host" >&2; exit 1; }
   grep -qxF "$host" /etc/rift/egress-hosts || echo "$host" >> /etc/rift/egress-hosts
 done
-bash "$HERE/install-firewall.sh"
+if [ -f "$HERE/install-firewall.sh" ]; then
+  bash "$HERE/install-firewall.sh"
+elif [ -f /etc/systemd/system/rift-firewall.service ]; then
+  # A bundle from before install-firewall.sh (2026-10-27: otie-box-v3, the trial otie-box-v4) set
+  # the firewall up inline in its bootstrap; its units are still there, so keep them as they are.
+  echo "no install-firewall.sh in this bundle; keeping the existing firewall units" >&2
+else
+  # Never bring the agent back without its egress firewall.
+  echo "no install-firewall.sh and no firewall units: rebuild this box from a current template" >&2
+  exit 1
+fi
 
 # Separate system users per member (ADR-0026): the root helper, /etc/rift/userctl.conf and the one
 # sudoers rule. The members' users themselves are created by the helper as members sign in.
