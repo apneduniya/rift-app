@@ -65,6 +65,20 @@ describe("box configuration", () => {
     expect(() => parseBoxConfig({ ...boat, BOAT_TEMPLATE: undefined })).toThrow(/BOAT_TEMPLATE/);
   });
 
+  it("reads the template's extra egress hosts, plain hostnames only (OT-056)", () => {
+    const boat = {
+      BOX_MODE: "boat",
+      BOAT_API_KEY: "boat_not_real",
+      BOAT_TEMPLATE: "rift-box-v1",
+      BOX_SECRET_DEV_KEY: DEV_KEY,
+    };
+    expect(parseBoxConfig(boat)).toMatchObject({ egressHosts: [] });
+    expect(
+      parseBoxConfig({ ...boat, BOAT_EGRESS_HOSTS: " tools.example.test, b.example.test " }),
+    ).toMatchObject({ egressHosts: ["tools.example.test", "b.example.test"] });
+    expect(() => parseBoxConfig({ ...boat, BOAT_EGRESS_HOSTS: "a.test;reboot" })).toThrow();
+  });
+
   it("reads the sizing caps and the deprecated fixed Boat type", () => {
     const boat = {
       BOX_MODE: "boat",

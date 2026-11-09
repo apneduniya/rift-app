@@ -142,10 +142,15 @@ export class BoatApi {
     command: string,
     timeoutSeconds = 60,
   ): Promise<{ exitCode: number | null; timedOut: boolean }> {
-    const r = await this.call("POST", `${this.p(id)}/commands`, "command", {
-      command,
-      timeoutSeconds,
-    });
+    // The HTTP deadline outlasts the command's own: a long command answers late, not aborted.
+    const r = await this.call(
+      "POST",
+      `${this.p(id)}/commands`,
+      "command",
+      { command, timeoutSeconds },
+      {},
+      Math.max(90_000, timeoutSeconds * 1000 + 15_000),
+    );
     return CommandFinished.parse(r);
   }
 
@@ -166,6 +171,7 @@ export class BoatApi {
     operation: string,
     body?: unknown,
     headers: Record<string, string> = {},
+    timeoutMs = 90_000,
   ): Promise<unknown> {
     const res = await this.f(`${this.base}${path}`, {
       method,
@@ -177,7 +183,7 @@ export class BoatApi {
         ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(90_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
     let parsed: unknown = undefined;

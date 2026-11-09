@@ -31,6 +31,7 @@ export function providerFor(config: Exclude<BoxConfig, { mode: "shared" }>): Box
         apiKey: config.apiKey,
         ...(config.apiBase ? { baseUrl: config.apiBase } : {}),
         template: config.template,
+        egressHosts: config.egressHosts,
         machineType: config.machineType,
         largeType: config.largeType,
         org: config.org,

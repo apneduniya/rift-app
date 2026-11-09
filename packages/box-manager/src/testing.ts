@@ -36,6 +36,8 @@ export class FakeBoxProvider implements BoxProvider {
   keepSize: BoxClass | undefined;
   /** Make every start report that the agent's token had to be installed again (OT-055). */
   tokenReinstalled = false;
+  /** Make every start report that the template's system files had to be put back (OT-056). */
+  systemRepaired = false;
   /** Prices and start limit, for the warm window's fleet rules (unset: free, no limit). */
   pricing: BoxPricing | undefined;
   private next = 1;
@@ -58,6 +60,7 @@ export class FakeBoxProvider implements BoxProvider {
     return {
       ...(this.keepSize ? { size: this.keepSize } : {}),
       ...(this.tokenReinstalled ? { tokenReinstalled: true as const } : {}),
+      ...(this.systemRepaired ? { systemRepaired: true as const } : {}),
     };
   }
   /** The size each create or start asked for, in order. */
