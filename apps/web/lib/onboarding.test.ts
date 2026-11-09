@@ -297,6 +297,50 @@ describe("Flows B and C: joining through an invite", () => {
     expect((await getProgress(db, arjun))?.status).toBe("active");
   });
 
+  it("an invited adult or co-admin without a plan of their own goes on when a parent shares one (OT-058)", async () => {
+    // Staging, 2026-11-09: the admin shared their plan, but the invited adult had neither Claude
+    // nor ChatGPT and couldn't finish sign-up. ADR-0005: "A household member without their own
+    // plan uses the household plan".
+    const maya = await founder();
+    await recordConnectedPlan(db, maya, "claude", "max");
+    await withUser(db, maya, (tx) =>
+      tx.update(schema.users).set({ onboardingStep: "ai" }).where(eq(schema.users.id, maya)),
+    );
+    expect(await finishPlanStep(db, maya, true)).toBe(true);
+
+    for (const role of ["adult", "co_admin"] as const) {
+      const { token } = await inviteMember(db, maya, { role, name: "Arjun" });
+      const arjun = (await signIn(db, person(), "Arjun"))!.userId;
+      expect(await acceptInvite(db, arjun, token)).toBe("joined");
+      await linkWhatsApp(arjun);
+      await connectMail(arjun);
+      expect(await finishAccountsStep(db, arjun)).toBe(true);
+      expect((await getProgress(db, arjun))?.step).toBe("ai");
+      expect(await withUser(db, arjun, (tx) => choosePlanProvider(tx, arjun))).toBe("claude");
+      const p = await getProgress(db, arjun);
+      expect(p?.plans).toEqual([]);
+      expect(p?.familyPlans).toEqual([{ provider: "claude", planType: "max" }]);
+      expect(await finishPlanStep(db, arjun, false)).toBe(true);
+      expect((await getProgress(db, arjun))?.step).toBe("profile");
+    }
+
+    // Once the parent stops sharing, the next adult can't go on without a plan of their own.
+    await withUser(db, maya, (tx) =>
+      tx
+        .update(schema.aiPlans)
+        .set({ sharedWithHousehold: false })
+        .where(eq(schema.aiPlans.ownerUserId, maya)),
+    );
+    const { token } = await inviteMember(db, maya, { role: "adult", name: "Leela" });
+    const leela = (await signIn(db, person(), "Leela"))!.userId;
+    expect(await acceptInvite(db, leela, token)).toBe("joined");
+    await linkWhatsApp(leela);
+    await connectMail(leela);
+    expect(await finishAccountsStep(db, leela)).toBe(true);
+    expect((await getProgress(db, leela))?.familyPlans).toEqual([]);
+    expect(await finishPlanStep(db, leela, false)).toBe(false);
+  });
+
   it("a child with a phone links WhatsApp, picks a style and is done; no plan of their own", async () => {
     const maya = await founder();
     await recordConnectedPlan(db, maya, "claude", "max");
