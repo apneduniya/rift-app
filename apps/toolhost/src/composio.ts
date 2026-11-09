@@ -45,6 +45,9 @@ export class ComposioApps implements AppsClient {
     const composio = new Composio({
       apiKey,
       allowTracking: false,
+      // Its info and warn lines name the raw user id (e.g. [Warn:AllowMultiple]); our own logs
+      // hash it (ADR-0013). Errors still surface (review bot on #73).
+      logLevel: "error",
       toolkitVersions: { ...APP_TOOLKIT_VERSIONS },
     });
     return new ComposioApps(db, {
