@@ -159,6 +159,32 @@ describe("Connections page data (ADR-0019 as built)", () => {
     expect(work).toMatchObject({ status: "ok", sharing: "family_items" });
   });
 
+  it("a reconnect also retires an older connection of that app that never had an address (no scope)", async () => {
+    // Staging, 2026-11-09: Gmail recorded before the scope check, never labelled, now needs_reauth.
+    const ravi = await seedUser(inject("adminUrl"), "Ravi");
+    for (const [id, extra] of [
+      ["ca_gmail_noscope", { status: "needs_reauth" as const }],
+      ["ca_gmail_fixed", {}],
+    ] as const)
+      await withUser(db, ravi, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id: uuidv7(),
+          userId: ravi,
+          provider: "composio",
+          providerAccountId: id,
+          externalAccountId: id,
+          toolkit: "gmail",
+          scopes: [],
+          ...extra,
+        }),
+      );
+    const { c, removed } = fakeConnector({ ca_gmail_fixed: "ravi@example.com" });
+    expect(await settleNewConnection(db, c, ravi, "gmail", "ca_gmail_fixed")).toBe(
+      "ravi@example.com",
+    );
+    expect(removed).toContain("ca_gmail_noscope");
+  });
+
   it("removes an account at Composio and here, keeping what Composio couldn't delete", async () => {
     const { c, removed } = fakeConnector({}, new Set(["ca_teams"]));
     expect(await removeConnection(db, c, priya, "Priya@Work.Example.org")).toEqual({

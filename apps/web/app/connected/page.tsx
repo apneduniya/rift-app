@@ -29,6 +29,10 @@ const COPY = {
     title: `${app} wasn't connected`,
     lead: "Nothing changed. Ask Otie for a new link whenever you're ready.",
   }),
+  permissions: (app: string) => ({
+    title: `${app} needs one more permission`,
+    lead: "It connected without the access Otie needs. Ask Otie for a new link, and leave every box ticked on the sign-in screen.",
+  }),
   expired: () => ({
     title: "This link has expired",
     lead: "Links work for 30 minutes. Ask Otie on WhatsApp to send a new one.",

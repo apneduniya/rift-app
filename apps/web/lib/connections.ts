@@ -397,8 +397,13 @@ export async function retireReplaced(
   const rows = await withUser(db, userId, (tx) => appAccounts(tx));
   const fresh = rows.find((r) => r.externalAccountId === externalAccountId);
   if (!fresh?.email) return 0;
+  // Also an older connection of the same app with no address that needs reconnecting: it never
+  // got one because it lacked its scope (OT staging 2026-11-09), so it can only be this one.
   const old = rows.filter(
-    (r) => r.id !== fresh.id && r.toolkit === fresh.toolkit && r.email === fresh.email,
+    (r) =>
+      r.id !== fresh.id &&
+      r.toolkit === fresh.toolkit &&
+      (r.email === fresh.email || (r.email === null && r.status === "needs_reauth")),
   );
   const gone: string[] = [];
   for (const r of old) {
