@@ -1152,3 +1152,106 @@ describe("a forward and the note sent with it (OT-003)", () => {
     expect(parseForwardWait("3000")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
   });
 });
+
+describe("STOP and START (OT-002, ADR-0002 §3)", () => {
+  const KAVYA = "+99955550010";
+  let kavya = "";
+  let conversationId = "";
+  const queue = async (texts: Array<[string, boolean]>) => {
+    const ids = texts.map(() => uuidv7());
+    await withUser(db, kavya, (tx) =>
+      tx.insert(schema.outboxMessages).values(
+        texts.map(([text, proactive], i) => ({
+          id: ids[i] ?? "",
+          userId: kavya,
+          conversationId,
+          idempotencyKey: ids[i] ?? "",
+          payload: { text },
+          proactive,
+        })),
+      ),
+    );
+    return ids;
+  };
+  const outbox = (ids: string[]) =>
+    withUser(db, kavya, (tx) =>
+      tx.select().from(schema.outboxMessages).where(inArray(schema.outboxMessages.id, ids)),
+    );
+  const sentTo = () => adapter.sent.filter((s) => s.target.to === KAVYA).map((s) => s.message.text);
+
+  beforeAll(async () => {
+    kavya = await seedUser(inject("adminUrl"), "Kavya");
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), kavya, KAVYA],
+      ],
+    ]);
+    await gateway.onInbound(event(KAVYA, "k-1", "hi"));
+    conversationId = enqueued.at(-1)?.[0] ?? "";
+  });
+
+  it("STOP: one confirmation saying how to undo it, and no turn", async () => {
+    const turns = enqueued.length;
+    const before = sentTo().length;
+    await gateway.onInbound(event(KAVYA, "k-stop", "STOP"));
+    expect(enqueued).toHaveLength(turns);
+    expect(sentTo().slice(before)).toEqual([expect.stringMatching(/START/)]);
+  });
+
+  it("drops every queued message to an opted-out number, proactive or not, with a reason", async () => {
+    const ids = await queue([
+      ["Reminder: call mum", true],
+      ["Your daily summary", true],
+      ["Sure, done.", false],
+    ]);
+    const before = sentTo().length;
+    expect(await gateway.drainOutbox()).toBe(0);
+    expect(sentTo()).toHaveLength(before);
+    expect((await outbox(ids)).map((r) => [r.status, r.error])).toEqual([
+      ["blocked", "opted_out"],
+      ["blocked", "opted_out"],
+      ["blocked", "opted_out"],
+    ]);
+  });
+
+  it("the send gate itself refuses an opted-out number", async () => {
+    const gate = replyFirstGate(db, new RecentSenders());
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
+  });
+
+  it("anything else while opted out: one short reminder a day, no turn, nothing stored", async () => {
+    const turns = enqueued.length;
+    const before = sentTo().length;
+    await gateway.onInbound(event(KAVYA, "k-2", "what's on today?"));
+    await gateway.onInbound(event(KAVYA, "k-3", "hello?"));
+    expect(enqueued).toHaveLength(turns);
+    expect(sentTo().slice(before)).toEqual([expect.stringMatching(/START/)]);
+    const stored = await withUser(db, kavya, (tx) => tx.select().from(schema.messages));
+    expect(stored.map((m) => m.channelMessageId)).not.toContain("k-2");
+  });
+
+  it("START opts back in: one confirmation, and messages flow again", async () => {
+    const before = sentTo().length;
+    await gateway.onInbound(event(KAVYA, "k-start", "start"));
+    expect(sentTo().slice(before)).toEqual([expect.stringMatching(/back/i)]);
+    const gate = replyFirstGate(db, new RecentSenders());
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({ allowed: true });
+    const ids = await queue([["Reminder: pick up Aarav", true]]);
+    expect(await gateway.drainOutbox()).toBe(1);
+    expect((await outbox(ids))[0]?.status).toBe("sent");
+    // "start" from someone who never stopped is an ordinary message.
+    const turns = enqueued.length;
+    await gateway.onInbound(event(KAVYA, "k-start-2", "start"));
+    expect(enqueued).toHaveLength(turns + 1);
+  });
+
+  it("a stranger's STOP gets no reply at all", async () => {
+    const before = adapter.sent.length;
+    await gateway.onInbound(event("+99955550011", "x-stop", "stop"));
+    expect(adapter.sent).toHaveLength(before);
+  });
+});
