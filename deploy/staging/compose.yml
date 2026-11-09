@@ -159,9 +159,13 @@ services:
       # The worker's own Family Week jobs stay on the internal network.
       TOOLHOST_JOBS_URL: http://toolhost:4700/jobs
       PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
-      # School-portal reads stay off: no real portals before the legal check (ADR-0025).
-      BROWSER_MODE: "off"
-      VAULT_URL: http://vault:4650
+      # School-portal reads (ADR-0025): on for staging since 2026-11-09 (Adarsh and Shaurya, before
+      # the legal check of the portals' terms). BROWSER_MODE in Parameter Store; unset = off.
+      BROWSER_MODE: ${BROWSER_MODE:-off}
+      BROWSER_BOAT_TEMPLATE:
+      # The browser runner in its Boat VM calls /fill and /check-code here with a per-task token, so
+      # this is the vault's public host (Caddyfile), not the internal address (ADR-0025).
+      VAULT_URL: https://${STAGING_VAULT_HOST:?set STAGING_VAULT_HOST}
       # Turns running at once, each in its own household's box on Boat (default 5).
       BOX_CONCURRENCY:
       # Mail alerts (ADR-0034): every mailbox polled every 5 minutes; "off" stops the sweep.
@@ -242,7 +246,7 @@ services:
       DATABASE_URL: postgres://rift_app:${RIFT_APP_DB_PASSWORD:?set RIFT_APP_DB_PASSWORD}@postgres:5432/rift
       PUBLIC_URL: https://${STAGING_WEB_HOST:?set STAGING_WEB_HOST}
       PAGE_BASE_URL: https://${STAGING_PAGES_HOST:?set STAGING_PAGES_HOST}
-      BROWSER_MODE: "off"
+      BROWSER_MODE: ${BROWSER_MODE:-off}
       TURN_TOKEN_KEY:
       COMPOSIO_API_KEY:
       # Web search and page reading for Otie (ADR-0032); unset = the web tools say so.

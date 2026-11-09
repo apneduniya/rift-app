@@ -1,6 +1,7 @@
 # ADR-0025: Build the Vault for children's school logins and read school portals in a throwaway browser VM per task
 
 - **Status:** Proposed (built 2026-10-18 on `feat/vault-browser`). **Not to be used with real school accounts until the legal check of the portals' terms is done** (see §Legal check)
+- **Staging (2026-11-09, Adarsh and Shaurya):** reads are switched on for staging (`BROWSER_MODE=boat`, template `otie-browser-v2`) for the first families, **before** the legal check, which is still open and owned by Shaurya. Production waits for it.
 - **Date:** 2026-10-18
 - **Deciders:** Adarsh (design); Shaurya (product scope)
 - **Notion record:** Otie MVP scope (16 Oct), Part 7 (school portals, MIMS first) and Flow E1 (login check); to be logged
@@ -15,7 +16,7 @@ Constraints:
 - Credentials never enter model context, logs, screenshots or tool results (AGENTS.md hard rule).
 - Anything that uses a saved login goes through the action policy (ADR-0010).
 - The whole stack should cost about $60–70 a month for 50–100 users (Adarsh, 2026-10-18).
-- Nothing may be tested against live MIMS or SLS before a legal check of their terms.
+- Nothing may be tested against live MIMS or SLS before a legal check of their terms, except on staging, where Adarsh and Shaurya turned reads on for the first families on 2026-11-09. Production waits for the legal check.
 
 ## Decision drivers
 
