@@ -32,8 +32,9 @@ problem reported for any account without an admin sign-in, and without seeing an
 
   `Who` must match a user id, a phone number or an email (`allowedPattern`), so nothing else
   reaches the shell or the SQL. The value is passed to `psql` as a variable (`:'who'`), never
-  spliced into a query, and the phone match runs only when it is a phone number (an email with
-  digits never matches someone's number).
+  spliced into a query. The phone match runs only when it is a phone number, and compares the
+  whole number, so give it with the country code (`+6591234567`): a number never matches another
+  that merely ends in the same digits, and an email with digits never matches a number.
 
 ## Use
 
@@ -59,6 +60,10 @@ section prints as `log_user`.
 2. `bash infra/debug/build-document.sh > /tmp/doc.json`, then
    `aws ssm update-document --name OtieDebugQuery --content file:///tmp/doc.json --document-format JSON --document-version '$LATEST'`
    and `aws ssm update-document-default-version --name OtieDebugQuery --document-version <new>`.
+   Then **delete every older version** (`aws ssm list-document-versions --name OtieDebugQuery`,
+   then `aws ssm delete-document --name OtieDebugQuery --document-version <old>` for each): the key
+   can name a version in `send-command`, and IAM can't limit that, so an old version stays
+   runnable with whatever it used to return.
 3. A policy change (the file has `<ACCOUNT_ID>`; fill it in, never commit it):
    `sed "s/<ACCOUNT_ID>/$(aws sts get-caller-identity --query Account --output text)/" infra/debug/otie-debug-readonly-policy.json > /tmp/p.json && aws iam put-user-policy --user-name otie-debug-readonly --policy-name otie-debug-readonly --policy-document file:///tmp/p.json`.
 

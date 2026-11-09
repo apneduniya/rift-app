@@ -9,7 +9,8 @@ select coalesce(string_agg(distinct u.id::text, ','), '') as ids from app.users 
      or u.id in (select user_id from app.auth_identities where lower(email) = lower(:'who'))
      or (:'who' ~ '^\+?[0-9]{8,15}$' and u.id in (
           select user_id from app.channel_identities where channel = 'whatsapp'
-            and regexp_replace(external_id, '\D', '', 'g') like '%' || regexp_replace(:'who', '\D', '', 'g'))) \gset
+            and regexp_replace(external_id, '@.*$', '') ~ '^\+?[0-9]+$'
+            and regexp_replace(regexp_replace(external_id, '@.*$', ''), '\D', '', 'g') = regexp_replace(:'who', '\D', '', 'g'))) \gset
 select coalesce(string_agg(distinct m.household_id::text, ','), '') as fams from app.household_members m
   where m.user_id = any(string_to_array(:'ids', ',')::uuid[]) \gset
 \echo '== matched users'
