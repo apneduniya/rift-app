@@ -54,6 +54,7 @@ import {
   whatsAppLink,
   whatsAppMessage,
 } from "./onboarding";
+import { getProfileView } from "./profile";
 
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
@@ -322,6 +323,11 @@ describe("Flows B and C: joining through an invite", () => {
       expect(p?.familyPlans).toEqual([{ provider: "claude", planType: "max" }]);
       expect(await finishPlanStep(db, arjun, false)).toBe(true);
       expect((await getProgress(db, arjun))?.step).toBe("profile");
+      // The profile scan reads mail only on their own plan (ADR-0023): the step says so instead
+      // of a spinner that never finishes (review bot on #67).
+      const view = await getProfileView(db, arjun);
+      expect(view.scan).toMatchObject({ status: "queued", needsOwnPlan: true });
+      expect(view.moreToSuggest).toBe(false);
     }
 
     // Once the parent stops sharing, the next adult can't go on without a plan of their own.
