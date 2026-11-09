@@ -341,6 +341,31 @@ describe("mail_alert", () => {
 });
 
 describe("family tasks in chat", () => {
+  it("says why a task can't be for someone: no Otie account, or never messaged Otie (OT-006)", async () => {
+    const household = await withUser(db, maya, (tx) => ensureMyHousehold(tx));
+    await seed(adminUrl, [
+      [
+        "insert into app.household_members (id, household_id, role, display_name) values ($1, $2, 'child_profile', 'Ishaan')",
+        [uuidv7(), household],
+      ],
+    ]);
+    // A profile with no account isn't someone a task can be for: the agent hears who can be.
+    expect(
+      await callTool(
+        tools,
+        "task_add",
+        { title: "Pack swim bag", for: "Ishaan" },
+        ctx(maya, mayaChat),
+      ),
+    ).toMatchObject({ ok: false, error: expect.stringContaining('No one called "Ishaan"') });
+    // Aarav has an account but has never messaged Otie: nothing is done, and it says so plainly.
+    const before = (await withUser(db, maya, (tx) => familyTasks(tx))).length;
+    expect(
+      await callTool(tools, "task_add", { title: "Tidy room", for: "Aarav" }, ctx(maya, mayaChat)),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("haven't messaged Otie yet") });
+    expect(await withUser(db, maya, (tx) => familyTasks(tx))).toHaveLength(before);
+  });
+
   it("adds a task for someone after a card, tells them, and they tick it off by title", async () => {
     const ask = await callTool(
       tools,

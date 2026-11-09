@@ -53,6 +53,7 @@ export {
   MAIL_ALERT_TOOL,
   PROFILE_REPORT,
   callTool,
+  notAllowed,
   type Prepared,
   type RiftTool,
   riftTool,
