@@ -1,3 +1,4 @@
+import { ComposioMultipleConnectedAccountsError } from "@composio/core";
 import { describe, expect, it, vi } from "vitest";
 import { BoxClient, BoxUnavailable, planEligible, planLabel } from "./box";
 import { parseConfig } from "./config";
@@ -421,6 +422,39 @@ describe("app connections (ADR-0019)", () => {
     expect(hasRequiredScope("gmail", null)).toBe(true);
     expect(hasRequiredScope("outlook", [])).toBe(true);
     expect(grantedScopes({ data: { scope: ["a", "b"] } })).toEqual(["a", "b"]);
+  });
+
+  it("never adopt an existing connection that lacks its scope: a fresh sign-in instead", async () => {
+    const c = new ComposioConnector("not-a-real-key", { gmail: "ac_test" }, false);
+    const links: Array<{ allowMultiple?: boolean }> = [];
+    const profileOnly = {
+      state: { val: { scope: "openid https://www.googleapis.com/auth/userinfo.email" } },
+    };
+    let accounts = [{ id: "ca_noscope", ...profileOnly }];
+    (c as unknown as { client: unknown }).client = {
+      connectedAccounts: {
+        async link(_u: string, _a: string, o: { allowMultiple?: boolean }) {
+          links.push(o.allowMultiple ? { allowMultiple: true } : {});
+          if (!o.allowMultiple) throw new ComposioMultipleConnectedAccountsError("exists");
+          return { id: "ca_fresh", redirectUrl: "https://connect.example.test/x" };
+        },
+        async list() {
+          return { items: accounts };
+        },
+      },
+    };
+    expect(await c.start("u1", "gmail", "https://app.example.test/cb")).toEqual({
+      kind: "redirect",
+      url: "https://connect.example.test/x",
+      externalAccountId: "ca_fresh",
+    });
+    expect(links).toEqual([{}, { allowMultiple: true }]);
+    // One with the scope is adopted as before.
+    accounts = [{ id: "ca_ok", state: { val: { scope: "https://mail.google.com/" } } }];
+    expect(await c.start("u1", "gmail", "https://app.example.test/cb")).toEqual({
+      kind: "connected",
+      externalAccountId: "ca_ok",
+    });
   });
 
   it("are faked only in development; a deployed portal without a key fails visibly", async () => {

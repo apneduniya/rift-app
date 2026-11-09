@@ -18,5 +18,11 @@ describe("log fields (ADR-0013)", () => {
     expect(errorKind(e)).toBe("ComposioError:TOOL_TIMEOUT");
     expect(errorKind(Object.assign(new Error("x"), { code: "a b" }))).toBe("Error");
     expect(errorKind("nope")).toBe("unknown");
+    // @composio/core codes are namespaced.
+    const sdk = Object.assign(new Error("x"), {
+      name: "ComposioError",
+      code: "TS-SDK::TOOL_EXECUTION_ERROR",
+    });
+    expect(errorKind(sdk)).toBe("ComposioError:TS-SDK::TOOL_EXECUTION_ERROR");
   });
 });

@@ -13,7 +13,7 @@ export function logUserId(userId: string): string {
 export function errorKind(error: unknown): string {
   if (!(error instanceof Error)) return "unknown";
   const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && /^[\w.-]{1,60}$/.test(code)
+  return typeof code === "string" && /^[\w.:-]{1,60}$/.test(code)
     ? `${error.name}:${code}`
     : error.name;
 }
