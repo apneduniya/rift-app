@@ -58,6 +58,26 @@ export async function activeAccount(
 }
 
 /**
+ * A connection this link just made that Google gave without the scope it exists for (the box
+ * unticked on the consent screen): the newest one Rift doesn't have yet, or null.
+ */
+export async function newMissingScopeAccount(
+  db: Database,
+  userId: string,
+  toolkit: string,
+): Promise<string | null> {
+  const known = new Set(
+    (await withUser(db, userId, (tx) => appAccounts(tx, [toolkit]))).map(
+      (r) => r.externalAccountId,
+    ),
+  );
+  const found = [...(await connector().statuses(userId))]
+    .filter(([id, s]) => s.toolkit === toolkit && s.missingScope && !known.has(id))
+    .toSorted(([, a], [, b]) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  return found[0]?.[0] ?? null;
+}
+
+/**
  * Records the connection, says so in the chat the link came from, and starts a turn so Rift
  * finishes what the person asked ("what's on my calendar?") without them asking again.
  */

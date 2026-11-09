@@ -8,7 +8,7 @@
 - No direct pushes to `main`; no force-pushes to `main` or `launch` (branch protection blocks both).
 - PR title starts with the Build Board id or the bug id: `RIFT-27: onboarding v0 one-tap flow`, `OT-002: honour STOP`.
 - PR description: what, why, how tested, screenshots for UI, and the ADR/DEC it relies on.
-- The author never merges their own PR (until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green, and his own risk-lane PRs after a human review by Saad or Harshith: [workflow.md](workflow.md), "Rules that don't bend"). Security, runtime, infra, data model → Harshith reviews. Product/UX → Shaurya or Adarsh.
+- The author never merges their own PR (until launch, Adarsh may merge his own fast- and standard-lane PRs once the bot review is clean and CI is green, and risk-lane PRs once the bot review is clean, CI is green and he has read every risky hunk himself (after a one-day wait if he wrote it by hand): [workflow.md](workflow.md), "Rules that don't bend"). Security, runtime, infra, data model → Adarsh reviews. Product/UX → Shaurya or Adarsh.
 - CI must be green; never skip or delete tests to merge.
 - Aim for < 500 changed lines per PR; split larger work behind a feature flag.
 - Anything not in the current milestone ships behind a flag that is off in production.
@@ -34,8 +34,10 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 - App Router only; Server Components by default; `"use client"` only for interactive leaves.
 - `proxy.ts` does optimistic cookie checks and redirects only — never database calls.
 - All data access goes through the DAL in `packages/db` (`import "server-only"`), which checks the session and sets `app.user_id` for RLS.
+- Signed-in pages (Home, Tasks, Approvals, the live pages, Settings and the rest) export `instant = false` and render without a page-wide skeleton: a tap keeps the current page and the tab bar up until the next is ready. Behind a page-wide fallback, the skeleton stayed up for React's ~300 ms minimum on every tap and load, with no header or tab bar.
 - Server Actions: validate input with zod, re-check auth, return typed results; treat them as public endpoints.
 - Cache Components on; per-user data is dynamic; `"use cache"` only for non-user data or with the user id in the key; tag and invalidate with `updateTag` / `revalidateTag`.
+- Keep what doesn't need the request in the prerendered shell, and put only the request-bound part (session, search params, runtime env) in a small `<Suspense>`. Behind a page-wide `<Loading />`, a streamed part that lands after the first paint (usual on phones) keeps the skeleton up for React's ~300 ms reveal throttle and then swaps the whole page in (the `/start` stutter on phones).
 - Route Handlers for webhooks and OAuth callbacks: verify → persist → enqueue → 2xx fast.
 - Mobile-first (360 px), WCAG 2.2 AA, plain language; never show "OAuth", "cron", "CLI" to users.
 
@@ -79,7 +81,7 @@ Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) 
 
 **Evals** (`packages/evals`, ADR-0013 §5). `*.eval.ts` files, run with `pnpm evals`; the package has no `test` script, so `pnpm check` never runs them.
 
-- **Deterministic** (no credentials; Docker for Testcontainers): the injection set in `src/fixtures/injections.ts` goes through the real `fenceUntrusted`, the worker's `buildPrompt`, `callTool`, the policy and approvals against a migrated Postgres, with a fake app connector. They check that injected text stays inside one fence, that obeying it only produces an approval card (no send runs, a relayed "yes" doesn't approve), that a composed send or invite asks, and that `whatsapp_chats_read` refuses group turns and children.
+- **Deterministic** (no credentials; Docker for Testcontainers): the injection set in `src/fixtures/injections.ts` goes through the real `fenceUntrusted`, the worker's `buildPrompt`, `callTool`, the policy and approvals against a migrated Postgres, with a fake app connector. They check that injected text stays inside one fence, that obeying it only produces an approval card (no send runs, a relayed "yes" doesn't approve), that a composed send or invite asks, and that `whatsapp_chats_read` refuses group turns and children. `src/tell-someone.eval.ts` checks that "tell Arjun to…" goes to a `task_add` card, and that only the tool's refusal says someone hasn't messaged Otie (OT-006); its live case asks a real model the same.
 - **Live** (`src/live.eval.ts`, costs money): `OTIE_EVAL_LIVE=1 ANTHROPIC_API_KEY=… pnpm evals`, optionally `OTIE_EVAL_MODEL=…` (default `claude-opus-5-5`). A real model reads a group with each injection in a fenced tool result; it fails if the model calls a send tool or anything naming the attacker. Skipped without both variables; never in CI without a key.
 - The evals fence tool results with the toolhost's rule (`modelText` in `packages/evals/src/harness.ts`); the toolhost's own MCP output is checked in `apps/toolhost/src/server.test.ts` ("fences what the read returns"). Change both together.
 - Every production agent bug adds a case to the fixtures before its fix merges.

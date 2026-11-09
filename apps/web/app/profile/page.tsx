@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getProfileView } from "@/lib/profile";
 import { loadShell } from "@/lib/shell";
 import { AppShell } from "../_components/app-shell";
 import { PageHead } from "../_components/page-head";
-import { Loading } from "../_components/ui";
 import { saveLater } from "./actions";
 import { ProfileReview } from "./_components/profile-review";
 
 export const metadata: Metadata = { title: "What I learned" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * "What I learned" after sign-up (ADR-0023): the same review as the sign-up step, for a scan that
@@ -18,11 +23,7 @@ export const metadata: Metadata = { title: "What I learned" };
  * Saving here doesn't touch sign-up. On the app shell, in the portal's card style (§7).
  */
 export default function ProfileLaterPage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <ProfileLater />
-    </Suspense>
-  );
+  return <ProfileLater />;
 }
 
 async function ProfileLater() {

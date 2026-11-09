@@ -22,7 +22,7 @@ export interface ManagerMember {
   id: string;
   name: string;
   roleLabel: string;
-  role: "admin" | "co_admin" | "child" | "child_profile";
+  role: "admin" | "co_admin" | "adult" | "child" | "child_profile";
   colour: string | null;
   age: number | null;
   schoolLevel: string | null;
@@ -37,7 +37,7 @@ export interface ManagerInvite {
   id: string;
   name: string;
   roleLabel: string;
-  role: "co_admin" | "child";
+  role: "co_admin" | "adult" | "child";
   status: "pending" | "expired";
   expires: string;
 }
@@ -51,13 +51,11 @@ export interface ManagerInvite {
 export function FamilyManager({
   members,
   invites,
-  myRole,
   canManage,
   suggestedPartner = null,
 }: {
   members: ManagerMember[];
   invites: ManagerInvite[];
-  myRole: "admin" | "co_admin" | "child" | "child_profile";
   canManage: boolean;
   /** A partner the person confirmed on "What I learned" (ADR-0023): the co-admin row, filled in. */
   suggestedPartner?: string | null;
@@ -80,8 +78,7 @@ export function FamilyManager({
       router.refresh();
     });
 
-  const mayRemove = (m: ManagerMember) =>
-    canManage && !m.isMe && m.role !== "admin" && (m.role !== "co_admin" || myRole === "admin");
+  const mayRemove = (m: ManagerMember) => canManage && !m.isMe && m.role !== "admin";
 
   return (
     <div className="mt-8 space-y-8">
@@ -192,22 +189,31 @@ export function FamilyManager({
           <h2 id="add" className="text-[15px] font-medium">
             Add someone
           </h2>
-          {myRole === "admin" && !hasCoAdmin && (
-            <InviteForm
-              role="co_admin"
-              title={
-                suggestedPartner ? `${suggestedPartner} · co-admin` : "Your partner · co-admin"
-              }
-              hint={
-                suggestedPartner
-                  ? "From what Otie learned. Their own chat with Otie. They help run the family."
-                  : "Their own chat with Otie. They help run the family."
-              }
-              defaultName={suggestedPartner ?? ""}
-              open={Boolean(suggestedPartner)}
-              onDone={(r) => setShown(r)}
-            />
-          )}
+          {/* The partner Otie learned about fills in the first co-admin row (ADR-0023). */}
+          <InviteForm
+            role="co_admin"
+            title={
+              hasCoAdmin
+                ? "Another parent · co-admin"
+                : suggestedPartner
+                  ? `${suggestedPartner} · co-admin`
+                  : "Your partner · co-admin"
+            }
+            hint={
+              suggestedPartner && !hasCoAdmin
+                ? "From what Otie learned. Their own chat with Otie. They help run the family."
+                : "Their own chat with Otie. They help run the family."
+            }
+            defaultName={hasCoAdmin ? "" : (suggestedPartner ?? "")}
+            open={Boolean(suggestedPartner) && !hasCoAdmin}
+            onDone={(r) => setShown(r)}
+          />
+          <InviteForm
+            role="adult"
+            title="An adult"
+            hint="A grown-up, like a grandparent or an older child: their own chat with Otie and Family Week, without the parents' pages."
+            onDone={(r) => setShown(r)}
+          />
           <InviteForm
             role="child"
             title="A child with a phone"
@@ -227,7 +233,7 @@ export function FamilyManager({
   );
 }
 
-function inviteForm(role: "co_admin" | "child", m?: ManagerMember): FormData {
+function inviteForm(role: "co_admin" | "adult" | "child", m?: ManagerMember): FormData {
   const f = new FormData();
   f.set("role", role);
   f.set("name", m?.name ?? "");
@@ -266,7 +272,7 @@ function InviteForm({
   defaultName = "",
   open = false,
 }: {
-  role: "co_admin" | "child";
+  role: "co_admin" | "adult" | "child";
   title: string;
   hint: string;
   onDone: (r: Extract<InviteState, { ok: true }>) => void;
@@ -303,7 +309,7 @@ function InviteForm({
             autoComplete="off"
             defaultValue={defaultName}
             className={inputClass}
-            placeholder={role === "co_admin" ? "e.g. Arjun" : "e.g. Aarav"}
+            placeholder={role === "child" ? "e.g. Aarav" : "e.g. Arjun"}
           />
           <button className={`${buttonClass.small} min-h-12`} disabled={pending}>
             {!state.ok && state.duplicate ? "Invite anyway" : "Make link"}

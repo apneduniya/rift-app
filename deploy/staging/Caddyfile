@@ -41,12 +41,13 @@
 	}
 }
 
-# The vault service (VAULT_PUBLIC_URL): only the two form posts browsers make (ADR-0012, ADR-0017).
-# /fill and /check-code are for the browser runner and stay on the internal network.
+# The vault service (VAULT_PUBLIC_URL): the two form posts browsers make (ADR-0012, ADR-0017), and
+# the browser runner's /fill and /check-code, which it calls from its Boat VM over the internet
+# with a task token the worker signed for one read (ADR-0025; school reads on since 2026-11-09).
 {$STAGING_VAULT_HOST} {
 	@form {
 		method POST
-		path /logins /checks/code
+		path /logins /checks/code /fill /check-code
 	}
 	handle @form {
 		request_body {

@@ -799,6 +799,41 @@
       "when": 1793706837743,
       "tag": "0113_lists_update_household",
       "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1793799047695,
+      "tag": "0114_many_admins",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1793799048617,
+      "tag": "0115_many_admins_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1793799335637,
+      "tag": "0116_many_admins_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1793799475188,
+      "tag": "0117_many_admins_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1793990575147,
+      "tag": "0118_roles_any_to_any",
+      "breakpoints": true
     }
   ]
 }

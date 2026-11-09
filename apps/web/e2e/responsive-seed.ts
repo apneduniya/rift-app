@@ -148,6 +148,33 @@ export async function seedEdges(mayaSession: string): Promise<void> {
     longChild = { id: childMember, name: `${childName} ${WORD}` };
     EDGE["longmember"] = childMember;
     await q(member, [uuidv7(), longHousehold, teen, "child", null, "sky", "playful", 13, "Sec 1"]);
+    // ADR-0035: a second co-admin and a grown-up adult (every colour is taken: none).
+    const secondCo = uuidv7();
+    await q(member, [
+      secondCo,
+      longHousehold,
+      await user(`Clementine-Rosalind Fitzwilliam-Smythe ${WORD}`),
+      "co_admin",
+      null,
+      null,
+      "direct",
+      null,
+      null,
+    ]);
+    EDGE["longco"] = secondCo;
+    const adult = uuidv7();
+    await q(member, [
+      adult,
+      longHousehold,
+      await user(`Grandfather Augustus-Leopold ${WORD}`),
+      "adult",
+      null,
+      null,
+      "warm",
+      null,
+      null,
+    ]);
+    EDGE["longadult"] = adult;
     for (const [name, colour, age, level] of [
       ["Seraphinaevangelinaclementinebeatrix", "plum", 9, "Primary 3"],
       ["Ottoline Persephone Araminta Fairweather", "coral", 7, "Primary 1"],
@@ -171,8 +198,15 @@ export async function seedEdges(mayaSession: string): Promise<void> {
       WORD,
     ])
       await q(
-        "insert into app.household_invites (id, household_id, token_hash, role, invitee_name, invited_by, expires_at) values ($1, $2, $3, 'child', $4, $5, now() + interval '7 days')",
-        [uuidv7(), longHousehold, hash(session()), fill(name, 40), anastasia],
+        "insert into app.household_invites (id, household_id, token_hash, role, invitee_name, invited_by, expires_at) values ($1, $2, $3, $4, $5, $6, now() + interval '7 days')",
+        [
+          uuidv7(),
+          longHousehold,
+          hash(session()),
+          name.startsWith("Grandmother") ? "adult" : "child",
+          fill(name, 40),
+          anastasia,
+        ],
       );
     // An expired and a revoked invite, for /join.
     for (const [key, extra] of [

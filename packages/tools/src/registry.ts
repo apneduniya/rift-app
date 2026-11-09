@@ -15,6 +15,20 @@ import { fail, type ToolContext, type ToolResult } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
 import { loadStandingGrants, useStandingGrant } from "./standing-grants.js";
 
+/**
+ * What the agent is told when the policy says no. A reason it has to pass on gets plain words, so
+ * the user hears the real reason (OT-006: "hasn't messaged Otie" only when that is why). The plain
+ * sentence comes first and stands alone: the portal (toolhost `plain`) shows a person only the
+ * sentences with no snake_case word that don't start "Tell the user".
+ */
+export function notAllowed(reason: string): ToolResult {
+  if (reason === "whatsapp_first_contact")
+    return fail(
+      "They haven't messaged Otie yet, and Otie only messages people who have, so nothing was done. Not allowed (whatsapp_first_contact). Tell the user that, and that it works once they've sent Otie a message.",
+    );
+  return fail(`Not allowed (${reason}). Tell the user you can't do this.`);
+}
+
 export { actionHash } from "./policy-context.js";
 
 /** What `prepare` hands to the policy, the approval card and `run`. */
@@ -256,8 +270,7 @@ export async function callTool(
     ...decisionContext(ctx, hash, grants),
     ...tool.facts?.(args, ctx),
   });
-  if (decision.outcome === "deny")
-    return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+  if (decision.outcome === "deny") return notAllowed(decision.reason);
   if (decision.outcome === "ask" && opts.onAsk === "refuse")
     return fail("This needs the user's OK in their chat with Otie.");
   if (decision.outcome === "ask" && tool.card)

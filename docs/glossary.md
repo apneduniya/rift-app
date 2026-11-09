@@ -22,10 +22,10 @@ Adopted 2026-10-12 (Adarsh) from [naming.md](research/naming.md). Use these in a
 | **Asks you first** · **Always OK for …** | `approval_request`, `grant` | Rift checks before anything reaches other people |
 | **Do it** · **Draft for me** · **Just tell me** | `mode` | How much a routine may do without you |
 | **Otie** | (internal packages stay `@rift/*`) | The product's name since 2026-10-17 (heyotie.com); was Rift |
-| **Family** · **Family and access** | `household`, `household_members` | Everyone in one Otie space: one admin, at most one co-admin, children (ADR-0021) |
-| **Admin** · **Co-admin** | `member_role` `admin`, `co_admin` | The parent who started the family, and the second parent. Only they invite, remove and share an AI plan |
+| **Family** · **Family and access** | `household`, `household_members` | Everyone in one Otie space: one owner (`admin`), any number of co-admins, adults and children, up to 12 with an account (ADR-0021, ADR-0035) |
+| **Owner** · **Co-admin** · **Adult** | `member_role` `admin`, `co_admin`, `adult` | The owner (`admin` in the database) started the family or was handed it; co-admins (any number) help run it. Owner and co-admins are the parents: only they invite, remove, change roles and share an AI plan. An adult has their own chat and accounts without the parents' pages (ADR-0035) |
 | **Child** · **Child profile** | `member_role` `child`, `child_profile` | A child with a phone (their own chat) · a young child without one, managed by the parents (no sign-in) |
-| **Invite** / invite link | `household_invites` | A single-use link (7 days) into a family as co-admin or child; resend makes a new one, revoke ends it |
+| **Invite** / invite link | `household_invites` | A single-use link (7 days) into a family as co-admin, adult or child; resend makes a new one, revoke ends it |
 | **Your colour** | `member_colour` | Each member's colour on Family Week and the family calendar; no two members share one |
 | **How Otie talks to you** | `chat_style` | Short and direct, warm, playful, or friendly study buddy (children) |
 | **Household** | `household` | Engineering name for a family |

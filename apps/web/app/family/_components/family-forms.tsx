@@ -55,17 +55,18 @@ export function LinkPanel({ state, onClose }: { state: OkInvite; onClose?: () =>
 }
 
 /**
- * The invite drawer's form: their name and their role. A child with a phone gets their own chat;
- * only the admin invites a co-admin, and a family has one.
+ * The invite drawer's form: their name and their role (ADR-0035): a child with a phone, an adult
+ * or a co-admin. Each gets their own chat; a co-admin also helps run the family.
  */
-export function InviteDrawerForm({
-  coAdmin,
-}: {
-  /** Whether the co-admin choice is open, and why not when it isn't. */
-  coAdmin: { allowed: boolean; why: string | null };
-}) {
+const ROLE_HINT = {
+  child: "Their own chat with Otie, and their own School page.",
+  adult: "A grown-up: their own chat with Otie and Family Week, without the parents' pages.",
+  co_admin: "Their own chat with Otie. They help run the family, like you.",
+} as const;
+
+export function InviteDrawerForm() {
   const router = useRouter();
-  const [role, setRole] = useState<"child" | "co_admin">("child");
+  const [role, setRole] = useState<keyof typeof ROLE_HINT>("child");
   const [state, action, pending] = useActionState<InviteState, FormData>(
     async (prev, form) => {
       const r = await invite(prev, form);
@@ -89,7 +90,7 @@ export function InviteDrawerForm({
           autoComplete="off"
           autoFocus
           className={`${inputClass} mt-1.5`}
-          placeholder={role === "co_admin" ? "e.g. Arjun" : "e.g. Aarav"}
+          placeholder={role === "child" ? "e.g. Aarav" : "e.g. Arjun"}
         />
       </div>
       <div>
@@ -101,18 +102,15 @@ export function InviteDrawerForm({
             label="Role"
             name="role"
             value={role}
-            onChange={(v) => setRole(v === "co_admin" ? "co_admin" : "child")}
+            onChange={(v) => setRole(v === "co_admin" || v === "adult" ? v : "child")}
             options={[
               { value: "child", label: "Child with a phone" },
-              { value: "co_admin", label: "Co-admin", disabled: !coAdmin.allowed },
+              { value: "adult", label: "Adult" },
+              { value: "co_admin", label: "Co-admin" },
             ]}
           />
         </div>
-        <p className="mt-1.5 text-[13px] text-muted">
-          {role === "co_admin"
-            ? "Their own chat with Otie. They help run the family."
-            : (coAdmin.why ?? "Their own chat with Otie, and their own School page.")}
-        </p>
+        <p className="mt-1.5 text-[13px] text-muted">{ROLE_HINT[role]}</p>
       </div>
       {!state.ok && state.error ? <Notice role="alert">{state.error}</Notice> : null}
       {!state.ok && state.duplicate ? (

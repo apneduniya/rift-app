@@ -342,10 +342,10 @@ describe("leaving a family (ADR-0021 as built)", () => {
       { user_id: f.aarav, role: "child" },
     ]);
     expect((await messages(f.ravi)).map((m) => m.payload.text)).toEqual([
-      "Maya left your family on Otie and made you its admin. You can invite a co-admin on Family and access.",
+      "Maya left your family on Otie and made you its owner.",
     ]);
     expect((await messages(f.aarav)).map((m) => m.payload.text)).toEqual([
-      "Maya left your family on Otie. Ravi is its admin now.",
+      "Maya left your family on Otie. Ravi is its owner now.",
     ]);
     expect(
       await q(

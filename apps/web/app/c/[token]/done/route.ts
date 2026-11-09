@@ -1,6 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { activeAccount, finishChatConnect, readConnectLink } from "@/lib/chat-connect";
+import { errorKind, logAppEvent } from "@/lib/app-log";
+import {
+  activeAccount,
+  finishChatConnect,
+  newMissingScopeAccount,
+  readConnectLink,
+} from "@/lib/chat-connect";
 import { config } from "@/lib/config";
+import { connector } from "@/lib/connector";
 import { db } from "@/lib/db";
 
 /**
@@ -22,7 +29,24 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/c/[token]/done"
     const account = await activeAccount(db(), claims.userId, app.toolkit, 6, {
       onlyNew: claims.another === true,
     });
-    if (!account) return result(`state=cancelled&app=${app.id}`);
+    if (!account) {
+      // Connected without the permission it exists for: drop it at Composio and say why, as the
+      // portal callback does (review bot on #73).
+      const partial = await newMissingScopeAccount(db(), claims.userId, app.toolkit);
+      if (!partial) return result(`state=cancelled&app=${app.id}`);
+      logAppEvent("app_connect_missing_scope", { userId: claims.userId, toolkit: app.toolkit });
+      await connector()
+        .remove(partial)
+        .catch((error: unknown) =>
+          logAppEvent("app_connect_failed", {
+            userId: claims.userId,
+            toolkit: app.toolkit,
+            stage: "remove",
+            error: errorKind(error),
+          }),
+        );
+      return result(`state=permissions&app=${app.id}`);
+    }
     await finishChatConnect(db(), claims, app, account);
     return result(`state=ok&app=${app.id}`);
   } catch {

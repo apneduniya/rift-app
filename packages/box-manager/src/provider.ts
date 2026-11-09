@@ -23,6 +23,10 @@ export interface BoxSpec {
 /** What a create or start actually applied, when the provider knows (e.g. a refused resize). */
 export interface BoxStarted {
   size?: BoxClass | undefined;
+  /** The agent's token was gone after the resume and was installed again (OT-055). */
+  tokenReinstalled?: true;
+  /** The template's system files (agent unit, firewall, isolation config) were put back (OT-056). */
+  systemRepaired?: true;
 }
 
 export interface BoxHandle {

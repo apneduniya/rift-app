@@ -1,17 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 import { listConnections, storedItemCount } from "@/lib/connections";
 import { connector } from "@/lib/connector";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { loadShell } from "@/lib/shell";
 import { AppShell } from "../../_components/app-shell";
-import { buttonClass, Loading } from "../../_components/ui";
+import { buttonClass } from "../../_components/ui";
 import { removeAccount } from "../actions";
 
 export const metadata: Metadata = { title: "Remove an account" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Flow E7 step 2: one confirm screen that says exactly what happens, including how many Family
@@ -20,11 +26,7 @@ export const metadata: Metadata = { title: "Remove an account" };
  * immediate, so the copy says "now", not the prototype's "within 24 hours" (§6 #6, §6.1).
  */
 export default function RemovePage({ searchParams }: PageProps<"/connections/remove">) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Remove searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Remove searchParams={searchParams} />;
 }
 
 async function Remove({

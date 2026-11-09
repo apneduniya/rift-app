@@ -5,7 +5,7 @@ import { householdMembers, households, memberRole, users } from "./identity.js";
 
 /**
  * Invitations into a family (ADR-0021): a random single-use token (only its SHA-256 is stored),
- * bound to the family and the intended role (`co_admin` or `child`), and to a child profile when
+ * bound to the family and the intended role (`co_admin`, `adult` or `child`), and to a child profile when
  * a child with a new phone takes over the profile a parent made. Valid 7 days; revocable; resending
  * makes a new invite and blocks the old one (`replaced_by`). Redeemed only by a signed-in person,
  * in one transaction (`app_private.redeem_household_invite`). Admins and co-admins of the family
@@ -40,7 +40,8 @@ export const householdInvites = app
     (t) => [
       uniqueIndex("household_invites_token_hash_uq").on(t.tokenHash),
       index("household_invites_household_idx").on(t.householdId, t.createdAt),
-      check("household_invites_role", sql`${t.role} in ('co_admin', 'child')`),
+      // As text: the migration that added `adult` (ADR-0035) runs in the same transaction.
+      check("household_invites_role", sql`${t.role}::text in ('co_admin', 'adult', 'child')`),
       check(
         "household_invites_profile_is_child",
         sql`${t.memberId} is null or ${t.role} = 'child'`,

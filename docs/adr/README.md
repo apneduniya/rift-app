@@ -28,7 +28,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0022](0022-live-pages-and-family-week.md) | Live pages from a stored page model at fixed, signed-in URLs; Family Week first (refresh in the toolhost, handovers through the policy) | Proposed (built 2026-10-18) | to be logged |
 | [0023](0023-profile-scan.md) | Build the sign-up profile from the person's own mail and calendars, on their own AI plan (one box turn whose only tool is `profile_report`), as private candidates they confirm | Accepted 2026-10-18 (built) | to be logged |
 | [0024](0024-school-page-sources.md) | School page from calendar links (sealed, SSRF-guarded fetch, no model), school mail (rules, then an isolated one-tool run on the parent's plan) and chat files | Proposed (built 2026-10-18) | to be logged |
-| [0025](0025-vault-and-school-portal-browser.md) | Vault for children's school logins (vault service only holds the key; forms post to it directly) and school portal reads in a throwaway browser VM per task through the box provider interface; Flow E1 login checks on the parent's phone | Proposed (built 2026-10-18) — legal check of portal terms before real accounts | to be logged |
+| [0025](0025-vault-and-school-portal-browser.md) | Vault for children's school logins (vault service only holds the key; forms post to it directly) and school portal reads in a throwaway browser VM per task through the box provider interface; Flow E1 login checks on the parent's phone | Proposed (built 2026-10-18) — legal check of portal terms before real accounts in production; on for staging since 2026-11-09 (Adarsh, Shaurya) | to be logged |
 | [0026](0026-separate-system-users-per-member.md) | Separate system users per member and chat group in the household box; a shared-plan run gets the access token from a root helper, never the owner's files; Codex kept to the asker's folder | Proposed (built 2026-10-18) | to be logged |
 | [0027](0027-box-wake-snapshot-resume.md) | Faster box wake-ups on Boat: wake on the first message, take back a stopping box, an adaptive warm window under a fleet cost cap; memory snapshots (E2B, Fly, Daytona) compared, no vendor switch | Proposed (built 2026-10-18) | to be logged |
 | [0028](0028-open-font-licence-for-self-hosted-fonts.md) | SIL OFL 1.1 allowed for font files only (Inter, Instrument Serif, Geist), unmodified and self-hosted through `next/font`; code licence policy unchanged | Accepted 2026-10-20 | to be logged |
@@ -38,6 +38,7 @@ ADRs hold the *why* of Rift's technical decisions. The Notion **Rift Decisions L
 | [0032](0032-web-search-exa.md) | Web search and page reading through Exa, as two toolhost tools (`web_search`, `web_page`): read-only and auto, output fenced and the turn tainted; the key in the toolhost only; the boxes' own web tools stay off | Accepted 2026-10-31 | to be logged |
 | [0033](0033-browser-for-bookings.md) | Otie checks availability and books on websites: a browser it drives by typed steps (refs from an AI snapshot, no scripts), one throwaway Boat VM per person made by the toolhost; code decides what commits, and `browser_submit` shows the site, button and every field on a card and presses only after a yes and only if the page is unchanged; never pays; public http(s) only | Accepted 2026-10-31 (site terms check owed) | to be logged |
 | [0034](0034-mail-alerts-and-family-tasks.md) | Mail alerts: each person's mailboxes (work included) polled every 5 minutes through the toolhost; the model reads new mail on their own plan only when worth a box wake-up and reports typed slots (`mail_alert`, the first use of ADR-0010 §3); code files a family task for whoever handles the area and writes the message; work mailboxes stay with their owner | Accepted 2026-11-02 | to be logged |
+| [0035](0035-owner-and-many-admins.md) | One owner, any number of co-admins, adults (new: own chat, no parent view) and children; any parent invites, promotes and demotes (never the owner); the owner hands the family over; 12 people with an account at most | Accepted 2026-11-04 | to be logged |
 
 ## How the ADRs fit together
 
@@ -70,6 +71,7 @@ flowchart LR
     A33 --> A10
     A34["0034 Mail alerts & tasks"] --> A10
     A34 --> A24["0024 School pages"]
+    A35["0035 Owner & many admins"] --> A21["0021 Family roles"]
     A31 --> A7
     A17["0017 Vault"] --> A18["0018 Agent browser"]
     A18 --> A16

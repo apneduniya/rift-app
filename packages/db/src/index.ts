@@ -33,7 +33,10 @@ export {
   type ChatStyle,
   createHouseholdInvite,
   FamilyError,
+  FAMILY_MAX_ACCOUNTS,
+  handOverFamily,
   householdInvitePreview,
+  isParentRole,
   leaveFamilyPreview,
   type LeavePreview,
   leaveMyFamily,
@@ -55,6 +58,8 @@ export {
   revokeHouseholdInvite,
   saveChildProfile,
   setHouseholdName,
+  setMemberRole,
+  type SettableRole,
 } from "./family.js";
 export {
   type ChangeTarget,
@@ -356,6 +361,7 @@ export {
 } from "./profile.js";
 export {
   type BrowseStart,
+  browseSessionAllowed,
   browseSessionEnd,
   browseSessionStart,
   browseSessionsLost,

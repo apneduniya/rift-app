@@ -1,6 +1,7 @@
+import { errorKind, logAppEvent } from "@/lib/app-log";
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
-import { connectableApp } from "@/lib/apps";
+import { connectableApp, connectPath, connectPlan } from "@/lib/apps";
 import { config } from "@/lib/config";
 import { APPS_CALLBACK_PATH, connector } from "@/lib/connector";
 import { currentUserId } from "@/lib/dal";
@@ -13,10 +14,13 @@ import { seal } from "@/lib/seal";
 /**
  * One-tap connect on step 3 (ADR-0019): asks Composio for a hosted sign-in link for this user
  * and app, remembers which connection we started in a signed cookie, and sends the person there.
- * The API key never leaves the server.
+ * The API key never leaves the server. `?app=google` connects Gmail, then Google Calendar
+ * (`connectPlan`): the cookie names the app to start next, and the callback comes back here for it.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const app = connectableApp(request.nextUrl.searchParams.get("app"));
+  const plan = connectPlan(request.nextUrl.searchParams.get("app"));
+  const app = connectableApp(plan.first);
+  const next = connectableApp(plan.next)?.id ?? null;
   const jar = await cookies();
   const c = config();
   const userId = await currentUserId();
@@ -25,13 +29,20 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const back = (q = "") => NextResponse.redirect(new URL(`${path}${q}`, c.publicUrl));
   if (!app) return back();
 
+  // ?another=1: add a further account of this app, or reconnect one (Connections page).
+  const another = request.nextUrl.searchParams.get("another") === "1";
   let started;
   try {
-    // ?another=1: add a further account of this app, or reconnect one (Connections page).
     started = await connector().start(userId, app.toolkit, `${c.publicUrl}${APPS_CALLBACK_PATH}`, {
-      another: request.nextUrl.searchParams.get("another") === "1",
+      another,
     });
-  } catch {
+  } catch (error) {
+    logAppEvent("app_connect_failed", {
+      userId,
+      toolkit: app.toolkit,
+      stage: "start",
+      error: errorKind(error),
+    });
     return back(`?error=unavailable&app=${app.id}`);
   }
   if (started.kind === "connected") {
@@ -40,11 +51,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       externalAccountId: started.externalAccountId,
       status: "ok",
     });
-    return back();
+    return next ? NextResponse.redirect(new URL(connectPath(next, another), c.publicUrl)) : back();
   }
   jar.set(
     cookieName(APPS_COOKIE, c.secureCookies, true),
-    seal({ app: app.id, account: started.externalAccountId }, c.cookieKey, 900),
+    seal(
+      { app: app.id, account: started.externalAccountId, ...(next ? { next, another } : {}) },
+      c.cookieKey,
+      900,
+    ),
     { httpOnly: true, secure: c.secureCookies, sameSite: "lax", path: "/api/apps", maxAge: 900 },
   );
   return NextResponse.redirect(started.url, { headers: { "cache-control": "no-store" } });

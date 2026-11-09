@@ -17,6 +17,7 @@ import {
   type MachineType,
   type SandboxState,
 } from "./api.js";
+import { INSTALL_UNITS_SH } from "./install-units.js";
 
 /**
  * Boat as a box substrate (ADR-0016 §6a): one Boat sandbox per household box, created from Rift's
@@ -47,6 +48,19 @@ export interface BoatBoxProviderOptions extends BoatApiOptions {
    * resume or PATCH, not from activity, so the manager pushes it back on every use.
    */
   safetyTtlSeconds?: number;
+  /**
+   * Hosts the box's egress firewall must allow besides the provider hosts (`BOAT_EGRESS_HOSTS`:
+   * the toolhost), as the template's /etc/rift/egress-hosts lists them. Used only to put that list
+   * back when a restore lost it (OT-056); a host here that the template didn't have is added.
+   */
+  egressHosts?: readonly string[];
+  /**
+   * The template is the household box (`apps/box`): on create and start, check its system files
+   * (agent unit, firewall, isolation, managed settings) and put back any that are missing
+   * (OT-056, OT-059). Off for other templates, such as the browser VMs (`apps/browser`), which
+   * have none of these files and would fail the check every time.
+   */
+  householdSystem?: boolean;
   /** The box agent's port inside the sandbox (systemd unit in the template). */
   agentPort?: number;
   /** Boat snapshots only /home/user (and system changes), so the workspace lives there. */
@@ -72,6 +86,35 @@ const STARTING: readonly SandboxState[] = ["init", "provisioning", "provisioned"
 const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
 /** The template's root-owned helper that moves the token into the agent's EnvironmentFile. */
 const INSTALL_TOKEN = "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env";
+const HAS_TOKEN = "test -f /etc/rift/box.env";
+const INSTALL_TOKEN_IF_MISSING = `${HAS_TOKEN} && rm -f /tmp/rift-box-token.env || ${INSTALL_TOKEN}`;
+/** The template's system files a restore can lose (OT-056), all readable by `user`. */
+const SYSTEM_FILES = [
+  "/etc/systemd/system/rift-box.service",
+  "/etc/systemd/system/rift-firewall.service",
+  "/etc/rift/userctl.conf",
+  "/etc/codex/config.toml",
+  // Remote Control off (OT-059); its absence makes boxes repaired before it get it on next wake.
+  "/etc/claude-code/managed-settings.json",
+  // Removed first and written last by install-units.sh: a run that failed part-way leaves it out.
+  "/etc/rift/units-installed",
+];
+const UNITS_FILE = "/tmp/rift-install-units.sh";
+const UNITS_LOCK = "/tmp/rift-install-units.lock";
+/** A host as the firewall's host list takes it; anything else never reaches a command line. */
+export const EGRESS_HOST = /^[A-Za-z0-9.-]+$/;
+
+/** One command, exit 0 when every system file is there and the host list has the extra hosts. */
+function systemCheck(hosts: readonly string[]): string {
+  for (const h of hosts) if (!EGRESS_HOST.test(h)) throw new Error(`bad egress host: ${h}`);
+  return [
+    ...SYSTEM_FILES.map((f) => `test -f ${f}`),
+    "test -s /etc/rift/egress-hosts",
+    // /etc/sudoers.d is 0750 root: `user` has passwordless sudo, as the token helper uses.
+    "sudo -n test -f /etc/sudoers.d/rift-userctl",
+    ...hosts.map((h) => `grep -qxF ${h} /etc/rift/egress-hosts`),
+  ].join(" && ");
+}
 
 /**
  * Size classes → Boat machine types (https://docs.boat.dev/machines.md, read 2026-10-18):
@@ -124,6 +167,7 @@ export class BoatBoxProvider implements BoxProvider {
 
   constructor(private readonly opts: BoatBoxProviderOptions) {
     if (!opts.template) throw new Error("BOAT_TEMPLATE is not set");
+    systemCheck(opts.egressHosts ?? []);
     this.api = new BoatApi(opts);
     this.ttl = opts.safetyTtlSeconds ?? 30 * 60;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -163,14 +207,20 @@ export class BoatBoxProvider implements BoxProvider {
       sandbox = await this.replayCreate(key, type, body);
     }
     const up = await this.waitUp(sandbox.id);
+    // A template built before a system file existed (OT-059's managed settings) gets it here, not
+    // only on its first wake. One `test` when the template has everything.
+    const repaired = (await this.repairSystem(sandbox.id)) ? { systemRepaired: true as const } : {};
     await this.installToken(sandbox.id, spec.agentToken);
-    return { externalId: sandbox.id, ...sizeOf(up) };
+    return { externalId: sandbox.id, ...sizeOf(up), ...repaired };
   }
 
   /**
    * Resume, at `spec.size` if set (Boat: "A running sandbox cannot change size. Stop it first,
    * then resume it with the new size"). Memory is not restored on resume; the workspace is. The
-   * token lives in /etc/rift (kept by Boat snapshots), so a resume needs nothing else.
+   * token in /etc/rift usually comes back too, but not always: an archived box Boat restores onto
+   * another machine gets /etc from the template, without the token, and the agent's unit never
+   * starts (OT-055, staging 2026-11-07: `ConditionPathExists=/etc/rift/box.env` unmet, every turn
+   * `box_unhealthy` after 90 s). So a resume checks for it and installs it again when it's gone.
    */
   async start(box: BoxHandle, spec: BoxSpec): Promise<BoxStarted> {
     const type = this.typeFor(spec.size);
@@ -191,7 +241,51 @@ export class BoatBoxProvider implements BoxProvider {
         await this.guard(() => this.api.resume(box.externalId, this.ttl, type), [409]);
       }
     }
-    return sizeOf(await this.waitUp(box.externalId));
+    const up = sizeOf(await this.waitUp(box.externalId));
+    // Before the token: the token's helper restarts the agent, which needs its unit (OT-056).
+    const repaired = (await this.repairSystem(box.externalId))
+      ? { systemRepaired: true as const }
+      : {};
+    if (await this.hasToken(box.externalId)) return { ...up, ...repaired };
+    try {
+      // Checked again inside the box, just before the helper: a second process waking the same
+      // box then neither reinstalls nor restarts the agent under the first one's turn.
+      await this.installToken(box.externalId, spec.agentToken, INSTALL_TOKEN_IF_MISSING);
+    } catch (error) {
+      // Another process waking the same box installed it first: its helper removed the /tmp file
+      // ours wrote, so ours failed, but the token is there.
+      if (!(await this.hasToken(box.externalId))) throw error;
+    }
+    return { ...up, ...repaired, tokenReinstalled: true };
+  }
+
+  /**
+   * Puts back the template's system files when a restore lost them (OT-056, staging 2026-11-08:
+   * Boat brought boxes back on a new base image without rift-box.service, the firewall units,
+   * /etc/rift/egress-hosts, userctl.conf and Codex's config, so the agent never started and the
+   * egress firewall was off). One `test` when all is there; otherwise the installer from the
+   * template's bootstrap, run under a lock with the check repeated inside it, so a second process
+   * waking the same box doesn't restart the agent again. A failed run fails the wake. Whether it
+   * repaired anything.
+   */
+  private async repairSystem(id: string): Promise<boolean> {
+    if (!this.opts.householdSystem) return false;
+    const ok = systemCheck(this.opts.egressHosts ?? []);
+    // Under the lock too (shared): a check that passes then means no installer is part-way
+    // through, so a second waker neither starts a turn on a half-repaired box nor has its agent
+    // restarted under it.
+    const check = `flock -s ${UNITS_LOCK} sh -c '${ok}'`;
+    const first = await this.retryStarting(() => this.api.command(id, check, 60));
+    if (first.exitCode === 0 && !first.timedOut) return false;
+    await this.retryStarting(() => this.api.writeFile(id, UNITS_FILE, INSTALL_UNITS_SH));
+    const hosts = (this.opts.egressHosts ?? []).join(" ");
+    const run = `flock ${UNITS_LOCK} sh -c '${ok} || sudo bash ${UNITS_FILE} ${hosts}'`;
+    // Exit 0 also when another waker's installer finished first: the check inside the lock passed.
+    // Anything else is our installer failing or running out of time: the wake fails, and the
+    // marker it writes last is missing, so the next start runs it again.
+    const result = await this.retryStarting(() => this.api.command(id, run.trim(), 180));
+    if (result.exitCode === 0 && !result.timedOut) return true;
+    throw new BoxUnavailable("provider", "could not put back the box's system files");
   }
 
   async stop(box: BoxHandle): Promise<void> {
@@ -290,13 +384,21 @@ export class BoatBoxProvider implements BoxProvider {
    * /home/user), moved by a root-owned helper into /etc/rift/box.env (0600 root), which the
    * agent's systemd unit reads. The command text holds no secret.
    */
-  private async installToken(id: string, token: string): Promise<void> {
+  private async installToken(id: string, token: string, command = INSTALL_TOKEN): Promise<void> {
     await this.retryStarting(() =>
       this.api.writeFile(id, "/tmp/rift-box-token.env", `BOX_AGENT_TOKEN=${token}\n`),
     );
-    const result = await this.retryStarting(() => this.api.command(id, INSTALL_TOKEN, 60));
+    const result = await this.retryStarting(() => this.api.command(id, command, 60));
     if (result.exitCode !== 0 || result.timedOut)
       throw new BoxUnavailable("provider", "could not install the box agent token");
+  }
+
+  /** Whether the agent's token file is in place (`test -f`, as `user`: /etc/rift is 0755). */
+  private async hasToken(id: string): Promise<boolean> {
+    const result = await this.retryStarting(() => this.api.command(id, HAS_TOKEN, 30));
+    if (result.timedOut || result.exitCode === null)
+      throw new BoxUnavailable("provider", "could not check the box agent token");
+    return result.exitCode === 0;
   }
 
   /** Boat answers `409 sandbox_starting` / `sandbox_restoring` right after a start; retry. */

@@ -3,6 +3,8 @@ import {
   accountLabel,
   APP_TOOLKIT_VERSIONS,
   APP_TOOLKITS,
+  errorKind,
+  logUserId,
   profileEmail,
   toolkitOfAction,
 } from "@rift/core";
@@ -28,16 +30,24 @@ export interface ComposioExecutor {
   ): Promise<{ successful: boolean; data?: unknown; error?: string | null }>;
 }
 
+/** One JSON line per event, metadata only (ADR-0013): hashed user id, action, error class. */
+export type AppLog = (event: Record<string, unknown>) => void;
+const stdoutLog: AppLog = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+
 export class ComposioApps implements AppsClient {
   constructor(
     private readonly db: Database,
     private readonly client: ComposioExecutor,
+    private readonly log: AppLog = stdoutLog,
   ) {}
 
   static withKey(apiKey: string, db: Database): ComposioApps {
     const composio = new Composio({
       apiKey,
       allowTracking: false,
+      // Its info and warn lines name the raw user id (e.g. [Warn:AllowMultiple]); our own logs
+      // hash it (ADR-0013). Errors still surface (review bot on #73).
+      logLevel: "error",
       toolkitVersions: { ...APP_TOOLKIT_VERSIONS },
     });
     return new ComposioApps(db, {
@@ -109,11 +119,23 @@ export class ComposioApps implements AppsClient {
         connectedAccountId,
         arguments: args,
       });
-      return r.successful
-        ? { ok: true, data: r.data }
-        : { ok: false, error: r.error ?? "the app returned an error" };
+      if (r.successful) return { ok: true, data: r.data };
+      // The app's own error text can quote mail or events: logged as a fact, not its words.
+      this.log({
+        event: "app_action_failed",
+        user: logUserId(userId),
+        action,
+        error: "app_returned_error",
+      });
+      return { ok: false, error: r.error ?? "the app returned an error" };
     } catch (error: unknown) {
       // Never pass SDK errors through verbatim: they can echo request details.
+      this.log({
+        event: "app_action_failed",
+        user: logUserId(userId),
+        action,
+        error: errorKind(error),
+      });
       return { ok: false, error: error instanceof Error ? error.name : "request failed" };
     }
   }

@@ -155,3 +155,4 @@ export {
   gmailAlertQuery,
   mailAlertUrgent,
 } from "./mail-alerts.js";
+export { errorKind, logUserId } from "./log.js";

@@ -14,7 +14,7 @@ export function AskAgain({ token }: { token: string }) {
   if (asked)
     return (
       <p role="status" className="rounded-xl bg-ok-bg px-4 py-3 text-[15px] text-ok">
-        We&rsquo;ve asked your family admin. They can send you a new link from WhatsApp.
+        We&rsquo;ve asked the parent who invited you. They can send you a new link from WhatsApp.
       </p>
     );
   return (

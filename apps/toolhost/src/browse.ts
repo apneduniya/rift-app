@@ -12,6 +12,7 @@ import {
   browseSessionEnd,
   browseSessionStart,
   browseSessionsLost,
+  browseSessionAllowed,
   browseSessionsSeen,
   browseSessionVm,
   withSystem,
@@ -90,6 +91,12 @@ export class BrowserSessions implements BrowseClient {
   async step(userId: string, step: BrowseStep): Promise<BrowseOutcome> {
     const held = this.live.get(userId);
     if (held && this.expired(held)) await this.end(held, "expired");
+    // Someone who stopped being a parent mid-session (ADR-0035) loses the browser now.
+    const kept = this.live.get(userId);
+    if (kept && !(await withSystem(this.o.db, (tx) => browseSessionAllowed(tx, userId)))) {
+      await this.end(kept, "not_allowed");
+      return { ok: false, error: "not_allowed" };
+    }
     let s = this.live.get(userId);
     if (!s) {
       if (step.op !== "open") return { ok: false, error: "no_session" };

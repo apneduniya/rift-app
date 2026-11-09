@@ -2,7 +2,6 @@ import { MEMBER_COLOURS } from "@rift/db";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { Suspense } from "react";
 import type { Provider } from "@/lib/box";
 import { listPlans, myPlans, planName } from "@/lib/connections";
 import { requireMember } from "@/lib/dal";
@@ -15,12 +14,19 @@ import { AppShell } from "../_components/app-shell";
 import { SetRow } from "../_components/controls";
 import { talkPose } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
-import { buttonClass, Card, EmptyState, LogoTile, Notice, Skeleton } from "../_components/ui";
+import { buttonClass, Card, EmptyState, LogoTile, Notice } from "../_components/ui";
 import { choosePreferredPlan } from "./actions";
 import { SettingsPlanRow } from "./plan-rows";
 import { SettingsForm } from "./settings-form";
 
 export const metadata: Metadata = { title: "Settings" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Settings (MVP scope Part 6 C; integration doc §4.9, WP4) in the approved UI: personality,
@@ -34,24 +40,7 @@ export const metadata: Metadata = { title: "Settings" };
  * everywhere, download your data) is linked instead.
  */
 export default function SettingsPage(props: PageProps<"/settings">) {
-  return (
-    <Suspense fallback={<SettingsLoading />}>
-      <Settings {...props} />
-    </Suspense>
-  );
-}
-
-function SettingsLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-14 w-1/2" />
-      <div className="mt-12 grid gap-6 md:grid-cols-2">
-        <Skeleton className="h-72 w-full rounded-card" />
-        <Skeleton className="h-72 w-full rounded-card" />
-      </div>
-    </div>
-  );
+  return <Settings {...props} />;
 }
 
 const PROVIDERS: Array<{ id: Provider; product: string; logo: [string, number, number] }> = [
