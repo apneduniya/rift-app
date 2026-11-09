@@ -2,7 +2,8 @@ import { uuidv7 } from "@rift/core";
 import { createDatabase, schema, withUser } from "@rift/db";
 import { seedUser } from "@rift/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { ComposioApps, type ComposioExecutor, errorKind } from "./composio.js";
+import { logUserId } from "@rift/core";
+import { ComposioApps, type ComposioExecutor } from "./composio.js";
 
 /** The label → connection mapping, with a fake Composio: no network, no key. */
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -107,20 +108,18 @@ describe("ComposioApps (ADR-0019)", () => {
     expect(logged).toEqual([
       {
         event: "app_action_failed",
-        userId: priya,
+        user: logUserId(priya),
         action: "GMAIL_FETCH_EMAILS",
         error: "app_returned_error",
       },
       {
         event: "app_action_failed",
-        userId: priya,
+        user: logUserId(priya),
         action: "GMAIL_SEND_EMAIL",
         error: "ComposioError:TOOL_TIMEOUT",
       },
     ]);
     expect(JSON.stringify(logged)).not.toContain("4421");
-    // A code that isn't a plain token is left out.
-    expect(errorKind(Object.assign(new Error("x"), { code: "a b" }))).toBe("Error");
-    expect(errorKind("nope")).toBe("unknown");
+    expect(JSON.stringify(logged)).not.toContain(priya);
   });
 });

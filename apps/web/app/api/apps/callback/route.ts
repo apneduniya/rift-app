@@ -53,12 +53,19 @@ export async function GET(): Promise<NextResponse> {
   }
   if (status && status.toolkit === app.toolkit && status.missingScope) {
     // Connected, but the permission box was unticked on Google's screen: say so, keep nothing.
+    // Its address can't label a row (only working rows are labelled), so a row kept here would
+    // never be retired by the reconnect (review bot on #73): drop it at Composio instead.
     logAppEvent("app_connect_missing_scope", { userId, toolkit: app.toolkit });
-    await recordAppConnection(db(), userId, {
-      toolkit: app.toolkit,
-      externalAccountId: pending.account,
-      status: "needs_reauth",
-    });
+    await connector()
+      .remove(pending.account)
+      .catch((error: unknown) =>
+        logAppEvent("app_connect_failed", {
+          userId,
+          toolkit: app.toolkit,
+          stage: "remove",
+          error: errorKind(error),
+        }),
+      );
     return back(`?error=permissions&app=${app.id}`);
   }
   if (!status || status.toolkit !== app.toolkit || status.status !== "ok") {

@@ -3,6 +3,8 @@ import {
   accountLabel,
   APP_TOOLKIT_VERSIONS,
   APP_TOOLKITS,
+  errorKind,
+  logUserId,
   profileEmail,
   toolkitOfAction,
 } from "@rift/core";
@@ -28,18 +30,9 @@ export interface ComposioExecutor {
   ): Promise<{ successful: boolean; data?: unknown; error?: string | null }>;
 }
 
-/** One JSON line per event, metadata only (ADR-0013): ids, toolkit, action, error class. */
+/** One JSON line per event, metadata only (ADR-0013): hashed user id, action, error class. */
 export type AppLog = (event: Record<string, unknown>) => void;
 const stdoutLog: AppLog = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
-
-/** An error's class and code, never its message: SDK messages can echo request details. */
-export function errorKind(error: unknown): string {
-  if (!(error instanceof Error)) return "unknown";
-  const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && /^[\w.-]{1,60}$/.test(code)
-    ? `${error.name}:${code}`
-    : error.name;
-}
 
 export class ComposioApps implements AppsClient {
   constructor(
@@ -125,11 +118,21 @@ export class ComposioApps implements AppsClient {
       });
       if (r.successful) return { ok: true, data: r.data };
       // The app's own error text can quote mail or events: logged as a fact, not its words.
-      this.log({ event: "app_action_failed", userId, action, error: "app_returned_error" });
+      this.log({
+        event: "app_action_failed",
+        user: logUserId(userId),
+        action,
+        error: "app_returned_error",
+      });
       return { ok: false, error: r.error ?? "the app returned an error" };
     } catch (error: unknown) {
       // Never pass SDK errors through verbatim: they can echo request details.
-      this.log({ event: "app_action_failed", userId, action, error: errorKind(error) });
+      this.log({
+        event: "app_action_failed",
+        user: logUserId(userId),
+        action,
+        error: errorKind(error),
+      });
       return { ok: false, error: error instanceof Error ? error.name : "request failed" };
     }
   }
