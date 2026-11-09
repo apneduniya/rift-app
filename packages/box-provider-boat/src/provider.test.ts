@@ -46,6 +46,7 @@ function provider(
   const p = new BoatBoxProvider({
     apiKey: "boat_test_not_real",
     template: "rift-box-v1",
+    householdSystem: true,
     fetch: boat.f,
     sleep: async () => undefined,
     ...over,
@@ -118,6 +119,26 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       "/tmp/rift-install-units.sh",
       "/tmp/rift-box-token.env",
     ]);
+  });
+
+  it("never runs the household check or installer on another template, such as a browser VM", async () => {
+    const h = { boxId: "b", externalId: ID };
+    const { p, calls } = provider(
+      {
+        "POST /sandboxes": [[202, sandbox("provisioning")]],
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+        [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      },
+      { householdSystem: false },
+    );
+    expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toEqual({
+      externalId: ID,
+    });
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+    const sent = JSON.stringify(calls.map((c) => c.body));
+    expect(sent).not.toContain("rift-install-units");
+    expect(sent).not.toContain("/etc/systemd/system/rift-box.service");
   });
 
   it("re-creates a lost box under a fresh idempotency key", async () => {
