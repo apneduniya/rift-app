@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { BoxClient, BoxUnavailable, planEligible, planLabel } from "./box";
 import { parseConfig } from "./config";
-import { ComposioConnector, FakeConnector, mapStatus, UnavailableConnector } from "./composio";
+import {
+  ComposioConnector,
+  FakeConnector,
+  grantedScopes,
+  hasRequiredScope,
+  mapStatus,
+  UnavailableConnector,
+} from "./composio";
 import { pickConnector } from "./connector";
 import {
   decodeFakeCode,
@@ -386,6 +393,34 @@ describe("app connections (ADR-0019)", () => {
     expect(mapStatus("EXPIRED")).toBe("needs_reauth");
     expect(mapStatus("FAILED")).toBe("needs_reauth");
     expect(mapStatus("REVOKED")).toBe("revoked");
+  });
+
+  it("count a Google connection without the scope it exists for as needing a reconnect", () => {
+    // Staging, 2026-11-09: Gmail connected with only profile and email (the Gmail box unticked).
+    const profileOnly = {
+      state: {
+        val: {
+          scope:
+            "https://www.googleapis.com/auth/userinfo.profile openid https://www.googleapis.com/auth/userinfo.email",
+        },
+      },
+    };
+    expect(grantedScopes(profileOnly)).toEqual([
+      "https://www.googleapis.com/auth/userinfo.profile",
+      "openid",
+      "https://www.googleapis.com/auth/userinfo.email",
+    ]);
+    expect(hasRequiredScope("gmail", grantedScopes(profileOnly))).toBe(false);
+    expect(hasRequiredScope("gmail", ["openid", "https://mail.google.com/"])).toBe(true);
+    expect(
+      hasRequiredScope("googlecalendar", ["https://www.googleapis.com/auth/calendar.readonly"]),
+    ).toBe(true);
+    expect(hasRequiredScope("googlecalendar", ["https://mail.google.com/"])).toBe(false);
+    // Unknown scopes or a toolkit with no rule: trust Composio's status.
+    expect(grantedScopes({ state: {} })).toBeNull();
+    expect(hasRequiredScope("gmail", null)).toBe(true);
+    expect(hasRequiredScope("outlook", [])).toBe(true);
+    expect(grantedScopes({ data: { scope: ["a", "b"] } })).toEqual(["a", "b"]);
   });
 
   it("are faked only in development; a deployed portal without a key fails visibly", async () => {

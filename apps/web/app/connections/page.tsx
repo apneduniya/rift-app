@@ -102,11 +102,13 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
   const notice =
     sp["error"] === "remove"
       ? "Part of that account couldn't be removed. Try again in a few minutes."
-      : sp["error"] === "cancelled"
-        ? `${failedApp} didn't connect. Try again.`
-        : sp["error"] === "unavailable"
-          ? `We couldn't reach ${failedApp} right now. Try again in a few minutes.`
-          : null;
+      : sp["error"] === "permissions"
+        ? `${failedApp} connected without the permission Otie needs. Connect again and leave every box ticked on the sign-in screen.`
+        : sp["error"] === "cancelled"
+          ? `${failedApp} didn't connect. Try again.`
+          : sp["error"] === "unavailable"
+            ? `We couldn't reach ${failedApp} right now. Try again in a few minutes.`
+            : null;
   const ineligible = typeof sp["ineligible"] === "string" ? sp["provider"] : null;
   const canShare = maySharePlan(p.role);
   const canAdd = mayConnectOwnPlan(p.role);
