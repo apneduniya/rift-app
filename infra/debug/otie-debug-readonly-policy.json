@@ -5,7 +5,7 @@
       "Sid": "ReadOtieLogs",
       "Effect": "Allow",
       "Action": ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:DescribeLogStreams"],
-      "Resource": "arn:aws:logs:ap-southeast-1:519438255636:log-group:/otie/*"
+      "Resource": "arn:aws:logs:ap-southeast-1:<ACCOUNT_ID>:log-group:/otie/*"
     },
     {
       "Sid": "ListLogsMetricsAlarms",
@@ -17,9 +17,7 @@
         "cloudwatch:ListMetrics",
         "cloudwatch:DescribeAlarms",
         "cloudwatch:DescribeAlarmHistory",
-        "ec2:DescribeInstances",
-        "ssm:GetCommandInvocation",
-        "ssm:ListCommandInvocations"
+        "ec2:DescribeInstances"
       ],
       "Resource": "*"
     },
@@ -27,13 +25,13 @@
       "Sid": "SendOnlyTheDebugQueryDocument",
       "Effect": "Allow",
       "Action": "ssm:SendCommand",
-      "Resource": "arn:aws:ssm:ap-southeast-1:519438255636:document/OtieDebugQuery"
+      "Resource": "arn:aws:ssm:ap-southeast-1:<ACCOUNT_ID>:document/OtieDebugQuery"
     },
     {
       "Sid": "SendOnlyToTheStagingServer",
       "Effect": "Allow",
       "Action": "ssm:SendCommand",
-      "Resource": "arn:aws:ec2:ap-southeast-1:519438255636:instance/*",
+      "Resource": "arn:aws:ec2:ap-southeast-1:<ACCOUNT_ID>:instance/*",
       "Condition": {
         "StringEquals": {
           "aws:ResourceTag/Name": "rift-test-vm"

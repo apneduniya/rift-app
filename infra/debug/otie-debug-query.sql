@@ -7,7 +7,7 @@ set session characteristics as transaction read only;
 select coalesce(string_agg(distinct u.id::text, ','), '') as ids from app.users u
   where u.id::text = lower(:'who')
      or u.id in (select user_id from app.auth_identities where lower(email) = lower(:'who'))
-     or (length(regexp_replace(:'who', '\D', '', 'g')) >= 8 and u.id in (
+     or (:'who' ~ '^\+?[0-9]{8,15}$' and u.id in (
           select user_id from app.channel_identities where channel = 'whatsapp'
             and regexp_replace(external_id, '\D', '', 'g') like '%' || regexp_replace(:'who', '\D', '', 'g'))) \gset
 select coalesce(string_agg(distinct m.household_id::text, ','), '') as fams from app.household_members m
@@ -18,8 +18,8 @@ select (:'check' in ('all','account')) as on \gset s_
 \if :s_on
 \echo '== account'
 select u.id as user_id, encode(sha256(('otie:log:' || u.id)::bytea), 'hex')::char(16) as log_user,
-  u.display_name, u.status, u.onboarding_step, u.time_zone, u.created_at::timestamp(0),
-  h.id as household_id, h.name as family, m.role,
+  u.status, u.onboarding_step, u.time_zone, u.created_at::timestamp(0),
+  h.id as household_id, m.role,
   (select count(*) from app.household_members x where x.household_id = h.id) as members,
   (select string_agg(provider::text, ',') from app.auth_identities a where a.user_id = u.id) as sign_in,
   (select bool_or(verified_at is not null) from app.channel_identities c where c.user_id = u.id and c.channel = 'whatsapp') as whatsapp_linked,
