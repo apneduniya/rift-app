@@ -297,7 +297,7 @@ describe("Flows B and C: joining through an invite", () => {
     expect((await getProgress(db, arjun))?.status).toBe("active");
   });
 
-  it("an invited adult or co-admin without a plan of their own goes on when a parent shares one (OT-058)", async () => {
+  it("an invited adult or co-admin without a plan of their own goes on when a parent shares one (OT-057)", async () => {
     // Staging, 2026-11-09: the admin shared their plan, but the invited adult had neither Claude
     // nor ChatGPT and couldn't finish sign-up. ADR-0005: "A household member without their own
     // plan uses the household plan".
