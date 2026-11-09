@@ -35,7 +35,7 @@ const DONE = { ok: true, exitCode: 0, timedOut: false };
 const MISSING = { ok: true, exitCode: 1, timedOut: false };
 /** The one command a resume runs to see the template's system files are all there (OT-056). */
 const SYSTEM_CHECK =
-  "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
+  "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/claude-code/managed-settings.json && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
 
 function provider(
   routes: Record<string, Array<[number, unknown]>>,
@@ -46,6 +46,7 @@ function provider(
   const p = new BoatBoxProvider({
     apiKey: "boat_test_not_real",
     template: "rift-box-v1",
+    householdSystem: true,
     fetch: boat.f,
     sleep: async () => undefined,
     ...over,
@@ -94,6 +95,50 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     });
     const cmd = calls.find((c) => c.path.endsWith("/commands"));
     expect(JSON.stringify(cmd?.body)).not.toContain(TOKEN);
+  });
+
+  it("puts back a system file an older template lacks when it creates a box (OT-059)", async () => {
+    const { p, calls } = provider({
+      "POST /sandboxes": [[202, sandbox("provisioning")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+      // The template predates Claude Code's managed settings: the check fails, the installer runs,
+      // then the token goes in.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, MISSING],
+        [200, DONE],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toEqual({
+      externalId: ID,
+      systemRepaired: true,
+    });
+    const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
+    expect(files.map((f) => (f as { path: string }).path)).toEqual([
+      "/tmp/rift-install-units.sh",
+      "/tmp/rift-box-token.env",
+    ]);
+  });
+
+  it("never runs the household check or installer on another template, such as a browser VM", async () => {
+    const h = { boxId: "b", externalId: ID };
+    const { p, calls } = provider(
+      {
+        "POST /sandboxes": [[202, sandbox("provisioning")]],
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+        [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      },
+      { householdSystem: false },
+    );
+    expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toEqual({
+      externalId: ID,
+    });
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+    const sent = JSON.stringify(calls.map((c) => c.body));
+    expect(sent).not.toContain("rift-install-units");
+    expect(sent).not.toContain("/etc/systemd/system/rift-box.service");
   });
 
   it("re-creates a lost box under a fresh idempotency key", async () => {

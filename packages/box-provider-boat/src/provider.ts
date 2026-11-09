@@ -54,6 +54,13 @@ export interface BoatBoxProviderOptions extends BoatApiOptions {
    * back when a restore lost it (OT-056); a host here that the template didn't have is added.
    */
   egressHosts?: readonly string[];
+  /**
+   * The template is the household box (`apps/box`): on create and start, check its system files
+   * (agent unit, firewall, isolation, managed settings) and put back any that are missing
+   * (OT-056, OT-059). Off for other templates, such as the browser VMs (`apps/browser`), which
+   * have none of these files and would fail the check every time.
+   */
+  householdSystem?: boolean;
   /** The box agent's port inside the sandbox (systemd unit in the template). */
   agentPort?: number;
   /** Boat snapshots only /home/user (and system changes), so the workspace lives there. */
@@ -87,6 +94,8 @@ const SYSTEM_FILES = [
   "/etc/systemd/system/rift-firewall.service",
   "/etc/rift/userctl.conf",
   "/etc/codex/config.toml",
+  // Remote Control off (OT-059); its absence makes boxes repaired before it get it on next wake.
+  "/etc/claude-code/managed-settings.json",
   // Removed first and written last by install-units.sh: a run that failed part-way leaves it out.
   "/etc/rift/units-installed",
 ];
@@ -198,8 +207,11 @@ export class BoatBoxProvider implements BoxProvider {
       sandbox = await this.replayCreate(key, type, body);
     }
     const up = await this.waitUp(sandbox.id);
+    // A template built before a system file existed (OT-059's managed settings) gets it here, not
+    // only on its first wake. One `test` when the template has everything.
+    const repaired = (await this.repairSystem(sandbox.id)) ? { systemRepaired: true as const } : {};
     await this.installToken(sandbox.id, spec.agentToken);
-    return { externalId: sandbox.id, ...sizeOf(up) };
+    return { externalId: sandbox.id, ...sizeOf(up), ...repaired };
   }
 
   /**
@@ -257,6 +269,7 @@ export class BoatBoxProvider implements BoxProvider {
    * repaired anything.
    */
   private async repairSystem(id: string): Promise<boolean> {
+    if (!this.opts.householdSystem) return false;
     const ok = systemCheck(this.opts.egressHosts ?? []);
     // Under the lock too (shared): a check that passes then means no installer is part-way
     // through, so a second waker neither starts a turn on a half-repaired box nor has its agent
