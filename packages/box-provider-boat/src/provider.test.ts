@@ -96,6 +96,30 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(JSON.stringify(cmd?.body)).not.toContain(TOKEN);
   });
 
+  it("puts back a system file an older template lacks when it creates a box (OT-059)", async () => {
+    const { p, calls } = provider({
+      "POST /sandboxes": [[202, sandbox("provisioning")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+      // The template predates Claude Code's managed settings: the check fails, the installer runs,
+      // then the token goes in.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, MISSING],
+        [200, DONE],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toEqual({
+      externalId: ID,
+      systemRepaired: true,
+    });
+    const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
+    expect(files.map((f) => (f as { path: string }).path)).toEqual([
+      "/tmp/rift-install-units.sh",
+      "/tmp/rift-box-token.env",
+    ]);
+  });
+
   it("re-creates a lost box under a fresh idempotency key", async () => {
     const { p, calls } = provider({
       "POST /sandboxes": [[202, sandbox("provisioning")]],

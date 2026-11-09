@@ -200,8 +200,11 @@ export class BoatBoxProvider implements BoxProvider {
       sandbox = await this.replayCreate(key, type, body);
     }
     const up = await this.waitUp(sandbox.id);
+    // A template built before a system file existed (OT-059's managed settings) gets it here, not
+    // only on its first wake. One `test` when the template has everything.
+    const repaired = (await this.repairSystem(sandbox.id)) ? { systemRepaired: true as const } : {};
     await this.installToken(sandbox.id, spec.agentToken);
-    return { externalId: sandbox.id, ...sizeOf(up) };
+    return { externalId: sandbox.id, ...sizeOf(up), ...repaired };
   }
 
   /**
