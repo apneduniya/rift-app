@@ -1,3 +1,4 @@
+import { errorKind, logAppEvent } from "@/lib/app-log";
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { connectableApp, connectPath, connectPlan } from "@/lib/apps";
@@ -35,7 +36,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     started = await connector().start(userId, app.toolkit, `${c.publicUrl}${APPS_CALLBACK_PATH}`, {
       another,
     });
-  } catch {
+  } catch (error) {
+    logAppEvent("app_connect_failed", {
+      userId,
+      toolkit: app.toolkit,
+      stage: "start",
+      error: errorKind(error),
+    });
     return back(`?error=unavailable&app=${app.id}`);
   }
   if (started.kind === "connected") {

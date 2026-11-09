@@ -81,13 +81,15 @@ async function Accounts({
       : null;
   const failedApp = APP_CATALOG.find((a) => a.id === sp["app"])?.name ?? "That account";
   const notice =
-    sp["error"] === "cancelled"
-      ? `${failedApp} didn't connect. Try again.`
-      : sp["error"] === "unavailable"
-        ? `We couldn't reach ${failedApp} right now. Try again in a few minutes.`
-        : sp["error"] === "none"
-          ? "Connect at least one mail or calendar account to continue."
-          : null;
+    sp["error"] === "permissions"
+      ? `${failedApp} connected without the permission Otie needs. Connect again and leave every box ticked on the sign-in screen.`
+      : sp["error"] === "cancelled"
+        ? `${failedApp} didn't connect. Try again.`
+        : sp["error"] === "unavailable"
+          ? `We couldn't reach ${failedApp} right now. Try again in a few minutes.`
+          : sp["error"] === "none"
+            ? "Connect at least one mail or calendar account to continue."
+            : null;
   const anyConnected = connections.some((c) => c.status === "ok");
   const ok = (toolkit: string) =>
     connections.some((c) => c.apps.some((a) => a.toolkit === toolkit && a.status === "ok"));
