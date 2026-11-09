@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The box's system settings outside /opt/rift: Codex's system config, the egress firewall, the
-# member isolation helper's config and sudoers rule, and the agent's systemd unit. Run as root.
+# The box's system settings outside /opt/rift: Claude Code's managed settings, Codex's system
+# config, the egress firewall, the member isolation helper's config and sudoers rule, and the
+# agent's systemd unit. Run as root.
 # Idempotent. Called by bootstrap.sh when the template is built, and by the box provider on a resume
 # that finds them gone (OT-056): on 2026-11-08 Boat brought staging boxes back on a new base image
 # whose /etc/systemd/system no longer had rift-box.service or the firewall units (their .wants
@@ -15,6 +16,23 @@ HERE=/opt/rift/box/deploy/boat
 # Gone until this run finishes: a run that fails part-way must leave no marker, even when the box
 # had one from before (the template, or an earlier repair).
 rm -f /etc/rift/units-installed
+
+# Claude Code's managed settings (highest precedence over user and project files): Remote Control
+# off. While it is connected, a session's transcript is stored at Anthropic and listed at
+# claude.ai/code for the account that signed in, so the owner of a plan would see the turns of
+# whoever runs on it: a child on a parent's shared plan, or another family (OT-059). Turns run
+# headless and it starts only for interactive sessions today; this keeps it off whatever the
+# defaults become (https://code.claude.com/docs/en/remote-control).
+mkdir -p /etc/claude-code
+if [ -s /etc/claude-code/managed-settings.json ]; then
+  jq '. + {disableRemoteControl: true, remoteControlAtStartup: false}' \
+    /etc/claude-code/managed-settings.json > /etc/claude-code/managed-settings.json.new
+  mv /etc/claude-code/managed-settings.json.new /etc/claude-code/managed-settings.json
+else
+  echo '{"disableRemoteControl": true, "remoteControlAtStartup": false}' \
+    > /etc/claude-code/managed-settings.json
+fi
+chmod 644 /etc/claude-code/managed-settings.json
 
 # Codex's system config layer (lowest precedence, read by every `codex` the agent starts, including
 # the sign-in and health app-servers that get no per-turn `-c` flags). Plugins off: otherwise every

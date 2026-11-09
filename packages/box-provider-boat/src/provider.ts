@@ -87,6 +87,8 @@ const SYSTEM_FILES = [
   "/etc/systemd/system/rift-firewall.service",
   "/etc/rift/userctl.conf",
   "/etc/codex/config.toml",
+  // Remote Control off (OT-059); its absence makes boxes repaired before it get it on next wake.
+  "/etc/claude-code/managed-settings.json",
   // Removed first and written last by install-units.sh: a run that failed part-way leaves it out.
   "/etc/rift/units-installed",
 ];
