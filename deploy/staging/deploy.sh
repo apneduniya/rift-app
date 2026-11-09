@@ -12,8 +12,9 @@
 # 3. images are built for the tag (default: the commit, plus -dirty for local changes), or pulled
 #    when OTIE_IMAGE_PREFIX names a registry (e.g. 111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/);
 # 4. migrations run through infra/scripts/migrate.sh (MigrationFailed reaches the alarm);
-# 5. `up -d` on the new tag (the gateway stops before its replacement starts), Caddy reloads, and
-#    the script waits for every service to be healthy.
+# 5. Caddy is recreated first (so a changed Caddyfile is served), then `up -d` on the new tag (the
+#    gateway stops before its replacement starts), and the script waits for every service to be
+#    healthy.
 # The deployed tag, the one before it and the profiles are kept in /etc/otie/deployed.env
 # (OTIE_TAG, OTIE_PREVIOUS_TAG, COMPOSE_PROFILES), for rollback and the `dc` helper (README.md).
 # After a reboot Docker brings the containers back itself (restart: unless-stopped).

@@ -16,7 +16,7 @@ Constraints:
 - Credentials never enter model context, logs, screenshots or tool results (AGENTS.md hard rule).
 - Anything that uses a saved login goes through the action policy (ADR-0010).
 - The whole stack should cost about $60–70 a month for 50–100 users (Adarsh, 2026-10-18).
-- Nothing may be tested against live MIMS or SLS before a legal check of their terms.
+- Nothing may be tested against live MIMS or SLS before a legal check of their terms, except on staging, where Adarsh and Shaurya turned reads on for the first families on 2026-11-09. Production waits for the legal check.
 
 ## Decision drivers
 
