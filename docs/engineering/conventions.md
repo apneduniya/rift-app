@@ -34,6 +34,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 - App Router only; Server Components by default; `"use client"` only for interactive leaves.
 - `proxy.ts` does optimistic cookie checks and redirects only — never database calls.
 - All data access goes through the DAL in `packages/db` (`import "server-only"`), which checks the session and sets `app.user_id` for RLS.
+- Signed-in pages (Home, Tasks, Approvals, the live pages, Settings and the rest) export `instant = false` and render without a page-wide skeleton: a tap keeps the current page and the tab bar up until the next is ready. Behind a page-wide fallback, the skeleton stayed up for React's ~300 ms minimum on every tap and load, with no header or tab bar.
 - Server Actions: validate input with zod, re-check auth, return typed results; treat them as public endpoints.
 - Cache Components on; per-user data is dynamic; `"use cache"` only for non-user data or with the user id in the key; tag and invalidate with `updateTag` / `revalidateTag`.
 - Keep what doesn't need the request in the prerendered shell, and put only the request-bound part (session, search params, runtime env) in a small `<Suspense>`. Behind a page-wide `<Loading />`, a streamed part that lands after the first paint (usual on phones) keeps the skeleton up for React's ~300 ms reveal throttle and then swaps the whole page in (the `/start` stutter on phones).

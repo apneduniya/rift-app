@@ -1,16 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { leavePreview } from "@/lib/family";
 import { leaveScreen } from "@/lib/leave-copy";
 import { loadShell } from "@/lib/shell";
 import { AppShell } from "../../_components/app-shell";
-import { buttonClass, Loading } from "../../_components/ui";
+import { buttonClass } from "../../_components/ui";
 import { LeaveForm } from "./leave-form";
 
 export const metadata: Metadata = { title: "Leave the family" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Leaving the family (ADR-0021 as built): a confirm screen that says exactly what happens, from
@@ -19,11 +25,7 @@ export const metadata: Metadata = { title: "Leave the family" };
  * like the prototype's dialog (integration doc §2.1: pages stay pages).
  */
 export default function LeavePage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Leave />
-    </Suspense>
-  );
+  return <Leave />;
 }
 
 async function Leave() {

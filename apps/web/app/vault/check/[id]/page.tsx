@@ -2,7 +2,7 @@ import type { ChatStyle } from "@rift/db";
 import { Landmark } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { type ReactNode, Suspense } from "react";
+import { type ReactNode } from "react";
 import { userTimeZone } from "@/lib/activity";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -25,13 +25,19 @@ import {
   labelClass,
   Lead,
   Screen,
-  Skeleton,
   StatusChip,
   Title,
 } from "../../../_components/ui";
 import { AutoRefresh } from "./auto-refresh";
 
 export const metadata: Metadata = { title: "Login check", robots: { index: false, follow: false } };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * A login check (Flow E1) in the approved Otie UI (WP7, prototype `COMP.check`): a school portal
@@ -42,21 +48,7 @@ export const metadata: Metadata = { title: "Login check", robots: { index: false
  * and expired; there is no retry button (Otie asks again in chat when it next needs a read).
  */
 export default function CheckPage({ params, searchParams }: PageProps<"/vault/check/[id]">) {
-  return (
-    <Suspense fallback={<CheckLoading />}>
-      <CheckView params={params} searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-function CheckLoading() {
-  return (
-    <div className="mx-auto max-w-[600px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-14 w-2/3" />
-      <Skeleton className="mt-12 h-72 w-full rounded-card" />
-    </div>
-  );
+  return <CheckView params={params} searchParams={searchParams} />;
 }
 
 interface Head {

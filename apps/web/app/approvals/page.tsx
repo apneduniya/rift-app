@@ -1,7 +1,6 @@
 import { CalendarDays, CircleCheck, CreditCard, Send, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import { type ApprovalView, listApprovals, userTimeZone } from "@/lib/activity";
 import { cardParts, yesLabel } from "@/lib/approval-card";
 import { requireMember } from "@/lib/dal";
@@ -13,10 +12,17 @@ import { AppShell } from "../_components/app-shell";
 import { say } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
 import { TabLinks } from "../_components/tabs";
-import { buttonClass, Card, EmptyState, Notice, Skeleton, StatusChip } from "../_components/ui";
+import { buttonClass, Card, EmptyState, Notice, StatusChip } from "../_components/ui";
 import { AnswerButtons } from "./answer-buttons";
 
 export const metadata: Metadata = { title: "Approvals" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Approvals (MVP scope Part 6 C, Flow E3 step 2) in the approved Otie UI: every action waiting
@@ -28,22 +34,7 @@ export const metadata: Metadata = { title: "Approvals" };
  * every member with their own cards (D7 is open).
  */
 export default function ApprovalsPage({ searchParams }: PageProps<"/approvals">) {
-  return (
-    <Suspense fallback={<ApprovalsLoading />}>
-      <Approvals searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-function ApprovalsLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-14 w-2/3" />
-      <Skeleton className="mt-12 h-10 w-56" />
-      <Skeleton className="mt-6 h-64 w-full max-w-[880px] rounded-card" />
-    </div>
-  );
+  return <Approvals searchParams={searchParams} />;
 }
 
 const STATE: Record<ApprovalView["state"], { label: string; tone: "ok" | "muted" | "warn" }> = {

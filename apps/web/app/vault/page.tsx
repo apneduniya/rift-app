@@ -2,7 +2,7 @@ import type { VaultActivityRow, VaultItemRow } from "@rift/db";
 import { Landmark, Lock, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { type ReactNode, Suspense } from "react";
+import { type ReactNode } from "react";
 import { userTimeZone } from "@/lib/activity";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -22,12 +22,18 @@ import {
   Card,
   EmptyState,
   MemberAvatar,
-  Skeleton,
   StatusChip,
 } from "../_components/ui";
 import { changeUseBy, pauseAll, removeVaultLogin } from "./actions";
 
 export const metadata: Metadata = { title: "Vault" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * The family Vault (ADR-0017, ADR-0025) in the approved Otie UI (WP7): "Pause all", the school
@@ -38,25 +44,7 @@ export const metadata: Metadata = { title: "Vault" };
  * this page never shows one, and the AI never sees one.
  */
 export default function VaultPage({ searchParams }: PageProps<"/vault">) {
-  return (
-    <Suspense fallback={<VaultLoading />}>
-      <Vault searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-function VaultLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-14 w-1/3" />
-      <Skeleton className="mt-12 h-20 w-full rounded-card" />
-      <div className="mt-6 grid gap-6 md:grid-cols-[3fr_2fr]">
-        <Skeleton className="h-64 w-full rounded-card" />
-        <Skeleton className="h-64 w-full rounded-card" />
-      </div>
-    </div>
-  );
+  return <Vault searchParams={searchParams} />;
 }
 
 const ERRORS: Record<string, string> = {
