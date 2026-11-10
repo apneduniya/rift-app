@@ -174,7 +174,7 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
  * status filter the worker uses to count the turn's reply (`turnReplied`): a card the gateway
  * already failed or blocked never reached the person, so it doesn't count. A card still queued
  * here can still fail on its own (the gateway marks one row failed and sends the next, so a card
- * whose choices fail while plain text would go). Then a dropped "reply yes" follow-up leaves the
+ * whose choices fail while plain text would go). Then a held "reply yes" follow-up leaves the
  * person nothing. Accepted: it is a double failure, `turnReplied` already counts a queued card the
  * same way, and the card is what they answer.
  */

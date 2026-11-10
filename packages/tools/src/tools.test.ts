@@ -325,7 +325,7 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
     }
   });
 
-  it("drops a message that only says the card again, and keeps one with news of its own", async () => {
+  it("holds a message that only says the card again, and sends one with news of its own", async () => {
     const c = ctx([said("ask arjun to pick up ravi's uniform on friday")]);
     const asked = await requestApproval(c, {
       tool: "family_task_add",
@@ -352,7 +352,7 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
     expect(await textsIn(c.claims.turnId)).toEqual(["Reply yes and I'll add it."]);
   });
 
-  it("doesn't drop a follow-up when the card never reached them", async () => {
+  it("doesn't hold a follow-up when the card never reached them", async () => {
     const c = ctx([said("ask arjun to pick up ravi's uniform on friday")]);
     const asked = await requestApproval(c, {
       tool: "family_task_add",
@@ -373,7 +373,7 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
     expect(await textsIn(c.claims.turnId)).toEqual([text]);
   });
 
-  it("drops a message only when every word of it is the card or about the card", () => {
+  it("holds a message only when every word of it is the card or about the card", () => {
     const card = `${CARD}\n\nShall I go ahead? Reply *yes* or *no*.`;
     for (const repeat of [
       "I've sent you a card to add this for Arjun. Reply yes to confirm.",
