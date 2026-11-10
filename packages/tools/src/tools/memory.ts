@@ -137,7 +137,7 @@ const FILLER = new Set(
 
 /** Words that flip, widen or narrow an instruction: the statement and the quote must carry the same ones. */
 const NEGATORS = new Set(
-  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead nor neither hardly nobody nothing none mat nahi nahin na 不 不要 不用 没 没有 别 勿 从不 从来不 永远 总是 只 只有 除了".split(
+  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead nor neither hardly nobody nothing none mat nahi nahin na if when whether should said says say asked asks maybe perhaps might kya agar 如果 吗 是否 要不要 也许 不 不要 不用 没 没有 别 勿 从不 从来不 永远 总是 只 只有 除了".split(
     " ",
   ),
 );
@@ -221,7 +221,11 @@ export function ownWordsFor(
       // after the person's "don't" ("don't cc billing@…" → "cc billing@…") grounds nothing, while
       // a "don't" in another sentence of the message doesn't block it (review bot on #80).
       const want = negators(stated);
-      if (!sentencesOf(t.text, quote).some((s) => negators(units(s)) === want)) return false;
+      // Negators, conditions and reported or asked words ("if", "said", "should", 如果, 吗) must
+      // match too, and a strict fact never comes from a question: "my friend said always cc …,
+      // should I?" is not the person's instruction (review bot on #80).
+      const holding = sentencesOf(t.text, quote).filter((s) => !(strict && /[?？]\s*$/u.test(s)));
+      if (!holding.some((s) => negators(units(s)) === want)) return false;
       const said = new Set(tokens(t.text));
       return content.every((w) => said.has(w));
     });
