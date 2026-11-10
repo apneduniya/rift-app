@@ -297,6 +297,21 @@ describe("a claim the gateway never finished (OT-005)", () => {
     expect(await row(priya, id)).toMatchObject({ status: "failed", error: "stale_sending" });
   });
 
+  it("doesn't count a claim the link dropped and put back towards that cap", async () => {
+    const { id } = await queue(priya, PRIYA, "stuck-4");
+    for (let i = 0; i < 3; i++) {
+      expect(await claimIds()).toContain(id);
+      await withSystem(db, (tx) =>
+        finishOutbox(tx, id, { status: "queued", error: "not_connected" }),
+      );
+    }
+    expect(await row(priya, id)).toMatchObject({ status: "queued", attempts: 0 });
+    expect(await claimIds()).toContain(id);
+    await age(id, 6);
+    expect(await claimIds()).toContain(id); // handed back after one crash, not failed
+    expect(await row(priya, id)).toMatchObject({ status: "sending", attempts: 2 });
+  });
+
   it("still blocks a handed-back row for a number that opted out", async () => {
     const lena = await seedUser(adminUrl, "Lena");
     const LENA = "+99911110041";
