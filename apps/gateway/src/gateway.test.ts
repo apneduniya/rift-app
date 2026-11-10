@@ -1198,6 +1198,10 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
   });
 
   it("STOP: one confirmation saying how to undo it, and no turn", async () => {
+    // A forwarded "STOP" is someone else's words: an ordinary message, not an opt-out.
+    const fwdTurns = enqueued.length;
+    await gateway.onInbound({ ...event(KAVYA, "k-fwd", "STOP"), forwarded: true });
+    expect(enqueued).toHaveLength(fwdTurns + 1);
     const turns = enqueued.length;
     const before = sentTo().length;
     await gateway.onInbound(event(KAVYA, "k-stop", "STOP"));

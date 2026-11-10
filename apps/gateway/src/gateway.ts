@@ -682,7 +682,9 @@ export class Gateway {
     const { db } = this.opts;
     // A redelivered STOP or START was handled already (it is never stored, so nothing else dedupes it).
     if (this.optHandled.has(event.messageId)) return true;
-    const kind = plain && event.media.length === 0 ? optKeyword(event.text) : null;
+    // Only the person's own words: a forwarded "STOP" is someone else's.
+    const own = plain && !event.forwarded && event.media.length === 0;
+    const kind = own ? optKeyword(event.text) : null;
     const state = await withSystem(db, (tx) => optState(tx, event.channel, event.from));
     if (state === "unknown") return kind === "stop";
     if (state === "in" && kind !== "stop") return false;
