@@ -1041,7 +1041,8 @@ export class Gateway {
   /**
    * Sends queued messages, only while the adapter is connected: unpaired, reconnecting or standing
    * by, rows stay `queued`. If the connection drops mid-batch, the rest of the batch goes back to
-   * `queued` too, never `failed`.
+   * `queued` too, never `failed`. A batch this process never finishes (crash, kill) is handed back
+   * by the next claim after 5 minutes (OT-005, migration 0120).
    */
   async drainOutbox(): Promise<number> {
     const { db, shard } = this.opts;
