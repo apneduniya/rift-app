@@ -26,9 +26,12 @@ const letter = (c: string) =>
   `[${[c, c.toUpperCase()].flatMap((x) => [x, fullwidth(x)]).join("")}]`;
 const tagName = (name: string) => [...name].map(letter).join(GAP);
 
-/** The prompts' trust-boundary tags: the fence, and a routine's own instructions (routines.ts). */
+/**
+ * The prompts' trust-boundary tags: the fence, and a routine's own instructions (routines.ts).
+ * The second gap only follows a real slash: two gaps side by side backtrack quadratically.
+ */
 const TAG = new RegExp(
-  `${LT}${GAP}(${SLASH}?)${GAP}(?:(${tagName("untrusted")})|${tagName("user_instructions")})`,
+  `${LT}${GAP}(?:(${SLASH})${GAP})?(?:(${tagName("untrusted")})|${tagName("user_instructions")})`,
   "g",
 );
 
@@ -40,7 +43,7 @@ const TAG = new RegExp(
 export const escapeUntrusted = (text: string): string =>
   text.replace(
     TAG,
-    (_match, slash: string, untrusted?: string) =>
+    (_match, slash?: string, untrusted?: string) =>
       `‹${slash ? "/" : ""}${untrusted ? "untrusted" : "user_instructions"}`,
   );
 

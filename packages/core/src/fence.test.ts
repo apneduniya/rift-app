@@ -45,6 +45,14 @@ describe("fenceUntrusted (OT-008)", () => {
     expect(escapeUntrusted(text)).toBe(text);
   });
 
+  it.each([" ", "​"])("stays linear on a long run of %j after a bracket", (gap) => {
+    // Two gaps either side of an optional slash split the run every way: ~n²/2 steps.
+    const text = `<${gap.repeat(65_536)}x`;
+    const started = performance.now();
+    expect(escapeUntrusted(text)).toBe(text);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("is stable when applied twice", () => {
     const once = escapeUntrusted("a ＜／ untrusted x> b <untrusted>");
     expect(once).toBe("a ‹/untrusted x> b ‹untrusted>");
