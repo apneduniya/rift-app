@@ -1,10 +1,10 @@
 import {
+  type CanMessage,
   type ChannelAdapter,
   type InboundEvent,
   type MembershipEvent,
   mayMessage,
   type OutboundMessage,
-  type SendDecision,
   type SendTarget,
   timeZoneForNumber,
   WhatsAppNotConnected,
@@ -37,6 +37,7 @@ import {
   linkWhatsApp,
   openChat,
   openWeekHandover,
+  optState,
   pendingGroup,
   recordEdit,
   recordInbound,
@@ -44,6 +45,7 @@ import {
   resolveIdentity,
   schema,
   setMessageMedia,
+  setOptedOut,
   syncGroup,
   withSystem,
   withUser,
@@ -59,6 +61,7 @@ import {
   withoutPending,
 } from "./media.js";
 import { pastedSecretReply, scrubSecrets } from "./secrets.js";
+import { OPT_REPLIES, optKeyword } from "./opt-out.js";
 import { pageForLatestUpdate } from "./page-reply.js";
 import { answerSummaryShortcut, summaryShortcut } from "./summary-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
@@ -92,6 +95,23 @@ export class RecentSenders {
     this.seen.delete(id);
     return false;
   }
+
+  /**
+   * The gateway's own STOP/START/reminder answers being sent right now, by idempotency key
+   * (OT-002): the only messages the gate lets through to an opted-out number.
+   */
+  private readonly optReplies = new Set<string>();
+  async optReply<T>(idempotencyKey: string, send: () => Promise<T>): Promise<T> {
+    this.optReplies.add(idempotencyKey);
+    try {
+      return await send();
+    } finally {
+      this.optReplies.delete(idempotencyKey);
+    }
+  }
+  isOptReply(idempotencyKey: string | undefined): boolean {
+    return idempotencyKey !== undefined && this.optReplies.has(idempotencyKey);
+  }
 }
 
 /** The box sizing hint for a message's attachments: a voice note to transcribe, or plain work. */
@@ -104,17 +124,20 @@ export function mediaNeed(media: readonly Pick<StoredMedia, "mimeType" | "state"
  * The reply-first gate for adapters: may Rift message this target? Only if they messaged Rift
  * (database, or just now) — never on the agent's say-so (ADR-0002 §3). Pass as `canMessage`.
  */
-export function replyFirstGate(
-  db: Database,
-  recent: RecentSenders,
-): (target: SendTarget) => Promise<SendDecision> {
-  return async (target) => {
+export function replyFirstGate(db: Database, recent: RecentSenders): CanMessage {
+  return async (target, idempotencyKey) => {
     const isGroup = Boolean(target.groupId);
     const id = target.groupId ?? target.to;
     const messaged =
       (!isGroup && recent.has(id)) ||
       (await withSystem(db, (tx) => hasMessagedRift(tx, target.channel, id, isGroup)));
-    return mayMessage({ hasMessagedRift: messaged, optedOut: false });
+    // STOP (OT-002): refused, except the gateway's own fixed answer to what they just sent (the
+    // STOP confirmation, START, the reminder). The outbox drops every row to them first.
+    const optedOut =
+      !isGroup &&
+      !recent.isOptReply(idempotencyKey) &&
+      (await withSystem(db, (tx) => optState(tx, target.channel, id))) === "out";
+    return mayMessage({ hasMessagedRift: messaged, optedOut });
   };
 }
 
@@ -215,6 +238,10 @@ export class Gateway {
   private stopped = false;
   /** Script replies per number per day, in memory only (nothing is stored about strangers). */
   private readonly scriptCount = new Map<string, { day: string; n: number }>();
+  /** The UTC day an opted-out number last got the "send START" reminder, in memory only. */
+  private readonly optReminded = new Map<string, string>();
+  /** STOP/START/other messages from opted-out numbers already handled, for redeliveries. */
+  private readonly optHandled = new Set<string>();
 
   /** Blue ticks and "typing…", paced per chat; replies wait only for a read still pending. */
   private readonly presence: ChatPresence;
@@ -265,6 +292,7 @@ export class Gateway {
     // setup script, the "page" reply or "typing…": it is only stored and, if addressed, a turn.
     const plain = !event.reaction;
     if (!event.groupId && plain) this.opts.recentSenders.add(event.from);
+    if (!event.groupId && (await this.tryOptOut(event, plain))) return;
     if (!event.groupId && plain && (await this.tryLinkCode(event))) return;
     if (!event.groupId && plain && (await this.tryGroupAnswer(event))) return;
     if (!event.groupId && plain && (await this.tryInviteRenewalAnswer(event))) return;
@@ -609,6 +637,8 @@ export class Gateway {
       await withSystem(db, (tx) => redactInbound(tx, target));
       return;
     }
+    // Opted out (OT-002): an edit in their own chat is not stored and starts no turn.
+    if (!event.groupId && (await this.optedOut(event.channel, event.from))) return;
     // An edit can paste a secret too: scrubbed the same way, and that edit isn't answered.
     const scrub = scrubSecrets(event.text);
     const edit = await withSystem(db, (tx) =>
@@ -636,6 +666,70 @@ export class Gateway {
   /** The portal's address, from the setup link ("https://app.heyotie.com/start" → "…/signin"). */
   private portalUrl(path: string): string {
     return new URL(path, this.opts.links.setupUrl).toString();
+  }
+
+  private async optedOut(channel: InboundEvent["channel"], from: string): Promise<boolean> {
+    return (await withSystem(this.opts.db, (tx) => optState(tx, channel, from))) === "out";
+  }
+
+  /**
+   * STOP and START (OT-002, ADR-0002 §3 as built), before anything else in a private chat. STOP
+   * records the opt-out and is confirmed once. While opted out, START opts back in; anything else
+   * is not stored, starts no turn and gets at most one "send START" reminder a day (a reaction:
+   * nothing). A stranger's STOP gets no reply: Otie never writes to them first anyway.
+   */
+  private async tryOptOut(event: InboundEvent, plain: boolean): Promise<boolean> {
+    const { db } = this.opts;
+    // A redelivered STOP or START was handled already (it is never stored, so nothing else dedupes it).
+    if (this.optHandled.has(event.messageId)) return true;
+    // Only the person's own words: a forwarded "STOP" is someone else's.
+    const own = plain && !event.forwarded && event.media.length === 0;
+    const kind = own ? optKeyword(event.text) : null;
+    const state = await withSystem(db, (tx) => optState(tx, event.channel, event.from));
+    if (state === "unknown") return kind === "stop";
+    if (state === "in" && kind !== "stop") {
+      // A "start" while opted in is an ordinary message, but a redelivery of it after a later
+      // STOP must not opt them back in.
+      if (kind) this.markOptHandled(event.messageId);
+      return false;
+    }
+    if (state !== "in" && kind === "stop")
+      // Already out: a later STOP is the one in force. Keep its send time, so a START sent
+      // before it and delivered late can't undo it (review bot on #78). Nothing else changes.
+      await withSystem(db, (tx) =>
+        setOptedOut(tx, event.channel, event.from, true, event.receivedAt),
+      );
+    let text: string;
+    if (state === "in" || kind === "start") {
+      // Marked handled only once saved: if this throws, a redelivery tries again. A START sent
+      // before the STOP in force (a stale redelivery, durable check by send time) changes nothing.
+      const saved = await withSystem(db, (tx) =>
+        setOptedOut(tx, event.channel, event.from, state === "in", event.receivedAt),
+      );
+      this.markOptHandled(event.messageId);
+      if (!saved) return true;
+      text = state === "in" ? OPT_REPLIES.stopped : OPT_REPLIES.started;
+    } else {
+      this.markOptHandled(event.messageId);
+      const day = event.receivedAt.toISOString().slice(0, 10);
+      if (!plain || this.optReminded.get(event.from) === day) return true;
+      this.optReminded.set(event.from, day);
+      text = OPT_REPLIES.reminder;
+    }
+    // No read receipt: only this one answer goes to an opted-out number.
+    const key = `${event.messageId}:opt`;
+    await this.opts.recentSenders.optReply(key, () =>
+      this.reply(this.privateTo(event), { text }, key),
+    );
+    return true;
+  }
+
+  private markOptHandled(messageId: string): void {
+    this.optHandled.add(messageId);
+    for (const oldest of this.optHandled) {
+      if (this.optHandled.size <= 1_000) break;
+      this.optHandled.delete(oldest);
+    }
   }
 
   /**
@@ -810,7 +904,8 @@ export class Gateway {
     const adderMessagedRift = await withSystem(db, (tx) =>
       hasMessagedRift(tx, e.channel, e.actor, false),
     );
-    if (!group.addedByUser || !adderMessagedRift) {
+    // An adder who sent STOP can't be asked either (OT-002): leave.
+    if (!group.addedByUser || !adderMessagedRift || (await this.optedOut(e.channel, e.actor))) {
       await adapter.leaveGroup?.(e.groupId);
       await withSystem(db, (tx) => groupLeft(tx, e.groupId));
       return;
@@ -839,7 +934,7 @@ export class Gateway {
     await withSystem(db, (tx) => groupLeft(tx, e.groupId));
     if (!riftInvolved && e.action !== "created") return;
     const told = await withSystem(db, (tx) => hasMessagedRift(tx, e.channel, e.actor, false));
-    if (!told) return;
+    if (!told || (await this.optedOut(e.channel, e.actor))) return;
     await this.reply(
       { channel: e.channel, shard: e.shard, to: e.actor },
       { text: NO_GROUPS_REPLY(e.groupName ? `"${e.groupName}"` : "a group") },
@@ -946,7 +1041,8 @@ export class Gateway {
   /**
    * Sends queued messages, only while the adapter is connected: unpaired, reconnecting or standing
    * by, rows stay `queued`. If the connection drops mid-batch, the rest of the batch goes back to
-   * `queued` too, never `failed`.
+   * `queued` too, never `failed`. A batch this process never finishes (crash, kill) is handed back
+   * by the next claim after 5 minutes (OT-005, migration 0120).
    */
   async drainOutbox(): Promise<number> {
     const { db, shard } = this.opts;

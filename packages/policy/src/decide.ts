@@ -10,6 +10,7 @@ import {
   strictAskEach,
   taintDisablesGrants,
   taintedUngroundedTyping,
+  taintedStandingInstructions,
   taintedUngroundedUrl,
   tierAskOwner,
 } from "./rules/consent.js";
@@ -43,6 +44,7 @@ export const RULES: readonly (readonly [string, Rule])[] = [
   ["taintDisablesGrants", taintDisablesGrants],
   ["taintedUngroundedUrl", taintedUngroundedUrl],
   ["taintedUngroundedTyping", taintedUngroundedTyping],
+  ["taintedStandingInstructions", taintedStandingInstructions],
   ["strictAskEach", strictAskEach],
   ["grantOrManifest", grantOrManifest],
   ["matrixDefault", matrixDefault],

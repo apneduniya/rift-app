@@ -81,6 +81,14 @@ export const taintedUngroundedUrl: Rule = ({ ctx }) =>
 export const taintedUngroundedTyping: Rule = ({ ctx }) =>
   ctx.taint.tainted && ctx.typedGrounded === false ? ask("tainted_typing") : undefined;
 
+/**
+ * §4 taint, for routines (OT-010): a routine's instructions are followed in Otie's own voice on
+ * every run, with no card. With untrusted content in the run, creating or changing one could be
+ * an injection planting a standing "remind them to pay this account". Ask, with no "Always".
+ */
+export const taintedStandingInstructions: Rule = ({ ctx }) =>
+  ctx.taint.tainted && ctx.standingInstructions === true ? ask("tainted_routine") : undefined;
+
 /** Vendor hints or an unmapped tool: ask every time, never a standing grant. */
 export const strictAskEach: Rule = ({ descriptor, spec }) =>
   descriptor.askEach === true || effectRank(descriptor.effect) > effectRank(spec.effect)

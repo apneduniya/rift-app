@@ -3,6 +3,7 @@ export { DEMO_MENU, DemoBot, type DemoBotChannel, type DemoBotOptions } from "./
 export { isSingleEmoji, reactionText, receivedEmoji, SINGLE_EMOJI } from "./emoji.js";
 export { ReplyFirstViolation, WhatsAppNotConnected } from "./errors.js";
 export {
+  type CanMessage,
   OutboundGate,
   type OutboundGateOptions,
   PRESENCE_CHECK_TTL_MS,

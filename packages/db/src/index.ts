@@ -81,7 +81,10 @@ export {
   failStaleMedia,
   type MessageMedia,
   openChat,
+  type OptState,
+  optState,
   setMessageMedia,
+  setOptedOut,
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export {
@@ -97,6 +100,7 @@ export {
   type AppAccountRow,
   appAccounts,
   deleteAppAccounts,
+  markAppsNeedReauth,
   setAccountEmail,
   setAccountSharing,
 } from "./app-accounts.js";
