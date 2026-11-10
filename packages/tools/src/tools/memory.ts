@@ -157,7 +157,7 @@ const MIN_QUOTE_WORDS = 3;
 
 /** Words a faithful rewrite may add or drop ("my son" → "the user's son"); never a direction word. */
 const FILLER = new Set(
-  "a an the is am are was were be has have had and that this they them their his her its our your you will can user mine my i s m of in on at".split(
+  "a an the is am are be has have and that this they them their his her its our your you can user mine my i s m of in on at".split(
     " ",
   ),
 );
@@ -172,7 +172,7 @@ const COURTESY = new Set(
 
 /** Words that flip, widen or narrow an instruction: the statement and the quote must carry the same ones. */
 const NEGATORS = new Set(
-  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead nor neither hardly nobody nothing none mat nahi nahin na if when whether should said says say asked asks maybe perhaps might kya agar 如果 吗 是否 要不要 也许 不 不要 不用 没 没有 别 勿 从不 从来不 永远 总是 只 只有 除了".split(
+  "was were had will would used never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead nor neither hardly nobody nothing none mat nahi nahin na if when whether should said says say asked asks maybe perhaps might kya agar 如果 吗 是否 要不要 也许 不 不要 不用 没 没有 别 勿 从不 从来不 永远 总是 只 只有 除了".split(
     " ",
   ),
 );
@@ -222,10 +222,10 @@ const inOrder = (wanted: string[], seq: string[]): boolean => {
  * statement (OT-007). The grounding check is code, not model: the quote is at least three whole
  * words of a message the user typed (not a forward, a reaction or an edit, as in `urlGrounded`);
  * every number, address, link and name in the statement is in the quote as the same unit; the
- * two carry the same negators ("never", "don't", "always"…); and the statement's other words
- * (bar `FILLER`) are all in the quote, with names and negators in the same order, when `strict`
- * (kinds that change what Otie does), or else all in that message and at least half in the
- * quote, so "allergic to cats" can't back "allergic to peanuts". Anything less is not
+ * two carry the same negators and tense words ("never", "don't", "always", "was", "will"…); and
+ * the statement's other words (bar `FILLER`) are all in the quote, so "allergic to cats" can't
+ * back "allergic to peanuts", and for `strict` kinds (that change what Otie does) in the same
+ * order, with the quote's whole sentence kept. Anything less is not
  * `user_direct` (ADR-0008).
  */
 export function ownWordsFor(
@@ -247,7 +247,10 @@ export function ownWordsFor(
   const quoted = new Set(tokens(quote));
   const content = tokens(statement).filter((t) => !FILLER.has(t));
   const found = content.filter((t) => quoted.has(t)).length;
-  if (strict ? found < content.length : found * 2 < content.length) return undefined;
+  // Every content word in the quote, for every kind: "at least half" let a word from elsewhere
+  // in the message swap the fact ("Leo is allergic to cats, peanuts are fine" → "… to peanuts";
+  // review bot on #80). A paraphrase saves as inferred.
+  if (found < content.length) return undefined;
   // Strict kinds keep the quote's word order too, so the person's words can't be reassembled into
   // another instruction ("forward mail from billing@… to me" → "forward mail to billing@…"); and
   // from/for/with are not filler, since they carry direction (review bot on #80).

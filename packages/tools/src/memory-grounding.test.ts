@@ -388,6 +388,38 @@ describe("ownWordsFor", () => {
     expect(grounded(text, "Ravi is allergic to peanuts", "Ravi is allergic to peanuts")).toBe(true);
   });
 
+  it("a word from elsewhere in the message can't swap the fact, and the tense must match (review bot on #80)", () => {
+    expect(
+      grounded(
+        "Leo is allergic to cats, peanuts are fine",
+        "Leo is allergic to cats",
+        "Leo is allergic to peanuts",
+      ),
+    ).toBe(false);
+    expect(
+      grounded(
+        "Leo has chess on Tuesdays and swimming on Fridays",
+        "Leo has chess on Tuesdays",
+        "Leo has swimming on Tuesdays",
+      ),
+    ).toBe(false);
+    expect(strict("Ravi was our driver", "Ravi was our driver", "Ravi is our driver")).toBe(false);
+    expect(
+      grounded(
+        "Leo was allergic to peanuts",
+        "Leo was allergic to peanuts",
+        "Leo is allergic to peanuts",
+      ),
+    ).toBe(false);
+    expect(
+      grounded(
+        "Leo was allergic to peanuts",
+        "Leo was allergic to peanuts",
+        "Leo was allergic to peanuts",
+      ),
+    ).toBe(true);
+  });
+
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
     const quote = "swim on Fridays at 4pm";
     const statement = "Ava has swim on Fridays at 4pm";
