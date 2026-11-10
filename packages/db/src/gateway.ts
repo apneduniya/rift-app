@@ -171,15 +171,20 @@ export async function optState(tx: Tx, channel: Channel, externalId: string): Pr
   return r.rows[0]?.["s"] as OptState;
 }
 
-/** Records STOP (`out`) or START; false when the sender has no identity. */
+/**
+ * Records STOP (`out`) or START, `at` the message's own send time. False when the sender has no
+ * identity, or for a START sent before the STOP in force (a stale redelivery).
+ */
 export async function setOptedOut(
   tx: Tx,
   channel: Channel,
   externalId: string,
   out: boolean,
+  at: Date,
 ): Promise<boolean> {
   const r = await tx.execute(
-    sql`select app_private.gw_set_opted_out(${channel}::app.channel, ${externalId}, ${out}) as ok`,
+    sql`select app_private.gw_set_opted_out(${channel}::app.channel, ${externalId}, ${out},
+      ${at.toISOString()}::timestamptz) as ok`,
   );
   return r.rows[0]?.["ok"] === true;
 }

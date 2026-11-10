@@ -695,9 +695,13 @@ export class Gateway {
     }
     let text: string;
     if (state === "in" || kind === "start") {
-      // Marked handled only once saved: if this throws, a redelivery tries again.
-      await withSystem(db, (tx) => setOptedOut(tx, event.channel, event.from, state === "in"));
+      // Marked handled only once saved: if this throws, a redelivery tries again. A START sent
+      // before the STOP in force (a stale redelivery, durable check by send time) changes nothing.
+      const saved = await withSystem(db, (tx) =>
+        setOptedOut(tx, event.channel, event.from, state === "in", event.receivedAt),
+      );
       this.markOptHandled(event.messageId);
+      if (!saved) return true;
       text = state === "in" ? OPT_REPLIES.stopped : OPT_REPLIES.started;
     } else {
       this.markOptHandled(event.messageId);

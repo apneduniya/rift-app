@@ -17,14 +17,21 @@ CREATE FUNCTION app_private.gw_opt_state(p_channel app.channel, p_external_id te
   $$;
 --> statement-breakpoint
 
--- STOP (p_out) or START; false when the sender has no identity. START first drops what fell due
--- while they were opted out and was never claimed (the gateway was disconnected), as a claim would.
-CREATE FUNCTION app_private.gw_set_opted_out(p_channel app.channel, p_external_id text, p_out boolean)
-  RETURNS boolean
+-- STOP (p_out) or START, with the message's own send time (`p_at`); false when the sender has no
+-- identity, or for a START sent before the STOP in force (a stale redelivery never undoes a later
+-- STOP). START first drops what fell due while they were opted out and was never claimed (the
+-- gateway was disconnected), as a claim would.
+CREATE FUNCTION app_private.gw_set_opted_out(
+  p_channel app.channel, p_external_id text, p_out boolean, p_at timestamptz
+) RETURNS boolean
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
   AS $$
   BEGIN
     IF NOT p_out THEN
+      IF EXISTS (SELECT 1 FROM app.channel_identities
+          WHERE channel = p_channel AND external_id = p_external_id AND opted_out_at > p_at) THEN
+        RETURN false;
+      END IF;
       UPDATE app.outbox_messages o SET status = 'blocked', error = 'opted_out'
       FROM app.conversations c, app.channel_identities ci
       WHERE c.id = o.conversation_id AND o.status = 'queued'
@@ -33,7 +40,7 @@ CREATE FUNCTION app_private.gw_set_opted_out(p_channel app.channel, p_external_i
         AND ci.channel = p_channel AND ci.external_id = p_external_id AND ci.opted_out_at IS NOT NULL;
     END IF;
     UPDATE app.channel_identities
-      SET opted_out_at = CASE WHEN p_out THEN coalesce(opted_out_at, now()) END, updated_at = now()
+      SET opted_out_at = CASE WHEN p_out THEN coalesce(opted_out_at, p_at) END, updated_at = now()
       WHERE channel = p_channel AND external_id = p_external_id;
     RETURN FOUND;
   END
@@ -76,10 +83,10 @@ CREATE OR REPLACE FUNCTION app_private.gw_claim_outbox(p_shard integer, p_limit 
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION
   app_private.gw_opt_state(app.channel, text),
-  app_private.gw_set_opted_out(app.channel, text, boolean)
+  app_private.gw_set_opted_out(app.channel, text, boolean, timestamptz)
   FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION
   app_private.gw_opt_state(app.channel, text),
-  app_private.gw_set_opted_out(app.channel, text, boolean)
+  app_private.gw_set_opted_out(app.channel, text, boolean, timestamptz)
   TO rift_app;

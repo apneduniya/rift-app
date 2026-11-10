@@ -1299,6 +1299,17 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
       allowed: false,
       reason: "opted_out",
     });
+    // A START sent before that STOP, never seen by this process (restart): still opted out.
+    const sent = sentTo().length;
+    await gateway.onInbound({
+      ...event(KAVYA, "k-start-old", "START"),
+      receivedAt: new Date(Date.now() - 60_000),
+    });
+    expect(sentTo()).toHaveLength(sent);
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
   });
 
   it("a stranger's STOP gets no reply at all", async () => {
