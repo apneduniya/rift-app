@@ -1,5 +1,6 @@
 import type { BoxNeed } from "@rift/box-manager";
 import type { InboundEvent } from "@rift/channels";
+import { optKeyword } from "./opt-out.js";
 import { summaryShortcut } from "./summary-reply.js";
 
 /**
@@ -23,7 +24,7 @@ export function mayNeedBox(event: InboundEvent): boolean {
   if (event.revision || event.reaction || !event.addressedToRift) return false;
   if (!event.groupId && event.media.length === 0) {
     const t = event.text.trim();
-    if (/^page[.!]?$/i.test(t) || summaryShortcut(t)) return false;
+    if (/^page[.!]?$/i.test(t) || summaryShortcut(t) || optKeyword(t)) return false;
   }
   return true;
 }

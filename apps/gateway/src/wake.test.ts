@@ -26,6 +26,8 @@ describe("mayNeedBox (the cheap checks before any database work)", () => {
     ["a delete", { revision: { kind: "delete", target: "m0" } }, false],
     ['the "page" shortcut', { text: "Page!" }, false],
     ['the "stop summaries" shortcut', { text: "stop summaries" }, false],
+    ["STOP (OT-002)", { text: "STOP" }, false],
+    ["START (OT-002)", { text: "start" }, false],
   ];
   for (const [name, over, want] of cases) it(name, () => expect(mayNeedBox(msg(over))).toBe(want));
 

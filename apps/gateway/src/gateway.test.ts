@@ -53,20 +53,26 @@ class FakeAdapter implements ChannelAdapter {
     this.left.push(groupId);
   }
   private n = 0;
-  constructor(private readonly gate: (t: SendTarget) => Promise<{ allowed: boolean }>) {}
+  constructor(
+    private readonly gate: (t: SendTarget, key?: string) => Promise<{ allowed: boolean }>,
+  ) {}
   start = async () => undefined;
   stop = async () => undefined;
   /** Off = unpaired or reconnecting. `dropOnSend` = the connection drops during the next send. */
   connected = true;
   dropOnSend = false;
   isConnected = () => this.connected;
-  async send(target: SendTarget, message: OutboundMessage): Promise<{ messageId: string }> {
+  async send(
+    target: SendTarget,
+    message: OutboundMessage,
+    key: string,
+  ): Promise<{ messageId: string }> {
     if (this.dropOnSend) {
       this.dropOnSend = false;
       this.connected = false;
       throw new WhatsAppNotConnected();
     }
-    if (!(await this.gate(target)).allowed)
+    if (!(await this.gate(target, key)).allowed)
       throw Object.assign(new Error("blocked"), { name: "ReplyFirstViolation" });
     this.sent.push({ target, message });
     this.events.push(`send ${target.groupId ?? target.to}`);
@@ -1224,6 +1230,14 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
     expect(
       await replyFirstGate(db, new RecentSenders())({ channel: "whatsapp", shard: 3, to: KAVYA }),
     ).toEqual(decision);
+    // While the gateway sends its own answer, only that one message gets through, no other.
+    const to = { channel: "whatsapp" as const, shard: 3, to: KAVYA };
+    await recentSenders.optReply("k-x:opt", async () => {
+      expect(await gate(to, "k-x:opt")).toEqual({ allowed: true });
+      expect(await gate(to, "run:reminder")).toEqual(decision);
+      expect(await gate(to)).toEqual(decision);
+    });
+    expect(await gate(to, "k-x:opt")).toEqual(decision);
   });
 
   it("anything else while opted out: one short reminder a day, no turn, nothing stored", async () => {

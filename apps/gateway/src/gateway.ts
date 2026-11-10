@@ -1,10 +1,10 @@
 import {
+  type CanMessage,
   type ChannelAdapter,
   type InboundEvent,
   type MembershipEvent,
   mayMessage,
   type OutboundMessage,
-  type SendDecision,
   type SendTarget,
   timeZoneForNumber,
   WhatsAppNotConnected,
@@ -97,22 +97,20 @@ export class RecentSenders {
   }
 
   /**
-   * Opted-out numbers the gateway is answering right now (STOP/START/reminder, OT-002): the gate
-   * lets only these through, and only while `optReply` runs.
+   * The gateway's own STOP/START/reminder answers being sent right now, by idempotency key
+   * (OT-002): the only messages the gate lets through to an opted-out number.
    */
-  private readonly optReplies = new Map<string, number>();
-  async optReply<T>(id: string, send: () => Promise<T>): Promise<T> {
-    this.optReplies.set(id, (this.optReplies.get(id) ?? 0) + 1);
+  private readonly optReplies = new Set<string>();
+  async optReply<T>(idempotencyKey: string, send: () => Promise<T>): Promise<T> {
+    this.optReplies.add(idempotencyKey);
     try {
       return await send();
     } finally {
-      const n = (this.optReplies.get(id) ?? 1) - 1;
-      if (n > 0) this.optReplies.set(id, n);
-      else this.optReplies.delete(id);
+      this.optReplies.delete(idempotencyKey);
     }
   }
-  answeringOptOut(id: string): boolean {
-    return this.optReplies.has(id);
+  isOptReply(idempotencyKey: string | undefined): boolean {
+    return idempotencyKey !== undefined && this.optReplies.has(idempotencyKey);
   }
 }
 
@@ -126,21 +124,18 @@ export function mediaNeed(media: readonly Pick<StoredMedia, "mimeType" | "state"
  * The reply-first gate for adapters: may Rift message this target? Only if they messaged Rift
  * (database, or just now) — never on the agent's say-so (ADR-0002 §3). Pass as `canMessage`.
  */
-export function replyFirstGate(
-  db: Database,
-  recent: RecentSenders,
-): (target: SendTarget) => Promise<SendDecision> {
-  return async (target) => {
+export function replyFirstGate(db: Database, recent: RecentSenders): CanMessage {
+  return async (target, idempotencyKey) => {
     const isGroup = Boolean(target.groupId);
     const id = target.groupId ?? target.to;
-    const justWrote = !isGroup && recent.has(id);
     const messaged =
-      justWrote || (await withSystem(db, (tx) => hasMessagedRift(tx, target.channel, id, isGroup)));
-    // STOP (OT-002): refused, except while the gateway sends its fixed answer to what they just
-    // sent (the STOP confirmation, START, the reminder). The outbox drops every row to them first.
+      (!isGroup && recent.has(id)) ||
+      (await withSystem(db, (tx) => hasMessagedRift(tx, target.channel, id, isGroup)));
+    // STOP (OT-002): refused, except the gateway's own fixed answer to what they just sent (the
+    // STOP confirmation, START, the reminder). The outbox drops every row to them first.
     const optedOut =
       !isGroup &&
-      !recent.answeringOptOut(id) &&
+      !recent.isOptReply(idempotencyKey) &&
       (await withSystem(db, (tx) => optState(tx, target.channel, id))) === "out";
     return mayMessage({ hasMessagedRift: messaged, optedOut });
   };
@@ -691,26 +686,33 @@ export class Gateway {
     const state = await withSystem(db, (tx) => optState(tx, event.channel, event.from));
     if (state === "unknown") return kind === "stop";
     if (state === "in" && kind !== "stop") return false;
-    this.optHandled.add(event.messageId);
-    for (const oldest of this.optHandled) {
-      if (this.optHandled.size <= 1_000) break;
-      this.optHandled.delete(oldest);
-    }
     let text: string;
     if (state === "in" || kind === "start") {
+      // Marked handled only once saved: if this throws, a redelivery tries again.
       await withSystem(db, (tx) => setOptedOut(tx, event.channel, event.from, state === "in"));
+      this.markOptHandled(event.messageId);
       text = state === "in" ? OPT_REPLIES.stopped : OPT_REPLIES.started;
     } else {
+      this.markOptHandled(event.messageId);
       const day = event.receivedAt.toISOString().slice(0, 10);
       if (!plain || this.optReminded.get(event.from) === day) return true;
       this.optReminded.set(event.from, day);
       text = OPT_REPLIES.reminder;
     }
     // No read receipt: only this one answer goes to an opted-out number.
-    await this.opts.recentSenders.optReply(event.from, () =>
-      this.reply(this.privateTo(event), { text }, `${event.messageId}:opt`),
+    const key = `${event.messageId}:opt`;
+    await this.opts.recentSenders.optReply(key, () =>
+      this.reply(this.privateTo(event), { text }, key),
     );
     return true;
+  }
+
+  private markOptHandled(messageId: string): void {
+    this.optHandled.add(messageId);
+    for (const oldest of this.optHandled) {
+      if (this.optHandled.size <= 1_000) break;
+      this.optHandled.delete(oldest);
+    }
   }
 
   /**
