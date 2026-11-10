@@ -47,7 +47,19 @@ const WriteInput = z.strictObject({
 
 /** Punctuation and emoji a sentence puts around a word; anything else is part of the word. */
 const AROUND = String.raw`\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}`;
-const TRIM = new RegExp(String.raw`^[${AROUND}"'([{<*~¿¡]+|[${AROUND}.,;:!?)\]}>"'*~…]+$`, "gu");
+const LEAD = new RegExp(String.raw`^[${AROUND}"'([{<*~¿¡]+`, "u");
+const TAIL = new RegExp(String.raw`^[${AROUND}.,;:!?)\]}>"'*~…]$`, "u");
+/**
+ * The word without what's around it. The tail is popped one character at a time, not matched
+ * with `[…]+$`, which retries at every position and is quadratic on a long run of dots (review
+ * bot on #80).
+ */
+function trimWord(w: string): string {
+  const cs = [...w.replace(LEAD, "")];
+  let n = cs.length;
+  while (n > 0 && TAIL.test(cs[n - 1] ?? "")) n--;
+  return cs.slice(0, n).join("");
+}
 
 /** A number, address, link or handle: always one unit, never split (`keyTerms`). */
 const KEY_LIKE = /\p{N}|@|[\p{L}\p{N}][./][\p{L}\p{N}]/u;
@@ -100,11 +112,7 @@ function cjkUnits(w: string): string[] {
  * `billing@school.example.com`, and a `_`, `-`, `+` or `=` at either end stays part of it.
  */
 const words = (text: string): string[] =>
-  text
-    .replace(/[‘’]/g, "'")
-    .toLowerCase()
-    .split(/\s+/)
-    .map((w) => w.replace(TRIM, ""));
+  text.replace(/[‘’]/g, "'").toLowerCase().split(/\s+/).map(trimWord);
 
 const units = (text: string): string[] =>
   words(text)

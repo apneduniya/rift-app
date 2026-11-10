@@ -303,6 +303,11 @@ describe("ownWordsFor", () => {
     const t = performance.now();
     expect(ownWordsFor([said(long)], "我 aaa bbb", "我 aaa bbb")).toBe(undefined);
     expect(performance.now() - t).toBeLessThan(1000);
+    // And a long run of dots inside a word, trimmed around it (review bot on #80).
+    const dots = `Leo is my son ${".".repeat(100_000)}x`;
+    const u = performance.now();
+    expect(ownWordsFor([said(dots)], "Leo is my son", "Leo is my son")).toBeDefined();
+    expect(performance.now() - u).toBeLessThan(1000);
   });
 
   it("a yes to Otie's question doesn't ground a fact; the user saying it again does (review bot on #80)", () => {
