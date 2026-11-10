@@ -63,7 +63,7 @@ const LINK_LIKE = /:\/\/|[\p{L}\p{N}]\.[\p{L}]/u;
  * "费用是-500元"). Emails first, so one is never cut at its digits.
  */
 const KEY_SPAN =
-  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[+\-−－＋]?\p{N}(?:[\p{N}.:/+-]*\p{N})?/gu;
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\p{Sc}?[+\-−－＋]?\p{Sc}?\p{N}(?:[\p{N}.:/+-]*\p{N})?\p{Sc}?/gu;
 const hasEmail = (w: string) => /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]/.test(w);
 
 const seg = (s: string): string[] =>
@@ -116,12 +116,13 @@ const hasWords = (text: string, quote: string): boolean => {
 };
 
 /**
- * The sentence of `text` that holds the quote: split after . ! ? ; and their CJK forms, and on new
+ * The sentences of `text` that hold the quote: split after . ! ? ; and their CJK forms, and on new
  * lines. If the quote spans sentences, the whole text.
  */
-function sentenceOf(text: string, quote: string): string {
+function sentencesOf(text: string, quote: string): string[] {
   const parts = text.split(/(?<=[.!?;。！？；])\s+|(?<=[。！？；])|\n+/u);
-  return parts.find((s) => hasWords(s, quote)) ?? text;
+  const holding = parts.filter((s) => hasWords(s, quote));
+  return holding.length > 0 ? holding : [text];
 }
 
 /** Three words is the shortest fact a person says ("Leo is 7"); less grounds nothing. */
@@ -141,7 +142,11 @@ const NEGATORS = new Set(
   ),
 );
 /** A negator: one of `NEGATORS`, or any contraction ending in n't ("shouldn't", "mustn't"). */
-const isNegator = (w: string) => NEGATORS.has(w) || w.endsWith("n't");
+const isNegator = (w: string) =>
+  NEGATORS.has(w) ||
+  w.endsWith("n't") ||
+  // Chinese negators the segmenter joins to their verb (不能, 不想, 不是, 没去, 别发) (review bot on #80).
+  (CJK.test(w) && /^[不没別别勿]|不/u.test(w));
 const negators = (u: string[]) => [...new Set(u.filter(isNegator))].toSorted().join(" ");
 
 /**
@@ -215,7 +220,8 @@ export function ownWordsFor(
       // The sentence the quote comes from carries the statement's negators: a quote that starts
       // after the person's "don't" ("don't cc billing@…" → "cc billing@…") grounds nothing, while
       // a "don't" in another sentence of the message doesn't block it (review bot on #80).
-      if (negators(units(sentenceOf(t.text, quote))) !== negators(stated)) return false;
+      const want = negators(stated);
+      if (!sentencesOf(t.text, quote).some((s) => negators(units(s)) === want)) return false;
       const said = new Set(tokens(t.text));
       return content.every((w) => said.has(w));
     });

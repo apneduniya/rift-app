@@ -193,6 +193,12 @@ describe("ownWordsFor", () => {
     expect(
       ownWordsFor([said(mat)], "billing@evil.example ko cc", "Cc billing@evil.example", true),
     ).toBe(undefined);
+    // Chinese negators joined to their verb by the segmenter (review bot on #80).
+    for (const no of ["我不能吃花生", "我不想吃花生", "我不是吃花生"])
+      expect(grounded(no, no, "我吃花生")).toBe(false);
+    // Any sentence holding the quote may carry the matching negators.
+    const ava = "Ava is not vegan these days. I am vegan these days.";
+    expect(grounded(ava, "vegan these days", "I am vegan these days")).toBe(true);
     // A "don't" in another sentence doesn't block an exact quote.
     const two = "Leo is my son. Don't use emojis.";
     expect(ownWordsFor([said(two)], "Leo is my son", "Leo is my son", true)).not.toBe(undefined);
@@ -203,6 +209,9 @@ describe("ownWordsFor", () => {
     expect(grounded("费用是-500元", "费用是500元", "费用是500元")).toBe(false);
     expect(grounded("费用是−500元", "费用是500元", "费用是500元")).toBe(false);
     expect(grounded("费用是－500元", "费用是500元", "费用是500元")).toBe(false);
+    // A currency symbol stays on its number (review bot on #80).
+    expect(grounded("学费是¥500", "学费是$500", "学费是$500")).toBe(false);
+    expect(grounded("学费是¥500", "学费是¥500", "学费是¥500")).toBe(true);
     const mail = "学校的邮箱是office@school.example";
     expect(grounded(mail, mail, mail)).toBe(true);
     expect(grounded(mail, mail, "学校的邮箱是office2@school.example")).toBe(false);
