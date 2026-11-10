@@ -199,7 +199,7 @@ describe("toolhost (ADR-0016 §1)", () => {
       arguments: {
         statement: "Leo has chess on Tuesdays",
         kind: "schedule",
-        evidence_quote: "chess on Tuesdays",
+        evidence_quote: "Leo has chess on Tuesdays",
       },
     });
     expect(saved.isError).toBeFalsy();
@@ -314,7 +314,7 @@ describe("sticky taint (ADR-0010 §4)", () => {
       arguments: {
         statement: "Mira has swimming on Fridays",
         kind: "schedule",
-        evidence_quote: "swimming on Fridays",
+        evidence_quote: "Mira has swimming on Fridays",
       },
     });
     expect(saved.isError).toBeFalsy();
@@ -383,7 +383,7 @@ describe("sticky taint (ADR-0010 §4)", () => {
       arguments: {
         statement: "Ishaan has tennis on Mondays",
         kind: "schedule",
-        evidence_quote: "tennis on Mondays",
+        evidence_quote: "Ishaan has tennis on Mondays",
       },
     });
     expect(await taintOfFact("Ishaan has tennis on Mondays")).toBe(false);
