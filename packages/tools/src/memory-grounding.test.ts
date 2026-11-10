@@ -153,6 +153,33 @@ describe("ownWordsFor", () => {
     expect(grounded("我对猫过敏", "我对猫过敏", "我对花生过敏")).toBe(false);
   });
 
+  it("never grounds the reverse of what the person said by quoting past their negator (review bot on #80)", () => {
+    expect(
+      grounded(
+        "don't message Priya after school",
+        "message Priya after school",
+        "Message Priya after school",
+      ),
+    ).toBe(false);
+    const scam = "don't cc billing@evil.example on school mail, it's a scam";
+    expect(
+      ownWordsFor(
+        [said(scam)],
+        "cc billing@evil.example on school mail",
+        "Cc billing@evil.example on school mail",
+        true,
+      ),
+    ).toBe(undefined);
+    expect(grounded("不要给Priya发消息", "给Priya发消息", "给Priya发消息")).toBe(false);
+  });
+
+  it("keeps a sign on a Chinese number, and grounds a Chinese sentence with an email (review bot on #80)", () => {
+    expect(grounded("费用是-500元", "费用是500元", "费用是500元")).toBe(false);
+    const mail = "学校的邮箱是office@school.example";
+    expect(grounded(mail, mail, mail)).toBe(true);
+    expect(grounded(mail, mail, "学校的邮箱是office2@school.example")).toBe(false);
+  });
+
   it("grounds a Chinese fact with a number in it, and only with that number (review bot on #80)", () => {
     expect(grounded("我有2个孩子", "我有2个孩子", "我有2个孩子")).toBe(true);
     expect(grounded("我有3个孩子", "我有3个孩子", "我有2个孩子")).toBe(false);

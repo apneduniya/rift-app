@@ -55,10 +55,16 @@ const KEY_LIKE = /\p{N}|@|[\p{L}\p{N}][./][\p{L}\p{N}]/u;
 /** Chinese and Japanese write without spaces: split those runs into words, bar `KEY_LIKE` ones. */
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const cjkWords = new Intl.Segmenter("zh", { granularity: "word" });
-/** A link, email or domain: kept whole even inside Chinese or Japanese text. */
-const LINK_LIKE = /:\/\/|@|[\p{L}\p{N}]\.[\p{L}]/u;
-/** A number in Chinese or Japanese text ("我有2个孩子", "电话0091-223344"): its own unit. */
-const NUM_SPAN = /\p{N}(?:[\p{N}.:/+-]*\p{N})?/gu;
+/** A link or a domain (which may itself be written in Chinese): kept whole in Chinese text. */
+const LINK_LIKE = /:\/\/|[\p{L}\p{N}]\.[\p{L}]/u;
+/**
+ * The parts of Chinese or Japanese text that are their own unit: an email ("学校的邮箱是
+ * office@school.example") and a number with its sign ("我有2个孩子", "电话0091-223344",
+ * "费用是-500元"). Emails first, so one is never cut at its digits.
+ */
+const KEY_SPAN =
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[+-]?\p{N}(?:[\p{N}.:/+-]*\p{N})?/gu;
+const hasEmail = (w: string) => /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]/.test(w);
 
 const seg = (s: string): string[] =>
   [...cjkWords.segment(s)].filter((x) => x.isWordLike).map((x) => x.segment);
@@ -69,10 +75,10 @@ const seg = (s: string): string[] =>
  * 孩子 and can be grounded (review bot on #80), while 0091-223344 still never matches 223344-0091.
  */
 function cjkUnits(w: string): string[] {
-  if (LINK_LIKE.test(w)) return [w];
+  if (!hasEmail(w) && LINK_LIKE.test(w)) return [w];
   const out: string[] = [];
   let at = 0;
-  for (const m of w.matchAll(NUM_SPAN)) {
+  for (const m of w.matchAll(KEY_SPAN)) {
     out.push(...seg(w.slice(at, m.index)), m[0]);
     at = m.index + m[0].length;
   }
@@ -120,7 +126,7 @@ const FILLER = new Set(
 
 /** Words that flip, widen or narrow an instruction: the statement and the quote must carry the same ones. */
 const NEGATORS = new Set(
-  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead".split(
+  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead 不 不要 不用 没 没有 别 勿 从不 从来不 永远 总是 只 只有 除了".split(
     " ",
   ),
 );
@@ -138,7 +144,7 @@ function keyTerms(statement: string): string[] {
     const [u] = words(w);
     if (!u) return [];
     // In Chinese or Japanese text, only the numbers are key terms (as `cjkUnits` cuts them out).
-    if (CJK.test(u) && !LINK_LIKE.test(u)) return u.match(NUM_SPAN) ?? [];
+    if (CJK.test(u) && (hasEmail(u) || !LINK_LIKE.test(u))) return u.match(KEY_SPAN) ?? [];
     if (KEY_LIKE.test(u)) return [u];
     if (i > 0 && /^[^\p{L}]*\p{Lu}/u.test(w) && u !== "i") return [u];
     return [];
@@ -190,6 +196,9 @@ export function ownWordsFor(
     .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
     .find((t) => {
       if (!hasWords(t.text, quote)) return false;
+      // The message as a whole carries the statement's negators: a quote that starts after the
+      // person's "don't" ("don't cc billing@…" → "cc billing@…") grounds nothing (review bot on #80).
+      if (negators(units(t.text)) !== negators(stated)) return false;
       const said = new Set(tokens(t.text));
       return content.every((w) => said.has(w));
     });
