@@ -9,8 +9,10 @@ import { linkCard, textGrounded, urlGrounded } from "./web.js";
 
 /**
  * Otie uses websites for a booking (ADR-0033): a browser in its own VM, driven by typed steps
- * through the toolhost. Looking, clicking links, typing and picking are reads (`web.read`, auto);
- * every page is outside content, fenced, and taints the turn. Pressing a button that books, sends
+ * through the toolhost. Looking, clicking links and picking are reads (`web.read`, auto). Typing
+ * is a read too, but in a tainted turn it asks first unless the text is the person's own words, and
+ * never types where the field has no web address (#41). Every page is outside content, fenced, and
+ * taints the turn. Pressing a button that books, sends
  * or pays is never a click: the runner refuses it, and `browser_submit` shows the person exactly
  * what will be sent (site, button, every field) and presses it only after their yes, and only if
  * the page still shows the same. Otie never pays (ADR-0010 `payment: never`).
