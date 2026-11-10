@@ -33,7 +33,7 @@ export const sendToUser = riftTool({
       text: args.text,
       ...(answering ? { replyTo: answering } : {}),
       ...(receipts.length > 0 ? { footer: combineReceipts(receipts) } : {}),
-      ...(args.choices
+      ...(args.choices?.length
         ? { choices: args.choices.map((label, i) => ({ id: String(i + 1), label })) }
         : {}),
       ...(args.multiSelect ? { multiSelect: true } : {}),
@@ -45,7 +45,7 @@ export const sendToUser = riftTool({
       async (tx) => {
         // A card this turn already says what will happen and how to answer; a second message
         // saying it again ("I've sent you a card… reply yes") is noise (OT-004).
-        if (!args.choices && receipts.length === 0) {
+        if (!args.choices?.length && receipts.length === 0) {
           const cards = await cardsThisTurn(tx, ctx.claims.conversationId, ctx.claims.turnId);
           if (cards.some((card) => repeatsCard(args.text, card))) return false;
         }

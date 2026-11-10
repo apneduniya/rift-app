@@ -200,15 +200,26 @@ export async function cardsThisTurn(
 /**
  * Words that only point at the card or say how to answer it ("I've sent you a card… just reply
  * yes to confirm"). Never a negation, a time, a name, a correction or a state ("no", "not",
- * "can't", "actually", "also", "has", "is", "done"): those are news, and keep the message.
+ * "can't", "actually", "also", "has", "is", "done", "sent"): those are news, and keep the message.
  */
 const ABOUT_THE_CARD = new Set(
   (
-    "i ve ll m sent send sending here s it its this the a an you your card approval above below " +
+    "i ve ll m here s it its this the a an you your card approval above below " +
     "check see just please reply answer tap type say with yes or and to confirm approve go ahead " +
     "shall will for so of on in at once when"
   ).split(" "),
 );
+
+/**
+ * A message is only a repeat if it points at the card or says how to answer it. Without one of
+ * these, a message made of card words is still news ("I've sent it." after an earlier action).
+ */
+const POINTS_AT_CARD = new Set(
+  "card approval above below reply answer tap approve confirm".split(" "),
+);
+
+/** "Sent" and "send" are news ("I've sent it"), except in "sent you" a card or "send you" one. */
+const SENT = new Set(["sent", "send", "sending"]);
 
 /** Where a card's fixed ask starts, after what it will do. */
 const CARD_ASK = "\n\nShall I go ahead?";
@@ -221,16 +232,19 @@ const words = (text: string) =>
 
 /**
  * A message that only says the card again ("I've sent you a card to add this for Arjun. Reply yes
- * to confirm"): every word of it is the card's own or only about the card. One word of news
- * ("Also, swim moved to 5pm", "Arjun can't…", "Your card ending 4421…") keeps the whole message.
+ * to confirm"): it points at the card, and every word of it is the card's own or only about the
+ * card. One word of news ("Also, swim moved to 5pm", "Arjun can't…", "Your card ending 4421…",
+ * "I've sent it") keeps the whole message.
  */
 export function repeatsCard(text: string, card: string): boolean {
   const mine = words(text);
-  if (mine.length < 3) return false;
+  if (mine.length < 3 || !mine.some((w) => POINTS_AT_CARD.has(w))) return false;
   // Only what the card says will happen: its fixed ask ("Reply *yes* or *no*") would make "no"
   // one of every card's words.
   const theirs = new Set(words(card.split(CARD_ASK)[0] ?? ""));
-  return mine.every((w) => theirs.has(w) || ABOUT_THE_CARD.has(w));
+  return mine.every(
+    (w, i) => theirs.has(w) || ABOUT_THE_CARD.has(w) || (SENT.has(w) && mine[i + 1] === "you"),
+  );
 }
 
 async function queueCard(

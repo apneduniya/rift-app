@@ -351,7 +351,7 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
       "I've sent you a card to add this for Arjun. Reply yes to confirm.",
       "Check the card above.",
       "Just reply *yes* to the card.",
-      "I'll add a task for Arjun to pick up Ravi's uniform on Friday.",
+      "I'll add a task for Arjun to pick up Ravi's uniform on Friday. Reply yes to confirm.",
     ])
       expect(repeatsCard(repeat, card), repeat).toBe(true);
     for (const news of [
@@ -365,6 +365,8 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
       "Reply yes to the school's RSVP.",
       "Your birthday card for Meera is in the drawer.",
       "Okay!",
+      // Card words but no pointer at the card: a restatement is kept, not risked as news.
+      "I'll add a task for Arjun to pick up Ravi's uniform on Friday.",
     ])
       expect(repeatsCard(news, card), news).toBe(false);
   });
@@ -384,6 +386,41 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
       "Ravi doesn't have car insurance.",
     ])
       expect(repeatsCard(news, card), news).toBe(false);
+  });
+
+  it("keeps a short report of an earlier action when the turn raised a new card (review on #21)", () => {
+    // "Yes to the email, and add swim": the email went out, then the calendar step raised a card.
+    const calendar = "📅 Add Swim to the family calendar, Thursday 5pm?\n\nShall I go ahead?";
+    // A cancel in a turn that also raised a portal card (the vault card says "won't").
+    const vault =
+      "🔐 Use Mira's MIMS login? Otie signs in once to check it and won't share it.\n\nShall I go ahead?";
+    for (const [news, card] of [
+      ["I've sent it.", calendar],
+      ["I've sent the email.", calendar],
+      ["I won't send it.", vault],
+      ["I've sent it. Tap yes on the card to add Swim.", calendar],
+    ] as const)
+      expect(repeatsCard(news, card), news).toBe(false);
+    expect(repeatsCard("I've sent you a card to add Swim. Reply yes.", calendar)).toBe(true);
+  });
+
+  it("an empty choices list is a plain message, checked like one (review on #21)", async () => {
+    const c = ctx([said("ask arjun to pick up ravi's uniform on friday")]);
+    await requestApproval(c, {
+      tool: "family_task_add",
+      capability: "calendar.write_family",
+      hash: `ot-004-${uuidv7()}`,
+      input: {},
+      card: CARD,
+    });
+    const repeat = await callTool(
+      tools,
+      "send_to_user",
+      { text: "I've sent you a card. Reply yes to confirm.", choices: [] },
+      c,
+    );
+    expect(repeat).toMatchObject({ ok: true, data: { queued: false } });
+    expect(await textsIn(c.claims.turnId)).toEqual([]);
   });
 });
 
