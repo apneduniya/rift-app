@@ -52,7 +52,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
   4. A new capability needs an ADR-0010 amendment, a row in `docs/product/permissions.md`, and eval cases in the same PR.
   5. Credentials resolved in the toolhost by account id; nothing secret in arguments, results or logs.
 - No tool may accept raw credentials, URLs to fetch arbitrary content, or shell commands (v1).
-- Untrusted text is always wrapped by `fenceUntrusted()` before entering a prompt.
+- Untrusted text is always wrapped by `fenceUntrusted()` (or escaped with `escapeUntrusted()` inside a fence built by hand) before entering a prompt. There is one fence implementation, in `@rift/core`; don't write another.
 - Every model call goes through `packages/models` (role-based); never import a provider SDK elsewhere.
 - Every behaviour change to prompts, tools or models runs the eval suite; every production agent bug adds an eval first.
 - Skills live in `skills/*.md`, reviewed like code.
