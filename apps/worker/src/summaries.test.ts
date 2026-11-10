@@ -10,7 +10,8 @@ import {
 import { seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
-import { gate, localHhMm } from "./routines.js";
+import { localHhMm } from "./local-time.js";
+import { gate } from "./routines.js";
 import { syncDailySummary } from "./summaries.js";
 
 const adminUrl = inject("adminUrl");
