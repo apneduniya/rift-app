@@ -397,6 +397,11 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
     // The real vault card (`tools/vault.ts`).
     const vaultRead =
       "Use Mira's MIMS login to read her work? Read only: Otie won't submit or change anything, and never sees the password.\n\nShall I go ahead?";
+    // As mail_send and the Teams post render them: a heading, a blank line, then the body.
+    const mail =
+      "✉️ Send from priya@example.com\nTo: ravi@example.com\nSubject: The report\n\nHi Ravi, I've sent the report to Meera. That's done, so it is ready.\n\nShall I go ahead?";
+    const teams =
+      "💬 Post in Teams as priya@example.com, in “Q4” with Ravi:\n\nThat's done, the report is sent.\n\nShall I go ahead?";
     for (const [news, card] of [
       ["I've sent it.", calendar],
       ["I've sent the email.", calendar],
@@ -404,9 +409,14 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
       // The card itself says Otie "won't submit": a cancellation that reuses it is still news.
       ["I won't submit it. Reply yes on the card.", vaultRead],
       ["I've sent it. Tap yes on the card to add Swim.", calendar],
+      // A card that quotes a drafted body: its words are no proof (review on #21).
+      ["I've sent it. Check the card above.", mail],
+      ["I've sent the report. Reply yes on the card above.", mail],
+      ["That's done. Reply yes on the card above.", teams],
     ] as const)
       expect(repeatsCard(news, card), news).toBe(false);
     expect(repeatsCard("I've sent you a card to add Swim. Reply yes.", calendar)).toBe(true);
+    expect(repeatsCard("Check the card above. Reply yes to send it.", mail)).toBe(true);
   });
 
   it("an empty choices list is a plain message, checked like one (review on #21)", async () => {

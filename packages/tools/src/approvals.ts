@@ -226,8 +226,15 @@ const POINTS_AT_CARD = new Set(
  */
 const NEGATION = /\b(no|not|never|none|nothing|nobody|cannot|instead|stop)\b|n['’]t\b/iu;
 
-/** "Sent" and "send" are news ("I've sent it"), except in "sent you" a card or "send you" one. */
-const SENT = new Set(["sent", "send", "sending"]);
+/**
+ * Words that report what happened: always news, even when the card has them too (a drafted email
+ * can say "I've sent the report"). Except "sent you" or "send you" a card, and "to send" or "I'll
+ * send" in how to answer it ("Reply yes to send it").
+ */
+const STATE = new Set("sent send sending done has have had is was were did".split(" "));
+const cardTalk = (w: string, i: number, mine: readonly string[]) =>
+  (w === "sent" || w === "send" || w === "sending") &&
+  (mine[i + 1] === "you" || (w === "send" && ["to", "ll", "will"].includes(mine[i - 1] ?? "")));
 
 /** Where a card's fixed ask starts, after what it will do. */
 const CARD_ASK = "\n\nShall I go ahead?";
@@ -248,11 +255,13 @@ export function repeatsCard(text: string, card: string): boolean {
   const mine = words(text);
   if (mine.length < 3 || !mine.some((w) => POINTS_AT_CARD.has(w)) || NEGATION.test(text))
     return false;
-  // Only what the card says will happen: its fixed ask ("Reply *yes* or *no*") would make "no"
-  // one of every card's words.
-  const theirs = new Set(words(card.split(CARD_ASK)[0] ?? ""));
-  return mine.every(
-    (w, i) => theirs.has(w) || ABOUT_THE_CARD.has(w) || (SENT.has(w) && mine[i + 1] === "you"),
+  // Only what the card says will happen, from its heading: not its fixed ask ("Reply *yes* or
+  // *no*" would make "no" one of every card's words), nor a body it quotes after a blank line (an
+  // email's or a Teams post's own words are no proof the message is about the card).
+  const heading = (card.split(CARD_ASK)[0] ?? "").split("\n\n")[0] ?? "";
+  const theirs = new Set(words(heading));
+  return mine.every((w, i) =>
+    STATE.has(w) ? cardTalk(w, i, mine) : theirs.has(w) || ABOUT_THE_CARD.has(w),
   );
 }
 
