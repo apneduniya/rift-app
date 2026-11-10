@@ -97,6 +97,22 @@ beforeAll(async () => {
              <label>Child's class <input name="cls"></label>`,
           ),
         );
+      // A field in an about:blank frame, filled by script: its origin is its creator's, which may
+      // not be its parent, so it gets no address (review bot on #83).
+      if (url.pathname === "/blank")
+        return res.end(
+          page(
+            "Blank",
+            `<iframe id="b" title="Blank"></iframe>
+             <script>
+               const d = document.getElementById("b").contentDocument;
+               const l = d.createElement("label");
+               l.textContent = "Note ";
+               l.appendChild(d.createElement("input"));
+               d.body.appendChild(l);
+             </script>`,
+          ),
+        );
       // A form the page builds in a srcdoc frame: it has no address of its own, the page owns it.
       if (url.pathname === "/srcdoc")
         return res.end(
@@ -239,6 +255,9 @@ describe("browse session", () => {
     const r = await s.step({ op: "open", url: `${base}/srcdoc` });
     const o = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/) });
     expect(o.ok && o.origin).toBe(new URL(base).origin);
+    const blank = await s.step({ op: "open", url: `${base}/blank` });
+    const b = await s.step({ op: "origin", ref: refOf(blank, /textbox "Note"/) });
+    expect(b.ok && b.origin).toBe("null");
   });
 
   it("reads a field's origin from its own frame, even if the frame lies, and types only on the site the card named (#41)", async () => {

@@ -459,16 +459,16 @@ export class BrowseSession {
 /**
  * The origin of the frame an element is in: whose scripts can read what's typed into it. Read
  * from the browser's own record of the frame (its owner frame and URL, via the protocol), never
- * from the page's JavaScript, which a page can forge. A frame with no address of its own
- * (`about:blank`, `about:srcdoc`) belongs to the frame that made it, so walk up to that.
- * `null` when no frame has a web address.
+ * from the page's JavaScript, which a page can forge. A srcdoc frame always has its parent's
+ * origin, so walk up to that. An `about:blank` frame has its creator's, which can be another
+ * frame than its parent, so it counts as `null`: no web address the card could name.
  */
 async function frameOrigin(el: Locator): Promise<string> {
   const handle = await el.elementHandle();
   try {
     for (let f = await handle.ownerFrame(); f; f = f.parentFrame()) {
       const url = f.url();
-      if (url === "" || url === "about:blank" || url === "about:srcdoc") continue;
+      if (url === "about:srcdoc") continue;
       try {
         return new URL(url).origin;
       } catch {
