@@ -380,9 +380,18 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
       "Check the card above.",
       "Just reply *yes* to the card.",
       "I'll add a task for Arjun to pick up Ravi's uniform on Friday. Reply yes to confirm.",
+      // The card's own "yes or no" is how to answer it, not a negation (review on #21).
+      "I've sent you a card to add this for Arjun. Reply yes or no.",
+      "I've sent you a card to add this for Arjun. Reply *yes* or *no*.",
+      "Tap Yes or No above.",
+      "Tap Yes/No on the card above.",
+      "Reply yes, no, or always on the card.",
     ])
       expect(repeatsCard(repeat, card), repeat).toBe(true);
     for (const news of [
+      // A real no beside a yes is still news.
+      "Yes, no need to reply on the card.",
+      "Reply yes or no. No, not Friday.",
       "Also, swim moved to 5pm on Thursday.",
       "Check the card above. Also, swim moved to 5pm on Thursday.",
       "Swim is at 5pm. Reply yes on the card for Arjun's task.",

@@ -227,6 +227,14 @@ const POINTS_AT_CARD = new Set(
 const NEGATION = /\b(no|not|never|none|nothing|nobody|cannot|instead|stop)\b|n['’]t\b/iu;
 
 /**
+ * How to answer a card ("Reply yes or no", "Tap Yes/No", "yes, no or always"): the card's own
+ * ask, so its "no" is not a negation. Only with "or" or "/" between, or "or always" after: "Yes,
+ * no problem" is not an answer phrase, and its "no" stays news.
+ */
+const ANSWERS =
+  /\byes\b[\s*_]*(?:(?:\/|\bor\b)[\s*_]*no\b|,[\s*_]*no\b[\s*_]*,?[\s*_]*or[\s*_]+always\b)/giu;
+
+/**
  * Words that report what happened: always news, even when the card has them too (a drafted email
  * can say "I've sent the report"). Except "sent you" or "send you" a card, and "to send" or "I'll
  * send" in how to answer it ("Reply yes to send it").
@@ -251,7 +259,8 @@ const words = (text: string) =>
  * card. One word of news ("Also, swim moved to 5pm", "Arjun can't…", "Your card ending 4421…",
  * "I've sent it") keeps the whole message.
  */
-export function repeatsCard(text: string, card: string): boolean {
+export function repeatsCard(message: string, card: string): boolean {
+  const text = message.replace(ANSWERS, "yes");
   const mine = words(text);
   if (mine.length < 3 || !mine.some((w) => POINTS_AT_CARD.has(w)) || NEGATION.test(text))
     return false;
