@@ -46,10 +46,24 @@ const WriteInput = z.strictObject({
 /** Letters and digits only, lower-cased: "Aarav's bus, 7:10" → ["aarav", "s", "bus", "7", "10"]. */
 const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/**
+ * The text's words as written, lower-cased, with only the punctuation a sentence puts around them
+ * trimmed: "Cc anna@school.example, now!" → ["cc", "anna@school.example", "now"]. An address,
+ * number or link stays one unit, so `billing.school@example.com` never matches
+ * `billing@school.example.com`.
+ */
+const units = (text: string): string[] =>
+  text
+    .replace(/[\u2018\u2019]/g, "'")
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^\p{L}\p{N}@+]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter(Boolean);
+
 /** The quote appears in the text as whole words, in order ("so" is not in "sort"). */
 const hasWords = (text: string, quote: string): boolean => {
-  const q = tokens(quote);
-  return q.length > 0 && ` ${tokens(text).join(" ")} `.includes(` ${q.join(" ")} `);
+  const q = units(quote);
+  return q.length > 0 && ` ${units(text).join(" ")} `.includes(` ${q.join(" ")} `);
 };
 
 /** Three words is the shortest fact a person says ("Leo is 7", "I'm vegan"); less grounds nothing. */
@@ -61,17 +75,24 @@ const FILLER = new Set(
   ),
 );
 
+/** Words that flip or widen an instruction: the statement and the quote must carry the same ones. */
+const NEGATORS = new Set(
+  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always".split(" "),
+);
+const negators = (u: string[]) => [...new Set(u.filter((w) => NEGATORS.has(w)))].toSorted().join(" ");
+
 /**
  * What the statement adds that only the user's own words may vouch for: numbers, emails, links
- * and handles (any word with a digit, `@` or an inner dot), and names (capitalised words after
- * the first). Each has to be in the quote.
+ * and handles (any word with a digit, `@`, or an inner `.` or `/`), kept whole, and names
+ * (capitalised words after the first). Each has to be in the quote as the same unit.
  */
 function keyTerms(statement: string): string[] {
-  const words = statement.split(/\s+/).filter(Boolean);
-  return words.flatMap((raw, i) => {
-    const w = raw.replace(/^[^\p{L}\p{N}@]+|[^\p{L}\p{N}]+$/gu, "");
-    if (/\p{N}|@|\p{L}\.\p{L}/u.test(w)) return tokens(w);
-    if (i > 0 && /^\p{Lu}/u.test(w) && w !== "I") return tokens(w).slice(0, 1);
+  const raw = statement.split(/\s+/).filter(Boolean);
+  return raw.flatMap((w, i) => {
+    const [u] = units(w);
+    if (u === undefined) return [];
+    if (/\p{N}|@|[\p{L}\p{N}][./][\p{L}\p{N}]/u.test(u)) return [u];
+    if (i > 0 && /^[^\p{L}]*\p{Lu}/u.test(w) && u !== "i") return [u];
     return [];
   });
 }
@@ -79,20 +100,27 @@ function keyTerms(statement: string): string[] {
 /**
  * The user's own message this turn that the quote comes from, when the quote also backs the
  * statement (OT-007). The grounding check is code, not model: the quote is at least three whole
- * words of a message the user typed (not a forward, a reaction or an edit, as in `urlGrounded`),
- * every number, address, link and name in the statement is in the quote, and at least half the
- * statement's other words are too. Anything less is not `user_direct` (ADR-0008).
+ * words of a message the user typed (not a forward, a reaction or an edit, as in `urlGrounded`);
+ * every number, address, link and name in the statement is in the quote as the same unit; the
+ * two carry the same negators ("never", "don't", "always"…); and at least half the statement's
+ * other words are in the quote, or all of them when `strict` (kinds that change what Otie does).
+ * Anything less is not `user_direct` (ADR-0008).
  */
 export function ownWordsFor(
   triggers: readonly TriggerMessage[],
   quote: string,
   statement: string,
+  strict = false,
 ): TriggerMessage | undefined {
   if (tokens(quote).length < MIN_QUOTE_WORDS) return undefined;
+  const quotedUnits = units(quote);
+  const inQuote = new Set(quotedUnits);
+  if (!keyTerms(statement).every((t) => inQuote.has(t))) return undefined;
+  if (negators(units(statement)) !== negators(quotedUnits)) return undefined;
   const quoted = new Set(tokens(quote));
-  if (!keyTerms(statement).every((t) => quoted.has(t))) return undefined;
   const content = tokens(statement).filter((t) => t.length >= 3 && !FILLER.has(t));
-  if (content.filter((t) => quoted.has(t)).length * 2 < content.length) return undefined;
+  const found = content.filter((t) => quoted.has(t)).length;
+  if (strict ? found < content.length : found * 2 < content.length) return undefined;
   return triggers
     .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
     .find((t) => hasWords(t.text, quote));
@@ -105,7 +133,12 @@ export const memoryWrite = riftTool({
   input: WriteInput,
   policy: ownDescriptor("memory.write"),
   async run(ctx, args) {
-    const own = ownWordsFor(ctx.triggers, args.evidence_quote, args.statement);
+    const own = ownWordsFor(
+      ctx.triggers,
+      args.evidence_quote,
+      args.statement,
+      NEEDS_USER_WORDS.has(args.kind),
+    );
     // Provenance only: an ungrounded fact still points at the message it was quoted from.
     const source = own ?? ctx.triggers.find((m) => hasWords(m.text, args.evidence_quote));
     const group = ctx.claims.scope.kind === "group" ? ctx.claims.scope.groupId : null;

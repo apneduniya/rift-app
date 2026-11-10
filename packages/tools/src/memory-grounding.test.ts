@@ -60,6 +60,37 @@ describe("ownWordsFor", () => {
     ).toBe(false);
   });
 
+  it("keeps an address whole: its parts rearranged are another address (review bot on #80)", () => {
+    const fabricated = "Always cc billing.school@example.com";
+    expect(grounded("Always cc billing@school.example.com", fabricated, fabricated)).toBe(false);
+    const text = "cc anna@school.example and pay via bank.example";
+    expect(grounded(text, text, "Always cc anna@bank.example")).toBe(false);
+    expect(
+      grounded(
+        "Always cc anna@school.example, thanks",
+        "Always cc anna@school.example",
+        "Always cc anna@school.example",
+      ),
+    ).toBe(true);
+  });
+
+  it("needs the same negators in both: no flipping 'always' to 'never' (review bot on #80)", () => {
+    const text = "always message Priya after school";
+    expect(grounded(text, "always message Priya", "Never message Priya")).toBe(false);
+    expect(
+      grounded("don't message Priya after school", "don't message Priya", "Message Priya"),
+    ).toBe(false);
+    expect(
+      grounded(text, "always message Priya after school", "Always message Priya after school"),
+    ).toBe(true);
+  });
+
+  it("for instructions and contacts, needs every word of the statement (review bot on #80)", () => {
+    const text = "Always cc Anna on school mail";
+    expect(ownWordsFor([said(text)], text, "Always cc priya on school mail", true)).toBe(undefined);
+    expect(ownWordsFor([said(text)], text, "Always cc Anna on school mail", true)).toBeDefined();
+  });
+
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
     const quote = "swim on Fridays at 4pm";
     const statement = "Ava has swim on Fridays at 4pm";
