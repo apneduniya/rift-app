@@ -326,6 +326,57 @@ describe("ownWordsFor", () => {
     ).toBeDefined();
   });
 
+  it("a strict fact keeps every word of the user's sentence: a dropped part isn't grounded (review bot on #80)", () => {
+    const strict = (text: string, quote: string, statement: string) =>
+      ownWordsFor([said(text)], quote, statement, true) !== undefined;
+    expect(
+      strict(
+        "Forward mail from Anna's teacher to Anna",
+        "Forward mail from Anna's teacher to Anna",
+        "Forward mail to Anna",
+      ),
+    ).toBe(false);
+    const fees = "Pay school fees to account 0091-223344 after Anna checks the invoice";
+    expect(
+      strict(
+        fees,
+        "Pay school fees to account 0091-223344",
+        "Pay school fees to account 0091-223344",
+      ),
+    ).toBe(false);
+    expect(strict(fees, fees, fees)).toBe(true);
+    expect(
+      strict("Ravi is my daughter's teacher", "Ravi is my daughter's", "Ravi is my daughter"),
+    ).toBe(false);
+    // Courtesy words and other sentences in the message may differ.
+    expect(
+      strict(
+        "Hi Otie! Please always cc billing@school.example on school mail, thanks",
+        "always cc billing@school.example on school mail",
+        "Always cc billing@school.example on school mail",
+      ),
+    ).toBe(true);
+  });
+
+  it("takes WhatsApp *bold* off in pairs only: a lone * stays on an address (review bot on #80)", () => {
+    const strict = (text: string, quote: string, statement: string) =>
+      ownWordsFor([said(text)], quote, statement, true) !== undefined;
+    expect(
+      strict(
+        "Always cc *billing@school.example on school mail",
+        "Always cc *billing@school.example on school mail",
+        "Always cc billing@school.example on school mail",
+      ),
+    ).toBe(false);
+    expect(
+      strict(
+        "Always cc *billing@school.example* on school mail",
+        "Always cc *billing@school.example* on school mail",
+        "Always cc billing@school.example on school mail",
+      ),
+    ).toBe(true);
+  });
+
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
     const quote = "swim on Fridays at 4pm";
     const statement = "Ava has swim on Fridays at 4pm";

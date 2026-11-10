@@ -47,18 +47,25 @@ const WriteInput = z.strictObject({
 
 /** Punctuation and emoji a sentence puts around a word; anything else is part of the word. */
 const AROUND = String.raw`\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}`;
-const LEAD = new RegExp(String.raw`^[${AROUND}"'([{<*~¿¡]+`, "u");
-const TAIL = new RegExp(String.raw`^[${AROUND}.,;:!?)\]}>"'*~…]$`, "u");
+const LEAD = new RegExp(String.raw`^[${AROUND}"'([{<¿¡]+`, "u");
+const TAIL = new RegExp(String.raw`^[${AROUND}.,;:!?)\]}>"'…]$`, "u");
 /**
  * The word without what's around it. The tail is popped one character at a time, not matched
  * with `[…]+$`, which retries at every position and is quadratic on a long run of dots (review
  * bot on #80).
  */
 function trimWord(w: string): string {
-  const cs = [...w.replace(LEAD, "")];
-  let n = cs.length;
-  while (n > 0 && TAIL.test(cs[n - 1] ?? "")) n--;
-  return cs.slice(0, n).join("");
+  for (;;) {
+    const cs = [...w.replace(LEAD, "")];
+    let n = cs.length;
+    while (n > 0 && TAIL.test(cs[n - 1] ?? "")) n--;
+    const t = cs.slice(0, n).join("");
+    // WhatsApp *bold* and ~strike~ come off only in pairs: a lone `*` or `~` can start an email
+    // local part, so `*billing@…` stays its own address (review bot on #80).
+    const paired = t.length > 2 && (t[0] === "*" || t[0] === "~") && t.at(-1) === t[0];
+    if (!paired) return t;
+    w = t.slice(1, -1);
+  }
 }
 
 /** A number, address, link or handle: always one unit, never split (`keyTerms`). */
@@ -147,6 +154,14 @@ const FILLER = new Set(
   "a an the is am are was were be has have had and that this they them their his her its our your you will can user mine my i s m of in on at".split(
     " ",
   ),
+);
+
+/**
+ * Words a person adds around an instruction that don't change it. For strict kinds every other
+ * word of the sentence the quote comes from must be in the statement (`ownWordsFor`).
+ */
+const COURTESY = new Set(
+  "please pls plz thanks thank thx ok okay hi hey hello also just otie rift".split(" "),
 );
 
 /** Words that flip, widen or narrow an instruction: the statement and the quote must carry the same ones. */
@@ -239,7 +254,14 @@ export function ownWordsFor(
       // match too, and a strict fact never comes from a question: "my friend said always cc …,
       // should I?" is not the person's instruction (review bot on #80).
       const holding = sentencesOf(t.text, quote).filter((s) => !(strict && /[?？]\s*$/u.test(s)));
-      if (!holding.some((s) => negators(units(s)) === want)) return false;
+      // For strict kinds the statement also keeps every word of that sentence: dropping a part
+      // ("Forward mail from Anna's teacher to Anna" → "Forward mail to Anna", "… after Anna checks
+      // the invoice", "Ravi is my daughter's teacher" → "Ravi is my daughter") widens or changes it
+      // (review bot on #80). Only filler and courtesy words may go.
+      const inStatement = new Set(tokens(statement));
+      const whole = (s: string) =>
+        tokens(s).every((w) => FILLER.has(w) || COURTESY.has(w) || inStatement.has(w));
+      if (!holding.some((s) => negators(units(s)) === want && (!strict || whole(s)))) return false;
       const said = new Set(tokens(t.text));
       return content.every((w) => said.has(w));
     });
