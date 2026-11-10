@@ -19,7 +19,7 @@ import { seed, seedUser } from "@rift/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { connectableApp } from "./apps";
-import type { AppConnector } from "./composio";
+import type { AppConnector, LiveAccount } from "./composio";
 import {
   listConnections,
   myPlans,
@@ -34,11 +34,15 @@ const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
 
 /** A Composio stand-in: addresses per connection, and a record of deletions. */
-function fakeConnector(addresses: Record<string, string>, failRemove = new Set<string>()) {
+function fakeConnector(
+  addresses: Record<string, string>,
+  failRemove = new Set<string>(),
+  live = new Map<string, LiveAccount>(),
+) {
   const removed: string[] = [];
   const c: AppConnector = {
     start: async () => ({ kind: "connected", externalAccountId: "x" }),
-    statuses: async () => new Map(),
+    statuses: async () => live,
     address: async (_u, id) => addresses[id] ?? null,
     remove: async (id) => {
       if (failRemove.has(id)) throw new Error("composio down");
@@ -157,6 +161,39 @@ describe("Connections page data (ADR-0019 as built)", () => {
       (x) => x.account === "priya@work.example.org",
     );
     expect(work).toMatchObject({ status: "ok", sharing: "family_items" });
+  });
+
+  it("a reconnect also retires an older connection of that app that never had an address (no scope)", async () => {
+    // Staging, 2026-11-09: Gmail recorded before the scope check, never labelled, now needs_reauth.
+    const ravi = await seedUser(inject("adminUrl"), "Ravi");
+    for (const [id, extra] of [
+      ["ca_gmail_noscope", { status: "needs_reauth" as const }],
+      ["ca_gmail_expired", { status: "needs_reauth" as const }],
+      ["ca_gmail_fixed", {}],
+    ] as const)
+      await withUser(db, ravi, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id: uuidv7(),
+          userId: ravi,
+          provider: "composio",
+          providerAccountId: id,
+          externalAccountId: id,
+          toolkit: "gmail",
+          scopes: [],
+          ...extra,
+        }),
+      );
+    // Composio: the first lacks its scope; the second is another mailbox whose token expired
+    // (its address lookup failed once), which a reconnect of this address must leave alone.
+    const live = new Map<string, LiveAccount>([
+      ["ca_gmail_noscope", { toolkit: "gmail", status: "needs_reauth", missingScope: true }],
+      ["ca_gmail_expired", { toolkit: "gmail", status: "needs_reauth" }],
+    ]);
+    const { c, removed } = fakeConnector({ ca_gmail_fixed: "ravi@example.com" }, new Set(), live);
+    expect(await settleNewConnection(db, c, ravi, "gmail", "ca_gmail_fixed")).toBe(
+      "ravi@example.com",
+    );
+    expect(removed).toEqual(["ca_gmail_noscope"]);
   });
 
   it("removes an account at Composio and here, keeping what Composio couldn't delete", async () => {

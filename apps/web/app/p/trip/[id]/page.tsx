@@ -2,7 +2,6 @@ import { Lock } from "lucide-react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 import { z } from "zod";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -13,7 +12,7 @@ import { currentStep } from "@/lib/steps";
 import { loadTripPage } from "@/lib/trip";
 import { AppShell } from "../../../_components/app-shell";
 import { PageHead } from "../../../_components/page-head";
-import { Lead, Screen, Skeleton, Title } from "../../../_components/ui";
+import { Lead, Screen, Title } from "../../../_components/ui";
 import { TripItemDrawer } from "./_components/item-drawer";
 import { TripBoard, tripHead } from "./_components/trip-board";
 
@@ -24,6 +23,13 @@ export const metadata: Metadata = {
 };
 
 /**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
+
+/**
  * A trip's page (MVP scope Part 6 D, flow E3; ADR-0029 on ADR-0022's engine), in the approved
  * Otie UI and the app shell. A fixed, signed-in URL (`/p/trip/<uuid>`): everyone in the trip's
  * family can open it and the database checks it on every read. A forwarded link grants nothing:
@@ -31,25 +37,7 @@ export const metadata: Metadata = {
  * private to its family." An item opens as a drawer (`?item=<id>`), a search param.
  */
 export default function TripPage({ params, searchParams }: PageProps<"/p/trip/[id]">) {
-  return (
-    <Suspense fallback={<TripLoading />}>
-      <Trip params={params} searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-function TripLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-4 w-40" />
-      <Skeleton className="mt-4 h-14 w-2/3" />
-      <div className="mt-12 grid gap-6 md:grid-cols-[3fr_2fr]">
-        <Skeleton className="h-72 w-full rounded-card" />
-        <Skeleton className="h-48 w-full rounded-card" />
-      </div>
-    </div>
-  );
+  return <Trip params={params} searchParams={searchParams} />;
 }
 
 const Id = z.uuid();

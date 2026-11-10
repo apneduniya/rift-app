@@ -6,8 +6,9 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Provider } from "@/lib/box";
-import { readPlanLink } from "@/lib/chat-connect";
+import { linkOwner, readPlanLink, someoneElse } from "@/lib/chat-connect";
 import { config } from "@/lib/config";
+import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { whatsAppLink } from "@/lib/onboarding";
 import {
@@ -51,7 +52,9 @@ const PROVIDERS: Array<{
 
 /**
  * "Reconnect your AI" from a link Otie sent in chat after it was signed out (ADR-0019 chat links).
- * The signed link stands in for a session; the sign-in itself is the onboarding one.
+ * The signed link stands in for a session; the sign-in itself is the onboarding one. The page says
+ * whose Otie it is (first name, last two digits of their WhatsApp number), and someone signed in
+ * to the portal as another person is turned away (OT-011).
  */
 export default function ReconnectPage(props: PageProps<"/reconnect/[token]">) {
   return (
@@ -65,7 +68,9 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
   const { token } = await params;
   const claims = readPlanLink(token);
   if (!claims) redirect("/connected?state=expired");
+  if (someoneElse(claims, await currentUserId())) redirect("/connected?state=not-yours");
   const sp = await searchParams;
+  const owner = await linkOwner(db(), claims.userId);
   const own = await withUser(db(), claims.userId, (tx) =>
     tx
       .select({ provider: schema.aiPlans.provider, status: schema.aiPlans.status })
@@ -116,7 +121,14 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
     <Screen>
       <Card className="otie-in">
         <Title>Reconnect your AI</Title>
-        <Lead>Otie was signed out of your AI account. Sign in again to carry on.</Lead>
+        <Lead>
+          {owner.firstName ? `${owner.firstName}’s Otie` : "Otie"}
+          {owner.lastDigits ? ` (WhatsApp number ending ${owner.lastDigits})` : ""} was signed out
+          of its AI account. Sign in again to carry on.
+        </Lead>
+        <p className="mt-4 text-[15px] leading-relaxed text-muted">
+          Only sign in if that&rsquo;s you. If someone sent you this link, close this page.
+        </p>
       </Card>
       {ineligible && (
         <Notice role="alert" className="mt-6">
@@ -136,7 +148,7 @@ async function Reconnect({ params, searchParams }: PageProps<"/reconnect/[token]
               <LogoTile>
                 <Image src={p.logo[0]} alt="" width={p.logo[1]} height={p.logo[2]} />
               </LogoTile>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-auto">
                 <h2 id={`card-${p.id}`}>
                   <span className="block text-base leading-snug font-medium">{p.product}</span>{" "}
                   <span className="block text-[14px] leading-snug text-muted">by {p.company}</span>

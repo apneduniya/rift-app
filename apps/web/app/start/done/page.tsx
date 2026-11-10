@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CalendarDays, House, MessageCircle, Users } from "lucide-react";
+import { CalendarDays, ChevronRight, House, MessageCircle, UserRound, Users } from "lucide-react";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { getFamily } from "@/lib/family";
@@ -53,6 +53,9 @@ async function Done() {
     simUrl: c.waSimUrl,
     simName: simPersonName(p.displayName, p.userId),
   });
+  // The row hints match what this person can do there (only parents add family or change roles).
+  const isChild = p.role === "child";
+  const manages = family?.myRole === "admin" || family?.myRole === "co_admin";
   return (
     <StartFrame
       step={p.status === "onboarding" ? stepNumber(p.role, "done") : undefined}
@@ -82,26 +85,49 @@ async function Done() {
           at={clock((await getSettings(db(), p.userId))?.summaryAt ?? "18:00")}
         />
       )}
-      <div className="mt-6 grid gap-3 tab:grid-cols-3">
-        <a href="/p/week" className={`${buttonClass.secondary} min-h-11 text-[14px]`}>
-          <CalendarDays aria-hidden className="size-4" />
-          Family Week
-        </a>
-        <a href="/home" className={`${buttonClass.secondary} min-h-11 text-[14px]`}>
-          <House aria-hidden className="size-4" />
-          Your Otie home
-        </a>
-        <a href="/family" className={`${buttonClass.secondary} min-h-11 text-[14px]`}>
-          <Users aria-hidden className="size-4" />
-          Family and access
-        </a>
-      </div>
-      <p className="mt-5 text-[14px] leading-relaxed text-muted">
-        {describeSignIn(p.signInMethods)}{" "}
-        <a className="otie-hit font-medium text-ink underline underline-offset-4" href="/account">
-          Your account
-        </a>
-      </p>
+      <nav aria-label="Where to next" className="mt-6">
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
+          {[
+            {
+              href: "/p/week",
+              icon: CalendarDays,
+              label: "Family Week",
+              hint: isChild
+                ? "The family's week, from your parents' calendars"
+                : "The family's week, from your calendars",
+            },
+            { href: "/home", icon: House, label: "Your Otie home", hint: "Today, asks and pages" },
+            {
+              href: "/family",
+              icon: Users,
+              label: "Family and access",
+              hint: manages
+                ? "Add family, change who can do what"
+                : "Who's in the family and what they can do",
+            },
+            {
+              href: "/account",
+              icon: UserRound,
+              label: "Your account",
+              hint: describeSignIn(p.signInMethods) ?? "How you sign in",
+            },
+          ].map(({ href, icon: Icon, label, hint }) => (
+            <li key={href}>
+              <a
+                href={href}
+                className="flex min-h-14 items-center gap-3.5 px-4 py-3 hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+              >
+                <Icon aria-hidden className="size-5 shrink-0 text-ink-2" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-base font-medium">{label}</span>
+                  <span className="block text-[14px] leading-snug text-muted">{hint}</span>
+                </span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
       <div className={actionsClass}>
         <a href={open} target="_blank" rel="noopener noreferrer" className={buttonClass.primary}>
           <MessageCircle aria-hidden className="size-5" />

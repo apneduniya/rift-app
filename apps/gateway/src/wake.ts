@@ -1,5 +1,6 @@
 import type { BoxNeed } from "@rift/box-manager";
 import type { InboundEvent } from "@rift/channels";
+import { optKeyword } from "./opt-out.js";
 import { summaryShortcut } from "./summary-reply.js";
 
 /**
@@ -24,6 +25,11 @@ export function mayNeedBox(event: InboundEvent): boolean {
   if (!event.groupId && event.media.length === 0) {
     const t = event.text.trim();
     if (/^page[.!]?$/i.test(t) || summaryShortcut(t)) return false;
+    // The person's own STOP or START never wakes a box: STOP is never a turn, and an opted-out
+    // person's START only gets the fixed answer (review bot on #78). From someone opted in, "start"
+    // is a turn that starts its box itself (one cold start). A forwarded "stop" is someone else's
+    // words, an ordinary message, so it wakes as usual.
+    if (!event.forwarded && optKeyword(t)) return false;
   }
   return true;
 }

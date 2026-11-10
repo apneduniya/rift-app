@@ -1,7 +1,6 @@
 import { Bell, BookOpen, CalendarDays, ChevronRight, Luggage, Repeat } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import {
   type ActionView,
   type ApprovalView,
@@ -24,13 +23,20 @@ import { formatWhen } from "@/lib/when";
 import { AppShell } from "../_components/app-shell";
 import { say, talkPose } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
-import { buttonClass, Card, MemberAvatar, Notice, Skeleton, StatusChip } from "../_components/ui";
+import { buttonClass, Card, MemberAvatar, Notice, StatusChip } from "../_components/ui";
 import { AnswerButtons, UndoButton } from "../approvals/answer-buttons";
 import { BudgetMeter } from "../p/trip/[id]/_components/trip-board";
 import { tone } from "../p/week/_components/colour";
 import { AnswerButtons as AskAnswerButtons } from "../p/week/_components/handover";
 
 export const metadata: Metadata = { title: "Home" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Home (MVP scope Part 6 C) in the approved Otie UI (integration doc §4.2, WP1): today for this
@@ -42,25 +48,7 @@ export const metadata: Metadata = { title: "Home" };
  * never records a look or asks for a refresh.
  */
 export default function HomePage() {
-  return (
-    <Suspense fallback={<HomeLoading />}>
-      <Home />
-    </Suspense>
-  );
-}
-
-function HomeLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-4 w-40" />
-      <Skeleton className="mt-4 h-14 w-2/3" />
-      <div className="mt-12 grid gap-6 md:grid-cols-2">
-        <Skeleton className="h-56 w-full rounded-card" />
-        <Skeleton className="h-56 w-full rounded-card" />
-      </div>
-    </div>
-  );
+  return <Home />;
 }
 
 function greeting(now: Date, timeZone: string): string {

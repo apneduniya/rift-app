@@ -1,4 +1,4 @@
-import type { InboundPolicy, SendDecision, SendTarget } from "@rift/channels";
+import type { CanMessage, InboundPolicy } from "@rift/channels";
 import { z } from "zod";
 
 /** Thrown when the gateway must not start; the message says why and what to set. */
@@ -67,17 +67,14 @@ export function whatsAppPolicyFromEnv(env: Readonly<Record<string, string | unde
  * Outbound defence in depth for allowlist mode: on top of reply-first, Rift may only message
  * allowlisted people and groups, even ones that messaged this number before.
  */
-export function allowlistedOnly(
-  policy: InboundPolicy,
-  canMessage: (target: SendTarget) => Promise<SendDecision>,
-): (target: SendTarget) => Promise<SendDecision> {
+export function allowlistedOnly(policy: InboundPolicy, canMessage: CanMessage): CanMessage {
   const senders = policy.allowedSenders;
   if (!senders) return canMessage;
-  return async (target) => {
+  return async (target, idempotencyKey) => {
     const listed = target.groupId
       ? policy.allowedGroups.has(target.groupId)
       : senders.has(target.to);
     if (!listed) return { allowed: false, reason: "not_allowlisted" };
-    return canMessage(target);
+    return canMessage(target, idempotencyKey);
   };
 }

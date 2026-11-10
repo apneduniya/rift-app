@@ -1,6 +1,6 @@
 # ADR-0021: Model a family as roles on household members, with single-use invite tokens redeemed in the database
 
-- **Status:** Accepted (Adarsh, 2026-10-18). Records the founder's locked scope (16 Oct) and Adarsh's decisions on roles, invites and plan sharing (ADR-0005)
+- **Status:** Accepted (Adarsh, 2026-10-18). Records the founder's locked scope (16 Oct) and Adarsh's decisions on roles, invites and plan sharing (ADR-0005). **Amended by ADR-0035 (2026-11-04):** one owner (still `admin` in the database), any number of co-admins, a new `adult` role, role changes by any parent, a hand-over at any time, and a cap of 12 people with an account; the one-co-admin rules below (`role_taken`, `co_admin_exists`, "the co-admin is the admin's to remove") no longer hold
 - **Date:** 2026-10-17
 - **Deciders:** Harshith (data model, security); product calls are the founders' (Otie MVP scope, locked 2026-10-16)
 - **Notion record:** to be logged (roles, invites, child profiles; the provider-terms risk of a child using a parent's plan, ADR-0005)

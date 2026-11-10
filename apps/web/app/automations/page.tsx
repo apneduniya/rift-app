@@ -1,7 +1,6 @@
 import { Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import { userTimeZone } from "@/lib/activity";
 import {
   type Automation,
@@ -20,11 +19,18 @@ import { ConfirmDialog } from "../_components/confirm-dialog";
 import { Drawer } from "../_components/drawer";
 import { say } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
-import { ButtonLink, buttonClass, Card, EmptyState, Skeleton } from "../_components/ui";
+import { ButtonLink, buttonClass, Card, EmptyState } from "../_components/ui";
 import { addSuggestion, removeAutomationForm } from "./actions";
 import { AutomationRow, EditSchedule } from "./automation-row";
 
 export const metadata: Metadata = { title: "Automations" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Automations (MVP scope Part 6 C; integration doc §4.8, WP8) in the approved UI: the scheduled
@@ -37,21 +43,7 @@ export const metadata: Metadata = { title: "Automations" };
  * "when mail arrives", and several recipients. Free text goes through the chat. No Undo (C4).
  */
 export default function AutomationsPage(props: PageProps<"/automations">) {
-  return (
-    <Suspense fallback={<AutomationsLoading />}>
-      <Automations {...props} />
-    </Suspense>
-  );
-}
-
-function AutomationsLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-14 w-2/3" />
-      <Skeleton className="mt-12 h-72 w-full rounded-card" />
-    </div>
-  );
+  return <Automations {...props} />;
 }
 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;

@@ -119,6 +119,46 @@ export function connectableApp(
     : null;
 }
 
+/**
+ * Apps added with one tap, in order: "google" signs in to Gmail, then straight on to Google
+ * Calendar. Composio keeps one connection per app, so it is two Google sign-ins back to back; a
+ * person who added only Gmail got a Family Week with nothing in it.
+ */
+const BUNDLES: Readonly<Record<string, readonly string[]>> = {
+  google: ["gmail", "google-calendar"],
+};
+
+/**
+ * What `/api/apps/connect?app=<id>` starts: the app itself, or a bundle's first app, and the app
+ * to connect once that one is done (null when there is none).
+ */
+export function connectPlan(id: string | null): { first: string | null; next: string | null } {
+  const bundle = id ? BUNDLES[id] : undefined;
+  if (!bundle) return { first: id, next: null };
+  return { first: bundle[0] ?? null, next: bundle[1] ?? null };
+}
+
+/**
+ * The Google row on the accounts step: both apps in one tap, or only the one still missing when
+ * the other is connected (no second Gmail sign-in just to add Calendar).
+ */
+export function googleRow(connected: { gmail: boolean; calendar: boolean }): {
+  app: string;
+  logos: readonly string[];
+  label: string;
+} {
+  if (connected.gmail && !connected.calendar)
+    return { app: "google-calendar", logos: ["google-calendar"], label: "Google Calendar" };
+  if (connected.calendar && !connected.gmail)
+    return { app: "gmail", logos: ["gmail"], label: "Gmail" };
+  return { app: "google", logos: ["gmail", "google-calendar"], label: "Gmail and Google Calendar" };
+}
+
+/** The connect route for `app` (a catalog id), keeping `?another=1`. */
+export function connectPath(app: string, another: boolean): string {
+  return `/api/apps/connect?app=${encodeURIComponent(app)}${another ? "&another=1" : ""}`;
+}
+
 /** Toolkits the catalog can connect now (for adopting connections Composio finished later). */
 export const CONNECTABLE_TOOLKITS: ReadonlySet<string> = new Set(
   APP_CATALOG.flatMap((a) => (a.status !== "soon" && a.toolkit ? [a.toolkit] : [])),

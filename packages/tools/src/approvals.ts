@@ -16,6 +16,7 @@ import {
   callTool,
   descriptorFor,
   keepUntrusted,
+  notAllowed,
   prepareCall,
   type RiftTool,
   runTool,
@@ -391,10 +392,10 @@ export async function executeApproval(
   };
   const decision = decide(descriptor, prepared.args, {
     ...decisionContext(ctx, hash, [once]),
-    ...tool.facts?.(prepared.args),
+    ...tool.facts?.(prepared.args, ctx),
   });
   if (decision.outcome !== "auto" && decision.outcome !== "auto_notify")
-    return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+    return notAllowed(decision.reason);
 
   const executionId = uuidv7();
   const summary =
@@ -505,6 +506,13 @@ export async function answerFromPortal(
     return { outcome: "declined", message: "Cancelled. Otie won't do it." };
   }
 
+  // A yes to opening a link (OT-009) is for the chat: the page is read for the conversation, and
+  // a yes here would read it where nobody sees it.
+  if (card.capability === "web.read")
+    return {
+      outcome: "closed",
+      message: "Reply yes to this one in your chat with Otie, so it can read the page there.",
+    };
   const result = await executeApproval(ctx, card, "portal");
   if (result.ok) {
     await withUser(db, userId, (tx) =>
@@ -566,10 +574,9 @@ export async function approveByClick(
   const hash = actionHash(name, prepared.args);
   const decision = decide(descriptor, prepared.args, {
     ...decisionContext(ctx, hash),
-    ...tool.facts?.(prepared.args),
+    ...tool.facts?.(prepared.args, ctx),
   });
-  if (decision.outcome === "deny")
-    return fail(`Not allowed (${decision.reason}). Tell the user you can't do this.`);
+  if (decision.outcome === "deny") return notAllowed(decision.reason);
   if (decision.outcome === "auto" || decision.outcome === "auto_notify") return asCard();
   if (opts.onlyIfReachesNoOne && reachesSomeone(descriptor, prepared.args)) return asCard();
   if (!tool.card) return fail("This needs the user's OK in their chat with Otie.");
@@ -654,7 +661,7 @@ export async function runCovered(
   });
   const decision = decide(descriptor, prepared.args, {
     ...decisionContext(ctx, hash, [grant]),
-    ...tool.facts?.(prepared.args),
+    ...tool.facts?.(prepared.args, ctx),
   });
   if (decision.outcome !== "auto" || decision.grantId !== grant.id) return asCard();
 

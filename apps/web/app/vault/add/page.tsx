@@ -1,7 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { type ReactNode, Suspense } from "react";
+import { type ReactNode } from "react";
 import { requireProgress } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getFamily } from "@/lib/family";
@@ -19,13 +19,19 @@ import {
   inputClass,
   labelClass,
   Lead,
-  Loading,
   Notice,
   Screen,
   Title,
 } from "../../_components/ui";
 
 export const metadata: Metadata = { title: "Add a school login" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Add (or replace) one login (ADR-0017, ADR-0025): pick the person and the portal here, then type
@@ -38,11 +44,7 @@ export const metadata: Metadata = { title: "Add a school login" };
  * that post to the vault service are unchanged (ADR-0025).
  */
 export default function AddLoginPage({ searchParams }: PageProps<"/vault/add">) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <AddLogin searchParams={searchParams} />
-    </Suspense>
-  );
+  return <AddLogin searchParams={searchParams} />;
 }
 
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
@@ -270,7 +272,7 @@ async function AddLogin({
           <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
           {useBy === "me"
             ? "Only you can have Otie use it."
-            : "Both parents can have Otie use it."}{" "}
+            : "Every parent can have Otie use it."}{" "}
           <Link
             href={keep({
               platform: platformId,
@@ -281,7 +283,7 @@ async function AddLogin({
             })}
             className="underline underline-offset-4"
           >
-            {useBy === "me" ? "Let both parents" : "Only me"}
+            {useBy === "me" ? "Let every parent" : "Only me"}
           </Link>
         </p>
         <div className={onShell ? "mt-6" : actionsClass}>

@@ -239,6 +239,11 @@ export const channelIdentities = app
       externalId: text("external_id").notNull(),
       shard: integer("shard").notNull().default(0),
       verifiedAt: timestamp("verified_at", { withTimezone: true }),
+      /**
+       * The person sent STOP (OT-002, ADR-0002 §3 as built): nothing queued reaches this number and
+       * the send gate refuses it, until they send START. Changed only by the gateway.
+       */
+      optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
       ...timestamps,
     },
     (t) => [

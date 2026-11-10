@@ -22,6 +22,7 @@ import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { planEligible, type Provider } from "./box";
 import { randomToken, sha256 } from "./seal";
 import {
+  currentStep,
   landingPath as stepLanding,
   nextStep,
   pathFor as stepPath,
@@ -305,6 +306,11 @@ export interface Progress {
   member: Membership | null;
   role: Role | null;
   plans: ConnectedPlan[];
+  /**
+   * Connected plans someone else shares with this person's family (ADR-0005: a member without a
+   * plan of their own uses the family's). Their own plans go first for their turns.
+   */
+  familyPlans: Array<Pick<ConnectedPlan, "provider" | "planType">>;
   /** Apps connected through Composio, by toolkit slug (best status if several accounts). */
   apps: Record<string, AppRowStatus>;
   whatsappLinked: boolean;
@@ -328,6 +334,7 @@ export async function getProgress(db: Database, userId: string): Promise<Progres
       .select()
       .from(schema.aiPlans)
       .where(and(eq(schema.aiPlans.ownerUserId, userId), eq(schema.aiPlans.status, "connected")));
+    const familyPlans = await familyPlansOf(tx, userId);
     const accounts = await tx
       .select()
       .from(schema.connectedAccounts)
@@ -372,6 +379,7 @@ export async function getProgress(db: Database, userId: string): Promise<Progres
       plans: plans
         .map((p) => ({ provider: p.provider, planType: p.planType, shared: p.sharedWithHousehold }))
         .toSorted((a, b) => a.provider.localeCompare(b.provider)),
+      familyPlans,
       apps,
       whatsappLinked: Boolean(wa),
     };
@@ -392,14 +400,24 @@ type Tx = Parameters<Parameters<typeof withUser>[2]>[0];
 
 /**
  * Moves the person past `from` (only if they are there): to the next step for their role, or,
- * after the last one, sign-up is complete (status active).
+ * after the last one, sign-up is complete (status active). "There" is the step their saved one
+ * resolves to (`currentStep`): after a role change the saved step can be one the new role doesn't
+ * have, and the page they were sent to must still move them on (review bot on #38).
  */
 async function advance(tx: Tx, userId: string, from: Step): Promise<void> {
   const [m] = await tx
     .select({ role: schema.householdMembers.role })
     .from(schema.householdMembers)
     .where(eq(schema.householdMembers.userId, userId));
-  const to = nextStep(m?.role ?? null, from);
+  const role = m?.role ?? null;
+  const [u] = await tx
+    .select({ status: schema.users.status, step: schema.users.onboardingStep })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .for("update");
+  if (!u || u.status !== "onboarding" || u.step === null) return;
+  if (currentStep({ status: u.status, step: u.step, role }) !== from) return;
+  const to = nextStep(role, from);
   await tx
     .update(schema.users)
     .set(
@@ -411,7 +429,7 @@ async function advance(tx: Tx, userId: string, from: Step): Promise<void> {
       and(
         eq(schema.users.id, userId),
         eq(schema.users.status, "onboarding"),
-        eq(schema.users.onboardingStep, from),
+        eq(schema.users.onboardingStep, u.step),
       ),
     );
 }
@@ -567,8 +585,30 @@ export function maySharePlan(role: Role | null): boolean {
 }
 
 /**
- * "Continue" on the AI step: needs at least one connected plan. "Share with my family" (off by
- * default, parents only) applies to every plan the person connected.
+ * Connected plans that someone else in the person's family shares with it. RLS shows a member
+ * only their own plans and the ones shared with their family.
+ */
+async function familyPlansOf(
+  tx: Tx,
+  userId: string,
+): Promise<Array<Pick<ConnectedPlan, "provider" | "planType">>> {
+  const rows = await tx
+    .select({ provider: schema.aiPlans.provider, planType: schema.aiPlans.planType })
+    .from(schema.aiPlans)
+    .where(
+      and(
+        ne(schema.aiPlans.ownerUserId, userId),
+        eq(schema.aiPlans.sharedWithHousehold, true),
+        eq(schema.aiPlans.status, "connected"),
+      ),
+    );
+  return rows.toSorted((a, b) => a.provider.localeCompare(b.provider));
+}
+
+/**
+ * "Continue" on the AI step: needs a connected plan of their own, or one their family shares
+ * (ADR-0005: a member without a plan of their own uses the family's; OT-057). "Share with my
+ * family" (off by default, parents only) applies to every plan the person connected.
  */
 export async function finishPlanStep(
   db: Database,
@@ -580,7 +620,7 @@ export async function finishPlanStep(
       .select({ id: schema.aiPlans.id })
       .from(schema.aiPlans)
       .where(and(eq(schema.aiPlans.ownerUserId, userId), eq(schema.aiPlans.status, "connected")));
-    if (plans.length === 0) return false;
+    if (plans.length === 0 && (await familyPlansOf(tx, userId)).length === 0) return false;
     const [m] = await tx
       .select({
         householdId: schema.householdMembers.householdId,

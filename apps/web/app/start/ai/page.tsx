@@ -62,7 +62,8 @@ function tier(plan: ConnectedPlan): string {
  * Flow A step 4 — Bring your AI plan: Anthropic (Claude) and/or OpenAI (ChatGPT). At least one is
  * needed (ADR-0005 §0); each signs in through the CLI in the family's box (ADR-0016 §3). No model
  * or reasoning choice. Only the admin and co-admin may share their plan with the family; children
- * skip this step and run on a parent's shared plan (ADR-0005, 2026-10-17).
+ * skip this step and run on a parent's shared plan (ADR-0005, 2026-10-17). An adult or co-admin
+ * whose family shares a plan may go on without one of their own (OT-057).
  */
 export default function AiPage({ searchParams }: PageProps<"/start/ai">) {
   return <Ai searchParams={searchParams} />;
@@ -82,6 +83,8 @@ async function Ai({
       ? { provider: sp["provider"] as Provider, planType: sp["ineligible"] }
       : null;
   const connected = progress.plans;
+  // A plan the family shares is enough to go on (ADR-0005; OT-057). Their own goes first later.
+  const familyPlan = connected.length === 0 ? (progress.familyPlans[0] ?? null) : null;
   const notConnected = PROVIDERS.filter((p) => !connected.some((c) => c.provider === p.id));
 
   return (
@@ -92,7 +95,9 @@ async function Ai({
       line={
         connected.length > 0
           ? "That's the plan I'll work on."
-          : "I run on your own plan, so your chats stay yours."
+          : familyPlan
+            ? "Your family shares a plan, so you're ready."
+            : "I run on your own plan, so your chats stay yours."
       }
       card={<SignUpCard p={progress} />}
       dev={
@@ -105,6 +110,14 @@ async function Ai({
         title="Bring your AI plan"
         sub="Otie works on your own plan: your chats, your scheduled jobs and its tools, such as images and search. Connect Claude or ChatGPT, or both."
       />
+
+      {familyPlan && (
+        <Notice className="mt-6">
+          Your family shares a {planLabel(familyPlan.provider, familyPlan.planType)}, so Otie can
+          work for you on it. You can continue now, or connect your own below. Your own goes first,
+          and Otie only reads your mail on your own plan.
+        </Notice>
+      )}
 
       <div className="otie-in mt-8 grid gap-3">
         {PROVIDERS.map((p) => (
@@ -154,10 +167,10 @@ async function Ai({
         </details>
 
         <div className={actionsClass}>
-          <button className={buttonClass.primary} disabled={connected.length === 0}>
+          <button className={buttonClass.primary} disabled={connected.length === 0 && !familyPlan}>
             Continue
           </button>
-          {connected.length === 0 && (
+          {connected.length === 0 && !familyPlan && (
             <p className="mt-2 text-center text-[13px] text-muted">
               Connect at least one to continue.
             </p>
@@ -187,7 +200,7 @@ function ProviderRow({
           height={provider.logo.height}
         />
       </LogoTile>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-auto">
         <h2 id={`card-${provider.id}`}>
           <span className="block text-[16px] leading-snug font-semibold">{provider.product}</span>{" "}
           <span className="block text-[14px] leading-snug text-muted">by {provider.company}</span>

@@ -29,9 +29,18 @@ const COPY = {
     title: `${app} wasn't connected`,
     lead: "Nothing changed. Ask Otie for a new link whenever you're ready.",
   }),
+  permissions: (app: string) => ({
+    title: `${app} needs one more permission`,
+    lead: "It connected without the access Otie needs. Ask Otie for a new link, and leave every box ticked on the sign-in screen.",
+  }),
   expired: () => ({
     title: "This link has expired",
     lead: "Links work for 30 minutes. Ask Otie on WhatsApp to send a new one.",
+  }),
+  // OT-011: signed in to the portal as someone other than the person the link was made for.
+  "not-yours": () => ({
+    title: "This link is for someone else",
+    lead: "It was made for another person’s Otie, so nothing was connected. Ask Otie on WhatsApp for your own link.",
   }),
   unavailable: () => ({
     title: "We couldn't connect right now",

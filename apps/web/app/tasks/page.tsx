@@ -1,7 +1,6 @@
 import type { FamilyTask } from "@rift/db";
 import { addDays, localDate } from "@rift/core";
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { userTimeZone } from "@/lib/activity";
 import { requireMember } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -11,10 +10,17 @@ import { AppShell } from "../_components/app-shell";
 import { SetRow } from "../_components/controls";
 import { say } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
-import { Card, EmptyState, Skeleton } from "../_components/ui";
+import { Card, EmptyState } from "../_components/ui";
 import { AddTask, AlertsSwitch, DutySelect, TaskRow, type TaskView } from "./task-controls";
 
 export const metadata: Metadata = { title: "Tasks" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Family tasks (ADR-0034): what the family has to do, from chat and from mail Otie read, with a
@@ -23,21 +29,7 @@ export const metadata: Metadata = { title: "Tasks" };
  * ones only their owner, the rest the family's parents, the assignee and whoever added it.
  */
 export default function TasksPage(props: PageProps<"/tasks">) {
-  return (
-    <Suspense fallback={<TasksLoading />}>
-      <Tasks {...props} />
-    </Suspense>
-  );
-}
-
-function TasksLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      <Skeleton className="h-14 w-2/3" />
-      <Skeleton className="mt-12 h-72 w-full rounded-card" />
-    </div>
-  );
+  return <Tasks {...props} />;
 }
 
 const first = (name: string | null) => (name ?? "").trim().split(/\s+/)[0] ?? "";

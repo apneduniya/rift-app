@@ -64,6 +64,31 @@ export const taintDisablesGrants: Rule = ({ descriptor, ctx }) => {
   return ask("tainted");
 };
 
+/**
+ * §4 taint, for links (OT-009): opening a URL is a request to whoever runs that server, carrying
+ * whatever the URL holds. With untrusted content in the run, a URL the person didn't send and this
+ * turn's search didn't return could be one an injection built to carry family data out. Ask.
+ */
+export const taintedUngroundedUrl: Rule = ({ ctx }) =>
+  ctx.taint.tainted && ctx.urlGrounded === false ? ask("tainted_url") : undefined;
+
+/**
+ * §4 taint, for typing into a page (#41): text typed into an open page reaches that page's own
+ * scripts, which can send it to any server before anything is submitted. With untrusted content
+ * in the run, text that isn't the person's own words this turn could be family data an injection
+ * asked for. Ask, showing the exact text and the site.
+ */
+export const taintedUngroundedTyping: Rule = ({ ctx }) =>
+  ctx.taint.tainted && ctx.typedGrounded === false ? ask("tainted_typing") : undefined;
+
+/**
+ * §4 taint, for routines (OT-010): a routine's instructions are followed in Otie's own voice on
+ * every run, with no card. With untrusted content in the run, creating or changing one could be
+ * an injection planting a standing "remind them to pay this account". Ask, with no "Always".
+ */
+export const taintedStandingInstructions: Rule = ({ ctx }) =>
+  ctx.taint.tainted && ctx.standingInstructions === true ? ask("tainted_routine") : undefined;
+
 /** Vendor hints or an unmapped tool: ask every time, never a standing grant. */
 export const strictAskEach: Rule = ({ descriptor, spec }) =>
   descriptor.askEach === true || effectRank(descriptor.effect) > effectRank(spec.effect)
