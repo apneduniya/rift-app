@@ -95,6 +95,25 @@ export class RecentSenders {
     this.seen.delete(id);
     return false;
   }
+
+  /**
+   * Opted-out numbers the gateway is answering right now (STOP/START/reminder, OT-002): the gate
+   * lets only these through, and only while `optReply` runs.
+   */
+  private readonly optReplies = new Map<string, number>();
+  async optReply<T>(id: string, send: () => Promise<T>): Promise<T> {
+    this.optReplies.set(id, (this.optReplies.get(id) ?? 0) + 1);
+    try {
+      return await send();
+    } finally {
+      const n = (this.optReplies.get(id) ?? 1) - 1;
+      if (n > 0) this.optReplies.set(id, n);
+      else this.optReplies.delete(id);
+    }
+  }
+  answeringOptOut(id: string): boolean {
+    return this.optReplies.has(id);
+  }
 }
 
 /** The box sizing hint for a message's attachments: a voice note to transcribe, or plain work. */
@@ -117,11 +136,11 @@ export function replyFirstGate(
     const justWrote = !isGroup && recent.has(id);
     const messaged =
       justWrote || (await withSystem(db, (tx) => hasMessagedRift(tx, target.channel, id, isGroup)));
-    // STOP (OT-002): refused, except the gateway's fixed answer to what they just sent (the STOP
-    // confirmation, START, the reminder). The outbox drops every row to them before this.
+    // STOP (OT-002): refused, except while the gateway sends its fixed answer to what they just
+    // sent (the STOP confirmation, START, the reminder). The outbox drops every row to them first.
     const optedOut =
       !isGroup &&
-      !justWrote &&
+      !recent.answeringOptOut(id) &&
       (await withSystem(db, (tx) => optState(tx, target.channel, id))) === "out";
     return mayMessage({ hasMessagedRift: messaged, optedOut });
   };
@@ -226,6 +245,8 @@ export class Gateway {
   private readonly scriptCount = new Map<string, { day: string; n: number }>();
   /** The UTC day an opted-out number last got the "send START" reminder, in memory only. */
   private readonly optReminded = new Map<string, string>();
+  /** STOP/START/other messages from opted-out numbers already handled, for redeliveries. */
+  private readonly optHandled = new Set<string>();
 
   /** Blue ticks and "typing…", paced per chat; replies wait only for a read still pending. */
   private readonly presence: ChatPresence;
@@ -621,6 +642,8 @@ export class Gateway {
       await withSystem(db, (tx) => redactInbound(tx, target));
       return;
     }
+    // Opted out (OT-002): an edit in their own chat is not stored and starts no turn.
+    if (!event.groupId && (await this.optedOut(event.channel, event.from))) return;
     // An edit can paste a secret too: scrubbed the same way, and that edit isn't answered.
     const scrub = scrubSecrets(event.text);
     const edit = await withSystem(db, (tx) =>
@@ -650,6 +673,10 @@ export class Gateway {
     return new URL(path, this.opts.links.setupUrl).toString();
   }
 
+  private async optedOut(channel: InboundEvent["channel"], from: string): Promise<boolean> {
+    return (await withSystem(this.opts.db, (tx) => optState(tx, channel, from))) === "out";
+  }
+
   /**
    * STOP and START (OT-002, ADR-0002 §3 as built), before anything else in a private chat. STOP
    * records the opt-out and is confirmed once. While opted out, START opts back in; anything else
@@ -658,10 +685,17 @@ export class Gateway {
    */
   private async tryOptOut(event: InboundEvent, plain: boolean): Promise<boolean> {
     const { db } = this.opts;
+    // A redelivered STOP or START was handled already (it is never stored, so nothing else dedupes it).
+    if (this.optHandled.has(event.messageId)) return true;
     const kind = plain && event.media.length === 0 ? optKeyword(event.text) : null;
     const state = await withSystem(db, (tx) => optState(tx, event.channel, event.from));
     if (state === "unknown") return kind === "stop";
     if (state === "in" && kind !== "stop") return false;
+    this.optHandled.add(event.messageId);
+    for (const oldest of this.optHandled) {
+      if (this.optHandled.size <= 1_000) break;
+      this.optHandled.delete(oldest);
+    }
     let text: string;
     if (state === "in" || kind === "start") {
       await withSystem(db, (tx) => setOptedOut(tx, event.channel, event.from, state === "in"));
@@ -672,8 +706,10 @@ export class Gateway {
       this.optReminded.set(event.from, day);
       text = OPT_REPLIES.reminder;
     }
-    this.acknowledge(event, false);
-    await this.reply(this.privateTo(event), { text }, `${event.messageId}:opt`);
+    // No read receipt: only this one answer goes to an opted-out number.
+    await this.opts.recentSenders.optReply(event.from, () =>
+      this.reply(this.privateTo(event), { text }, `${event.messageId}:opt`),
+    );
     return true;
   }
 
@@ -849,7 +885,8 @@ export class Gateway {
     const adderMessagedRift = await withSystem(db, (tx) =>
       hasMessagedRift(tx, e.channel, e.actor, false),
     );
-    if (!group.addedByUser || !adderMessagedRift) {
+    // An adder who sent STOP can't be asked either (OT-002): leave.
+    if (!group.addedByUser || !adderMessagedRift || (await this.optedOut(e.channel, e.actor))) {
       await adapter.leaveGroup?.(e.groupId);
       await withSystem(db, (tx) => groupLeft(tx, e.groupId));
       return;
@@ -878,7 +915,7 @@ export class Gateway {
     await withSystem(db, (tx) => groupLeft(tx, e.groupId));
     if (!riftInvolved && e.action !== "created") return;
     const told = await withSystem(db, (tx) => hasMessagedRift(tx, e.channel, e.actor, false));
-    if (!told) return;
+    if (!told || (await this.optedOut(e.channel, e.actor))) return;
     await this.reply(
       { channel: e.channel, shard: e.shard, to: e.actor },
       { text: NO_GROUPS_REPLY(e.groupName ? `"${e.groupName}"` : "a group") },
