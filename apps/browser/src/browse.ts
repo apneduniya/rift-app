@@ -468,7 +468,7 @@ async function frameOrigin(el: Locator): Promise<string> {
   try {
     for (let f = await handle.ownerFrame(); f; f = f.parentFrame()) {
       const url = f.url();
-      if (url === "about:srcdoc") continue;
+      if (url.split("#")[0] === "about:srcdoc") continue; // a hash change keeps it srcdoc (review bot on #83)
       try {
         return new URL(url).origin;
       } catch {

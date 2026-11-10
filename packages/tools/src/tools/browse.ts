@@ -181,7 +181,9 @@ const NO_ADDRESS =
 export function typeCard(a: TypeArgs): string {
   return [
     `Type this on ${a.origin} in Otie's browser? You didn't write it in this chat:`,
-    `“${a.text}”${a.enter ? " (then press Enter)" : ""}`,
+    // Quoted and escaped, so the text can't close the quote, break the line and pass off its own
+    // words as the card's (review bot on #83).
+    `${JSON.stringify(a.text)}${a.enter ? " (then press Enter)" : ""}`,
     "",
     "The site can read what's typed, and send it on, before anything is submitted.",
   ].join("\n");

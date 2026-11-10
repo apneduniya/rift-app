@@ -121,6 +121,14 @@ beforeAll(async () => {
             `<iframe title="Form" srcdoc="<label>Your name <input name=n></label>"></iframe>`,
           ),
         );
+      // The same, after the form moves to a step by changing its frame's hash (review bot on #83).
+      if (url.pathname === "/srcdoc-hash")
+        return res.end(
+          page(
+            "Srcdoc",
+            `<iframe title="Form" srcdoc="<script>location.hash='step2'</script><label>Your name <input name=n></label>"></iframe>`,
+          ),
+        );
       res.end(PAGES[url.pathname] ?? page("Missing", "nope"));
     });
   });
@@ -255,6 +263,9 @@ describe("browse session", () => {
     const r = await s.step({ op: "open", url: `${base}/srcdoc` });
     const o = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/) });
     expect(o.ok && o.origin).toBe(new URL(base).origin);
+    const h = await s.step({ op: "open", url: `${base}/srcdoc-hash` });
+    const ho = await s.step({ op: "origin", ref: refOf(h, /textbox "Your name"/) });
+    expect(ho.ok && ho.origin).toBe(new URL(base).origin);
     const blank = await s.step({ op: "open", url: `${base}/blank` });
     const b = await s.step({ op: "origin", ref: refOf(blank, /textbox "Note"/) });
     expect(b.ok && b.origin).toBe("null");
