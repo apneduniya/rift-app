@@ -2,7 +2,7 @@ import { uuidv7 } from "@rift/core";
 import { forgetFact, schema, withUser } from "@rift/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { fail, ok, type ToolContext } from "../context.js";
+import { fail, ok, type TriggerMessage } from "../context.js";
 import { riftTool } from "../registry.js";
 import { isGroupTurn, normalise, ownDescriptor, PRIVATE_ONLY, sha256 } from "./common.js";
 
@@ -33,7 +33,9 @@ const WriteInput = z.strictObject({
     .string()
     .min(2)
     .max(300)
-    .describe("The exact words from the user's message this fact comes from."),
+    .describe(
+      "The user's exact words this fact comes from: a few whole words, including any names, numbers or addresses in the statement.",
+    ),
   sensitive: z
     .enum(["health", "money", "religion", "family_problem", "work"])
     .optional()
@@ -41,10 +43,59 @@ const WriteInput = z.strictObject({
   share_with_household: z.boolean().optional().describe("Only if the user asked to share it."),
 });
 
-/** Finds the user message that contains the quote: the grounding check is code, not model. */
-function groundedIn(ctx: ToolContext, quote: string) {
-  const q = normalise(quote);
-  return ctx.triggers.find((m) => normalise(m.text).includes(q));
+/** Letters and digits only, lower-cased: "Aarav's bus, 7:10" → ["aarav", "s", "bus", "7", "10"]. */
+const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The quote appears in the text as whole words, in order ("so" is not in "sort"). */
+const hasWords = (text: string, quote: string): boolean => {
+  const q = tokens(quote);
+  return q.length > 0 && ` ${tokens(text).join(" ")} `.includes(` ${q.join(" ")} `);
+};
+
+/** Three words is the shortest fact a person says ("Leo is 7", "I'm vegan"); less grounds nothing. */
+const MIN_QUOTE_WORDS = 3;
+
+const FILLER = new Set(
+  "the and for are has have had was were with that this from they them their his her its our your you will can".split(
+    " ",
+  ),
+);
+
+/**
+ * What the statement adds that only the user's own words may vouch for: numbers, emails, links
+ * and handles (any word with a digit, `@` or an inner dot), and names (capitalised words after
+ * the first). Each has to be in the quote.
+ */
+function keyTerms(statement: string): string[] {
+  const words = statement.split(/\s+/).filter(Boolean);
+  return words.flatMap((raw, i) => {
+    const w = raw.replace(/^[^\p{L}\p{N}@]+|[^\p{L}\p{N}]+$/gu, "");
+    if (/\p{N}|@|\p{L}\.\p{L}/u.test(w)) return tokens(w);
+    if (i > 0 && /^\p{Lu}/u.test(w) && w !== "I") return tokens(w).slice(0, 1);
+    return [];
+  });
+}
+
+/**
+ * The user's own message this turn that the quote comes from, when the quote also backs the
+ * statement (OT-007). The grounding check is code, not model: the quote is at least three whole
+ * words of a message the user typed (not a forward, a reaction or an edit, as in `urlGrounded`),
+ * every number, address, link and name in the statement is in the quote, and at least half the
+ * statement's other words are too. Anything less is not `user_direct` (ADR-0008).
+ */
+export function ownWordsFor(
+  triggers: readonly TriggerMessage[],
+  quote: string,
+  statement: string,
+): TriggerMessage | undefined {
+  if (tokens(quote).length < MIN_QUOTE_WORDS) return undefined;
+  const quoted = new Set(tokens(quote));
+  if (!keyTerms(statement).every((t) => quoted.has(t))) return undefined;
+  const content = tokens(statement).filter((t) => t.length >= 3 && !FILLER.has(t));
+  if (content.filter((t) => quoted.has(t)).length * 2 < content.length) return undefined;
+  return triggers
+    .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
+    .find((t) => hasWords(t.text, quote));
 }
 
 export const memoryWrite = riftTool({
@@ -54,9 +105,11 @@ export const memoryWrite = riftTool({
   input: WriteInput,
   policy: ownDescriptor("memory.write"),
   async run(ctx, args) {
-    const source = groundedIn(ctx, args.evidence_quote);
+    const own = ownWordsFor(ctx.triggers, args.evidence_quote, args.statement);
+    // Provenance only: an ungrounded fact still points at the message it was quoted from.
+    const source = own ?? ctx.triggers.find((m) => hasWords(m.text, args.evidence_quote));
     const group = ctx.claims.scope.kind === "group" ? ctx.claims.scope.groupId : null;
-    const fromUser = source?.fromUser === true && !group;
+    const fromUser = own !== undefined && !group;
     if (NEEDS_USER_WORDS.has(args.kind) && !fromUser) {
       return fail(
         "Only save this if the user says it themselves in their private chat. Ask them to confirm instead.",
