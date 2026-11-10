@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { BoxEndpoint, Boxes } from "@rift/box-manager";
-import { uuidv7 } from "@rift/core";
+import { uuidv7, verifyConnectLink } from "@rift/core";
 import {
   createDatabase,
   ensureMyHousehold,
@@ -399,7 +399,29 @@ describe("mail alert run (ADR-0034)", () => {
     const user = await seedUser(adminUrl, "Meera Iyer");
     await withUser(db, user, (tx) => ensureMyHousehold(tx));
     await chatFor(user, "+99922220147");
+    const gmailRow = (id: string) =>
+      withUser(db, user, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id,
+          userId: user,
+          provider: "composio",
+          providerAccountId: `ca_${id}`,
+          externalAccountId: `ca_${id}`,
+          toolkit: "gmail",
+          scopes: [],
+        }),
+      );
+    const status = async (id: string) =>
+      (
+        await withUser(db, user, (tx) =>
+          tx
+            .select({ status: schema.connectedAccounts.status })
+            .from(schema.connectedAccounts)
+            .where(eq(schema.connectedAccounts.id, id)),
+        )
+      )[0]?.status;
     const connection = uuidv7();
+    await gmailRow(connection);
     turns.length = 0;
     try {
       unscopedInstead = [{ id: connection, toolkit: "gmail" }];
@@ -407,7 +429,9 @@ describe("mail alert run (ADR-0034)", () => {
       if (!p) throw new Error("not prepared");
       const day = { ...watch, userId: user };
       expect(await readAndAlert(day, p)).toMatchObject({ mails: 0 });
-      // Retried (a DBOS step re-run): still one message.
+      // Marked with its message, so no run reads it again.
+      expect(await status(connection)).toBe("needs_reauth");
+      // Reported again (a retried step, or a toolhost run racing the mark): still one message.
       await readAndAlert(day, p);
       expect(turns).toEqual([]);
       const notes = (await outbox(user)).filter((m) => m.key.startsWith("app-unscoped:"));
@@ -418,6 +442,16 @@ describe("mail alert run (ADR-0034)", () => {
       expect(text).toMatch(
         /^Your Gmail connected without the permission I need, so I can't check it for new mail\. Reconnect it here and leave every box ticked on Google's screen: https:\/\/rift\.example\.com\/c\/\S+ \(the link works for 30 minutes; after that, ask me for a new one\)\.$/,
       );
+      // Always a fresh sign-in, never adopting a working Gmail they also have (review bot, #82).
+      const token = /\/c\/(\S+) /.exec(text)?.[1] ?? "";
+      expect(
+        verifyConnectLink(token, "test-only-connect-link-key-0123456789", Date.now()),
+      ).toMatchObject({
+        userId: user,
+        app: "gmail",
+        conversationId: p.conversationId,
+        another: true,
+      });
 
       // Held for quiet hours, a 30-minute link would be dead on arrival: no link, ask for one.
       await seed(adminUrl, [
@@ -427,6 +461,7 @@ describe("mail alert run (ADR-0034)", () => {
         ],
       ]);
       const other = uuidv7();
+      await gmailRow(other);
       await withUser(db, user, (tx) =>
         unscopedInBackground(
           tx,

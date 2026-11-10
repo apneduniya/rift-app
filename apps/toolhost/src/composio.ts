@@ -15,7 +15,6 @@ import {
   type AppAccountRow,
   appAccounts,
   type Database,
-  markAppsNeedReauth,
   setAccountEmail,
   withUser,
 } from "@rift/db";
@@ -67,8 +66,12 @@ export class ComposioApps implements AppsClient {
     });
   }
 
-  async accounts(userId: string, toolkits: readonly string[]): Promise<AppAccount[]> {
-    const rows = await this.rows(userId, toolkits);
+  async accounts(
+    userId: string,
+    toolkits: readonly string[],
+    skip?: ReadonlySet<string>,
+  ): Promise<AppAccount[]> {
+    const rows = await this.rows(userId, toolkits, true, skip);
     const seen = new Set<string>();
     const out: AppAccount[] = [];
     // Newest first, so a reconnected account wins over an older row with the same address.
@@ -90,11 +93,16 @@ export class ComposioApps implements AppsClient {
   ): Promise<AppResult> {
     const toolkit = toolkitOfAction(action);
     if (!toolkit) return { ok: false, error: `Unknown app action ${action}` };
-    const rows = await this.rows(userId, [toolkit.slug]);
     const wanted = account?.trim().toLowerCase();
-    const row = rows
-      .toReversed()
-      .find((r) => wanted === undefined || accountLabel(r).toLowerCase() === wanted);
+    const pick = (rows: AppAccountRow[]) =>
+      rows
+        .toReversed()
+        .find((r) => wanted === undefined || accountLabel(r).toLowerCase() === wanted);
+    // A label that names a row as stored needs no profile reads of the others (OT-061: one
+    // without its scope would be called on every mail alert run).
+    const row =
+      (wanted === undefined ? undefined : pick(await this.rows(userId, [toolkit.slug], false))) ??
+      pick(await this.rows(userId, [toolkit.slug]));
     if (!row)
       return { ok: false, error: wanted ? "no such account" : "not connected", notConnected: true };
     return this.run(userId, row.externalAccountId, action, args);
@@ -104,29 +112,38 @@ export class ComposioApps implements AppsClient {
    * OT-061: Google lets people untick a scope and Composio still says ACTIVE, so a Gmail
    * connection without Gmail access stayed `ok` and every mail alert run called it and failed.
    * Only connections still without an address are asked about (the profile read that labels one
-   * needs the same scope), so a working mailbox costs one look at Composio, ever.
+   * needs the same scope), so a working mailbox costs one look at Composio, ever. Nothing is
+   * changed here: the worker marks them `needs_reauth` and tells the person in one transaction.
    */
-  async markUnscoped(userId: string, toolkits: readonly string[]): Promise<UnscopedApp[]> {
+  async unscoped(userId: string, toolkits: readonly string[]): Promise<UnscopedApp[]> {
     if (!this.client.scopes) return [];
     const unlabelled = (await withUser(this.db, userId, (tx) => appAccounts(tx, toolkits))).filter(
       (r) => r.status === "ok" && r.email === null && REQUIRED_SCOPES[r.toolkit],
     );
     if (unlabelled.length === 0) return [];
     const granted = await this.client.scopes(userId);
-    const ids = unlabelled
+    const found = unlabelled
       .filter((r) => !hasRequiredScope(r.toolkit, granted.get(r.externalAccountId) ?? null))
-      .map((r) => r.id);
-    const marked = await withUser(this.db, userId, (tx) => markAppsNeedReauth(tx, ids));
-    for (const m of marked)
-      this.log({ event: "app_missing_scope", user: logUserId(userId), toolkit: m.toolkit });
-    return marked;
+      .map((r) => ({ id: r.id, toolkit: r.toolkit }));
+    for (const f of found)
+      this.log({ event: "app_missing_scope", user: logUserId(userId), toolkit: f.toolkit });
+    return found;
   }
 
-  /** Working connections, labelled: an address not yet known is looked up once and stored. */
-  private async rows(userId: string, toolkits: readonly string[]): Promise<AppAccountRow[]> {
+  /**
+   * Working connections, labelled: an address not yet known is looked up once and stored (not
+   * with `label` false). `skip`: our row ids left out.
+   */
+  private async rows(
+    userId: string,
+    toolkits: readonly string[],
+    label = true,
+    skip?: ReadonlySet<string>,
+  ): Promise<AppAccountRow[]> {
     const rows = (await withUser(this.db, userId, (tx) => appAccounts(tx, toolkits))).filter(
-      (r) => r.status === "ok",
+      (r) => r.status === "ok" && !skip?.has(r.id),
     );
+    if (!label) return rows;
     for (const row of rows) {
       if (row.email !== null) continue;
       const profile = APP_TOOLKITS[row.toolkit]?.profile;

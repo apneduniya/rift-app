@@ -12,6 +12,7 @@ import {
   mailWatchChecked,
   mailWatchDue,
   type MailWatchDue,
+  markAppsNeedReauth,
   mySummarySettings,
   schema,
   type Tx,
@@ -98,10 +99,11 @@ export async function readAndAlert(
     startedAt: user.startedAt.toISOString(),
     boxAwake: user.boxAwake,
   })) as AlertMailBatch;
+  // A failure here leaves the row `ok` for the next run to find, and this run's mail still goes.
   if (batch?.reconnect?.length)
     await withUser(cfg().db, user.userId, (tx) =>
       unscopedInBackground(tx, user.userId, p.conversationId, batch.reconnect ?? []),
-    );
+    ).catch(() => 0);
   const waiting = batch?.waiting ?? 0;
   if (!batch?.mails?.length)
     return { status: "success", toolCalls: [], timings: {}, mails: 0, waiting };
@@ -219,11 +221,14 @@ const CONNECT_APP: Readonly<Record<string, string>> = {
 };
 
 /**
- * The mail alert run found a mailbox connected without the permission to read it, and the
- * toolhost marked it `needs_reauth` (OT-061), so no run calls it again. Tell the person once, in
- * their own chat, keyed by the connection. Sent now, it carries a one-tap reconnect link (30
- * minutes; the expired page says to ask Otie for a new one). Held for quiet hours, a link would be
- * dead on arrival, so it says to ask for one instead. Call inside `withUser`.
+ * The mail alert run found a mailbox connected without the permission to read it (OT-061). In
+ * one transaction, mark it `needs_reauth`, so no run reads it again (and, with no other mailbox,
+ * the person is no longer due a check), and tell them once, in their own chat, keyed by the
+ * connection: if anything fails, the row stays `ok` and the next run finds it again. Sent now, it
+ * carries a one-tap reconnect link (30 minutes; the expired page says to ask Otie for a new one),
+ * signed `another` so it always goes to Google's screen rather than adopting a working Gmail they
+ * also have (review bot on #82). Held for quiet hours, a link would be dead on arrival, so it says
+ * to ask for one instead. Call inside `withUser`; returns how many it marked.
  */
 export async function unscopedInBackground(
   tx: Tx,
@@ -231,15 +236,25 @@ export async function unscopedInBackground(
   conversationId: string,
   unscoped: readonly UnscopedApp[],
   now = new Date(),
-): Promise<void> {
+): Promise<number> {
+  const marked = await markAppsNeedReauth(
+    tx,
+    unscoped.map((a) => a.id),
+  );
+  if (marked.length === 0) return 0;
   const after = await noticeAfter(tx, userId, now);
   const r = cfg().reconnect;
-  for (const a of unscoped) {
+  for (const a of marked) {
     const name = APP_TOOLKITS[a.toolkit]?.name ?? "mail";
     const app = CONNECT_APP[a.toolkit];
     const link =
       !after && r && app
-        ? connectLinkUrl(r.baseUrl, r.key, { userId, app, conversationId }, now.getTime())
+        ? connectLinkUrl(
+            r.baseUrl,
+            r.key,
+            { userId, app, conversationId, another: true },
+            now.getTime(),
+          )
         : null;
     const lead = `Your ${name} connected without the permission I need, so I can't check it for new mail.`;
     const text = link
@@ -258,6 +273,7 @@ export async function unscopedInBackground(
       })
       .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
   }
+  return marked.length;
 }
 
 /** When the recipient's quiet hours end (null: not in them now). */

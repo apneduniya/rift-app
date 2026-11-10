@@ -56,10 +56,13 @@ export async function findAlertMail(
   now: Date,
 ): Promise<AlertMailBatch> {
   const since = new Date(Math.max(input.startedAt.getTime(), now.getTime() - WINDOW_MS));
-  // First, so a mailbox without its scope is never read (OT-061); `accounts` skips it after this.
-  const unscoped = (await apps.markUnscoped?.(input.userId, MAIL_TOOLKITS).catch(() => [])) ?? [];
+  // First, so a mailbox without its scope is never read (OT-061); the worker marks it.
+  const unscoped = (await apps.unscoped?.(input.userId, MAIL_TOOLKITS).catch(() => [])) ?? [];
   const reconnect = unscoped.length > 0 ? { reconnect: unscoped } : {};
-  const accounts = await apps.accounts(input.userId, MAIL_TOOLKITS).catch(() => []);
+  const skip = new Set(unscoped.map((u) => u.id));
+  const accounts = (await apps.accounts(input.userId, MAIL_TOOLKITS, skip).catch(() => [])).filter(
+    (a) => !a.id || !skip.has(a.id),
+  );
   const found: Found[] = [];
   for (const a of accounts) {
     const got = await (

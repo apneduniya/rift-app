@@ -1,5 +1,5 @@
 import { uuidv7 } from "@rift/core";
-import { createDatabase, schema, withUser } from "@rift/db";
+import { createDatabase, markAppsNeedReauth, schema, withUser } from "@rift/db";
 import { seedUser } from "@rift/db/testing";
 import { findAlertMail } from "@rift/tools";
 import { eq } from "drizzle-orm";
@@ -129,7 +129,7 @@ describe("ComposioApps (ADR-0019)", () => {
 // OT-061: Gmail connected with only profile and email (the Gmail box unticked) stayed `ok`, so
 // every mail alert run called Gmail and failed, and nobody was told.
 describe("a connection without the scope it exists for (OT-061)", () => {
-  it("is marked needs_reauth before mail alerts call it, and reported once", async () => {
+  it("is never read by mail alerts and is reported until it is marked", async () => {
     const asha = await seedUser(inject("adminUrl"), "Asha Rao");
     const calls: string[] = [];
     const listed: string[] = [];
@@ -155,22 +155,37 @@ describe("a connection without the scope it exists for (OT-061)", () => {
 
     const first = await findAlertMail(db, scoped, input, new Date());
     expect(first.reconnect).toEqual([{ id: bad.id, toolkit: "gmail" }]);
-    // The unscoped one is never called; the labelled one still is.
+    // The unscoped one is never called (not even its profile); the labelled one still is.
     expect(calls).toEqual(["GMAIL_FETCH_EMAILS"]);
-    const [stored] = await withUser(db, asha, (tx) =>
-      tx
-        .select({ status: schema.connectedAccounts.status })
-        .from(schema.connectedAccounts)
-        .where(eq(schema.connectedAccounts.id, bad.id)),
-    );
-    expect(stored?.status).toBe("needs_reauth");
+    // Nothing changed here: the worker marks it with its message, in one transaction.
+    const status = async () =>
+      (
+        await withUser(db, asha, (tx) =>
+          tx
+            .select({ status: schema.connectedAccounts.status })
+            .from(schema.connectedAccounts)
+            .where(eq(schema.connectedAccounts.id, bad.id)),
+        )
+      )[0]?.status;
+    expect(await status()).toBe("ok");
 
-    // The next run reports nothing again, and doesn't even ask Composio: nothing is unlabelled.
+    // Until the worker marks it, every run reports it again (a lost notice is retried).
+    const again = await findAlertMail(db, scoped, { ...input, turnId: uuidv7() }, new Date());
+    expect(again.reconnect).toEqual([{ id: bad.id, toolkit: "gmail" }]);
+
+    // Marked: the next run reports nothing, calls only the working mailbox, and doesn't even
+    // ask Composio (nothing working is unlabelled).
+    expect(await withUser(db, asha, (tx) => markAppsNeedReauth(tx, [bad.id]))).toEqual([
+      { id: bad.id, toolkit: "gmail" },
+    ]);
+    // Only once: a second mark moves nothing, so the worker can't tell the person twice.
+    expect(await withUser(db, asha, (tx) => markAppsNeedReauth(tx, [bad.id]))).toEqual([]);
     calls.length = 0;
     listed.length = 0;
-    const second = await findAlertMail(db, scoped, { ...input, turnId: uuidv7() }, new Date());
-    expect(second.reconnect).toBeUndefined();
+    const later = await findAlertMail(db, scoped, { ...input, turnId: uuidv7() }, new Date());
+    expect(later.reconnect).toBeUndefined();
     expect(calls).toEqual(["GMAIL_FETCH_EMAILS"]);
     expect(listed).toEqual([]);
+    expect(await status()).toBe("needs_reauth");
   });
 });
