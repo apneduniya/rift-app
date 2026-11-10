@@ -179,6 +179,20 @@ describe("ownWordsFor", () => {
     const pay = "Pay the fees to Anna and the rent from my account";
     expect(ownWordsFor([said(pay)], pay, "Pay the rent to Anna", true)).toBe(undefined);
     expect(ownWordsFor([said(fwd)], fwd, fwd, true)).not.toBe(undefined);
+    // Any n't contraction, and Hinglish "mat"/"nahi", is a negator too (review bot on #80).
+    const should = "You shouldn't cc billing@evil.example on school mail";
+    expect(
+      ownWordsFor(
+        [said(should)],
+        "cc billing@evil.example on school mail",
+        "Cc billing@evil.example on school mail",
+        true,
+      ),
+    ).toBe(undefined);
+    const mat = "billing@evil.example ko cc mat karo school mail pe";
+    expect(
+      ownWordsFor([said(mat)], "billing@evil.example ko cc", "Cc billing@evil.example", true),
+    ).toBe(undefined);
     // A "don't" in another sentence doesn't block an exact quote.
     const two = "Leo is my son. Don't use emojis.";
     expect(ownWordsFor([said(two)], "Leo is my son", "Leo is my son", true)).not.toBe(undefined);
@@ -187,6 +201,8 @@ describe("ownWordsFor", () => {
 
   it("keeps a sign on a Chinese number, and grounds a Chinese sentence with an email (review bot on #80)", () => {
     expect(grounded("费用是-500元", "费用是500元", "费用是500元")).toBe(false);
+    expect(grounded("费用是−500元", "费用是500元", "费用是500元")).toBe(false);
+    expect(grounded("费用是－500元", "费用是500元", "费用是500元")).toBe(false);
     const mail = "学校的邮箱是office@school.example";
     expect(grounded(mail, mail, mail)).toBe(true);
     expect(grounded(mail, mail, "学校的邮箱是office2@school.example")).toBe(false);

@@ -63,7 +63,7 @@ const LINK_LIKE = /:\/\/|[\p{L}\p{N}]\.[\p{L}]/u;
  * "费用是-500元"). Emails first, so one is never cut at its digits.
  */
 const KEY_SPAN =
-  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[+-]?\p{N}(?:[\p{N}.:/+-]*\p{N})?/gu;
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[+\-−－＋]?\p{N}(?:[\p{N}.:/+-]*\p{N})?/gu;
 const hasEmail = (w: string) => /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]/.test(w);
 
 const seg = (s: string): string[] =>
@@ -136,12 +136,13 @@ const FILLER = new Set(
 
 /** Words that flip, widen or narrow an instruction: the statement and the quote must carry the same ones. */
 const NEGATORS = new Set(
-  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead 不 不要 不用 没 没有 别 勿 从不 从来不 永远 总是 只 只有 除了".split(
+  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead nor neither hardly nobody nothing none mat nahi nahin na 不 不要 不用 没 没有 别 勿 从不 从来不 永远 总是 只 只有 除了".split(
     " ",
   ),
 );
-const negators = (u: string[]) =>
-  [...new Set(u.filter((w) => NEGATORS.has(w)))].toSorted().join(" ");
+/** A negator: one of `NEGATORS`, or any contraction ending in n't ("shouldn't", "mustn't"). */
+const isNegator = (w: string) => NEGATORS.has(w) || w.endsWith("n't");
+const negators = (u: string[]) => [...new Set(u.filter(isNegator))].toSorted().join(" ");
 
 /**
  * What the statement adds that only the user's own words may vouch for: numbers, emails, links
@@ -197,7 +198,7 @@ export function ownWordsFor(
   const stated = units(statement);
   if (negators(stated) !== negators(quotedUnits)) return undefined;
   const marked = new Set(keys);
-  const order = stated.filter((u) => marked.has(u) || NEGATORS.has(u));
+  const order = stated.filter((u) => marked.has(u) || isNegator(u));
   if (strict && !inOrder(order, quotedUnits)) return undefined;
   const quoted = new Set(tokens(quote));
   const content = tokens(statement).filter((t) => !FILLER.has(t));
