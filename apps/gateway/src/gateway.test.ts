@@ -1292,6 +1292,13 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
     const turns = enqueued.length;
     await gateway.onInbound(event(KAVYA, "k-start-2", "start"));
     expect(enqueued).toHaveLength(turns + 1);
+    // START (ordinary) → STOP → that START redelivered: still opted out.
+    await gateway.onInbound(event(KAVYA, "k-stop-2", "stop"));
+    await gateway.onInbound(event(KAVYA, "k-start-2", "start"));
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
   });
 
   it("a stranger's STOP gets no reply at all", async () => {

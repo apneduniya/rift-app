@@ -687,7 +687,12 @@ export class Gateway {
     const kind = own ? optKeyword(event.text) : null;
     const state = await withSystem(db, (tx) => optState(tx, event.channel, event.from));
     if (state === "unknown") return kind === "stop";
-    if (state === "in" && kind !== "stop") return false;
+    if (state === "in" && kind !== "stop") {
+      // A "start" while opted in is an ordinary message, but a redelivery of it after a later
+      // STOP must not opt them back in.
+      if (kind) this.markOptHandled(event.messageId);
+      return false;
+    }
     let text: string;
     if (state === "in" || kind === "start") {
       // Marked handled only once saved: if this throws, a redelivery tries again.
