@@ -55,6 +55,30 @@ const KEY_LIKE = /\p{N}|@|[\p{L}\p{N}][./][\p{L}\p{N}]/u;
 /** Chinese and Japanese write without spaces: split those runs into words, bar `KEY_LIKE` ones. */
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const cjkWords = new Intl.Segmenter("zh", { granularity: "word" });
+/** A link, email or domain: kept whole even inside Chinese or Japanese text. */
+const LINK_LIKE = /:\/\/|@|[\p{L}\p{N}]\.[\p{L}]/u;
+/** A number in Chinese or Japanese text ("我有2个孩子", "电话0091-223344"): its own unit. */
+const NUM_SPAN = /\p{N}(?:[\p{N}.:/+-]*\p{N})?/gu;
+
+const seg = (s: string): string[] =>
+  [...cjkWords.segment(s)].filter((x) => x.isWordLike).map((x) => x.segment);
+
+/**
+ * A Chinese or Japanese run as words. A link, email or domain stays whole; a number is cut out as
+ * its own unit and the text around it is split into words, so "我有2个孩子" is 我 / 有 / 2 / 个 /
+ * 孩子 and can be grounded (review bot on #80), while 0091-223344 still never matches 223344-0091.
+ */
+function cjkUnits(w: string): string[] {
+  if (LINK_LIKE.test(w)) return [w];
+  const out: string[] = [];
+  let at = 0;
+  for (const m of w.matchAll(NUM_SPAN)) {
+    out.push(...seg(w.slice(at, m.index)), m[0]);
+    at = m.index + m[0].length;
+  }
+  out.push(...seg(w.slice(at)));
+  return out;
+}
 
 /**
  * The text's words as written, lower-cased, with only the punctuation and emoji a sentence puts
@@ -71,11 +95,7 @@ const words = (text: string): string[] =>
 
 const units = (text: string): string[] =>
   words(text)
-    .flatMap((w) =>
-      CJK.test(w) && !KEY_LIKE.test(w)
-        ? [...cjkWords.segment(w)].filter((x) => x.isWordLike).map((x) => x.segment)
-        : [w],
-    )
+    .flatMap((w) => (CJK.test(w) ? cjkUnits(w) : [w]))
     .filter(Boolean);
 
 /** Letters and digits only: "Aarav's bus, 7:10" → ["aarav", "s", "bus", "7", "10"]. */
@@ -117,6 +137,8 @@ function keyTerms(statement: string): string[] {
   return raw.flatMap((w, i) => {
     const [u] = words(w);
     if (!u) return [];
+    // In Chinese or Japanese text, only the numbers are key terms (as `cjkUnits` cuts them out).
+    if (CJK.test(u) && !LINK_LIKE.test(u)) return u.match(NUM_SPAN) ?? [];
     if (KEY_LIKE.test(u)) return [u];
     if (i > 0 && /^[^\p{L}]*\p{Lu}/u.test(w) && u !== "i") return [u];
     return [];

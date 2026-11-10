@@ -153,6 +153,12 @@ describe("ownWordsFor", () => {
     expect(grounded("我对猫过敏", "我对猫过敏", "我对花生过敏")).toBe(false);
   });
 
+  it("grounds a Chinese fact with a number in it, and only with that number (review bot on #80)", () => {
+    expect(grounded("我有2个孩子", "我有2个孩子", "我有2个孩子")).toBe(true);
+    expect(grounded("我有3个孩子", "我有3个孩子", "我有2个孩子")).toBe(false);
+    expect(grounded("每天7点叫我", "每天7点叫我", "每天7点叫我")).toBe(true);
+  });
+
   it("never splits a Chinese link, email or number (review bot round 5)", () => {
     const link = "Always use https://学校.example/a/b";
     expect(grounded("Always use https://学校.example/a-b", link, link)).toBe(false);
