@@ -161,7 +161,7 @@ const SIGNED_OUT_PAUSED =
   "I've been signed out of your AI account, so I've paused the background work that runs on it, like checking your mail.";
 
 /**
- * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):
+ * A background run (mail alerts, school mail, a routine since OT-053) found the person's own plan signed out (OT-052):
  * mark it, so the next check stops before waking the box, and tell them once in their own chat.
  * It points to Settings on the portal ("Sign in again"), never a signed reconnect link: that lasts
  * 30 minutes, and this message can wait longer (quiet hours, a WhatsApp outage), while "message me
