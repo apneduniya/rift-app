@@ -1310,6 +1310,20 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
       allowed: false,
       reason: "opted_out",
     });
+    // Out of order on one connection: STOP, a later STOP, then a START sent between them. The
+    // later STOP is the one in force, so that START can't undo it (review bot on #78).
+    await gateway.onInbound({
+      ...event(KAVYA, "k-stop-3", "stop"),
+      receivedAt: new Date(Date.now() + 60_000),
+    });
+    await gateway.onInbound({
+      ...event(KAVYA, "k-start-between", "start"),
+      receivedAt: new Date(Date.now() + 30_000),
+    });
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
   });
 
   it("a stranger's STOP gets no reply at all", async () => {

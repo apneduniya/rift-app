@@ -24,7 +24,10 @@ export function mayNeedBox(event: InboundEvent): boolean {
   if (event.revision || event.reaction || !event.addressedToRift) return false;
   if (!event.groupId && event.media.length === 0) {
     const t = event.text.trim();
-    if (/^page[.!]?$/i.test(t) || summaryShortcut(t) || optKeyword(t)) return false;
+    if (/^page[.!]?$/i.test(t) || summaryShortcut(t)) return false;
+    // Only a STOP of their own is never a turn. "start", "resume" or a forwarded "stop" from
+    // someone opted in still becomes one, so its box should start now (review bot on #78).
+    if (!event.forwarded && optKeyword(t) === "stop") return false;
   }
   return true;
 }

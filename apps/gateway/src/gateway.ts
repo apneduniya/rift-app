@@ -693,6 +693,12 @@ export class Gateway {
       if (kind) this.markOptHandled(event.messageId);
       return false;
     }
+    if (state !== "in" && kind === "stop")
+      // Already out: a later STOP is the one in force. Keep its send time, so a START sent
+      // before it and delivered late can't undo it (review bot on #78). Nothing else changes.
+      await withSystem(db, (tx) =>
+        setOptedOut(tx, event.channel, event.from, true, event.receivedAt),
+      );
     let text: string;
     if (state === "in" || kind === "start") {
       // Marked handled only once saved: if this throws, a redelivery tries again. A START sent

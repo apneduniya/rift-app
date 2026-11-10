@@ -40,7 +40,7 @@ CREATE FUNCTION app_private.gw_set_opted_out(
         AND ci.channel = p_channel AND ci.external_id = p_external_id AND ci.opted_out_at IS NOT NULL;
     END IF;
     UPDATE app.channel_identities
-      SET opted_out_at = CASE WHEN p_out THEN coalesce(opted_out_at, p_at) END, updated_at = now()
+      SET opted_out_at = CASE WHEN p_out THEN greatest(opted_out_at, p_at) END, updated_at = now()
       WHERE channel = p_channel AND external_id = p_external_id;
     RETURN FOUND;
   END
