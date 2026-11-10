@@ -148,7 +148,7 @@ describe("links the person gave, or Otie's own search found, still open by thems
     expect(reads).toEqual([MENU]);
   });
 
-  it("a search result with data added (fragment, user:pass@) isn't the search result", async () => {
+  it("a search result with data added (fragment, user:pass@, extra slashes, www, http) isn't the search result", async () => {
     const { web } = fakeWeb([{ title: "Cafe menu", url: MENU }]);
     const { browse, opened } = fakeBrowse();
     const t = turn({ db, userId: maya, conversationId: chat, web, browse, said: "cafe menu?" });
@@ -156,6 +156,10 @@ describe("links the person gave, or Otie's own search found, still open by thems
     for (const url of [
       `${MENU}#child=CANARY-URLF-7`,
       "https://CANARY-URLU-7@cafe.example.com/menu",
+      // A bit at a time (review bot on #40): the count of slashes, www or not, http or https.
+      `${MENU}////`,
+      "https://www.cafe.example.com/menu",
+      "http://cafe.example.com/menu",
     ])
       expect(asked(await callTool(tools, "browser_open", { url }, t.ctx()))).toBe(true);
     expect(opened).toEqual([]);

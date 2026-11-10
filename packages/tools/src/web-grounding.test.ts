@@ -16,9 +16,17 @@ const ctx = (triggers: TriggerMessage[], searched: string[] = []) =>
   }) as unknown as ToolContext;
 
 describe("urlKey", () => {
-  it("ignores www, a trailing slash and the host's case", () => {
-    expect(urlKey("https://WWW.Cafe.example.com/menu/")).toBe("cafe.example.com/menu");
-    expect(urlKey("cafe.example.com/menu")).toBe("cafe.example.com/menu");
+  it("ignores only one trailing slash and the host's case", () => {
+    expect(urlKey("https://Cafe.example.com/menu/")).toBe("https://cafe.example.com/menu");
+    expect(urlKey("cafe.example.com/menu")).toBe("https://cafe.example.com/menu");
+  });
+
+  it("keeps what could carry data a bit at a time: extra slashes, www, the scheme (review bot on #40)", () => {
+    const menu = urlKey("https://cafe.example.com/menu");
+    expect(urlKey("https://cafe.example.com/menu//")).not.toBe(menu);
+    expect(urlKey("https://cafe.example.com/menu////")).not.toBe(menu);
+    expect(urlKey("https://www.cafe.example.com/menu")).not.toBe(menu);
+    expect(urlKey("http://cafe.example.com/menu")).not.toBe(menu);
   });
 
   it("keeps the fragment and user:pass@: a page's script or a 401 reads them back", () => {
@@ -71,6 +79,11 @@ describe("urlGrounded", () => {
     expect(urlGrounded(c, `${MENU}?child=Aarav`)).toBe(false);
     expect(urlGrounded(c, "https://aarav.cafe.example.com/menu")).toBe(false);
     expect(urlGrounded(c, `${MENU}#child=Aarav`)).toBe(false);
+    // A search result grounds that exact link, not slash-count, www or http variants of it.
+    expect(urlGrounded(c, `${MENU}////`)).toBe(false);
+    expect(urlGrounded(c, MENU.replace("https://", "http://"))).toBe(false);
+    expect(urlGrounded(c, MENU.replace("https://", "https://www."))).toBe(false);
+    expect(urlGrounded(c, `${MENU}/`)).toBe(true);
     expect(urlGrounded(c, "https://Aarav@cafe.example.com/menu")).toBe(false);
   });
 
