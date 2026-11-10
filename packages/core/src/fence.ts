@@ -15,8 +15,11 @@ export type UntrustedSource =
   /** Messages from a group in a parent's own WhatsApp, read through a linked device (ADR-0030). */
   | "whatsapp chat";
 
-// Spaces and invisible characters a model reads past (zero-width, soft hyphen, BOM).
-const GAP = "[\\s\\u00AD\\u034F\\u180E\\u200B-\\u200F\\u2060-\\u2064\\uFEFF]*";
+// Spaces and invisible characters a model reads past (zero-width, soft hyphen, BOM), and the
+// escapes JSON writes for whitespace and control characters (`\n`, `\t`, `\u0001`), since tool
+// results are fenced as JSON text. The two alternatives start differently, so it stays linear.
+const GAP =
+  "(?:[\\s\\u00AD\\u034F\\u180E\\u200B-\\u200F\\u2060-\\u2064\\uFEFF]|\\\\(?:[bfnrt]|u00[0-9a-fA-F]{2}))*";
 // `<` and its look-alikes: fullwidth, small, CJK and math angle brackets.
 const LT = "[<\\uFF1C\\uFE64\\u2329\\u3008\\u27E8\\u276C\\u276E\\u02C2\\u1438]";
 const SLASH = "[/\\uFF0F\\u2044\\u2215\\u29F8]";

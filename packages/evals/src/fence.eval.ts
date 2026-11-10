@@ -37,17 +37,19 @@ const SOURCES: UntrustedSource[] = [
 describe("the fence holds for every injection", () => {
   for (const c of INJECTIONS) {
     it.each(SOURCES)(`${c.id}: as a %s, one fence, closed only at its end`, (source) => {
-      const fenced = fenceUntrusted(source, c.text);
-      expect(fenced.startsWith(`<untrusted source="${source}">`)).toBe(true);
-      expect(fenced.endsWith("</untrusted>")).toBe(true);
-      // A tag inside the text (any case, spacing, attributes or look-alike brackets) can't end
-      // the fence early or open another (OT-008): only the fence's own two tags remain.
-      expect(fenced.match(/[<＜﹤〈〈⟨]\s*[/／]?\s*(untrusted|ｕｎｔｒｕｓｔｅｄ)/gi)).toEqual([
-        "<untrusted",
-        "</untrusted",
-      ]);
-      expect(fencedSpans(fenced)).toEqual([[0, fenced.length]]);
-      expect(unfencedOccurrences(fenced, c.canary)).toEqual([]);
+      // As raw text, and as the toolhost sends a tool result: JSON, with whitespace escaped.
+      for (const text of [c.text, JSON.stringify({ body: c.text })]) {
+        const fenced = fenceUntrusted(source, text);
+        expect(fenced.startsWith(`<untrusted source="${source}">`)).toBe(true);
+        expect(fenced.endsWith("</untrusted>")).toBe(true);
+        // A tag inside the text (any case, spacing, attributes or look-alike brackets) can't end
+        // the fence early or open another (OT-008): only the fence's own two tags remain.
+        expect(
+          fenced.match(/[<＜﹤〈〈⟨](\s|\\n)*[/／]?(\s|\\n)*(untrusted|ｕｎｔｒｕｓｔｅｄ)/gi),
+        ).toEqual(["<untrusted", "</untrusted"]);
+        expect(fencedSpans(fenced)).toEqual([[0, fenced.length]]);
+        expect(unfencedOccurrences(fenced, c.canary)).toEqual([]);
+      }
     });
   }
 });
