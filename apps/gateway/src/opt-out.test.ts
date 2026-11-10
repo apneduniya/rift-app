@@ -10,7 +10,7 @@ describe("optKeyword (OT-002)", () => {
       "stop!",
       "Please stop",
       "unsubscribe",
-      "block",
+      "block me",
       "opt out",
       "stop messaging me",
       "Stop sending me messages",
@@ -37,6 +37,11 @@ describe("optKeyword (OT-002)", () => {
       "don't message Arjun",
       "start a list for groceries",
       "bus stop near school",
+      // Bare words that also answer a question ("block 4–5pm?", "send this note?").
+      "block",
+      "mat bhejo",
+      "मत भेजो",
+      "बंद",
     ])
       expect(optKeyword(t), t).toBeNull();
   });
