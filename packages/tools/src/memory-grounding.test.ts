@@ -153,6 +153,22 @@ describe("ownWordsFor", () => {
     expect(grounded("我对猫过敏", "我对猫过敏", "我对花生过敏")).toBe(false);
   });
 
+  it("never splits a Chinese link, email or number (review bot round 5)", () => {
+    const link = "Always use https://学校.example/a/b";
+    expect(grounded("Always use https://学校.example/a-b", link, link)).toBe(false);
+    const phone = "Always call 电话223344-0091 first";
+    expect(grounded("Always call 电话0091-223344 first", phone, phone)).toBe(false);
+    const mail = "Always cc 学校@evil.example on fees";
+    expect(grounded("Always cc 学校@school.example on fees", mail, mail)).toBe(false);
+    expect(
+      grounded(
+        "Always cc 学校@school.example on fees",
+        "Always cc 学校@school.example",
+        "Always cc 学校@school.example",
+      ),
+    ).toBe(true);
+  });
+
   it("keeps names and negators in order for instructions (review bot round 4)", () => {
     const text = "pay Anna, not Ravi";
     expect(ownWordsFor([said(text)], text, "pay Ravi, not Anna", true)).toBe(undefined);

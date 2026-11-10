@@ -49,7 +49,10 @@ const WriteInput = z.strictObject({
 const AROUND = String.raw`\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}`;
 const TRIM = new RegExp(String.raw`^[${AROUND}"'([{<*~¿¡]+|[${AROUND}.,;:!?)\]}>"'*~…]+$`, "gu");
 
-/** Chinese and Japanese write without spaces: split those runs into words. */
+/** A number, address, link or handle: always one unit, never split (`keyTerms`). */
+const KEY_LIKE = /\p{N}|@|[\p{L}\p{N}][./][\p{L}\p{N}]/u;
+
+/** Chinese and Japanese write without spaces: split those runs into words, bar `KEY_LIKE` ones. */
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const cjkWords = new Intl.Segmenter("zh", { granularity: "word" });
 
@@ -59,14 +62,17 @@ const cjkWords = new Intl.Segmenter("zh", { granularity: "word" });
  * address, number or link stays one unit, so `billing.school@example.com` never matches
  * `billing@school.example.com`, and a `_`, `-`, `+` or `=` at either end stays part of it.
  */
-const units = (text: string): string[] =>
+const words = (text: string): string[] =>
   text
     .replace(/[‘’]/g, "'")
     .toLowerCase()
     .split(/\s+/)
-    .map((w) => w.replace(TRIM, ""))
+    .map((w) => w.replace(TRIM, ""));
+
+const units = (text: string): string[] =>
+  words(text)
     .flatMap((w) =>
-      CJK.test(w)
+      CJK.test(w) && !KEY_LIKE.test(w)
         ? [...cjkWords.segment(w)].filter((x) => x.isWordLike).map((x) => x.segment)
         : [w],
     )
@@ -109,9 +115,9 @@ const negators = (u: string[]) =>
 function keyTerms(statement: string): string[] {
   const raw = statement.split(/\s+/).filter(Boolean);
   return raw.flatMap((w, i) => {
-    const [u] = units(w);
-    if (u === undefined) return [];
-    if (/\p{N}|@|[\p{L}\p{N}][./][\p{L}\p{N}]/u.test(u)) return [u];
+    const [u] = words(w);
+    if (!u) return [];
+    if (KEY_LIKE.test(u)) return [u];
     if (i > 0 && /^[^\p{L}]*\p{Lu}/u.test(w) && u !== "i") return [u];
     return [];
   });
