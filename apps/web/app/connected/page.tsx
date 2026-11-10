@@ -37,6 +37,11 @@ const COPY = {
     title: "This link has expired",
     lead: "Links work for 30 minutes. Ask Otie on WhatsApp to send a new one.",
   }),
+  // OT-011: signed in to the portal as someone other than the person the link was made for.
+  "not-yours": () => ({
+    title: "This link is for someone else",
+    lead: "It was made for another person’s Otie, so nothing was connected. Ask Otie on WhatsApp for your own link.",
+  }),
   unavailable: () => ({
     title: "We couldn't connect right now",
     lead: "Please try again in a few minutes by asking Otie for a new link.",
