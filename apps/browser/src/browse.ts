@@ -8,7 +8,15 @@ import {
   CommitSchema,
   SNAPSHOT_CHARS,
 } from "@rift/vault";
-import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page } from "playwright";
+import type {
+  Browser,
+  BrowserContext,
+  CDPSession,
+  ElementHandle,
+  Frame,
+  Locator,
+  Page,
+} from "playwright";
 
 /**
  * One browsing session for a booking (ADR-0033): a fresh Chromium driven step by step by the
@@ -509,11 +517,16 @@ const PROBE = "data-otie-origin-probe";
 async function realOrigin(frame: Frame, handle: ElementHandle): Promise<string> {
   const mark = randomUUID();
   const page = frame.page();
-  // A frame from another site runs in its own process, with its own protocol session.
-  const cdp = await page
-    .context()
-    .newCDPSession(frame)
-    .catch(() => page.context().newCDPSession(page));
+  // A frame from another site runs in its own process, with its own protocol session, and so do
+  // the frames nested in it: use the nearest frame up the tree that has one, else the page's
+  // (review bot on #83).
+  let cdp: CDPSession | null = null;
+  for (let f: Frame | null = frame; f && !cdp && f.parentFrame(); f = f.parentFrame())
+    cdp = await page
+      .context()
+      .newCDPSession(f)
+      .catch(() => null);
+  cdp ??= await page.context().newCDPSession(page);
   try {
     await handle.evaluate(
       (e, [name, value]) => e.ownerDocument?.documentElement.setAttribute(name, value),

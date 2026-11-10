@@ -84,6 +84,18 @@ beforeAll(async () => {
             `<h1>Slots</h1><iframe src="${otherBase()}/frame" title="Widget"></iframe>`,
           ),
         );
+      // A form the other site builds in a srcdoc frame inside its own iframe (review bot on #83).
+      if (url.pathname === "/framed-nested")
+        return res.end(
+          page("Nested", `<iframe src="${otherBase()}/frame-nested" title="Widget"></iframe>`),
+        );
+      if (url.pathname === "/frame-nested")
+        return res.end(
+          page(
+            "Widget",
+            `<iframe title="Seat" srcdoc="<label>Seat <input name=seat></label>"></iframe>`,
+          ),
+        );
       // The frame lies about where it is to any script that asks the page (review bot on #83).
       if (url.pathname === "/frame")
         return res.end(
@@ -287,6 +299,13 @@ describe("browse session", () => {
     const blank = await s.step({ op: "open", url: `${base}/blank` });
     const b = await s.step({ op: "origin", ref: refOf(blank, /textbox "Note"/) });
     expect(b.ok && b.origin).toBe("null");
+  });
+
+  it("reads the origin of a form nested inside another site's iframe (review bot on #83)", async () => {
+    const s = start();
+    const nested = await s.step({ op: "open", url: `${base}/framed-nested` });
+    const seat = await s.step({ op: "origin", ref: refOf(nested, /textbox "Seat"/) });
+    expect(seat.ok && seat.origin).toBe(new URL(otherBase()).origin);
   });
 
   it("reads a field's origin from its own frame, even if the frame lies, and types only on the site the card named (#41)", async () => {
