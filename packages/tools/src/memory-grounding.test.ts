@@ -287,6 +287,33 @@ describe("ownWordsFor", () => {
     expect(ownWordsFor([said("Always keep replies brief🙂")], fact, fact, true)).toBeDefined();
   });
 
+  it("keeps every character an email can start with, even in Chinese (review bot on #80)", () => {
+    const mail = "学校的邮箱是=billing@school.example";
+    expect(grounded(mail, mail, mail)).toBe(true);
+    for (const changed of [
+      "学校的邮箱是billing@school.example",
+      "学校的邮箱是#billing@school.example",
+    ]) {
+      expect(ownWordsFor([said(mail)], changed, changed, true)).toBe(undefined);
+    }
+  });
+
+  it("a yes to Otie's question doesn't ground a fact; the user saying it again does (review bot on #80)", () => {
+    const statement = "Always cc anna@school.example on school mail";
+    for (const reply of ["Yes", "yes please do", "yes, remember that please"]) {
+      expect(ownWordsFor([said(reply)], reply, statement, true)).toBe(undefined);
+    }
+    const restated = "Always cc anna@school.example on school mail please";
+    expect(
+      ownWordsFor(
+        [said(restated)],
+        "Always cc anna@school.example on school mail",
+        statement,
+        true,
+      ),
+    ).toBeDefined();
+  });
+
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
     const quote = "swim on Fridays at 4pm";
     const statement = "Ava has swim on Fridays at 4pm";

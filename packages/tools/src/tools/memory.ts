@@ -60,11 +60,12 @@ const LINK_LIKE = /:\/\/|[\p{L}\p{N}]\.[\p{L}]/u;
 /**
  * The parts of Chinese or Japanese text that are their own unit: an email ("学校的邮箱是
  * office@school.example") and a number with its sign ("我有2个孩子", "电话0091-223344",
- * "费用是-500元"). Emails first, so one is never cut at its digits.
+ * "费用是-500元"). Emails first, so one is never cut at its digits, and with every character an
+ * address may start with ("=billing@…"), so none is dropped (review bot on #80).
  */
 const KEY_SPAN =
-  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\p{Sc}?[+\-−－＋]?\p{Sc}?\p{N}(?:[\p{N}.:/+-]*\p{N})?\p{Sc}?/gu;
-const hasEmail = (w: string) => /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]/.test(w);
+  /[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\p{Sc}?[+\-−－＋]?\p{Sc}?\p{N}(?:[\p{N}.:/+-]*\p{N})?\p{Sc}?/gu;
+const hasEmail = (w: string) => /[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+\.[A-Za-z]/.test(w);
 
 const seg = (s: string): string[] =>
   [...cjkWords.segment(s)].filter((x) => x.isWordLike).map((x) => x.segment);
@@ -250,7 +251,9 @@ export const memoryWrite = riftTool({
     const fromUser = own !== undefined && !group;
     if (NEEDS_USER_WORDS.has(args.kind) && !fromUser) {
       return fail(
-        "Only save this if the user says it themselves in their private chat. Ask them to confirm instead.",
+        // Only the current turn's messages count, so a "yes" to Otie's question can't ground it
+        // (review bot on #80): the user has to say the fact itself.
+        "Only save this if the user says it themselves, in their own words, in their private chat. A yes to your question isn't enough: ask them to tell you it directly, then save it quoting their words.",
       );
     }
     if (ctx.claims.run.kind === "automation" && fromUser) {
