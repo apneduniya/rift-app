@@ -1,0 +1,8 @@
+# A Composio-managed Google config only works with Composio's default scopes
+
+- **Area:** app connections (Composio auth configs, `COMPOSIO_AUTH_CONFIG_*`), staging env
+- **Found by:** OT-063 (#86), after #76
+- **Symptom:** tapping a Gmail connect or reconnect link, then picking a Google account, showed Google's "This app is blocked. This app tried to access sensitive info in your Google Account" page, with no way to continue. Every Gmail connection on staging failed for about 18 hours.
+- **Cause:** #76 swapped staging's Gmail config for a new Composio-managed one asking only for `gmail.modify`, `userinfo.email` and `openid`, to drop the contacts and birthday checkboxes. Google has verified Composio's shared OAuth client only for its default scopes (for Gmail: `https://mail.google.com/` plus profile ones). A restricted Gmail scope outside that set makes Google block the request outright. Composio's Gmail FAQ says so: "App is blocked" means "the OAuth client is requesting scopes that Google hasn't verified for that client". The change was checked only by reading the config back, never by a real consent.
+- **Fix:** staging is back on the managed config with default scopes (Vercel and SSM `COMPOSIO_AUTH_CONFIG_GMAIL`), and the note in `deploy/staging/.env.example` warns against narrowing it. If someone unticks Gmail on the default consent, OT-061 asks them to reconnect.
+- **Rule for next time:** never change the scopes of a Composio-managed config. Narrower scopes need Otie's own Google OAuth app, verified by Google for them (restricted Gmail scopes need the CASA assessment). After changing any auth config, do one real consent, end to end, before calling it done.
