@@ -8,6 +8,7 @@ import {
 import { handoverAskMessage, handoverTakeMessage, uuidv7 } from "@rift/core";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  claimOutbox,
   createDatabase,
   createHouseholdInvite,
   ensureMyHousehold,
@@ -324,6 +325,39 @@ describe("gateway (ADR-0002 §2)", () => {
     });
     expect(rows.find((r) => r.id === answer)).toMatchObject({ status: "sent" });
     expect(capped.sentToday).toBe(1);
+  });
+
+  it("sends a row a gateway claimed and died on, once its 5-minute lease runs out (OT-005)", async () => {
+    const conversationId = enqueued.at(-1)?.[0] ?? "";
+    const id = uuidv7();
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values({
+        id,
+        userId: priya,
+        conversationId,
+        idempotencyKey: id,
+        payload: { text: "Your approval card" },
+      }),
+    );
+    // The gateway before this one claimed it, then crashed before sending.
+    expect((await withSystem(db, (tx) => claimOutbox(tx, 3, 10))).map((c) => c.id)).toEqual([id]);
+    expect(await gateway.drainOutbox()).toBe(0);
+    await seed(inject("adminUrl"), [
+      ["set session_replication_role = replica", []], // keeps `outbox_touch` off the backdate
+      [
+        "update app.outbox_messages set updated_at = now() - interval '6 minutes' where id = $1",
+        [id],
+      ],
+    ]);
+    expect(await gateway.drainOutbox()).toBe(1);
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: "Your approval card" },
+    });
+    const [row] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.outboxMessages).where(eq(schema.outboxMessages.id, id)),
+    );
+    expect(row).toMatchObject({ status: "sent", attempts: 2, error: null });
   });
 });
 
