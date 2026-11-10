@@ -589,8 +589,8 @@ async function nudge(
     },
     c.turnTokenKey,
   );
-  // A stream that breaks mid-way throws (box-client): the first run's outcome must still stand,
-  // so the person gets the fallback rather than a turn left running.
+  // A broken stream comes back as `box_stream` (box-client); anything else that throws must not
+  // drop the first run's outcome either, so the person gets the fallback, never a turn left running.
   const second: BoxTurnOutcome = await run(turnToken).catch(() => ({
     status: "error",
     errorCode: "nudge_threw",
@@ -643,13 +643,7 @@ async function finishTurn(
         !(await turnReplied(tx, turn))
           ? noReplyReason(outcome)
           : null;
-      const status = noReply
-        ? "no_reply"
-        : outcome.status === "success"
-          ? "completed"
-          : outcome.status === "interrupted"
-            ? "interrupted"
-            : "failed";
+      const status = noReply ? "no_reply" : turnStatusOf(outcome);
       await tx
         .update(schema.turns)
         .set({ status, outcome: { ...outcome, ...(noReply ? { noReply } : {}) } })
@@ -714,9 +708,21 @@ async function finishTurn(
     },
     turn.scope,
   );
-  // At its usage limit (or usable again): the user's own plan is skipped for their next turns
-  // until the reset, so a second plan takes over (ADR-0005, choosing between two plans). A shared
-  // plan's row is its owner's: it isn't marked from someone else's turn.
+  await recordPlanOutcome(userId, turn.provider, outcome);
+}
+
+/**
+ * What a run's outcome means for the person's own plan, after any turn (chat or background). At its
+ * usage limit (or usable again): the plan is skipped for their next turns until the reset, so a
+ * second plan takes over (ADR-0005, choosing between two plans). A shared plan's row is its
+ * owner's: it isn't marked from someone else's turn. Signed out (`auth_required`): further
+ * messages get the reconnect link from the gateway until the plan is back.
+ */
+export async function recordPlanOutcome(
+  userId: string,
+  provider: "claude" | "codex",
+  outcome: BoxTurnOutcome,
+): Promise<void> {
   if (outcome.limitedUntil !== undefined && outcome.account === userId) {
     const until = outcome.limitedUntil ? new Date(outcome.limitedUntil) : null;
     await withUser(cfg().db, userId, (tx) =>
@@ -726,15 +732,23 @@ async function finishTurn(
         .where(
           and(
             eq(schema.aiPlans.ownerUserId, userId),
-            eq(schema.aiPlans.provider, turn.provider),
+            eq(schema.aiPlans.provider, provider),
             ne(schema.aiPlans.status, "removed"),
           ),
         ),
     );
   }
-  // Further messages get the reconnect link from the gateway until the plan is back.
   if (outcome.errorCode === "auth_required")
-    await withUser(cfg().db, userId, (tx) => markPlanSignedOut(tx, userId, turn.provider));
+    await withUser(cfg().db, userId, (tx) => markPlanSignedOut(tx, userId, provider));
+}
+
+/** A finished turn's status from the box's outcome (a chat turn may also end `no_reply`). */
+export function turnStatusOf(outcome: BoxTurnOutcome): "completed" | "interrupted" | "failed" {
+  return outcome.status === "success"
+    ? "completed"
+    : outcome.status === "interrupted"
+      ? "interrupted"
+      : "failed";
 }
 
 /**
@@ -944,6 +958,8 @@ function noteFor(
   if (outcome.errorCode === "recovered")
     return "Sorry, I lost track of your last message while restarting. Could you send it again?";
   // Say what failed, so nobody wonders whether it was them or Otie as a whole (OT-054).
+  if (outcome.errorCode === "box_stream")
+    return "Sorry, I was cut off while answering that. It's a problem on my side, not yours: please send it again in a minute.";
   if (outcome.errorCode?.startsWith("box_") || outcome.errorCode?.startsWith("http_5"))
     return "Sorry, I couldn't start up in time to answer that. It's a problem on my side, not yours: please send it again in a minute.";
   if (outcome.errorCode === "turn_timeout")

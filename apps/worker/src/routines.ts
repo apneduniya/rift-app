@@ -14,7 +14,8 @@ import { LESS_SUMMARY, template } from "@rift/templates";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { escapeUntrusted } from "./fence.js";
 import { STYLE_LINES } from "./prompt.js";
-import { callBox, cfg, type OpenedTurn } from "./turn.js";
+import type { BoxTurnOutcome } from "./box-client.js";
+import { callBox, cfg, type OpenedTurn, recordPlanOutcome, turnStatusOf } from "./turn.js";
 
 /** Local wall-clock "HH:mm" of `at` in `timeZone`. */
 export function localHhMm(at: Date, timeZone: string): string {
@@ -108,10 +109,12 @@ async function routineRunImpl(
       },
     );
     const outcome = await DBOS.runStep(() => callBox(userId, prepared.turn), { name: "callBox" });
-    await DBOS.runStep(
-      () => deliver(userId, prepared, new Date(scheduledFor), outcome.status === "success"),
-      { name: "deliver" },
-    );
+    await DBOS.runStep(() => deliver(userId, prepared, new Date(scheduledFor), outcome), {
+      name: "deliver",
+    });
+    await DBOS.runStep(() => recordPlanOutcome(userId, prepared.turn.provider, outcome), {
+      name: "planOutcome",
+    });
   }
   await DBOS.runStep(() => advance(routineId, userId, new Date(scheduledFor)), { name: "advance" });
 }
@@ -214,21 +217,32 @@ async function prepare(
   });
 }
 
-/** The gate (§3.8, v1): typed outcome → at most one message, held until the scheduled minute. */
+/**
+ * The gate (§3.8, v1): typed outcome → at most one message, held until the scheduled minute. In the
+ * same transaction the run's turn is closed with the box's outcome, as a chat turn's is (OT-053).
+ */
 async function deliver(
   userId: string,
   p: PreparedRun,
   scheduledFor: Date,
-  ran: boolean,
+  outcome: BoxTurnOutcome,
 ): Promise<void> {
   await withUser(cfg().db, userId, async (tx) => {
+    await tx
+      .update(schema.turns)
+      .set({ status: turnStatusOf(outcome), outcome: { ...outcome } })
+      .where(eq(schema.turns.id, p.turn.turnId));
     const RR = schema.routineRuns;
     const [run] = await tx.select().from(RR).where(eq(RR.id, p.runId));
     if (!run) return;
     if (!run.outcome) {
       await tx
         .update(RR)
-        .set({ outcome: ran ? "failed" : "interrupted", gateDecision: "suppressed_failed" })
+        .set({
+          // Only a run the box reports interrupted is; a box or plan error (a sign-out) failed.
+          outcome: outcome.status === "interrupted" ? "interrupted" : "failed",
+          gateDecision: "suppressed_failed",
+        })
         .where(eq(RR.id, run.id));
       return;
     }

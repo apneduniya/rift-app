@@ -129,14 +129,26 @@ export async function runBoxTurn(
   const names = new Map<string, string>();
   const decoder = new TextDecoder();
   let buffer = "";
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let nl = buffer.indexOf("\n");
-    while (nl >= 0) {
-      const line = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (line) apply(outcome, JSON.parse(line) as WireEvent, Date.now() - started, names);
-      nl = buffer.indexOf("\n");
+  // A box stopped mid-turn ("other side closed") or a line that isn't JSON ends the turn with
+  // `box_stream`, never an exception: callers have already claimed the turn and must close it
+  // (OT-053). What was seen so far (session, tool calls) is kept; a turn whose final event had
+  // already arrived keeps that result.
+  try {
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let nl = buffer.indexOf("\n");
+      while (nl >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line) apply(outcome, JSON.parse(line) as WireEvent, Date.now() - started, names);
+        nl = buffer.indexOf("\n");
+      }
+    }
+  } catch {
+    if (outcome.timings.totalMs === undefined) {
+      outcome.status = "error";
+      outcome.errorCode = "box_stream";
+      outcome.timings.totalMs = Date.now() - started;
     }
   }
   return outcome;

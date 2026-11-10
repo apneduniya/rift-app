@@ -75,6 +75,13 @@ const box = createServer((req: IncomingMessage, res) => {
     received.push(r);
     if (r["prompt"] === NUDGE_PROMPT) return void nudged(r, res);
     if (String(r["prompt"]).includes("running the user's routine")) {
+      // The routine's own instructions ask the fake to fail: `routine-fail <code>`.
+      const code = /routine-fail (\w+)/.exec(String(r["prompt"]))?.[1];
+      if (code) {
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        res.end(`${JSON.stringify({ type: "error", turnId: r["turnId"], code })}\n`);
+        return;
+      }
       // Plays the agent: files the routine's result the way routine_report would.
       void routineReporter(String(r["turnId"])).then(() => {
         res.writeHead(200, { "content-type": "application/x-ndjson" });
@@ -102,6 +109,15 @@ const box = createServer((req: IncomingMessage, res) => {
     if (failWith) {
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       res.end(`${JSON.stringify({ type: "error", turnId: r["turnId"], code: failWith })}\n`);
+      return;
+    }
+    // The box goes away mid-turn (stopped by the idle sweep, OT-049): the connection just closes.
+    if (String(r["prompt"]).includes("dropped-stream-test")) {
+      res.writeHead(200, { "content-type": "application/x-ndjson" });
+      res.write(
+        `${JSON.stringify({ type: "session_init", turnId: r["turnId"], sessionId: "sess-drop" })}\n`,
+        () => res.destroy(),
+      );
       return;
     }
     if (String(r["prompt"]).includes("signed-out-test")) {
@@ -539,6 +555,41 @@ describe("household boxes (ADR-0016 §1a, ADR-0005 plan scope)", () => {
   });
 });
 
+/** A due routine for this person; `instructions` steer the fake box. */
+async function dueRoutine(userId: string, instructions: string | null = null) {
+  const routineId = uuidv7();
+  const scheduledFor = new Date(Date.now() + 60_000);
+  await withUser(db, userId, (tx) =>
+    tx.insert(schema.routines).values({
+      id: routineId,
+      userId,
+      templateSlug: "custom",
+      templateVersion: 1,
+      name: "Bills",
+      instructions: instructions ?? "Tell me about bills due this week",
+      scheduleRrule: "FREQ=WEEKLY;BYDAY=FR",
+      scheduleAt: "18:00",
+      timeZone: "Asia/Singapore",
+      nextRunAt: scheduledFor,
+      manifest: { capabilities: ["message.self"], recipients: [] },
+      status: "active",
+    }),
+  );
+  await (
+    await DBOS.startWorkflow(routineRun)(routineId, userId, scheduledFor.toISOString())
+  ).getResult();
+  const [run] = await withUser(db, userId, (tx) =>
+    tx.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routineId)),
+  );
+  const [turn] = await withUser(db, userId, (tx) =>
+    tx
+      .select()
+      .from(schema.turns)
+      .where(eq(schema.turns.id, run?.turnId ?? "")),
+  );
+  return { run, turn };
+}
+
 describe("routine runs (updates-and-pages §3.6–3.8)", () => {
   const brief = {
     v: 1,
@@ -671,6 +722,32 @@ describe("routine runs (updates-and-pages §3.6–3.8)", () => {
     expect(runs.find((r) => r.scheduledFor.getTime() === next.getTime())).toMatchObject({
       outcome: "failed",
     });
+  });
+
+  it("closes the run's turn with the box's outcome (OT-053)", async () => {
+    routineReporter = async () => undefined;
+    const { turn } = await dueRoutine(priya);
+    expect(turn).toMatchObject({ status: "completed", outcome: { status: "success" } });
+  });
+
+  it("a sign-out fails the run and its turn, and marks the plan signed out like a chat turn (OT-053)", async () => {
+    const person = await newPerson("+99944440191");
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.ai_plans (id, owner_user_id, provider, plan_type, status, signed_in_at) values ($1, $2, 'claude', 'max', 'connected', now())",
+        [uuidv7(), person.id],
+      ],
+    ]);
+    // A conversation to deliver to: the person has messaged Otie.
+    await person.say("rf1", "hello");
+    const { run, turn } = await dueRoutine(person.id, "routine-fail auth_required");
+    expect(run).toMatchObject({ outcome: "failed", gateDecision: "suppressed_failed" });
+    expect(turn).toMatchObject({
+      status: "failed",
+      outcome: { status: "error", errorCode: "auth_required" },
+    });
+    const plans = await withUser(db, person.id, (tx) => tx.select().from(schema.aiPlans));
+    expect(plans.map((p) => p.status)).toEqual(["signed_out"]);
   });
 });
 
@@ -816,6 +893,27 @@ describe("signed out of the AI plan", () => {
     );
     expect(note).not.toContain("can't answer just now");
     expect((await person.say("so3", "anything on Monday?")).req["provider"]).toBe("claude");
+  });
+});
+
+describe("a box that goes away mid-turn (OT-053)", () => {
+  it("closes the chat turn as failed with box_stream and tells the person, keeping the session", async () => {
+    const person = await newPerson("+99944440192");
+    const { req } = await person.say("ds1", "dropped-stream-test: what's on today?");
+    const [turn] = await withUser(db, person.id, (tx) =>
+      tx
+        .select()
+        .from(schema.turns)
+        .where(eq(schema.turns.id, String(req["turnId"]))),
+    );
+    expect(turn).toMatchObject({
+      status: "failed",
+      outcome: { status: "error", errorCode: "box_stream", sessionId: "sess-drop" },
+    });
+    const out = await withUser(db, person.id, (tx) => tx.select().from(schema.outboxMessages));
+    expect(out.map((o) => (o.payload as { text: string }).text)).toEqual([
+      "Sorry, I was cut off while answering that. It's a problem on my side, not yours: please send it again in a minute.",
+    ]);
   });
 });
 
@@ -1276,7 +1374,7 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     expect(row?.status).toBe("no_reply");
     expect(row?.outcome).toMatchObject({
       status: "success",
-      nudge: { status: "error", errorCode: "nudge_threw" },
+      nudge: { status: "error", errorCode: "box_stream" },
       noReply: { reason: "no_reply_tool", nudged: false },
     });
     const out = await p.outbox();
