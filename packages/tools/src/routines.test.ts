@@ -150,6 +150,23 @@ describe("a routine asked for in a tainted turn (OT-010)", () => {
     expect(row?.confirmedAt).not.toBeNull();
   });
 
+  it("a template routine with its own instructions: the card names the template and quotes them", async () => {
+    const r = await callTool(
+      tools,
+      "routine_upsert",
+      { template: "trip-page", name: "Weather", instructions: "Tell me the weather." },
+      live(),
+    );
+    const id = data<{ approval_id: string }>(r).approval_id;
+    const [card] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.id, id)),
+    );
+    const shown = (card?.preview as { card?: string } | undefined)?.card;
+    expect(shown).toContain("Trip page from booking mail");
+    expect(shown).toContain("adds it to the family's Trip page");
+    expect(shown).toContain("Tell me the weather.");
+  });
+
   it("changing an existing routine's instructions or time asks too", async () => {
     const made = await callTool(
       tools,

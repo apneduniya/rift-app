@@ -49,15 +49,22 @@ const MODE_WORDS: Record<Mode, string> = {
   just_tell_me: "just tell you",
 };
 
-/** The card, from the resolved routine: its name, exact schedule and every word it will follow. */
+/**
+ * The card, from the resolved routine: its name, exact schedule, the template it runs (which sets
+ * what it reads and writes) and every word of its own instructions, which the run adds on top.
+ */
 function routineCard(a: RoutineChange): string {
+  const t = template(a.template);
   return [
     `🔁 ${a.routine_id ? "Change the routine" : "Set up a routine"} “${a.name}”?`,
     `When: ${a.rrule} at ${a.at}`,
     `Mode: ${MODE_WORDS[a.mode]}`,
-    a.instructions === null
-      ? `What it does: ${template(a.template)?.summary ?? a.template}`
-      : `Each time, Otie will follow these instructions:\n\n${a.instructions}`,
+    ...(a.template === "custom"
+      ? []
+      : [`What it does: ${t?.name ?? a.template}. ${t?.summary ?? ""}`]),
+    ...(a.instructions === null
+      ? []
+      : [`Each time, Otie will follow these instructions:\n\n${a.instructions}`]),
   ].join("\n");
 }
 
