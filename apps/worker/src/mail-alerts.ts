@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { uuidv7 } from "@rift/core";
+import { APP_TOOLKITS, connectLinkUrl, uuidv7 } from "@rift/core";
 import {
   choosePlanProvider,
   finishMailAlerts,
@@ -18,7 +18,7 @@ import {
   withSystem,
   withUser,
 } from "@rift/db";
-import { type AlertMailBatch, MAIL_ALERT_TOOL } from "@rift/tools";
+import { type AlertMailBatch, MAIL_ALERT_TOOL, type UnscopedApp } from "@rift/tools";
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { alertMessage, mailAlertPrompt } from "./mail-alert-text.js";
@@ -98,6 +98,10 @@ export async function readAndAlert(
     startedAt: user.startedAt.toISOString(),
     boxAwake: user.boxAwake,
   })) as AlertMailBatch;
+  if (batch?.reconnect?.length)
+    await withUser(cfg().db, user.userId, (tx) =>
+      unscopedInBackground(tx, user.userId, p.conversationId, batch.reconnect ?? []),
+    );
   const waiting = batch?.waiting ?? 0;
   if (!batch?.mails?.length)
     return { status: "success", toolCalls: [], timings: {}, mails: 0, waiting };
@@ -173,17 +177,7 @@ export async function signedOutInBackground(
 ): Promise<boolean> {
   const plan = await markPlanSignedOut(tx, userId, provider);
   if (!plan) return false;
-  const [user] = await tx
-    .select({ timeZone: schema.users.timeZone })
-    .from(schema.users)
-    .where(eq(schema.users.id, userId));
-  const quiet = await mySummarySettings(tx, userId);
-  const after = quietUntil(
-    now,
-    user?.timeZone ?? "Asia/Singapore",
-    quiet?.quietStart ?? null,
-    quiet?.quietEnd ?? null,
-  );
+  const after = await noticeAfter(tx, userId, now);
   const portal = cfg().reconnect?.baseUrl.replace(/\/$/, "");
   const text = portal
     ? `${SIGNED_OUT_PAUSED} Sign in to it again in Otie's settings, it takes a minute: ${portal}/settings`
@@ -201,6 +195,69 @@ export async function signedOutInBackground(
     })
     .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
   return true;
+}
+
+/** When a background notice to this person may go: null for now, else when quiet hours end. */
+async function noticeAfter(tx: Tx, userId: string, now: Date): Promise<Date | null> {
+  const [user] = await tx
+    .select({ timeZone: schema.users.timeZone })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId));
+  const quiet = await mySummarySettings(tx, userId);
+  return quietUntil(
+    now,
+    user?.timeZone ?? "Asia/Singapore",
+    quiet?.quietStart ?? null,
+    quiet?.quietEnd ?? null,
+  );
+}
+
+/** Catalog app ids for chat connect links, by Composio toolkit (those with required scopes). */
+const CONNECT_APP: Readonly<Record<string, string>> = {
+  gmail: "gmail",
+  googlecalendar: "google-calendar",
+};
+
+/**
+ * The mail alert run found a mailbox connected without the permission to read it, and the
+ * toolhost marked it `needs_reauth` (OT-061), so no run calls it again. Tell the person once, in
+ * their own chat, keyed by the connection. Sent now, it carries a one-tap reconnect link (30
+ * minutes; the expired page says to ask Otie for a new one). Held for quiet hours, a link would be
+ * dead on arrival, so it says to ask for one instead. Call inside `withUser`.
+ */
+export async function unscopedInBackground(
+  tx: Tx,
+  userId: string,
+  conversationId: string,
+  unscoped: readonly UnscopedApp[],
+  now = new Date(),
+): Promise<void> {
+  const after = await noticeAfter(tx, userId, now);
+  const r = cfg().reconnect;
+  for (const a of unscoped) {
+    const name = APP_TOOLKITS[a.toolkit]?.name ?? "mail";
+    const app = CONNECT_APP[a.toolkit];
+    const link =
+      !after && r && app
+        ? connectLinkUrl(r.baseUrl, r.key, { userId, app, conversationId }, now.getTime())
+        : null;
+    const lead = `Your ${name} connected without the permission I need, so I can't check it for new mail.`;
+    const text = link
+      ? `${lead} Reconnect it here and leave every box ticked on Google's screen: ${link} (the link works for 30 minutes; after that, ask me for a new one).`
+      : `${lead} Ask me for a link to reconnect it when you're ready, and leave every box ticked on Google's screen.`;
+    await tx
+      .insert(schema.outboxMessages)
+      .values({
+        id: uuidv7(),
+        userId,
+        conversationId,
+        idempotencyKey: `app-unscoped:${a.id}`,
+        payload: { text },
+        proactive: true,
+        ...(after ? { deliverAfter: after } : {}),
+      })
+      .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+  }
 }
 
 /** When the recipient's quiet hours end (null: not in them now). */

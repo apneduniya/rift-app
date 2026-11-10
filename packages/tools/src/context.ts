@@ -43,6 +43,18 @@ export interface AppsClient {
     args: Record<string, unknown>,
     account?: string,
   ): Promise<AppResult>;
+  /**
+   * Marks the user's working connections of these toolkits that were granted without the scope
+   * they exist for as needing a reconnect, so nothing calls them again (OT-061). Returns the ones
+   * this call marked (our row ids), each once. Absent: not checked.
+   */
+  markUnscoped?(userId: string, toolkits: readonly string[]): Promise<UnscopedApp[]>;
+}
+
+/** A connection just marked as needing a reconnect: our row id and its Composio toolkit. */
+export interface UnscopedApp {
+  id: string;
+  toolkit: string;
 }
 
 /** A message from the user that triggered this turn; used for grounding checks (ADR-0008). */

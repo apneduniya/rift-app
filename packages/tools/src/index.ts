@@ -45,6 +45,7 @@ export {
   type ToolContext,
   type ToolResult,
   type TriggerMessage,
+  type UnscopedApp,
 } from "./context.js";
 export {
   actionHash,

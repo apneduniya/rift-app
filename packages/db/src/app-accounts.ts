@@ -85,6 +85,30 @@ export async function setAccountSharing(
   return rows.length;
 }
 
+/**
+ * Marks these working connections of the current user as needing a reconnect (OT-061: connected
+ * without the scope they exist for). Returns only the rows this call moved from `ok`, so a caller
+ * can tell the person once.
+ */
+export async function markAppsNeedReauth(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Array<{ id: string; toolkit: string }>> {
+  if (ids.length === 0) return [];
+  const rows = await tx
+    .update(connectedAccounts)
+    .set({ status: "needs_reauth" })
+    .where(
+      and(
+        eq(connectedAccounts.provider, "composio"),
+        eq(connectedAccounts.status, "ok"),
+        inArray(connectedAccounts.id, [...ids]),
+      ),
+    )
+    .returning({ id: connectedAccounts.id, toolkit: connectedAccounts.toolkit });
+  return rows.map((r) => ({ id: r.id, toolkit: r.toolkit ?? "" }));
+}
+
 /** Deletes these connection rows of the current user; returns how many went. */
 export async function deleteAppAccounts(tx: Tx, ids: readonly string[]): Promise<number> {
   if (ids.length === 0) return 0;

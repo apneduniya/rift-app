@@ -97,6 +97,7 @@ export {
   type AppAccountRow,
   appAccounts,
   deleteAppAccounts,
+  markAppsNeedReauth,
   setAccountEmail,
   setAccountSharing,
 } from "./app-accounts.js";

@@ -4,18 +4,22 @@ import {
   APP_TOOLKIT_VERSIONS,
   APP_TOOLKITS,
   errorKind,
+  grantedScopes,
+  hasRequiredScope,
   logUserId,
   profileEmail,
+  REQUIRED_SCOPES,
   toolkitOfAction,
 } from "@rift/core";
 import {
   type AppAccountRow,
   appAccounts,
   type Database,
+  markAppsNeedReauth,
   setAccountEmail,
   withUser,
 } from "@rift/db";
-import type { AppAccount, AppResult, AppsClient } from "@rift/tools";
+import type { AppAccount, AppResult, AppsClient, UnscopedApp } from "@rift/tools";
 
 /**
  * Runs app actions through Composio for a user (ADR-0019). Composio holds the tokens; Rift maps
@@ -28,6 +32,8 @@ export interface ComposioExecutor {
     action: string,
     body: { userId: string; connectedAccountId: string; arguments: Record<string, unknown> },
   ): Promise<{ successful: boolean; data?: unknown; error?: string | null }>;
+  /** The scopes each of the user's Composio connections was granted (null: not reported). */
+  scopes?(userId: string): Promise<Map<string, string[] | null>>;
 }
 
 /** One JSON line per event, metadata only (ADR-0013): hashed user id, action, error class. */
@@ -53,6 +59,11 @@ export class ComposioApps implements AppsClient {
     return new ComposioApps(db, {
       execute: (action, body) =>
         composio.tools.execute(action, body, { signal: AbortSignal.timeout(20_000) }),
+      // Connected account objects can carry credentials: only the id and the scopes are read.
+      scopes: async (userId) => {
+        const list = await composio.connectedAccounts.list({ userIds: [userId], limit: 100 });
+        return new Map(list.items.map((a) => [a.id, grantedScopes(a)]));
+      },
     });
   }
 
@@ -87,6 +98,28 @@ export class ComposioApps implements AppsClient {
     if (!row)
       return { ok: false, error: wanted ? "no such account" : "not connected", notConnected: true };
     return this.run(userId, row.externalAccountId, action, args);
+  }
+
+  /**
+   * OT-061: Google lets people untick a scope and Composio still says ACTIVE, so a Gmail
+   * connection without Gmail access stayed `ok` and every mail alert run called it and failed.
+   * Only connections still without an address are asked about (the profile read that labels one
+   * needs the same scope), so a working mailbox costs one look at Composio, ever.
+   */
+  async markUnscoped(userId: string, toolkits: readonly string[]): Promise<UnscopedApp[]> {
+    if (!this.client.scopes) return [];
+    const unlabelled = (await withUser(this.db, userId, (tx) => appAccounts(tx, toolkits))).filter(
+      (r) => r.status === "ok" && r.email === null && REQUIRED_SCOPES[r.toolkit],
+    );
+    if (unlabelled.length === 0) return [];
+    const granted = await this.client.scopes(userId);
+    const ids = unlabelled
+      .filter((r) => !hasRequiredScope(r.toolkit, granted.get(r.externalAccountId) ?? null))
+      .map((r) => r.id);
+    const marked = await withUser(this.db, userId, (tx) => markAppsNeedReauth(tx, ids));
+    for (const m of marked)
+      this.log({ event: "app_missing_scope", user: logUserId(userId), toolkit: m.toolkit });
+    return marked;
   }
 
   /** Working connections, labelled: an address not yet known is looked up once and stored. */

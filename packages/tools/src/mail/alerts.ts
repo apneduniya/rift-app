@@ -1,6 +1,6 @@
 import { gmailAlertQuery, mailAlertUrgent, senderDomain } from "@rift/core";
 import { type Database, type MailAlertCandidate, noteMailAlerts, withUser } from "@rift/db";
-import type { AppsClient } from "../context.js";
+import type { AppsClient, UnscopedApp } from "../context.js";
 import { MAIL_TOOLKITS } from "../tools/apps/shared.js";
 import { mailText, readGmail, readOutlook } from "./read.js";
 
@@ -31,6 +31,11 @@ export interface AlertMailBatch {
   mails: AlertMail[];
   /** New mail left for a later run (not worth waking the box for yet). */
   waiting: number;
+  /**
+   * Mailboxes this run found connected without the scope to read mail and marked as needing a
+   * reconnect (OT-061), each reported once: the worker tells the person.
+   */
+  reconnect?: UnscopedApp[];
 }
 
 interface Found extends MailAlertCandidate {
@@ -51,6 +56,9 @@ export async function findAlertMail(
   now: Date,
 ): Promise<AlertMailBatch> {
   const since = new Date(Math.max(input.startedAt.getTime(), now.getTime() - WINDOW_MS));
+  // First, so a mailbox without its scope is never read (OT-061); `accounts` skips it after this.
+  const unscoped = (await apps.markUnscoped?.(input.userId, MAIL_TOOLKITS).catch(() => [])) ?? [];
+  const reconnect = unscoped.length > 0 ? { reconnect: unscoped } : {};
   const accounts = await apps.accounts(input.userId, MAIL_TOOLKITS).catch(() => []);
   const found: Found[] = [];
   for (const a of accounts) {
@@ -79,7 +87,7 @@ export async function findAlertMail(
       });
     }
   }
-  if (found.length === 0) return { mails: [], waiting: 0 };
+  if (found.length === 0) return { mails: [], waiting: 0, ...reconnect };
   // Oldest first: a run reads mail in the order it came (and the note takes 200 at most).
   found.sort((x, y) => (x.receivedAt?.getTime() ?? 0) - (y.receivedAt?.getTime() ?? 0));
   found.splice(200);
@@ -88,15 +96,16 @@ export async function findAlertMail(
     const fresh = (
       await noteMailAlerts(tx, input.turnId, found, MAIL_ALERTS_PER_RUN, false)
     ).flatMap((n) => byKey.get(key(n)) ?? []);
-    if (fresh.length === 0) return { mails: [], waiting: 0 };
+    if (fresh.length === 0) return { mails: [], waiting: 0, ...reconnect };
     const worth =
       input.boxAwake ||
       fresh.some((m) => mailAlertUrgent(m)) ||
       fresh.some((m) => m.receivedAt && now.getTime() - m.receivedAt.getTime() >= WAIT_MS);
-    if (!worth) return { mails: [], waiting: fresh.length };
+    if (!worth) return { mails: [], waiting: fresh.length, ...reconnect };
     const noted = await noteMailAlerts(tx, input.turnId, found, MAIL_ALERTS_PER_RUN, true);
     return {
       waiting: 0,
+      ...reconnect,
       mails: noted.flatMap((n) => {
         const m = byKey.get(key(n));
         return m && n.ref

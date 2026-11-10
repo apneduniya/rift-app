@@ -1,6 +1,8 @@
 import { uuidv7 } from "@rift/core";
 import { createDatabase, schema, withUser } from "@rift/db";
 import { seedUser } from "@rift/db/testing";
+import { findAlertMail } from "@rift/tools";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { logUserId } from "@rift/core";
 import { ComposioApps, type ComposioExecutor } from "./composio.js";
@@ -121,5 +123,54 @@ describe("ComposioApps (ADR-0019)", () => {
     ]);
     expect(JSON.stringify(logged)).not.toContain("4421");
     expect(JSON.stringify(logged)).not.toContain(priya);
+  });
+});
+
+// OT-061: Gmail connected with only profile and email (the Gmail box unticked) stayed `ok`, so
+// every mail alert run called Gmail and failed, and nobody was told.
+describe("a connection without the scope it exists for (OT-061)", () => {
+  it("is marked needs_reauth before mail alerts call it, and reported once", async () => {
+    const asha = await seedUser(inject("adminUrl"), "Asha Rao");
+    const calls: string[] = [];
+    const listed: string[] = [];
+    const google: ComposioExecutor = {
+      async execute(action) {
+        calls.push(action);
+        return { successful: false, error: "insufficient scope" };
+      },
+      async scopes(userId) {
+        listed.push(userId);
+        return new Map([
+          ["ca_profile_only", ["openid", "https://www.googleapis.com/auth/userinfo.email"]],
+          ["ca_full", ["openid", "https://mail.google.com/"]],
+        ]);
+      },
+    };
+    const scoped = new ComposioApps(db, google, () => undefined);
+    const bad = { ...row("ca_profile_only", "gmail"), userId: asha };
+    const good = { ...row("ca_full", "gmail"), userId: asha, email: "asha@example.com" };
+    for (const r of [bad, good])
+      await withUser(db, asha, (tx) => tx.insert(schema.connectedAccounts).values(r));
+    const input = { userId: asha, turnId: uuidv7(), startedAt: new Date(), boxAwake: false };
+
+    const first = await findAlertMail(db, scoped, input, new Date());
+    expect(first.reconnect).toEqual([{ id: bad.id, toolkit: "gmail" }]);
+    // The unscoped one is never called; the labelled one still is.
+    expect(calls).toEqual(["GMAIL_FETCH_EMAILS"]);
+    const [stored] = await withUser(db, asha, (tx) =>
+      tx
+        .select({ status: schema.connectedAccounts.status })
+        .from(schema.connectedAccounts)
+        .where(eq(schema.connectedAccounts.id, bad.id)),
+    );
+    expect(stored?.status).toBe("needs_reauth");
+
+    // The next run reports nothing again, and doesn't even ask Composio: nothing is unlabelled.
+    calls.length = 0;
+    listed.length = 0;
+    const second = await findAlertMail(db, scoped, { ...input, turnId: uuidv7() }, new Date());
+    expect(second.reconnect).toBeUndefined();
+    expect(calls).toEqual(["GMAIL_FETCH_EMAILS"]);
+    expect(listed).toEqual([]);
   });
 });
