@@ -46,7 +46,14 @@ export const BrowseStepSchema = z.discriminatedUnion("op", [
     text: z.string().max(500),
     /** Press Enter after typing: only in a search box (anything else would send a form). */
     enter: z.boolean().optional(),
+    /**
+     * The origin of the field's own frame, as `origin` read it and the card showed (#41): the
+     * runner refuses (`changed`) if the field is now in another.
+     */
+    origin: z.string().max(300).optional(),
   }),
+  /** The origin of the frame an element is in (an iframe's, not the tab's): who can read it. */
+  z.strictObject({ op: z.literal("origin"), ref }),
   z.strictObject({ op: z.literal("select"), ref, option: z.string().min(1).max(200) }),
   z.strictObject({ op: z.literal("back") }),
   z.strictObject({ op: z.literal("inspect"), ref }),
@@ -84,6 +91,8 @@ export const BrowseResultSchema = z.discriminatedUnion("ok", [
     truncated: z.boolean(),
     /** For `inspect`: what pressing that element would commit. */
     commit: CommitSchema.optional(),
+    /** For `origin`: the element's frame's origin (`null` for a page with no web address). */
+    origin: z.string().max(300).optional(),
   }),
   z.strictObject({ ok: z.literal(false), error: BrowseErrorSchema, detail: line(300).optional() }),
 ]);

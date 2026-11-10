@@ -201,7 +201,28 @@ export async function runRead(
     };
     // "No check" only when seen twice, apart: between two reloads the page is briefly empty.
     const look = async () => (await lookOnce()) ?? (await sleep(500), await lookOnce());
-    for (let kind = await look(); kind; kind = await look()) {
+    const backOnSls = () =>
+      page
+        .waitForURL((u) => u.origin === originOf(home), { timeout: 5_000 })
+        .then(
+          () => true,
+          () => false,
+        );
+    for (let shown = false; ; shown = true) {
+      const kind = await look();
+      // No check on the page. Before any was shown, that's no check at all. After one, the portal
+      // has usually moved on, but a slow reload looks empty too (#16): only being back on SLS
+      // ends the wait. A login form or an error means the portal gave up on the check (rejected
+      // or expired), so that fails now rather than at the deadline. Otherwise look again.
+      if (!kind) {
+        if (!shown || (await backOnSls())) break;
+        ensureAllowed();
+        if ((await page.locator('input[type="password"], .login-error, [role=alert]').count()) > 0)
+          throw new ReadError("login_failed");
+        if (Date.now() > until) throw new ReadError("check_timeout");
+        if (signal.aborted) throw new ReadError("cancelled");
+        continue;
+      }
       if (kind === "captcha") throw new ReadError("captcha");
       emit({ taskId: task.taskId, state: "waiting_check", check: { kind } });
       log(JSON.stringify({ event: "browser_check", kind }));

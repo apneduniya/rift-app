@@ -42,6 +42,11 @@ export interface BoxTurnOutcome {
    * until (ISO), or null when it said the plan is usable. Absent when it said nothing.
    */
   limitedUntil?: string | null;
+  /**
+   * The model ended without answering someone who was waiting, so it was asked once more, in the
+   * same session, to answer (`turn.ts`, the reply nudge). How that second run ended.
+   */
+  nudge?: { status: BoxTurnOutcome["status"]; errorCode?: string; totalMs?: number };
 }
 
 /** A plan limit window as the box streams it (`rate_limits` events, agent-driver `RateLimits`). */

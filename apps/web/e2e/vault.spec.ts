@@ -24,6 +24,18 @@ test.skip(
   "run through scripts/e2e/vault.sh (pnpm e2e:vault)",
 );
 test.setTimeout(240_000);
+// A failure keeps its trace (CI uploads apps/web/test-results): #17 timed out once with no clue
+// which stage was slow.
+test.use({ trace: "retain-on-failure" });
+
+/** Prints how far into the test each stage ended, so a slow run's log shows where the time went. */
+function stageTimer(): (stage: string) => void {
+  const start = Date.now();
+  return (stage) =>
+    void process.stdout.write(
+      `vault e2e: ${stage} at ${((Date.now() - start) / 1000).toFixed(1)} s\n`,
+    );
+}
 
 const run = Math.random().toString(36).slice(2, 7);
 const [AARAV_PW, MIRA_PW, DEV_PW] = ["Fake-Sim-Pass-1", "Fake-Sim-Pass-2", "Fake-Sim-Pass-3"];
@@ -149,6 +161,7 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   page,
   context,
 }) => {
+  const mark = stageTimer();
   const csp = watchCsp(page);
   const email = `maya.vault.${run}@example.com`;
   await page.goto("/signin");
@@ -160,11 +173,13 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   await addLogin(page, "Aarav", "aarav_k@students.example.edu.sg", AARAV_PW);
   await expect(section(page, "Aarav")).toContainText("aa•••@students.example.edu.sg");
   await waitOnVault(page, "Aarav", "Signs in");
+  mark("1. Aarav's login checked");
   await shot(page, "vault-1");
 
   // 2. Mira's portal asks for Singpass: the check reaches Maya's chat and her Vault page.
   await addLogin(page, "Mira", "mira_k@students.example.edu.sg", MIRA_PW);
   await waitOnVault(page, "Mira", "Needs a login check");
+  mark("2. Mira's check opened");
   const [message] = await sql<{ text: string }>(
     `select o.payload->>'text' as text from app.outbox_messages o
      where o.user_id = $1 and o.idempotency_key like 'vault-check:%'`,
@@ -182,15 +197,19 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
   await phone.goto(phoneUrl);
   await phone.getByRole("button", { name: "Approve" }).click();
   await phone.close();
+  mark("2. Singpass approved on the phone");
   // The check page refreshes itself once the read carries on.
   await expect(page.getByRole("heading", { name: "All done" })).toBeVisible({
     timeout: 60_000,
   });
+  mark("2. Mira's check page says All done");
   await waitOnVault(page, "Mira", "Signs in");
+  mark("2. Mira's login checked");
 
   // 3. Dev's portal sends an SMS code: Maya types it on the check page (posted to the vault).
   await addLogin(page, "Dev", "dev_k@students.example.edu.sg", DEV_PW);
   await waitOnVault(page, "Dev", "Needs a login check");
+  mark("3. Dev's check opened");
   await section(page, "Dev").getByRole("link", { name: "Do the login check" }).click();
   await expect(page.getByLabel("Code")).toBeVisible();
   const sms = await context.newPage();
@@ -206,6 +225,7 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
     timeout: 60_000,
   });
   await waitOnVault(page, "Dev", "Signs in");
+  mark("3. Dev's login checked");
   await shot(page, "vault-2");
 
   // 4. The model asks to read Aarav's SLS: a card (vault.use asks first), answered on Approvals;
@@ -230,6 +250,7 @@ test("Vault: save, sign-in check, Singpass and SMS-code login checks (Flow E1)",
     );
     expect(reads).toEqual([{ state: "done", text: expect.stringMatching(/^Read Aarav's MIMS: /) }]);
   }).toPass({ timeout: 120_000, intervals: [2_000] });
+  mark("4. Aarav's SLS read done");
 
   // 5. With "Always for this site" (a site grant for Aarav's login), the next model read runs at
   //    once through `runTool`, and the outside content it returns taints the rest of the turn.

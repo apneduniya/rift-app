@@ -38,7 +38,8 @@ export function ProfileReview({
   const scanning =
     scan !== null &&
     (scan.status === "queued" || scan.status === "reading" || scan.status === "extracting") &&
-    !scan.stale;
+    !scan.stale &&
+    !scan.needsOwnPlan;
 
   // Poll while the scan runs: the server component re-reads the progress on each refresh.
   useEffect(() => {
@@ -144,6 +145,14 @@ function ScanStatus({ view, scanning }: { view: ProfileView; scanning: boolean }
         Otie hasn&rsquo;t read your mail yet.
         <br />
         {retry}
+      </Notice>
+    );
+  // Waiting for a plan of their own, not for time: no spinner, no promise (OT-057).
+  if (scan.needsOwnPlan)
+    return (
+      <Notice tone="info" className="mt-8">
+        Otie reads your mail only on your own AI plan, so it hasn&rsquo;t read yours. Connect Claude
+        or ChatGPT in Settings and it reads them then, or carry on and add your family by hand.
       </Notice>
     );
   const counts = `${scan.mailsRead} ${scan.mailsRead === 1 ? "mail" : "mails"} and ${scan.eventsRead} calendar ${scan.eventsRead === 1 ? "event" : "events"}`;

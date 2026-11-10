@@ -58,6 +58,8 @@ export {
   revokeHouseholdInvite,
   saveChildProfile,
   setHouseholdName,
+  setMemberRole,
+  type SettableRole,
 } from "./family.js";
 export {
   type ChangeTarget,
@@ -79,7 +81,10 @@ export {
   failStaleMedia,
   type MessageMedia,
   openChat,
+  type OptState,
+  optState,
   setMessageMedia,
+  setOptedOut,
 } from "./gateway.js";
 export { confirmGroup, type GroupSync, groupLeft, pendingGroup, syncGroup } from "./groups.js";
 export {
@@ -95,6 +100,7 @@ export {
   type AppAccountRow,
   appAccounts,
   deleteAppAccounts,
+  markAppsNeedReauth,
   setAccountEmail,
   setAccountSharing,
 } from "./app-accounts.js";
@@ -359,6 +365,7 @@ export {
 } from "./profile.js";
 export {
   type BrowseStart,
+  browseSessionAllowed,
   browseSessionEnd,
   browseSessionStart,
   browseSessionsLost,

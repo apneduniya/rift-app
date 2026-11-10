@@ -51,6 +51,21 @@ const Env = z.object({
   BOAT_API_KEY: z.string().min(1).optional(),
   BOAT_API_BASE: z.string().url().optional(),
   BOAT_TEMPLATE: z.string().min(1).optional(),
+  /**
+   * Hosts besides the CLI providers that a box's egress firewall allows (comma-separated: the
+   * toolhost), as the template lists them. Only used to put that list back when a Boat restore lost
+   * it (OT-056).
+   */
+  BOAT_EGRESS_HOSTS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? "")
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.string().regex(/^[A-Za-z0-9.-]+$/, "a hostname"))),
   /** Dynamic sizing caps (ADR-0016, 2026-10-18): the smallest and largest class a box gets. */
   BOX_MIN_CLASS: z.enum(BOX_CLASSES).default("small"),
   // `standard` while Boat is on its trial (no `large` until 2026-10-24); raise to `large` after.
@@ -114,6 +129,7 @@ export type BoxConfig =
       apiKey: string;
       apiBase: string | undefined;
       template: string;
+      egressHosts: string[];
       /** Deprecated fixed type (testing only); undefined means dynamic sizing. */
       machineType: "small" | "default" | "large" | "xlarge" | undefined;
       largeType: "large" | "xlarge";
@@ -209,6 +225,7 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
     apiKey: env.BOAT_API_KEY,
     apiBase: env.BOAT_API_BASE,
     template: env.BOAT_TEMPLATE,
+    egressHosts: env.BOAT_EGRESS_HOSTS,
     machineType: env.BOAT_MACHINE_TYPE,
     largeType: env.BOAT_LARGE_TYPE,
     org: env.BOAT_ORG,

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { requireProgress } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { describeSignIn } from "@/lib/onboarding";
@@ -7,10 +6,17 @@ import { loadShell } from "@/lib/shell";
 import { AppShell } from "../_components/app-shell";
 import { SetRow } from "../_components/controls";
 import { PageHead } from "../_components/page-head";
-import { buttonClass, Card, Loading } from "../_components/ui";
+import { buttonClass, Card } from "../_components/ui";
 import { NameForm } from "./name-form";
 
 export const metadata: Metadata = { title: "Your account" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Your account: your name, how you sign in, sign out everywhere, download your data (ADR-0015 §8), in the
@@ -18,11 +24,7 @@ export const metadata: Metadata = { title: "Your account" };
  * route handlers. No "Delete my account" until the purge job exists (Adarsh, 2026-10-12; C11).
  */
 export default function AccountPage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Account />
-    </Suspense>
-  );
+  return <Account />;
 }
 
 async function Account() {

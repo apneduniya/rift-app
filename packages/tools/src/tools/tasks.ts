@@ -86,7 +86,7 @@ export const mailAlert = riftTool({
   },
 });
 
-/** A family member by first or full name, adults only when `adults`. */
+/** A family member by first or full name; grown-ups only (owner, co-admins, adults) when `adults`. */
 function pickMember(
   family: readonly FamilyMemberRow[],
   name: string,
@@ -94,7 +94,8 @@ function pickMember(
 ): { ok: true; member: FamilyMemberRow } | { ok: false; error: string } {
   const w = name.trim().toLowerCase();
   const pool = family.filter(
-    (m) => m.userId && (!adults || m.role === "admin" || m.role === "co_admin"),
+    (m) =>
+      m.userId && (!adults || m.role === "admin" || m.role === "co_admin" || m.role === "adult"),
   );
   const found = pool.filter(
     (m) => m.name.toLowerCase() === w || firstName(m.name).toLowerCase() === w,
@@ -106,7 +107,7 @@ function pickMember(
     error:
       found.length > 1
         ? `More than one "${name}" in the family. Use the full name.`
-        : `No ${adults ? "parent" : "one"} called "${name}" in the family on Otie (${names || "nobody yet"}).`,
+        : `No ${adults ? "grown-up" : "one"} called "${name}" in the family on Otie (${names || "nobody yet"}).`,
   };
 }
 
@@ -377,10 +378,15 @@ export const taskAssign = riftTool({
 export const familyDutySet = riftTool({
   name: "family_duty_set",
   description:
-    "Parents only: say who in the family handles an area (bills, school, health, travel, home), so Otie's mail alerts and tasks about it go to them. person: null for nobody. Only when a parent asks in their own chat.",
+    "Parents only: say who in the family handles an area (bills, school, health, travel, home), a parent or an adult, never a child, so Otie's mail alerts and tasks about it go to them. person: null for nobody. Only when a parent asks in their own chat.",
   input: z.strictObject({
     area: z.enum(DUTY_AREAS),
-    person: z.string().min(1).max(60).nullable().describe("A parent's name, or null for nobody"),
+    person: z
+      .string()
+      .min(1)
+      .max(60)
+      .nullable()
+      .describe("A grown-up's name (a parent or an adult, never a child), or null for nobody"),
   }),
   policy: ownDescriptor("list.write"),
   async run(ctx, args) {
@@ -396,7 +402,8 @@ export const familyDutySet = riftTool({
       }
       const r = await setFamilyDuty(tx, args.area as DutyArea, userId);
       if (r === "not_allowed") return fail("Only a parent can say who handles what.");
-      if (r === "not_adult") return fail("Only a parent can handle an area.");
+      if (r === "not_adult")
+        return fail("A child can't handle an area; pick a parent or an adult.");
       return ok({
         area: args.area,
         handled_by: name ?? "nobody",

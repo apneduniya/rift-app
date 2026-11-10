@@ -105,7 +105,15 @@ want() { if [ "$2" = "$3" ]; then step "ok   $1: $2"; else step "FAIL $1: $2 (wa
 check "HTTP redirects to HTTPS" 308 http://vault.otie.localhost/logins \
   --resolve vault.otie.localhost:80:127.0.0.1
 check "vault host: GET is not served" 404 https://vault.otie.localhost/health
-check "vault host: /fill is not public" 404 https://vault.otie.localhost/fill -X POST
+# /fill and /check-code are public for the browser runner (ADR-0025, school reads on 2026-11-09).
+# 401 is the vault refusing a missing or forged task token, so Caddy passed it through.
+check "vault host: /fill without a task token is refused" 401 https://vault.otie.localhost/fill -X POST
+check "vault host: /fill with a forged task token is refused" 401 https://vault.otie.localhost/fill \
+  -X POST -H 'authorization: Bearer not-a-token' -H 'content-type: application/json' -d '{}'
+check "vault host: /check-code without a task token is refused" 401 \
+  https://vault.otie.localhost/check-code -X POST
+check "vault host: /fill/x is not served" 404 https://vault.otie.localhost/fill/x -X POST
+check "vault host: GET /fill is not served" 404 https://vault.otie.localhost/fill
 # 415: the vault itself refusing a post that is not a form, so Caddy passed it through.
 check "vault host: the form post reaches the vault" 415 https://vault.otie.localhost/logins -X POST
 

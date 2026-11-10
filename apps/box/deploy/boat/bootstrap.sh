@@ -13,7 +13,8 @@
 # - the egress firewall (install-firewall.sh): rift-firewall at every boot (Boat snapshots don't keep
 #   firewall rules) and rift-firewall-refresh every 10 min; rift-box (the agent; starts once
 #   /etc/rift/box.env holds its token);
-# - /opt/rift/bin/rift-install-token: root helper the box provider calls once per box;
+# - /opt/rift/bin/rift-install-token: root helper the box provider calls at create, and again on a
+#   resume that finds the token gone (a restore onto another machine brings /etc back without it);
 # - voice notes (ADR-0014): whisper.cpp built from its pinned tag, the `small` and `base` models
 #   (SHA-256 checked), ffmpeg, and poppler-utils for Claude Code's paged PDF reads.
 # Boat facts used: https://docs.boat.dev/hosting/firewall.md (never block `user`: Boat's agent on
@@ -32,7 +33,7 @@ WORKSPACE=/home/user/workspace
 
 [ -f "$BUNDLE" ] || { echo "missing $BUNDLE (pnpm --filter @rift/box deploy …, see runbook)" >&2; exit 1; }
 
-# 1. The unprivileged account. No password, no login shell; its one sudo rule comes in step 4a.
+# 1. The unprivileged account. No password, no login shell; its one sudo rule comes in step 6.
 id rift >/dev/null 2>&1 || sudo useradd --system --create-home --home-dir /var/lib/rift \
   --shell /usr/sbin/nologin rift
 
@@ -47,19 +48,6 @@ sudo tar -xJf "$tmp/node.tar.xz" -C /opt/rift/node --strip-components=1
 rm -rf "$tmp"
 sudo /opt/rift/node/bin/npm install --global --prefix /opt/rift/cli \
   "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}"
-# Codex's system config layer (lowest precedence, read by every `codex` the agent starts, including
-# the sign-in and health app-servers that get no per-turn `-c` flags). Plugins off: otherwise every
-# app-server start clones OpenAI's curated plugin repository from github.com into CODEX_HOME/.tmp,
-# which the egress allowlist refuses (spike, 2026-10-18). `features.plugins` gates that startup sync
-# (codex-rs/core-plugins, rust-v0.162.1); the turns set the same keys again (options.ts).
-sudo mkdir -p /etc/codex
-sudo tee /etc/codex/config.toml >/dev/null <<'TOML'
-[features]
-plugins = false
-remote_plugin = false
-TOML
-sudo chmod 644 /etc/codex/config.toml
-
 # 2a. Voice notes: ffmpeg, pdftoppm, and whisper.cpp built for any x86-64 host with AVX2 (Boat may
 #     resume the template on another host, so no -march=native). Build tools are removed after.
 build_only=""
@@ -99,11 +87,6 @@ sudo mkdir -p "$WORKSPACE"
 sudo chown rift:rift "$WORKSPACE"
 sudo chmod 711 "$WORKSPACE"
 
-# 4a. Separate system users per member (ADR-0026): the root helper rift-userctl, its config and
-#     the one sudoers rule that lets rift call it. Each member's CLI runs as their own user.
-sudo bash /opt/rift/box/deploy/isolation/install.sh "$WORKSPACE" /opt/rift/cli/bin/claude \
-  /opt/rift/cli/bin/codex /opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin rift
-
 # 5. Token installer: moves the box secret the provider wrote to /tmp into the agent's env file.
 sudo tee /opt/rift/bin/rift-install-token >/dev/null <<'SH'
 #!/usr/bin/env bash
@@ -118,49 +101,11 @@ systemctl restart rift-box.service
 SH
 sudo chmod 755 /opt/rift/bin/rift-install-token
 
-# 6. Egress allowlist for the rift user (guest-side; ADR-0016 §6a accepted risk): the firewall
-#    script, its boot unit and its 10-minute refresh, from the bundle. Hosts already in
-#    /etc/rift/egress-hosts (Rift's toolhost, runbook step 4) are kept; the provider hosts are always
-#    added. Partly verified (spike 2026-10-18, signed out only): sign-in and turn hosts are still
-#    unconfirmed.
-sudo bash /opt/rift/box/deploy/boat/install-firewall.sh
+# 6. The system settings outside /opt/rift, from the bundle: Codex's system config, the egress
+#    allowlist (guest-side; ADR-0016 §6a accepted risk; hosts already in /etc/rift/egress-hosts, such
+#    as Rift's toolhost from runbook step 4, are kept), the members' isolation helper (ADR-0026) and
+#    the agent's systemd unit. The box provider runs the same script again on a resume that finds
+#    them gone (OT-056).
+sudo bash /opt/rift/box/deploy/boat/install-units.sh
 
-# 7. The agent's systemd unit.
-sudo tee /etc/systemd/system/rift-box.service >/dev/null <<UNIT
-[Unit]
-Description=Rift box agent (ADR-0016 §2)
-After=rift-firewall.service network-online.target
-Requires=rift-firewall.service
-ConditionPathExists=/etc/rift/box.env
-
-[Service]
-User=rift
-Group=rift
-EnvironmentFile=/etc/rift/box.env
-Environment=WORKSPACE_ROOT=${WORKSPACE} PORT=4900 BOX_AGENT_HOST=127.0.0.1 NODE_ENV=production
-Environment=BOX_ISOLATION=users
-Environment=HOME=/var/lib/rift PATH=/opt/rift/cli/bin:/opt/rift/node/bin:/usr/bin:/bin
-Environment=WHISPER_BIN=/opt/rift/whisper/bin/whisper-cli WHISPER_MODEL=/opt/rift/whisper/ggml-small.bin WHISPER_FALLBACK_MODEL=/opt/rift/whisper/ggml-base.bin
-# As root ("+"): Boat restores /home/user as 0750 on a deploy from the template, which locks
-# rift out of the workspace (every request answered 500 until this ran).
-ExecStartPre=+/usr/bin/chmod o+x /home/user
-ExecStart=/opt/rift/node/bin/node /opt/rift/box/dist/main.js
-Restart=always
-RestartSec=2
-# Separate users per member (ADR-0026): the agent reaches the root helper through sudo, so this
-# unit cannot set NoNewPrivileges (the CLIs get it from setpriv instead), and /etc stays writable
-# for useradd (ProtectSystem=true: /usr and /boot read-only). Root in this unit's tree keeps only
-# what the helper needs: no CAP_NET_ADMIN (the firewall), no CAP_SYS_ADMIN (mounts), no modules.
-ProtectSystem=true
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_KILL CAP_AUDIT_WRITE
-# Each member's processes see only their own /proc entries (hidepid).
-ProtectProc=invisible
-StateDirectory=rift
-PrivateTmp=yes
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-sudo systemctl daemon-reload
-sudo systemctl enable rift-box.service
 echo "Template ready. Remove any test token, then save it as a named snapshot otie-box-v<N>."

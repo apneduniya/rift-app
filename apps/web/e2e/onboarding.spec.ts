@@ -33,8 +33,10 @@ test("Flow A, then Flow C: a parent starts the family and a child joins", async 
   await expect(page.getByRole("heading", { name: /Connect your mail and calendars/ })).toBeVisible({
     timeout: 20_000,
   });
-  await page.getByRole("link", { name: "Add Gmail" }).click();
-  await expect(page.getByText("Connected")).toBeVisible();
+  await page.getByRole("link", { name: "Add Gmail and Google Calendar" }).click();
+  // One tap connects both: Gmail, then Google Calendar straight after (the dev connector has no
+  // addresses, so each shows as its own row).
+  await expect(page.getByText("Connected")).toHaveCount(2);
   await shot(page, "a03-accounts");
   await page.getByRole("button", { name: "Continue" }).click();
 

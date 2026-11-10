@@ -248,4 +248,40 @@ describe("school mail run (ADR-0024)", () => {
     expect((await seen()).find((s) => s.message_id === "gc-1")?.status).toBe("pending");
     account = parent;
   });
+
+  // OT-052: a signed-out plan is marked, and the parent hears it once, not once per run.
+  it("marks the parent's plan signed out on auth_required and says so once", async () => {
+    const household = await withUser(db, parent, (tx) => ensureMyHousehold(tx));
+    await seed(adminUrl, [
+      [
+        "insert into app.ai_plans (id, owner_user_id, household_id, provider, status, shared_with_household, signed_in_at) values ($1, $2, $3, 'claude', 'connected', true, now())",
+        [uuidv7(), parent, household],
+      ],
+    ]);
+    for (let n = 0; n < 2; n += 1) {
+      const p = await prepareSchoolMail(parent);
+      if (!p) throw new Error("not prepared");
+      await finishSchoolMailRun(parent, p, {
+        status: "error",
+        errorCode: "auth_required",
+        toolCalls: [],
+        timings: {},
+        mails: 1,
+      });
+    }
+    const plans = await withUser(db, parent, (tx) =>
+      tx
+        .select({ status: schema.aiPlans.status })
+        .from(schema.aiPlans)
+        .where(eq(schema.aiPlans.ownerUserId, parent)),
+    );
+    expect(plans).toEqual([{ status: "signed_out" }]);
+    const notes = await withUser(db, parent, (tx) =>
+      tx
+        .select({ key: schema.outboxMessages.idempotencyKey })
+        .from(schema.outboxMessages)
+        .where(eq(schema.outboxMessages.userId, parent)),
+    );
+    expect(notes.filter((m) => m.key.startsWith("plan-signed-out:"))).toHaveLength(1);
+  });
 });

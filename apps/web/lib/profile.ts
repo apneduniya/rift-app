@@ -12,6 +12,7 @@ import {
 } from "@rift/core";
 import {
   candidateEvidence,
+  choosePlanProvider,
   DAILY_SUMMARY,
   type Database,
   FamilyError,
@@ -51,6 +52,11 @@ export interface ScanProgress {
   accountsRead: number;
   stale: boolean;
   saved: boolean;
+  /**
+   * Queued, and it can't start: the scan reads mail only on the person's own plan (ADR-0023),
+   * and they have none, e.g. an adult on the family's shared plan (OT-057).
+   */
+  needsOwnPlan: boolean;
 }
 
 export interface CandidateItem {
@@ -113,6 +119,8 @@ export async function getProfileView(
       ];
     });
     const open = scan && (OPEN_SCAN as readonly string[]).includes(scan.status);
+    const needsOwnPlan =
+      scan?.status === "queued" && !(await choosePlanProvider(tx, userId, { ownOnly: true }));
     const found = foundFrom({
       items: items.filter((i) => i.status !== "removed"),
       billMails: scan?.billMails ?? 0,
@@ -131,12 +139,13 @@ export async function getProfileView(
               scan.status !== "queued" &&
               now.getTime() - scan.updatedAt.getTime() > STALE_MS,
             saved: scan.savedAt !== null,
+            needsOwnPlan,
           }
         : null,
       family: items.filter((i) => FAMILY_KINDS.includes(i.kind)),
       about: items.filter((i) => !FAMILY_KINDS.includes(i.kind)),
       automations: await suggestedAutomations(tx, userId, found),
-      moreToSuggest: Boolean(open),
+      moreToSuggest: Boolean(open) && !needsOwnPlan,
     };
   });
 }

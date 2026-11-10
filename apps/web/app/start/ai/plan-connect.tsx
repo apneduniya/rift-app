@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState, useTransition } from "react";
 import type { Provider } from "@/lib/box";
 import { buttonClass, inputClass, Notice, Steps, Waiting } from "../../_components/ui";
-import { CopyButton } from "../../_components/copy-button";
+import { ChatGptSteps } from "./chatgpt-steps";
 import type { StartResult } from "@/lib/plan";
 import { devConnectPlan, startPlan, submitPlanCode } from "../actions";
 
@@ -174,36 +174,7 @@ export function PlanConnect({
       )}
 
       {phase.kind === "signing_in" && provider === "codex" && (
-        <div className="mt-4 rounded-xl bg-subtle p-4">
-          <Steps
-            items={[
-              <>
-                In ChatGPT, allow sign-in with a code:{" "}
-                <span className="font-medium">Settings → Security</span>, then turn on code sign-in.
-              </>,
-              <>Open OpenAI&rsquo;s page and enter this code:</>,
-            ]}
-          />
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-white py-2 pr-1 pl-4">
-            <span
-              className="font-mono text-xl font-medium tracking-[0.12em] tabular-nums"
-              aria-label="Your code"
-            >
-              {phase.userCode}
-            </span>
-            <CopyButton text={phase.userCode ?? ""} />
-          </div>
-          <a
-            href={phase.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`${buttonClass.secondary} mt-3`}
-          >
-            Open OpenAI&rsquo;s page
-            <ExternalLink aria-hidden className="size-4 text-muted" />
-          </a>
-          <Waiting className="mt-4">Waiting for you to approve…</Waiting>
-        </div>
+        <ChatGptSteps url={phase.url} userCode={phase.userCode} />
       )}
 
       {phase.kind === "signing_in" && provider === "claude" && (

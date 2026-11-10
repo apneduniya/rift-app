@@ -82,6 +82,45 @@ export function profileEmail(data: unknown): string | null {
   return null;
 }
 
+/**
+ * Scopes a connection is useless without: Google's consent screen lets people untick each one,
+ * and Composio still reports the connection ACTIVE (staging, 2026-11-09: a Gmail connection with
+ * only profile and email, so every mail read failed 403). Any one of a toolkit's list is enough.
+ * Shared by the portal (Connections page) and the toolhost (mail alerts, OT-061).
+ */
+export const REQUIRED_SCOPES: Readonly<Record<string, readonly string[]>> = {
+  gmail: [
+    "https://mail.google.com/",
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/gmail.readonly",
+  ],
+  googlecalendar: [
+    "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.events.readonly",
+  ],
+};
+
+const scopeOf = (o: unknown): unknown =>
+  o && typeof o === "object" ? (o as Record<string, unknown>)["scope"] : undefined;
+
+/** The scopes a connected account was granted, from its OAuth state; null when not reported. */
+export function grantedScopes(account: { state?: unknown; data?: unknown }): string[] | null {
+  const val = (account.state as { val?: unknown } | undefined)?.val;
+  const raw = scopeOf(val) ?? scopeOf(account.data);
+  if (Array.isArray(raw)) return raw.filter((s): s is string => typeof s === "string");
+  if (typeof raw === "string") return raw.split(/[\s,]+/).filter(Boolean);
+  return null;
+}
+
+/** False only when the scopes are known and none of the toolkit's required ones is there. */
+export function hasRequiredScope(toolkit: string, scopes: readonly string[] | null): boolean {
+  const need = REQUIRED_SCOPES[toolkit];
+  if (!need || scopes === null) return true;
+  return need.some((s) => scopes.includes(s));
+}
+
 /** The label people and the agent see: the address, or a stable stand-in until it is known. */
 export function accountLabel(row: { id: string; toolkit: string; email: string | null }): string {
   return (

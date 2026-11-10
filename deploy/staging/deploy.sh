@@ -12,8 +12,9 @@
 # 3. images are built for the tag (default: the commit, plus -dirty for local changes), or pulled
 #    when OTIE_IMAGE_PREFIX names a registry (e.g. 111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/);
 # 4. migrations run through infra/scripts/migrate.sh (MigrationFailed reaches the alarm);
-# 5. `up -d` on the new tag (the gateway stops before its replacement starts), Caddy reloads, and
-#    the script waits for every service to be healthy.
+# 5. Caddy is recreated first (so a changed Caddyfile is served), then `up -d` on the new tag (the
+#    gateway stops before its replacement starts), and the script waits for every service to be
+#    healthy.
 # The deployed tag, the one before it and the profiles are kept in /etc/otie/deployed.env
 # (OTIE_TAG, OTIE_PREVIOUS_TAG, COMPOSE_PROFILES), for rollback and the `dc` helper (README.md).
 # After a reboot Docker brings the containers back itself (restart: unless-stopped).
@@ -96,11 +97,15 @@ OTIE_ENV=${OTIE_ENV:-staging} AWS_REGION=$(value AWS_REGION) \
 previous=$(sed -n 's/^OTIE_TAG=//p' "$STATE_FILE" 2>/dev/null || true)
 # A re-run of the same tag keeps the older rollback target.
 [ "$previous" != "$OTIE_TAG" ] || previous=$(sed -n 's/^OTIE_PREVIOUS_TAG=//p' "$STATE_FILE")
+# Caddy first, recreated rather than reloaded: the Caddyfile is a single-file bind mount, which
+# Docker pins to the old inode when `git pull` replaces the file, so a reload would read the old
+# config. And before the worker: a school read it starts must find the vault's /fill already
+# served, or it fails for good (review bot on #72). Certificates stay in Caddy's data volume.
+"${compose[@]}" up -d --force-recreate --no-deps --wait --wait-timeout 60 caddy
 "${compose[@]}" up -d --remove-orphans --wait --wait-timeout 300
 # Off the simulator, its container goes (a profile's service isn't an orphan); its chats stay in
 # the volume for the next switch (whatsapp-mode.sh).
 [ "$WA_DRIVER" = sim ] || docker rm -f otie-wa-sim >/dev/null 2>&1 || true
-"${compose[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
 umask 077
 profiles=""
 [ "$WA_DRIVER" = sim ] && profiles=sim

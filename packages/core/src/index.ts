@@ -40,7 +40,10 @@ export {
   APP_TOOLKITS,
   type AppProvider,
   type AppToolkit,
+  grantedScopes,
+  hasRequiredScope,
   profileEmail,
+  REQUIRED_SCOPES,
   toolkitOfAction,
 } from "./app-toolkits.js";
 export {
@@ -155,3 +158,4 @@ export {
   gmailAlertQuery,
   mailAlertUrgent,
 } from "./mail-alerts.js";
+export { errorKind, logUserId } from "./log.js";

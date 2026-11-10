@@ -13,6 +13,7 @@ import {
   recordInbound,
   redactInbound,
   setMessageMedia,
+  setOptedOut,
 } from "./gateway.js";
 import { conversations, messages, outboxMessages } from "./schema/index.js";
 import { pgErrorOf, seed, seedUser } from "./test/fixtures.js";
@@ -234,6 +235,100 @@ describe("gateway entry points (ADR-0002)", () => {
         ),
       ),
     ).toMatch(/row-level security/);
+  });
+});
+
+// Queues one row in the person's private chat; returns its id and key.
+const queue = async (userId: string, sender: string, tag: string) => {
+  const rec = await withSystem(db, (tx) => recordInbound(tx, inbound(sender, `${tag}-in`)));
+  const id = uuidv7();
+  const idempotencyKey = `${rec?.conversationId}:${tag}`;
+  await withUser(db, userId, (tx) =>
+    tx.insert(outboxMessages).values({
+      id,
+      userId,
+      conversationId: rec?.conversationId ?? "",
+      idempotencyKey,
+      payload: { text: tag },
+    }),
+  );
+  return { id, idempotencyKey };
+};
+// The gateway died mid-batch this long ago: the row is still `sending`. Triggers are off for
+// this one session, or `outbox_touch` would set `updated_at` back to now.
+const age = (id: string, minutes: number) =>
+  seed(adminUrl, [
+    ["set session_replication_role = replica", []],
+    [
+      `update app.outbox_messages set updated_at = now() - make_interval(mins => $2) where id = $1`,
+      [id, minutes],
+    ],
+  ]);
+const row = async (userId: string, id: string) =>
+  (await withUser(db, userId, (tx) => tx.select().from(outboxMessages))).find((o) => o.id === id);
+const claimIds = async () =>
+  (await withSystem(db, (tx) => claimOutbox(tx, 7, 50))).map((c) => c.id);
+
+describe("a claim the gateway never finished (OT-005)", () => {
+  it("hands a row back once its claim is older than the lease, and only then", async () => {
+    const { id, idempotencyKey } = await queue(priya, PRIYA, "stuck-1");
+    expect(await claimIds()).toContain(id);
+    // Crash: the batch never finishes. A fresh claim is left alone.
+    expect(await claimIds()).not.toContain(id);
+    await age(id, 4);
+    expect(await claimIds()).not.toContain(id);
+    await age(id, 6);
+    const again = await withSystem(db, (tx) => claimOutbox(tx, 7, 50));
+    // Same key, so the adapter's in-memory dedupe and the outbox's unique key still apply.
+    expect(again.find((c) => c.id === id)).toMatchObject({ idempotencyKey, to: PRIYA });
+    expect(await row(priya, id)).toMatchObject({ status: "sending", attempts: 2 });
+    await withSystem(db, (tx) =>
+      finishOutbox(tx, id, { status: "sent", channelMessageId: `out-${id}` }),
+    );
+    expect(await row(priya, id)).toMatchObject({ status: "sent", error: null });
+  });
+
+  it("fails a row stuck on its last attempt instead of trying it forever", async () => {
+    const { id } = await queue(priya, PRIYA, "stuck-2");
+    expect(await claimIds()).toContain(id);
+    await seed(adminUrl, [["update app.outbox_messages set attempts = 3 where id = $1", [id]]]);
+    await age(id, 6);
+    expect(await claimIds()).not.toContain(id);
+    expect(await row(priya, id)).toMatchObject({ status: "failed", error: "stale_sending" });
+  });
+
+  it("doesn't count a claim the link dropped and put back towards that cap", async () => {
+    const { id } = await queue(priya, PRIYA, "stuck-4");
+    for (let i = 0; i < 3; i++) {
+      expect(await claimIds()).toContain(id);
+      await withSystem(db, (tx) =>
+        finishOutbox(tx, id, { status: "queued", error: "not_connected" }),
+      );
+    }
+    expect(await row(priya, id)).toMatchObject({ status: "queued", attempts: 0 });
+    expect(await claimIds()).toContain(id);
+    await age(id, 6);
+    expect(await claimIds()).toContain(id); // handed back after one crash, not failed
+    expect(await row(priya, id)).toMatchObject({ status: "sending", attempts: 2 });
+  });
+
+  it("still blocks a handed-back row for a number that opted out", async () => {
+    const lena = await seedUser(adminUrl, "Lena");
+    const LENA = "+99911110041";
+    await seed(adminUrl, [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), lena, LENA],
+      ],
+    ]);
+    const { id } = await queue(lena, LENA, "stuck-3");
+    expect(await claimIds()).toContain(id);
+    expect(await withSystem(db, (tx) => setOptedOut(tx, "whatsapp", LENA, true, new Date()))).toBe(
+      true,
+    );
+    await age(id, 6);
+    expect(await claimIds()).not.toContain(id);
+    expect(await row(lena, id)).toMatchObject({ status: "blocked", error: "opted_out" });
   });
 });
 

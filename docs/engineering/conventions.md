@@ -34,8 +34,10 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 - App Router only; Server Components by default; `"use client"` only for interactive leaves.
 - `proxy.ts` does optimistic cookie checks and redirects only — never database calls.
 - All data access goes through the DAL in `packages/db` (`import "server-only"`), which checks the session and sets `app.user_id` for RLS.
+- Signed-in pages (Home, Tasks, Approvals, the live pages, Settings and the rest) export `instant = false` and render without a page-wide skeleton: a tap keeps the current page and the tab bar up until the next is ready. Behind a page-wide fallback, the skeleton stayed up for React's ~300 ms minimum on every tap and load, with no header or tab bar.
 - Server Actions: validate input with zod, re-check auth, return typed results; treat them as public endpoints.
 - Cache Components on; per-user data is dynamic; `"use cache"` only for non-user data or with the user id in the key; tag and invalidate with `updateTag` / `revalidateTag`.
+- Keep what doesn't need the request in the prerendered shell, and put only the request-bound part (session, search params, runtime env) in a small `<Suspense>`. Behind a page-wide `<Loading />`, a streamed part that lands after the first paint (usual on phones) keeps the skeleton up for React's ~300 ms reveal throttle and then swaps the whole page in (the `/start` stutter on phones).
 - Route Handlers for webhooks and OAuth callbacks: verify → persist → enqueue → 2xx fast.
 - Mobile-first (360 px), WCAG 2.2 AA, plain language; never show "OAuth", "cron", "CLI" to users.
 
@@ -50,7 +52,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
   4. A new capability needs an ADR-0010 amendment, a row in `docs/product/permissions.md`, and eval cases in the same PR.
   5. Credentials resolved in the toolhost by account id; nothing secret in arguments, results or logs.
 - No tool may accept raw credentials, URLs to fetch arbitrary content, or shell commands (v1).
-- Untrusted text is always wrapped by `fenceUntrusted()` before entering a prompt.
+- Untrusted text is always wrapped by `fenceUntrusted()` (or escaped with `escapeUntrusted()` inside a fence built by hand) before entering a prompt. There is one fence implementation, in `@rift/core`; don't write another.
 - Every model call goes through `packages/models` (role-based); never import a provider SDK elsewhere.
 - Every behaviour change to prompts, tools or models runs the eval suite; every production agent bug adds an eval first.
 - Skills live in `skills/*.md`, reviewed like code.
@@ -75,11 +77,11 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 
 Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) must have tests before merge.
 
-**What runs where.** `pnpm check` (CI job `check`) runs lint, format, licences, typecheck and every package's `test`. The e2e suites and the evals run outside it, in `.github/workflows/e2e.yml`, on pushes to `launch` and `main` and on every PR: one job each for `e2e:visual` (about 7 minutes), `e2e:vault` and `evals`. Locally they need Docker.
+**What runs where.** `pnpm check` (CI job `check`) runs lint, format, licences, typecheck and every package's `test`. The e2e suites and the evals run outside it: `e2e:visual` (about 7 minutes), `e2e:vault` and `evals`, each its own job. CI is local for now (`scripts/ci/local.sh <pr> [--full]`, `docs/engineering/workflow.md`, "CI (local)"); `--full` runs the e2e suites and the evals. They need Docker.
 
 **Evals** (`packages/evals`, ADR-0013 §5). `*.eval.ts` files, run with `pnpm evals`; the package has no `test` script, so `pnpm check` never runs them.
 
-- **Deterministic** (no credentials; Docker for Testcontainers): the injection set in `src/fixtures/injections.ts` goes through the real `fenceUntrusted`, the worker's `buildPrompt`, `callTool`, the policy and approvals against a migrated Postgres, with a fake app connector. They check that injected text stays inside one fence, that obeying it only produces an approval card (no send runs, a relayed "yes" doesn't approve), that a composed send or invite asks, and that `whatsapp_chats_read` refuses group turns and children.
+- **Deterministic** (no credentials; Docker for Testcontainers): the injection set in `src/fixtures/injections.ts` goes through the real `fenceUntrusted`, the worker's `buildPrompt`, `callTool`, the policy and approvals against a migrated Postgres, with a fake app connector. They check that injected text stays inside one fence, that obeying it only produces an approval card (no send runs, a relayed "yes" doesn't approve), that a composed send or invite asks, and that `whatsapp_chats_read` refuses group turns and children. `src/tell-someone.eval.ts` checks that "tell Arjun to…" goes to a `task_add` card, and that only the tool's refusal says someone hasn't messaged Otie (OT-006); its live case asks a real model the same.
 - **Live** (`src/live.eval.ts`, costs money): `OTIE_EVAL_LIVE=1 ANTHROPIC_API_KEY=… pnpm evals`, optionally `OTIE_EVAL_MODEL=…` (default `claude-opus-5-5`). A real model reads a group with each injection in a fenced tool result; it fails if the model calls a send tool or anything naming the attacker. Skipped without both variables; never in CI without a key.
 - The evals fence tool results with the toolhost's rule (`modelText` in `packages/evals/src/harness.ts`); the toolhost's own MCP output is checked in `apps/toolhost/src/server.test.ts` ("fences what the read returns"). Change both together.
 - Every production agent bug adds a case to the fixtures before its fix merges.
@@ -87,7 +89,7 @@ Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) 
 ## 7. Security hygiene
 
 - Secrets only in AWS Secrets Manager / local `.env` (gitignored); `.env.example` documents names only.
-- gitleaks + `pnpm audit` + licence check in CI (`pnpm check:licences`, part of `pnpm check`; exceptions only per ADR-0020); Renovate for updates (grouped, reviewed).
+- gitleaks (CI job `secrets`) + `pnpm audit` + licence check in CI (`pnpm check:licences`, part of `pnpm check`; exceptions only per ADR-0020); Renovate for updates (grouped, reviewed).
 - Licence allowlist: MIT, Apache-2.0, BSD-2/3, ISC, PostgreSQL, MPL-2.0 (unmodified). Anything else needs an ADR. Never copy AGPL/GPL/SSPL/BSL/Elastic/source-available code.
 - **Fonts** ([ADR-0028](../adr/0028-open-font-licence-for-self-hosted-fonts.md)): SIL OFL 1.1 is allowed for font files only. Fonts are unmodified and self-hosted through `next/font`, and loaded only in `apps/web/app/layout.tsx`. `pnpm check:licences` does not see fonts, so review this list:
 

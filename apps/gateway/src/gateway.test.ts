@@ -8,6 +8,7 @@ import {
 import { handoverAskMessage, handoverTakeMessage, uuidv7 } from "@rift/core";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  claimOutbox,
   createDatabase,
   createHouseholdInvite,
   ensureMyHousehold,
@@ -53,20 +54,26 @@ class FakeAdapter implements ChannelAdapter {
     this.left.push(groupId);
   }
   private n = 0;
-  constructor(private readonly gate: (t: SendTarget) => Promise<{ allowed: boolean }>) {}
+  constructor(
+    private readonly gate: (t: SendTarget, key?: string) => Promise<{ allowed: boolean }>,
+  ) {}
   start = async () => undefined;
   stop = async () => undefined;
   /** Off = unpaired or reconnecting. `dropOnSend` = the connection drops during the next send. */
   connected = true;
   dropOnSend = false;
   isConnected = () => this.connected;
-  async send(target: SendTarget, message: OutboundMessage): Promise<{ messageId: string }> {
+  async send(
+    target: SendTarget,
+    message: OutboundMessage,
+    key: string,
+  ): Promise<{ messageId: string }> {
     if (this.dropOnSend) {
       this.dropOnSend = false;
       this.connected = false;
       throw new WhatsAppNotConnected();
     }
-    if (!(await this.gate(target)).allowed)
+    if (!(await this.gate(target, key)).allowed)
       throw Object.assign(new Error("blocked"), { name: "ReplyFirstViolation" });
     this.sent.push({ target, message });
     this.events.push(`send ${target.groupId ?? target.to}`);
@@ -318,6 +325,39 @@ describe("gateway (ADR-0002 §2)", () => {
     });
     expect(rows.find((r) => r.id === answer)).toMatchObject({ status: "sent" });
     expect(capped.sentToday).toBe(1);
+  });
+
+  it("sends a row a gateway claimed and died on, once its 5-minute lease runs out (OT-005)", async () => {
+    const conversationId = enqueued.at(-1)?.[0] ?? "";
+    const id = uuidv7();
+    await withUser(db, priya, (tx) =>
+      tx.insert(schema.outboxMessages).values({
+        id,
+        userId: priya,
+        conversationId,
+        idempotencyKey: id,
+        payload: { text: "Your approval card" },
+      }),
+    );
+    // The gateway before this one claimed it, then crashed before sending.
+    expect((await withSystem(db, (tx) => claimOutbox(tx, 3, 10))).map((c) => c.id)).toEqual([id]);
+    expect(await gateway.drainOutbox()).toBe(0);
+    await seed(inject("adminUrl"), [
+      ["set session_replication_role = replica", []], // keeps `outbox_touch` off the backdate
+      [
+        "update app.outbox_messages set updated_at = now() - interval '6 minutes' where id = $1",
+        [id],
+      ],
+    ]);
+    expect(await gateway.drainOutbox()).toBe(1);
+    expect(adapter.sent.at(-1)).toMatchObject({
+      target: { to: PRIYA },
+      message: { text: "Your approval card" },
+    });
+    const [row] = await withUser(db, priya, (tx) =>
+      tx.select().from(schema.outboxMessages).where(eq(schema.outboxMessages.id, id)),
+    );
+    expect(row).toMatchObject({ status: "sent", attempts: 2, error: null });
   });
 });
 
@@ -640,6 +680,30 @@ describe("linking WhatsApp in Otie sign-up (ADR-0015)", () => {
     expect(enqueued).toHaveLength(before);
     expect(adapter.sent.at(-1)?.message.text).toContain("https://otie.example.com/signin");
     await setup.stop();
+  });
+
+  it("answers someone whose plan is signed out with a fresh reconnect link, not a turn (OT-052)", async () => {
+    // Someone signed out with no other plan who messages Otie gets a link back, not silence.
+    const signedOut = new Gateway({
+      db,
+      adapter,
+      shard: 3,
+      codeHashKey: KEY,
+      links: { setupUrl: "https://otie.example.com/start", supportEmail: "help@otie.example.com" },
+      recentSenders,
+      riftNumber: RIFT,
+      enqueueTurn: async (c, u) => void enqueued.push([c, u]),
+      hasAiPlan: async () => false,
+      connectLinks: { baseUrl: "https://otie.example.com", key: KEY },
+    });
+    const before = enqueued.length;
+    await signedOut.onInbound(event(PRIYA, "so1", "hi, send me the link"));
+    expect(enqueued).toHaveLength(before);
+    expect(adapter.sent.at(-1)).toMatchObject({ target: { to: PRIYA } });
+    expect(adapter.sent.at(-1)?.message.text).toMatch(
+      /I need your AI account connected .*https:\/\/otie\.example\.com\/c\/\S+$/,
+    );
+    await signedOut.stop();
   });
 });
 
@@ -1126,5 +1190,188 @@ describe("a forward and the note sent with it (OT-003)", () => {
     expect(parseForwardWait("30")).toEqual({ seconds: 30, invalid: false });
     // Milliseconds by mistake would hold every forward for minutes.
     expect(parseForwardWait("3000")).toEqual({ seconds: FORWARD_WAIT_SECONDS, invalid: true });
+  });
+});
+
+describe("STOP and START (OT-002, ADR-0002 §3)", () => {
+  const KAVYA = "+99955550060";
+  let kavya = "";
+  let conversationId = "";
+  const queue = async (texts: Array<[string, boolean]>) => {
+    const ids = texts.map(() => uuidv7());
+    await withUser(db, kavya, (tx) =>
+      tx.insert(schema.outboxMessages).values(
+        texts.map(([text, proactive], i) => ({
+          id: ids[i] ?? "",
+          userId: kavya,
+          conversationId,
+          idempotencyKey: ids[i] ?? "",
+          payload: { text },
+          proactive,
+        })),
+      ),
+    );
+    return ids;
+  };
+  const outbox = (ids: string[]) =>
+    withUser(db, kavya, (tx) =>
+      tx.select().from(schema.outboxMessages).where(inArray(schema.outboxMessages.id, ids)),
+    );
+  const sentTo = () => adapter.sent.filter((s) => s.target.to === KAVYA).map((s) => s.message.text);
+
+  beforeAll(async () => {
+    kavya = await seedUser(inject("adminUrl"), "Kavya");
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.channel_identities (id, user_id, channel, external_id, verified_at) values ($1, $2, 'whatsapp', $3, now())",
+        [uuidv7(), kavya, KAVYA],
+      ],
+    ]);
+    await gateway.onInbound(event(KAVYA, "k-1", "hi"));
+    conversationId = enqueued.at(-1)?.[0] ?? "";
+  });
+
+  it("STOP: one confirmation saying how to undo it, and no turn", async () => {
+    // A forwarded "STOP" is someone else's words: an ordinary message, not an opt-out.
+    const fwdTurns = enqueued.length;
+    await gateway.onInbound({ ...event(KAVYA, "k-fwd", "STOP"), forwarded: true });
+    expect(enqueued).toHaveLength(fwdTurns + 1);
+    const turns = enqueued.length;
+    const before = sentTo().length;
+    await gateway.onInbound(event(KAVYA, "k-stop", "STOP"));
+    expect(enqueued).toHaveLength(turns);
+    expect(sentTo().slice(before)).toEqual([expect.stringMatching(/START/)]);
+  });
+
+  it("drops every queued message to an opted-out number, proactive or not, with a reason", async () => {
+    const ids = await queue([
+      ["Reminder: call mum", true],
+      ["Your daily summary", true],
+      ["Sure, done.", false],
+    ]);
+    const before = sentTo().length;
+    await gateway.drainOutbox(); // other tests' rows may go out too
+    expect(sentTo()).toHaveLength(before);
+    expect((await outbox(ids)).map((r) => [r.status, r.error])).toEqual([
+      ["blocked", "opted_out"],
+      ["blocked", "opted_out"],
+      ["blocked", "opted_out"],
+    ]);
+  });
+
+  it("the send gate itself refuses an opted-out number, even one that just wrote", async () => {
+    // The gateway's shared senders list has Kavya: she sent STOP a moment ago.
+    expect(recentSenders.has(KAVYA)).toBe(true);
+    const gate = replyFirstGate(db, recentSenders);
+    const decision = { allowed: false, reason: "opted_out" };
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual(decision);
+    expect(
+      await replyFirstGate(db, new RecentSenders())({ channel: "whatsapp", shard: 3, to: KAVYA }),
+    ).toEqual(decision);
+    // While the gateway sends its own answer, only that one message gets through, no other.
+    const to = { channel: "whatsapp" as const, shard: 3, to: KAVYA };
+    await recentSenders.optReply("k-x:opt", async () => {
+      expect(await gate(to, "k-x:opt")).toEqual({ allowed: true });
+      expect(await gate(to, "run:reminder")).toEqual(decision);
+      expect(await gate(to)).toEqual(decision);
+    });
+    expect(await gate(to, "k-x:opt")).toEqual(decision);
+  });
+
+  it("anything else while opted out: one short reminder a day, no turn, nothing stored", async () => {
+    const turns = enqueued.length;
+    const before = sentTo().length;
+    await gateway.onInbound(event(KAVYA, "k-2", "what's on today?"));
+    await gateway.onInbound(event(KAVYA, "k-3", "hello?"));
+    // An edit of a message Otie already answered: not stored, no turn.
+    await gateway.onInbound({
+      ...event(KAVYA, "k-1-edit", "hi, what's on tomorrow?"),
+      revision: { kind: "edit", target: "k-1" },
+    });
+    expect(enqueued).toHaveLength(turns);
+    expect(sentTo().slice(before)).toEqual([expect.stringMatching(/START/)]);
+    const stored = await withUser(db, kavya, (tx) => tx.select().from(schema.messages));
+    expect(stored.map((m) => m.channelMessageId)).not.toContain("k-2");
+    expect(stored.map((m) => m.text)).not.toContain("hi, what's on tomorrow?");
+  });
+
+  it("leaves a group an opted-out person adds it to, without asking them", async () => {
+    const before = sentTo().length;
+    await gateway.onMembership(added("g-kavya", KAVYA, [KAVYA]));
+    expect(adapter.left).toContain("g-kavya");
+    expect(sentTo()).toHaveLength(before);
+  });
+
+  it("START opts back in: one confirmation, and messages flow again", async () => {
+    // Fell due while the gateway was disconnected: dropped by START, never sent as a burst.
+    const held = await queue([["Your daily summary (held)", true]]);
+    const before = sentTo().length;
+    await gateway.onInbound(event(KAVYA, "k-start", "start"));
+    expect(sentTo().slice(before)).toEqual([expect.stringMatching(/back/i)]);
+    expect((await outbox(held)).map((r) => [r.status, r.error])).toEqual([
+      ["blocked", "opted_out"],
+    ]);
+    // A redelivered START is not an ordinary message: no turn, no second reply.
+    const turnsNow = enqueued.length;
+    await gateway.onInbound(event(KAVYA, "k-start", "start"));
+    expect(enqueued).toHaveLength(turnsNow);
+    expect(sentTo().slice(before)).toHaveLength(1);
+    const gate = replyFirstGate(db, new RecentSenders());
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({ allowed: true });
+    const ids = await queue([["Reminder: pick up Aarav", true]]);
+    await gateway.drainOutbox();
+    expect((await outbox(ids))[0]?.status).toBe("sent");
+    expect(sentTo().at(-1)).toBe("Reminder: pick up Aarav");
+    // "start" from someone who never stopped is an ordinary message.
+    const turns = enqueued.length;
+    await gateway.onInbound(event(KAVYA, "k-start-2", "start"));
+    expect(enqueued).toHaveLength(turns + 1);
+    // START (ordinary) → STOP → that START redelivered: still opted out.
+    await gateway.onInbound(event(KAVYA, "k-stop-2", "stop"));
+    await gateway.onInbound(event(KAVYA, "k-start-2", "start"));
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
+    // A START sent before that STOP, never seen by this process (restart): still opted out.
+    const sent = sentTo().length;
+    await gateway.onInbound({
+      ...event(KAVYA, "k-start-old", "START"),
+      receivedAt: new Date(Date.now() - 60_000),
+    });
+    expect(sentTo()).toHaveLength(sent);
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
+    // Same second (WhatsApp times are whole seconds): STOP then START delivered out of order, the
+    // START carrying the STOP's own time, is stale, never a reason to send again (review bot on #78).
+    const tie = new Date(Math.floor(Date.now() / 1000) * 1000 + 90_000);
+    await gateway.onInbound({ ...event(KAVYA, "k-stop-tie", "stop"), receivedAt: tie });
+    await gateway.onInbound({ ...event(KAVYA, "k-start-tie", "start"), receivedAt: tie });
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
+    // Out of order on one connection: STOP, a later STOP, then a START sent between them. The
+    // later STOP is the one in force, so that START can't undo it (review bot on #78).
+    await gateway.onInbound({
+      ...event(KAVYA, "k-stop-3", "stop"),
+      receivedAt: new Date(Date.now() + 60_000),
+    });
+    await gateway.onInbound({
+      ...event(KAVYA, "k-start-between", "start"),
+      receivedAt: new Date(Date.now() + 30_000),
+    });
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
+  });
+
+  it("a stranger's STOP gets no reply at all", async () => {
+    const before = adapter.sent.length;
+    await gateway.onInbound(event("+99955550061", "x-stop", "stop"));
+    expect(adapter.sent).toHaveLength(before);
   });
 });

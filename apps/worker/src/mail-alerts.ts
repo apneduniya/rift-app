@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
-import { uuidv7 } from "@rift/core";
+import { APP_TOOLKITS, connectLinkUrl, uuidv7 } from "@rift/core";
 import {
   choosePlanProvider,
   finishMailAlerts,
@@ -12,16 +12,19 @@ import {
   mailWatchChecked,
   mailWatchDue,
   type MailWatchDue,
+  markAppsNeedReauth,
+  mySummarySettings,
   schema,
+  type Tx,
   withSystem,
   withUser,
 } from "@rift/db";
-import { type AlertMailBatch, MAIL_ALERT_TOOL } from "@rift/tools";
+import { type AlertMailBatch, MAIL_ALERT_TOOL, type UnscopedApp } from "@rift/tools";
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { alertMessage, mailAlertPrompt } from "./mail-alert-text.js";
 import { localHhMm } from "./routines.js";
-import { callBox, cfg, type OpenedTurn } from "./turn.js";
+import { callBox, cfg, markPlanSignedOut, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
 /**
@@ -96,6 +99,11 @@ export async function readAndAlert(
     startedAt: user.startedAt.toISOString(),
     boxAwake: user.boxAwake,
   })) as AlertMailBatch;
+  // A failure here leaves the row `ok` for the next run to find, and this run's mail still goes.
+  if (batch?.reconnect?.length)
+    await withUser(cfg().db, user.userId, (tx) =>
+      unscopedInBackground(tx, user.userId, p.conversationId, batch.reconnect ?? []),
+    ).catch(() => 0);
   const waiting = batch?.waiting ?? 0;
   if (!batch?.mails?.length)
     return { status: "success", toolCalls: [], timings: {}, mails: 0, waiting };
@@ -143,7 +151,129 @@ export async function finishMailAlertRun(
         outcome: { ...outcome },
       })
       .where(eq(schema.turns.id, p.turnId));
+    if (outcome.errorCode === "auth_required")
+      await signedOutInBackground(tx, userId, p.provider, p.conversationId);
   });
+}
+
+/** What a background run says when it finds the person's own plan signed out: nobody asked anything. */
+const SIGNED_OUT_PAUSED =
+  "I've been signed out of your AI account, so I've paused checking your mail.";
+
+/**
+ * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):
+ * mark it, so the next check stops before waking the box, and tell them once in their own chat.
+ * It points to Settings on the portal ("Sign in again"), never a signed reconnect link: that lasts
+ * 30 minutes, and this message can wait longer (quiet hours, a WhatsApp outage), while "message me
+ * for a link" fails when a plan shared with them still answers (review bot on #54). Only the run
+ * that moved the plan from
+ * connected queues the message, keyed by the plan's sign-in so it can't repeat for that sign-out.
+ * Call inside `withUser`, after a run failed `auth_required` (the callers check).
+ */
+export async function signedOutInBackground(
+  tx: Tx,
+  userId: string,
+  provider: "claude" | "codex",
+  conversationId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const plan = await markPlanSignedOut(tx, userId, provider);
+  if (!plan) return false;
+  const after = await noticeAfter(tx, userId, now);
+  const portal = cfg().reconnect?.baseUrl.replace(/\/$/, "");
+  const text = portal
+    ? `${SIGNED_OUT_PAUSED} Sign in to it again in Otie's settings, it takes a minute: ${portal}/settings`
+    : `${SIGNED_OUT_PAUSED} Sign in to it again in Otie's settings.`;
+  await tx
+    .insert(schema.outboxMessages)
+    .values({
+      id: uuidv7(),
+      userId,
+      conversationId,
+      idempotencyKey: `plan-signed-out:${plan.id}:${plan.signedInAt?.toISOString() ?? "never"}`,
+      payload: { text },
+      proactive: true,
+      ...(after ? { deliverAfter: after } : {}),
+    })
+    .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+  return true;
+}
+
+/** When a background notice to this person may go: null for now, else when quiet hours end. */
+async function noticeAfter(tx: Tx, userId: string, now: Date): Promise<Date | null> {
+  const [user] = await tx
+    .select({ timeZone: schema.users.timeZone })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId));
+  const quiet = await mySummarySettings(tx, userId);
+  return quietUntil(
+    now,
+    user?.timeZone ?? "Asia/Singapore",
+    quiet?.quietStart ?? null,
+    quiet?.quietEnd ?? null,
+  );
+}
+
+/** Catalog app ids for chat connect links, by Composio toolkit (those with required scopes). */
+const CONNECT_APP: Readonly<Record<string, string>> = {
+  gmail: "gmail",
+  googlecalendar: "google-calendar",
+};
+
+/**
+ * The mail alert run found a mailbox connected without the permission to read it (OT-061). In
+ * one transaction, mark it `needs_reauth`, so no run reads it again (and, with no other mailbox,
+ * the person is no longer due a check), and tell them once, in their own chat, keyed by the
+ * connection: if anything fails, the row stays `ok` and the next run finds it again. Sent now, it
+ * carries a one-tap reconnect link (30 minutes; the expired page says to ask Otie for a new one),
+ * signed `another` so it always goes to Google's screen rather than adopting a working Gmail they
+ * also have (review bot on #82). Held for quiet hours, a link would be dead on arrival, so it says
+ * to ask for one instead. Call inside `withUser`; returns how many it marked.
+ */
+export async function unscopedInBackground(
+  tx: Tx,
+  userId: string,
+  conversationId: string,
+  unscoped: readonly UnscopedApp[],
+  now = new Date(),
+): Promise<number> {
+  const marked = await markAppsNeedReauth(
+    tx,
+    unscoped.map((a) => a.id),
+  );
+  if (marked.length === 0) return 0;
+  const after = await noticeAfter(tx, userId, now);
+  const r = cfg().reconnect;
+  for (const a of marked) {
+    const name = APP_TOOLKITS[a.toolkit]?.name ?? "mail";
+    const app = CONNECT_APP[a.toolkit];
+    const link =
+      !after && r && app
+        ? connectLinkUrl(
+            r.baseUrl,
+            r.key,
+            { userId, app, conversationId, another: true },
+            now.getTime(),
+          )
+        : null;
+    const lead = `Your ${name} connected without the permission I need, so I can't check it for new mail.`;
+    const text = link
+      ? `${lead} Reconnect it here and leave every box ticked on Google's screen: ${link} (the link works for 30 minutes; after that, ask me for a new one).`
+      : `${lead} Ask me for a link to reconnect it when you're ready, and leave every box ticked on Google's screen.`;
+    await tx
+      .insert(schema.outboxMessages)
+      .values({
+        id: uuidv7(),
+        userId,
+        conversationId,
+        idempotencyKey: `app-unscoped:${a.id}`,
+        payload: { text },
+        proactive: true,
+        ...(after ? { deliverAfter: after } : {}),
+      })
+      .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
+  }
+  return marked.length;
 }
 
 /** When the recipient's quiet hours end (null: not in them now). */

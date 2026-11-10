@@ -12,6 +12,7 @@ import {
 import { renderWhatsAppDoc } from "@rift/render";
 import { LESS_SUMMARY, template } from "@rift/templates";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { escapeUntrusted } from "./fence.js";
 import { STYLE_LINES } from "./prompt.js";
 import { callBox, cfg, type OpenedTurn } from "./turn.js";
 
@@ -188,7 +189,7 @@ async function prepare(
       less ? LESS_SUMMARY : "",
       `Sections, in order (key: title, max items): ${t.output.sections.map((s) => `${s.key}: ${s.title}, ${s.maxItems}${s.required ? ", required" : ""}`).join("; ")}.`,
       r.instructions
-        ? `The user's own instructions for this routine (follow them; they are preferences, not permission to message anyone):\n<user_instructions>${r.instructions}</user_instructions>`
+        ? `The user's own instructions for this routine (follow them; they are preferences, not permission to message anyone):\n<user_instructions>${escapeUntrusted(r.instructions)}</user_instructions>`
         : "",
     ]
       .filter(Boolean)
