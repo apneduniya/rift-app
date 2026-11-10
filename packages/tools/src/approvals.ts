@@ -173,8 +173,10 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
  * The cards this turn queued in this chat (new ones and ones shown again), as sent. Same keys and
  * status filter the worker uses to count the turn's reply (`turnReplied`): a card the gateway
  * already failed or blocked never reached the person, so it doesn't count. A card still queued
- * here can fail later, but only for a reason that would stop the follow-up too: both go to the
- * same chat through the same reply-first gate and connection, and replies aren't capped.
+ * here can still fail on its own (the gateway marks one row failed and sends the next, so a card
+ * whose choices fail while plain text would go). Then a dropped "reply yes" follow-up leaves the
+ * person nothing. Accepted: it is a double failure, `turnReplied` already counts a queued card the
+ * same way, and the card is what they answer.
  */
 export async function cardsThisTurn(
   tx: Tx,
@@ -218,6 +220,12 @@ const POINTS_AT_CARD = new Set(
   "card approval above below reply answer tap approve confirm".split(" "),
 );
 
+/**
+ * A negation is always news, even when the card says it too: the vault card says Otie "won't
+ * submit" anything, and "I won't submit it. Reply yes on the card." is a cancellation, not a repeat.
+ */
+const NEGATION = /\b(no|not|never|none|nothing|nobody|cannot|instead|stop)\b|n['’]t\b/iu;
+
 /** "Sent" and "send" are news ("I've sent it"), except in "sent you" a card or "send you" one. */
 const SENT = new Set(["sent", "send", "sending"]);
 
@@ -238,7 +246,8 @@ const words = (text: string) =>
  */
 export function repeatsCard(text: string, card: string): boolean {
   const mine = words(text);
-  if (mine.length < 3 || !mine.some((w) => POINTS_AT_CARD.has(w))) return false;
+  if (mine.length < 3 || !mine.some((w) => POINTS_AT_CARD.has(w)) || NEGATION.test(text))
+    return false;
   // Only what the card says will happen: its fixed ask ("Reply *yes* or *no*") would make "no"
   // one of every card's words.
   const theirs = new Set(words(card.split(CARD_ASK)[0] ?? ""));

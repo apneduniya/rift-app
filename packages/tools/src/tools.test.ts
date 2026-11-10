@@ -394,10 +394,15 @@ describe("send_to_user after a card in the same turn (OT-004)", () => {
     // A cancel in a turn that also raised a portal card (the vault card says "won't").
     const vault =
       "🔐 Use Mira's MIMS login? Otie signs in once to check it and won't share it.\n\nShall I go ahead?";
+    // The real vault card (`tools/vault.ts`).
+    const vaultRead =
+      "Use Mira's MIMS login to read her work? Read only: Otie won't submit or change anything, and never sees the password.\n\nShall I go ahead?";
     for (const [news, card] of [
       ["I've sent it.", calendar],
       ["I've sent the email.", calendar],
       ["I won't send it.", vault],
+      // The card itself says Otie "won't submit": a cancellation that reuses it is still news.
+      ["I won't submit it. Reply yes on the card.", vaultRead],
       ["I've sent it. Tap yes on the card to add Swim.", calendar],
     ] as const)
       expect(repeatsCard(news, card), news).toBe(false);
