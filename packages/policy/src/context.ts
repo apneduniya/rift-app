@@ -85,6 +85,11 @@ export const DecisionContextSchema = z.strictObject({
    * Otie's recent web search in this chat returned it. Set by code, never the model. Missing = opens no URL.
    */
   urlGrounded: z.boolean().optional(),
+  /**
+   * The action saves instructions or a schedule Otie later acts on by itself, in its own voice (a
+   * routine, OT-010). Set by code, never the model. Missing = it doesn't.
+   */
+  standingInstructions: z.boolean().optional(),
   /** Hash of the exact tool and arguments, to match once-only approvals. */
   actionHash: z.string().min(1).optional(),
   grants: z.array(GrantSchema),

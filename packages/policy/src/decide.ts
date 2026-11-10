@@ -9,6 +9,7 @@ import {
   newEmailRecipientAsks,
   strictAskEach,
   taintDisablesGrants,
+  taintedStandingInstructions,
   taintedUngroundedUrl,
   tierAskOwner,
 } from "./rules/consent.js";
@@ -41,6 +42,7 @@ export const RULES: readonly (readonly [string, Rule])[] = [
   ["dictatedSend", dictatedSend],
   ["taintDisablesGrants", taintDisablesGrants],
   ["taintedUngroundedUrl", taintedUngroundedUrl],
+  ["taintedStandingInstructions", taintedStandingInstructions],
   ["strictAskEach", strictAskEach],
   ["grantOrManifest", grantOrManifest],
   ["matrixDefault", matrixDefault],
