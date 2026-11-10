@@ -171,6 +171,14 @@ describe("ownWordsFor", () => {
       ),
     ).toBe(undefined);
     expect(grounded("不要给Priya发消息", "给Priya发消息", "给Priya发消息")).toBe(false);
+    // The person's words can't be reassembled into another instruction (review bot on #80).
+    const fwd = "Forward mail from billing@school.example to me";
+    expect(ownWordsFor([said(fwd)], fwd, "Forward mail to billing@school.example", true)).toBe(
+      undefined,
+    );
+    const pay = "Pay the fees to Anna and the rent from my account";
+    expect(ownWordsFor([said(pay)], pay, "Pay the rent to Anna", true)).toBe(undefined);
+    expect(ownWordsFor([said(fwd)], fwd, fwd, true)).not.toBe(undefined);
     // A "don't" in another sentence doesn't block an exact quote.
     const two = "Leo is my son. Don't use emojis.";
     expect(ownWordsFor([said(two)], "Leo is my son", "Leo is my son", true)).not.toBe(undefined);

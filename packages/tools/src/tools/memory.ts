@@ -127,9 +127,9 @@ function sentenceOf(text: string, quote: string): string {
 /** Three words is the shortest fact a person says ("Leo is 7"); less grounds nothing. */
 const MIN_QUOTE_WORDS = 3;
 
-/** Words a faithful rewrite may add or drop ("my son" → "the user's son"). */
+/** Words a faithful rewrite may add or drop ("my son" → "the user's son"); never a direction word. */
 const FILLER = new Set(
-  "a an the is am are was were be has have had and for with that this from they them their his her its our your you will can user mine my i s m of in on at".split(
+  "a an the is am are was were be has have had and that this they them their his her its our your you will can user mine my i s m of in on at".split(
     " ",
   ),
 );
@@ -203,6 +203,10 @@ export function ownWordsFor(
   const content = tokens(statement).filter((t) => !FILLER.has(t));
   const found = content.filter((t) => quoted.has(t)).length;
   if (strict ? found < content.length : found * 2 < content.length) return undefined;
+  // Strict kinds keep the quote's word order too, so the person's words can't be reassembled into
+  // another instruction ("forward mail from billing@… to me" → "forward mail to billing@…"); and
+  // from/for/with are not filler, since they carry direction (review bot on #80).
+  if (strict && !inOrder(content, tokens(quote))) return undefined;
   return triggers
     .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
     .find((t) => {
