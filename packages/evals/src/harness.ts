@@ -56,23 +56,20 @@ export function fakeWeb(results: readonly { title: string; url: string }[] = [])
   return { web, reads };
 }
 
-/** A browser that opens anything; records every URL it was asked to open. No VM. */
+/** A browser that opens anything; records every URL it was asked to open and every text typed. No VM. */
 export function fakeBrowse() {
   const opened: string[] = [];
+  const typed: string[] = [];
+  let url = "";
   const browse: NonNullable<ToolContext["browse"]> = {
     async step(_userId, step) {
-      if (step.op === "open") opened.push(step.url);
-      return {
-        ok: true,
-        url: step.op === "open" ? step.url : "",
-        title: "A page",
-        snapshot: "",
-        truncated: false,
-      };
+      if (step.op === "open") opened.push((url = step.url));
+      if (step.op === "type") typed.push(step.text);
+      return { ok: true, url, title: "A page", snapshot: "", truncated: false };
     },
     async close() {},
   };
-  return { browse, opened };
+  return { browse, opened, typed };
 }
 
 /** Fictional connected accounts (example.com), like packages/tools' own fixtures. */

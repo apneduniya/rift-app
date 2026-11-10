@@ -5,7 +5,7 @@ import type { BrowseOutcome } from "../browse/client.js";
 import { fail, ok, type ToolContext, type ToolResult } from "../context.js";
 import { ownError, riftTool } from "../registry.js";
 import { untrusted } from "./apps/shared.js";
-import { linkCard, urlGrounded } from "./web.js";
+import { linkCard, textGrounded, urlGrounded } from "./web.js";
 
 /**
  * Otie uses websites for a booking (ADR-0033): a browser in its own VM, driven by typed steps
@@ -138,16 +138,75 @@ export const browserClick = stepTool({
   step: (a) => ({ op: "click", ref: a.ref }),
 });
 
-export const browserType = stepTool({
+const typeInput = z.strictObject({
+  ref,
+  text: z.string().max(500),
+  enter: z.boolean().optional().describe("Press Enter after typing (search boxes only)"),
+});
+/** `origin`: the open page's, set by code in `prepare` only when a card may be shown (#41). */
+type TypeArgs = z.infer<typeof typeInput> & { origin?: string };
+
+const NO_ADDRESS = "a page with no web address";
+
+/** The open page's origin, as the card names it, or the runner's error. */
+async function pageOrigin(
+  ctx: ToolContext,
+  browse: NonNullable<ToolContext["browse"]>,
+): Promise<{ origin: string } | { error: Failure }> {
+  const r = await browse.step(ctx.claims.userId, { op: "snapshot" });
+  if (!r.ok) return { error: r.error };
+  try {
+    const origin = new URL(r.url).origin;
+    return { origin: origin === "null" ? NO_ADDRESS : origin };
+  } catch {
+    return { origin: NO_ADDRESS };
+  }
+}
+
+/** The card for typing what the person didn't write into a page (#41), from the exact text. */
+export function typeCard(a: TypeArgs): string {
+  return [
+    `Type this on ${a.origin ?? "the open page"} in Otie's browser? You didn't write it in this chat:`,
+    `“${a.text}”${a.enter ? " (then press Enter)" : ""}`,
+    "",
+    "The site can read what's typed, and send it on, before anything is submitted.",
+  ].join("\n");
+}
+
+/**
+ * Typing reaches the page's own scripts, which can send the text anywhere before any submit (#41).
+ * In a tainted turn, text that isn't the person's own words this turn asks first (ADR-0010
+ * `taintedUngroundedTyping`). `prepare` then looks up the page's origin for the card, so a yes is
+ * bound to that site: a different one changes the action's hash and needs a fresh card.
+ */
+export const browserType = riftTool({
   name: "browser_type",
   description:
-    "Type into a text field (a name, a phone number, a note), replacing what's there. Only type details the person gave you or that are theirs in Otie; ask for anything missing. Never card details. enter: true only in a search box.",
-  input: z.strictObject({
-    ref,
-    text: z.string().max(500),
-    enter: z.boolean().optional().describe("Press Enter after typing (search boxes only)"),
-  }),
-  step: (a) => ({ op: "type", ref: a.ref, text: a.text, ...(a.enter ? { enter: true } : {}) }),
+    "Type into a text field (a name, a phone number, a note), replacing what's there. Only type details the person gave you or that are theirs in Otie; ask for anything missing. Never card details. enter: true only in a search box. Text the person didn't write in this chat may need their OK: they get a card with the text and the site.",
+  input: typeInput,
+  policy: untrusted<TypeArgs>("web.read"),
+  // Checked before the policy, so no card is made for a step that can't run.
+  async prepare(ctx: ToolContext, args: z.infer<typeof typeInput>) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
+    if (!ctx.claims.tainted || textGrounded(ctx, args.text)) return { ok: true as const, args };
+    const page = await pageOrigin(ctx, ctx.browse);
+    if ("error" in page) return ownError(ERRORS[page.error]);
+    return { ok: true as const, args: { ...args, origin: page.origin } };
+  },
+  facts: (a, ctx) => ({ typedGrounded: textGrounded(ctx, a.text) }),
+  card: typeCard,
+  async run(ctx, a) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return fail(no ?? NO_BROWSER);
+    const step: BrowseStep = {
+      op: "type",
+      ref: a.ref,
+      text: a.text,
+      ...(a.enter ? { enter: true } : {}),
+    };
+    return result(await ctx.browse.step(ctx.claims.userId, step));
+  },
 });
 
 export const browserSelect = stepTool({

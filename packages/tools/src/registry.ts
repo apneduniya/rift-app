@@ -87,7 +87,7 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
   facts?(
     args: P,
     ctx: ToolContext,
-  ): Pick<DecisionContext, "recipientsHaveMessagedRift" | "urlGrounded">;
+  ): Pick<DecisionContext, "recipientsHaveMessagedRift" | "urlGrounded" | "typedGrounded">;
   /**
    * Standing grant kinds this tool honours and offers on its card (e.g. `site` for "Always for
    * this site", ADR-0017). Only these are loaded from `app.grants`; tools without it see none.

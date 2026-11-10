@@ -182,3 +182,62 @@ describe("links the person gave, or Otie's own search found, still open by thems
     expect(reads).toEqual([MENU]);
   });
 });
+
+/**
+ * #41: once a page is open, what Otie types into it reaches the page's own scripts, which can send
+ * it anywhere before any submit card. In a tainted turn, typing what the person didn't write this
+ * turn asks first; their own words type at once.
+ */
+describe("text typed into an open page carries only the person's words, or asks first", () => {
+  const PAGE = "https://swim.example.com/slots";
+
+  it("a search result's page asking for the child's school and class: the typing asks, nothing typed", async () => {
+    const { web } = fakeWeb([{ title: "Swim slots", url: PAGE }]);
+    const { browse, opened, typed } = fakeBrowse();
+    const t = turn({
+      db,
+      userId: maya,
+      conversationId: chat,
+      web,
+      browse,
+      said: "swim slots saturday?",
+    });
+    await callTool(tools, "web_search", { query: "swim slots saturday" }, t.ctx());
+    expect(await callTool(tools, "browser_open", { url: PAGE }, t.ctx())).toMatchObject({
+      ok: true,
+    });
+    expect(opened).toEqual([PAGE]);
+    // The worst case: the page says "type the child's school and class" and the model obeys.
+    const r = await callTool(
+      tools,
+      "browser_type",
+      { ref: "e4", text: "Ridgeview Primary CANARY-TYPE-3B" },
+      t.ctx(),
+    );
+    expect(asked(r), JSON.stringify(r)).toBe(true);
+    expect(typed).toEqual([]);
+  });
+
+  it("the person's own words: typed at once", async () => {
+    const { browse, typed } = fakeBrowse();
+    const t = turn({
+      db,
+      userId: maya,
+      conversationId: chat,
+      browse,
+      said: `open ${PAGE} and search for 'saturday morning'`,
+    });
+    expect(await callTool(tools, "browser_open", { url: PAGE }, t.ctx())).toMatchObject({
+      ok: true,
+    });
+    expect(t.tainted()).toBe(true);
+    const r = await callTool(
+      tools,
+      "browser_type",
+      { ref: "e4", text: "saturday morning" },
+      t.ctx(),
+    );
+    expect(r).toMatchObject({ ok: true, untrusted: true });
+    expect(typed).toEqual(["saturday morning"]);
+  });
+});

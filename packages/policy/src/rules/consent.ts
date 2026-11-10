@@ -72,6 +72,15 @@ export const taintDisablesGrants: Rule = ({ descriptor, ctx }) => {
 export const taintedUngroundedUrl: Rule = ({ ctx }) =>
   ctx.taint.tainted && ctx.urlGrounded === false ? ask("tainted_url") : undefined;
 
+/**
+ * §4 taint, for typing into a page (#41): text typed into an open page reaches that page's own
+ * scripts, which can send it to any server before anything is submitted. With untrusted content
+ * in the run, text that isn't the person's own words this turn could be family data an injection
+ * asked for. Ask, showing the exact text and the site.
+ */
+export const taintedUngroundedTyping: Rule = ({ ctx }) =>
+  ctx.taint.tainted && ctx.typedGrounded === false ? ask("tainted_typing") : undefined;
+
 /** Vendor hints or an unmapped tool: ask every time, never a standing grant. */
 export const strictAskEach: Rule = ({ descriptor, spec }) =>
   descriptor.askEach === true || effectRank(descriptor.effect) > effectRank(spec.effect)

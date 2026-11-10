@@ -23,6 +23,7 @@ export const REASONS = [
   "dictated_send",
   "tainted",
   "tainted_url",
+  "tainted_typing",
   "grant",
   "routine_manifest",
   // §1 defaults

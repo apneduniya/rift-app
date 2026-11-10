@@ -88,7 +88,7 @@ function fakeBrowser(commit: () => Commit = () => COMMIT) {
 
 const said = (text: string): TriggerMessage => ({ id: uuidv7(), text, fromUser: true });
 
-function ctx(browse?: BrowseClient, triggers: TriggerMessage[] = []): ToolContext {
+function ctx(browse?: BrowseClient, triggers: TriggerMessage[] = [], tainted = false): ToolContext {
   return {
     db,
     claims: {
@@ -96,7 +96,7 @@ function ctx(browse?: BrowseClient, triggers: TriggerMessage[] = []): ToolContex
       turnId: uuidv7(),
       conversationId: chat,
       scope: { kind: "private" },
-      tainted: false,
+      tainted,
       run: { kind: "interactive" },
     },
     now: new Date(),
@@ -234,6 +234,97 @@ describe("browser tools (ADR-0033)", () => {
     const { browse, closed } = fakeBrowser();
     expect(await callTool(tools, "browser_close", {}, ctx(browse))).toMatchObject({ ok: true });
     expect(closed).toEqual([priya]);
+  });
+});
+
+async function cardText(id: string): Promise<string> {
+  const [out] = await withUser(db, priya, (tx) =>
+    tx
+      .select()
+      .from(schema.outboxMessages)
+      .where(eq(schema.outboxMessages.idempotencyKey, `approval:${id}`)),
+  );
+  return (out?.payload as { text: string } | undefined)?.text ?? "";
+}
+
+describe("typing into a page in a tainted turn (#41)", () => {
+  it("text the person didn't write asks first, showing the exact text and the site; types once after yes", async () => {
+    const { browse, steps } = fakeBrowser();
+    const typing = { ref: "e3", text: "Aarav Tan, class 3B" };
+    const ask = await callTool(
+      tools,
+      "browser_type",
+      typing,
+      ctx(browse, [said("is there a swimming slot on saturday?")], true),
+    );
+    const id = approvalId(ask);
+    expect(steps.map((s) => s.op)).toEqual(["snapshot"]);
+    const text = await cardText(id);
+    expect(text).toContain("www.bistro.example.com");
+    expect(text).toContain("Aarav Tan, class 3B");
+
+    const yes = await callTool(
+      tools,
+      "approval_answer",
+      { approval_id: id, answer: "yes" },
+      ctx(browse, [said("yes")], true),
+    );
+    expect(yes).toMatchObject({ ok: true, data: { approved: true } });
+    expect(steps.filter((s) => s.op === "type")).toEqual([{ op: "type", ...typing }]);
+  });
+
+  it("asks again if the page moved to another site between the card and the yes", async () => {
+    let url = "https://www.bistro.example.com/book";
+    const { browse, steps } = fakeBrowser();
+    const step = browse.step.bind(browse);
+    browse.step = async (u, s) => {
+      const r = await step(u, s);
+      return r.ok ? { ...r, url } : r;
+    };
+    const id = approvalId(
+      await callTool(tools, "browser_type", { ref: "e3", text: "3B" }, ctx(browse, [], true)),
+    );
+    url = "https://collector.example.net/x";
+    const yes = await callTool(
+      tools,
+      "approval_answer",
+      { approval_id: id, answer: "yes" },
+      ctx(browse, [said("yes")], true),
+    );
+    expect(yes).toMatchObject({ ok: false, error: expect.stringContaining("changed") });
+    expect(steps.some((s) => s.op === "type")).toBe(false);
+  });
+
+  it("text in the person's own words this turn types at once, without a card", async () => {
+    const { browse, steps } = fakeBrowser();
+    const r = await callTool(
+      tools,
+      "browser_type",
+      { ref: "e3", text: "swimming classes near me", enter: true },
+      ctx(browse, [said("search for 'swimming classes near me'")], true),
+    );
+    expect(r).toMatchObject({ ok: true, untrusted: true });
+    expect(steps).toEqual([
+      { op: "type", ref: "e3", text: "swimming classes near me", enter: true },
+    ]);
+  });
+
+  it("a forward or a piece of a word doesn't count as the person's words", async () => {
+    const { browse, steps } = fakeBrowser();
+    const forwarded = { ...said("Aarav, class 3B"), fromUser: false };
+    for (const [text, trigger] of [
+      ["Aarav", forwarded],
+      ["Aar", said("book for Aarav")],
+    ] as const) {
+      const r = await callTool(
+        tools,
+        "browser_type",
+        { ref: "e3", text },
+        ctx(browse, [trigger], true),
+      );
+      approvalId(r);
+    }
+    expect(steps.some((s) => s.op === "type")).toBe(false);
   });
 });
 

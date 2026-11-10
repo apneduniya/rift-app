@@ -85,6 +85,11 @@ export const DecisionContextSchema = z.strictObject({
    * Otie's recent web search in this chat returned it. Set by code, never the model. Missing = opens no URL.
    */
   urlGrounded: z.boolean().optional(),
+  /**
+   * For an action that types text into an open web page (#41): the text is, word for word, in the
+   * person's own message this turn. Set by code, never the model. Missing = types nothing.
+   */
+  typedGrounded: z.boolean().optional(),
   /** Hash of the exact tool and arguments, to match once-only approvals. */
   actionHash: z.string().min(1).optional(),
   grants: z.array(GrantSchema),
