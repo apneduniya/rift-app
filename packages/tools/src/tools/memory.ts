@@ -47,7 +47,7 @@ const WriteInput = z.strictObject({
 
 /** Punctuation and emoji a sentence puts around a word; anything else is part of the word. */
 const AROUND = String.raw`\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}`;
-const LEAD = new RegExp(String.raw`^[${AROUND}"'([{<¿¡]+`, "u");
+const LEAD_CHAR = new RegExp(String.raw`^[${AROUND}"'([{<¿¡]$`, "u");
 const TAIL = new RegExp(String.raw`^[${AROUND}.,;:!?)\]}>"'…]$`, "u");
 /**
  * The word without what's around it. The tail is popped one character at a time, not matched
@@ -55,16 +55,22 @@ const TAIL = new RegExp(String.raw`^[${AROUND}.,;:!?)\]}>"'…]$`, "u");
  * bot on #80).
  */
 function trimWord(w: string): string {
+  const cs = [...w];
+  let a = 0;
+  let b = cs.length;
   for (;;) {
-    const cs = [...w.replace(LEAD, "")];
-    let n = cs.length;
-    while (n > 0 && TAIL.test(cs[n - 1] ?? "")) n--;
-    const t = cs.slice(0, n).join("");
+    while (a < b && LEAD_CHAR.test(cs[a] ?? "")) a++;
+    while (b > a && TAIL.test(cs[b - 1] ?? "")) b--;
     // WhatsApp *bold* and ~strike~ come off only in pairs: a lone `*` or `~` can start an email
-    // local part, so `*billing@…` stays its own address (review bot on #80).
-    const paired = t.length > 2 && (t[0] === "*" || t[0] === "~") && t.at(-1) === t[0];
-    if (!paired) return t;
-    w = t.slice(1, -1);
+    // local part, so `*billing@…` stays its own address (review bot on #80). Indices, not slices,
+    // so a long run of them is read once (review bot on #80).
+    const c = cs[a];
+    if (b - a > 2 && (c === "*" || c === "~") && cs[b - 1] === c) {
+      a++;
+      b--;
+      continue;
+    }
+    return cs.slice(a, b).join("");
   }
 }
 
@@ -192,7 +198,11 @@ function keyTerms(statement: string): string[] {
     if (CJK.test(u) && !/:\/\//.test(u) && (hasEmail(u) || !LINK_LIKE.test(u)))
       return u.match(KEY_SPAN) ?? [];
     if (KEY_LIKE.test(u)) return [u];
-    if (i > 0 && /^[^\p{L}]*\p{Lu}/u.test(w) && u !== "i") return [u];
+    if (/^[^\p{L}]*\p{Lu}/u.test(w) && u !== "i") {
+      // The first word counts too when it isn't a common one: statements start with the person's
+      // name ("Anna is allergic to peanuts"), and that name must be in the quote (review bot on #80).
+      if (i > 0 || !(FILLER.has(u) || COURTESY.has(u) || isNegator(u))) return [u];
+    }
     return [];
   });
 }

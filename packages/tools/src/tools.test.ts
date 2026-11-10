@@ -94,7 +94,7 @@ describe("memory tools (ADR-0008)", () => {
       {
         statement: "Ava has swim on Fridays at 4pm",
         kind: "schedule",
-        evidence_quote: "swim on Fridays at 4pm",
+        evidence_quote: "Ava has swim on Fridays at 4pm",
       },
       c,
     );
@@ -246,7 +246,7 @@ describe("memory tools (ADR-0008)", () => {
       {
         statement: "Leo is allergic to peanuts",
         kind: "health",
-        evidence_quote: "allergic to peanuts",
+        evidence_quote: "Leo is allergic to peanuts",
         share_with_household: true,
       },
       c,

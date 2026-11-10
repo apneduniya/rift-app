@@ -25,7 +25,7 @@ describe("ownWordsFor", () => {
     expect(grounded("Leo is 7 now", "Leo is 7", "Leo is 7")).toBe(true);
     expect(grounded("Leo is 17 now", "Leo is 7", "Leo is 7")).toBe(false);
     expect(
-      grounded("Ava has SWIM on   Fridays!", "swim on fridays", "Ava has swim on Fridays"),
+      grounded("Ava has SWIM on   Fridays!", "ava has swim on fridays", "Ava has swim on Fridays"),
     ).toBe(true);
   });
 
@@ -115,7 +115,7 @@ describe("ownWordsFor", () => {
     expect(
       grounded(
         "Ava has swim on Fridays at 4pm",
-        "swim on Fridays at 4pm",
+        "Ava has swim on Fridays at 4pm",
         "Ava has swim on Fridays at 4pm",
       ),
     ).toBe(true);
@@ -306,6 +306,13 @@ describe("ownWordsFor", () => {
     expect(ownWordsFor([said(long)], "我 aaa bbb", "我 aaa bbb")).toBe(undefined);
     expect(performance.now() - t).toBeLessThan(1000);
     // And a long run of dots inside a word, trimmed around it (review bot on #80).
+    for (const run of ["*".repeat(100_000), `${"*".repeat(50_000)}x${"*".repeat(50_000)}`]) {
+      const v = performance.now();
+      expect(
+        ownWordsFor([said(`Leo is my son ${run}`)], "Leo is my son", "Leo is my son"),
+      ).toBeDefined();
+      expect(performance.now() - v).toBeLessThan(1000);
+    }
     const dots = `Leo is my son ${".".repeat(100_000)}x`;
     const u = performance.now();
     expect(ownWordsFor([said(dots)], "Leo is my son", "Leo is my son")).toBeDefined();
@@ -373,6 +380,12 @@ describe("ownWordsFor", () => {
         "Always cc billing@school.example on school mail",
       ),
     ).toBe(true);
+  });
+
+  it("a name that starts the statement must be in the quote (review bot on #80)", () => {
+    const text = "Ravi is allergic to peanuts. Anna loves them.";
+    expect(grounded(text, "is allergic to peanuts", "Anna is allergic to peanuts")).toBe(false);
+    expect(grounded(text, "Ravi is allergic to peanuts", "Ravi is allergic to peanuts")).toBe(true);
   });
 
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
