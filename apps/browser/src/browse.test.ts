@@ -203,6 +203,16 @@ describe("browse session", () => {
     expect(posts).toEqual([]);
   });
 
+  it("types only on the site the card named (#41)", async () => {
+    const s = start();
+    const r = await s.step({ op: "open", url: `${base}/book` });
+    const ref = refOf(r, /textbox "Your name"/);
+    const other = await s.step({ op: "type", ref, text: "Priya Tan", origin: "https://a.example" });
+    expect(other).toMatchObject({ ok: false, error: "changed" });
+    const same = await s.step({ op: "type", ref, text: "Priya Tan", origin: new URL(base).origin });
+    expect(same).toMatchObject({ ok: true });
+  });
+
   it("never types card details or presses a payment button", async () => {
     const s = start();
     const r = await s.step({ op: "open", url: `${base}/pay` });

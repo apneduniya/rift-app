@@ -46,6 +46,8 @@ export const BrowseStepSchema = z.discriminatedUnion("op", [
     text: z.string().max(500),
     /** Press Enter after typing: only in a search box (anything else would send a form). */
     enter: z.boolean().optional(),
+    /** The page's origin the card showed (#41): the runner refuses (`changed`) if it's another. */
+    origin: z.string().max(300).optional(),
   }),
   z.strictObject({ op: z.literal("select"), ref, option: z.string().min(1).max(200) }),
   z.strictObject({ op: z.literal("back") }),

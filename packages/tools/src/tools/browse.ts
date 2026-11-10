@@ -143,12 +143,10 @@ const typeInput = z.strictObject({
   text: z.string().max(500),
   enter: z.boolean().optional().describe("Press Enter after typing (search boxes only)"),
 });
-/** `origin`: the open page's, set by code in `prepare` only when a card may be shown (#41). */
-type TypeArgs = z.infer<typeof typeInput> & { origin?: string };
+/** `origin`: the open page's, set by code in `prepare` (#41); the runner types only there. */
+type TypeArgs = z.infer<typeof typeInput> & { origin: string };
 
-const NO_ADDRESS = "a page with no web address";
-
-/** The open page's origin, as the card names it, or the runner's error. */
+/** The open page's origin (`null` for a page with no web address), or the runner's error. */
 async function pageOrigin(
   ctx: ToolContext,
   browse: NonNullable<ToolContext["browse"]>,
@@ -156,17 +154,20 @@ async function pageOrigin(
   const r = await browse.step(ctx.claims.userId, { op: "snapshot" });
   if (!r.ok) return { error: r.error };
   try {
-    const origin = new URL(r.url).origin;
-    return { origin: origin === "null" ? NO_ADDRESS : origin };
+    return { origin: new URL(r.url).origin };
   } catch {
-    return { origin: NO_ADDRESS };
+    return { origin: "null" };
   }
 }
 
+const CHANGED_SITE =
+  "The page moved to another site since Otie looked. Look at it again, and call browser_type again if it's still right.";
+
 /** The card for typing what the person didn't write into a page (#41), from the exact text. */
 export function typeCard(a: TypeArgs): string {
+  const site = a.origin === "null" ? "a page with no web address" : a.origin;
   return [
-    `Type this on ${a.origin ?? "the open page"} in Otie's browser? You didn't write it in this chat:`,
+    `Type this on ${site} in Otie's browser? You didn't write it in this chat:`,
     `“${a.text}”${a.enter ? " (then press Enter)" : ""}`,
     "",
     "The site can read what's typed, and send it on, before anything is submitted.",
@@ -176,8 +177,10 @@ export function typeCard(a: TypeArgs): string {
 /**
  * Typing reaches the page's own scripts, which can send the text anywhere before any submit (#41).
  * In a tainted turn, text that isn't the person's own words this turn asks first (ADR-0010
- * `taintedUngroundedTyping`). `prepare` then looks up the page's origin for the card, so a yes is
- * bound to that site: a different one changes the action's hash and needs a fresh card.
+ * `taintedUngroundedTyping`). `prepare` always reads the open page's origin, whatever the turn
+ * or the words of the reply, so it is in the action's hash: a yes is bound to that site, and a
+ * page that moved elsewhere needs a fresh card. The runner also refuses to type on any other
+ * origin, so a step that lands between the yes and the typing can't redirect it.
  */
 export const browserType = riftTool({
   name: "browser_type",
@@ -189,7 +192,6 @@ export const browserType = riftTool({
   async prepare(ctx: ToolContext, args: z.infer<typeof typeInput>) {
     const no = refusal(ctx);
     if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
-    if (!ctx.claims.tainted || textGrounded(ctx, args.text)) return { ok: true as const, args };
     const page = await pageOrigin(ctx, ctx.browse);
     if ("error" in page) return ownError(ERRORS[page.error]);
     return { ok: true as const, args: { ...args, origin: page.origin } };
@@ -204,8 +206,10 @@ export const browserType = riftTool({
       ref: a.ref,
       text: a.text,
       ...(a.enter ? { enter: true } : {}),
+      origin: a.origin,
     };
-    return result(await ctx.browse.step(ctx.claims.userId, step));
+    const r = await ctx.browse.step(ctx.claims.userId, step);
+    return !r.ok && r.error === "changed" ? fail(CHANGED_SITE) : result(r);
   },
 });
 

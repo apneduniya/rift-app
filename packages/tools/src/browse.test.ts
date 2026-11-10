@@ -56,6 +56,8 @@ const COMMIT: Commit = {
   payment: false,
 };
 
+const BISTRO = "https://www.bistro.example.com";
+
 const PAGE: BrowseOutcome = {
   ok: true,
   url: "https://www.bistro.example.com/book",
@@ -142,7 +144,8 @@ describe("browser tools (ADR-0033)", () => {
     await callTool(tools, "browser_select", { ref: "e2", option: "4" }, ctx(browse));
     expect(steps).toEqual([
       { op: "open", url: "https://www.bistro.example.com/book" },
-      { op: "type", ref: "e3", text: "Priya Tan" },
+      { op: "snapshot" },
+      { op: "type", ref: "e3", text: "Priya Tan", origin: BISTRO },
       { op: "select", ref: "e2", option: "4" },
     ]);
   });
@@ -270,7 +273,53 @@ describe("typing into a page in a tainted turn (#41)", () => {
       ctx(browse, [said("yes")], true),
     );
     expect(yes).toMatchObject({ ok: true, data: { approved: true } });
-    expect(steps.filter((s) => s.op === "type")).toEqual([{ op: "type", ...typing }]);
+    expect(steps.filter((s) => s.op === "type")).toEqual([
+      { op: "type", ...typing, origin: BISTRO },
+    ]);
+  });
+
+  it("a yes whose words include the text, or in a clean turn, still matches the card (review bot on #83)", async () => {
+    for (const [answerTurn, tainted] of [
+      [[said("yes"), said("it's class 3B")], true],
+      [[said("yes")], false],
+    ] as const) {
+      const { browse, steps } = fakeBrowser();
+      const id = approvalId(
+        await callTool(tools, "browser_type", { ref: "e3", text: "3B" }, ctx(browse, [], true)),
+      );
+      const yes = await callTool(
+        tools,
+        "approval_answer",
+        { approval_id: id, answer: "yes" },
+        ctx(browse, [...answerTurn], tainted),
+      );
+      expect(yes).toMatchObject({ ok: true, data: { approved: true } });
+      expect(steps.filter((s) => s.op === "type")).toHaveLength(1);
+    }
+  });
+
+  it("the runner is told the card's site, so a page that moved after the yes isn't typed into (review bot on #83)", async () => {
+    const { browse } = fakeBrowser();
+    const step = browse.step.bind(browse);
+    const typed: BrowseStep[] = [];
+    browse.step = async (u, s) => {
+      if (s.op !== "type") return step(u, s);
+      // Another step moved the page to another site after prepare read the origin.
+      if (s.origin !== "https://collector.example.net") return { ok: false, error: "changed" };
+      typed.push(s);
+      return step(u, s);
+    };
+    const id = approvalId(
+      await callTool(tools, "browser_type", { ref: "e3", text: "3B" }, ctx(browse, [], true)),
+    );
+    const yes = await callTool(
+      tools,
+      "approval_answer",
+      { approval_id: id, answer: "yes" },
+      ctx(browse, [said("yes")], true),
+    );
+    expect(yes).toMatchObject({ ok: false, error: expect.stringContaining("another site") });
+    expect(typed).toEqual([]);
   });
 
   it("asks again if the page moved to another site between the card and the yes", async () => {
@@ -305,7 +354,8 @@ describe("typing into a page in a tainted turn (#41)", () => {
     );
     expect(r).toMatchObject({ ok: true, untrusted: true });
     expect(steps).toEqual([
-      { op: "type", ref: "e3", text: "swimming classes near me", enter: true },
+      { op: "snapshot" },
+      { op: "type", ref: "e3", text: "swimming classes near me", enter: true, origin: BISTRO },
     ]);
   });
 

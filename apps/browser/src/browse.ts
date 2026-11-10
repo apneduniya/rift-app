@@ -316,6 +316,9 @@ export class BrowseSession {
           return await this.view();
         }
         case "type": {
+          // Typed text reaches the page's scripts: only on the site the card named (#41).
+          if (step.origin !== undefined && new URL(page.url()).origin !== step.origin)
+            throw new StepError("changed");
           const el = await this.element(step.ref);
           const p = await el.evaluate(probeElement);
           if (p.kind !== "field") throw new StepError("not_possible", "That isn't a text field.");
