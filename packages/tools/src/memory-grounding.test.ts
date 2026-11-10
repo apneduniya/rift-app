@@ -298,6 +298,13 @@ describe("ownWordsFor", () => {
     }
   });
 
+  it("reads a long Chinese and ASCII run with no @ in linear time (review bot on #80)", () => {
+    const long = `我${"a".repeat(200_000)}`;
+    const t = performance.now();
+    expect(ownWordsFor([said(long)], "我 aaa bbb", "我 aaa bbb")).toBe(undefined);
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+
   it("a yes to Otie's question doesn't ground a fact; the user saying it again does (review bot on #80)", () => {
     const statement = "Always cc anna@school.example on school mail";
     for (const reply of ["Yes", "yes please do", "yes, remember that please"]) {

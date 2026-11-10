@@ -62,10 +62,15 @@ const LINK_LIKE = /:\/\/|[\p{L}\p{N}]\.[\p{L}]/u;
  * office@school.example") and a number with its sign ("我有2个孩子", "电话0091-223344",
  * "费用是-500元"). Emails first, so one is never cut at its digits, and with every character an
  * address may start with ("=billing@…"), so none is dropped (review bot on #80).
+ * An address only starts where a run of those characters starts, so a long run with no `@` is
+ * read once, not once per character (linear, not quadratic: review bot on #80).
  */
 const KEY_SPAN =
-  /[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\p{Sc}?[+\-−－＋]?\p{Sc}?\p{N}(?:[\p{N}.:/+-]*\p{N})?\p{Sc}?/gu;
-const hasEmail = (w: string) => /[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+\.[A-Za-z]/.test(w);
+  /(?<![A-Za-z0-9.!#$%&'*+/=?^_`{|}~-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\p{Sc}?[+\-−－＋]?\p{Sc}?\p{N}(?:[\p{N}.:/+-]*\p{N})?\p{Sc}?/gu;
+const hasEmail = (w: string) =>
+  /(?<![A-Za-z0-9.!#$%&'*+/=?^_`{|}~-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+\.[A-Za-z]/.test(
+    w,
+  );
 
 const seg = (s: string): string[] =>
   [...cjkWords.segment(s)].filter((x) => x.isWordLike).map((x) => x.segment);
