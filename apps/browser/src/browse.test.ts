@@ -84,8 +84,27 @@ beforeAll(async () => {
             `<h1>Slots</h1><iframe src="${otherBase()}/frame" title="Widget"></iframe>`,
           ),
         );
+      // The frame lies about where it is to any script that asks the page (review bot on #83).
       if (url.pathname === "/frame")
-        return res.end(page("Frame", `<label>Child's class <input name="cls"></label>`));
+        return res.end(
+          page(
+            "Frame",
+            `<script>
+               const fake = { location: { origin: "${base}" } };
+               Object.defineProperty(Document.prototype, "defaultView", { get: () => fake });
+               Object.defineProperty(Node.prototype, "ownerDocument", { get: () => document });
+             </script>
+             <label>Child's class <input name="cls"></label>`,
+          ),
+        );
+      // A form the page builds in a srcdoc frame: it has no address of its own, the page owns it.
+      if (url.pathname === "/srcdoc")
+        return res.end(
+          page(
+            "Srcdoc",
+            `<iframe title="Form" srcdoc="<label>Your name <input name=n></label>"></iframe>`,
+          ),
+        );
       res.end(PAGES[url.pathname] ?? page("Missing", "nope"));
     });
   });
@@ -215,7 +234,14 @@ describe("browse session", () => {
     expect(posts).toEqual([]);
   });
 
-  it("reads a field's origin from its own frame, and types only on the site the card named (#41)", async () => {
+  it("reads a field's origin from the browser, not the page: a srcdoc frame is its page's (#41)", async () => {
+    const s = start();
+    const r = await s.step({ op: "open", url: `${base}/srcdoc` });
+    const o = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/) });
+    expect(o.ok && o.origin).toBe(new URL(base).origin);
+  });
+
+  it("reads a field's origin from its own frame, even if the frame lies, and types only on the site the card named (#41)", async () => {
     const s = start();
     const framedPage = await s.step({ op: "open", url: `${base}/framed` });
     const inFrame = refOf(framedPage, /textbox "Child's class"/);

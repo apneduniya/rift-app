@@ -157,7 +157,18 @@ async function fieldOrigin(
 ): Promise<{ origin: string } | { error: Failure }> {
   const r = await browse.step(ctx.claims.userId, { op: "origin", ref: elementRef });
   if (!r.ok) return { error: r.error };
-  return r.origin === undefined ? { error: "error" } : { origin: r.origin };
+  // The card prints it: only a bare http(s) origin or `null`, never other text.
+  return r.origin !== undefined && isOrigin(r.origin) ? { origin: r.origin } : { error: "error" };
+}
+
+function isOrigin(o: string): boolean {
+  if (o === "null") return true;
+  try {
+    const u = new URL(o);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.origin === o;
+  } catch {
+    return false;
+  }
 }
 
 const CHANGED_SITE =
