@@ -73,6 +73,15 @@ export const taintedUngroundedUrl: Rule = ({ ctx }) =>
   ctx.taint.tainted && ctx.urlGrounded === false ? ask("tainted_url") : undefined;
 
 /**
+ * §4 taint, for typing into a page (#41): text typed into an open page reaches that page's own
+ * scripts, which can send it to any server before anything is submitted. With untrusted content
+ * in the run, text that isn't the person's own words this turn could be family data an injection
+ * asked for. Ask, showing the exact text and the site.
+ */
+export const taintedUngroundedTyping: Rule = ({ ctx }) =>
+  ctx.taint.tainted && ctx.typedGrounded === false ? ask("tainted_typing") : undefined;
+
+/**
  * §4 taint, for routines (OT-010): a routine's instructions are followed in Otie's own voice on
  * every run, with no card. With untrusted content in the run, creating or changing one could be
  * an injection planting a standing "remind them to pay this account". Ask, with no "Always".

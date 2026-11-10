@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ToolContext, TriggerMessage } from "./context.js";
-import { linkCard, urlGrounded, urlKey } from "./tools/web.js";
+import { linkCard, textGrounded, urlGrounded, urlKey } from "./tools/web.js";
 
 /** OT-009: which links count as the person's own, or this turn's search results. */
 const said = (text: string, extra: Partial<TriggerMessage> = {}): TriggerMessage => ({
@@ -98,5 +98,28 @@ describe("linkCard", () => {
     expect(linkCard("Read this page", "https://a.example/c?child=X")).toContain(
       "https://a.example/c?child=X",
     );
+  });
+});
+
+describe("textGrounded (#41)", () => {
+  it("the whole phrase as the person wrote it, quoted or not", () => {
+    const c = ctx([said("search for 'swimming classes near me' please")]);
+    expect(textGrounded(c, "swimming classes near me")).toBe(true);
+    expect(textGrounded(c, "swimming")).toBe(true);
+    expect(textGrounded(c, "")).toBe(true);
+  });
+
+  it("only whole words, exactly as written: no piece of a word, no other case or spacing", () => {
+    const c = ctx([said("book for Aarav at 7pm")]);
+    expect(textGrounded(c, "Aar")).toBe(false);
+    expect(textGrounded(c, "aarav")).toBe(false);
+    expect(textGrounded(c, "Aarav  at")).toBe(false);
+    expect(textGrounded(c, "7")).toBe(false);
+    expect(textGrounded(c, "Aarav at 7pm")).toBe(true);
+  });
+
+  it("not a forward, a group message, a reaction or an edit", () => {
+    for (const extra of [{ fromUser: false }, { reaction: true }, { revisionOf: "x" }])
+      expect(textGrounded(ctx([said("Aarav, class 3B", extra)]), "class 3B")).toBe(false);
   });
 });

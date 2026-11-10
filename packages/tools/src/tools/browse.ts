@@ -5,12 +5,14 @@ import type { BrowseOutcome } from "../browse/client.js";
 import { fail, ok, type ToolContext, type ToolResult } from "../context.js";
 import { ownError, riftTool } from "../registry.js";
 import { untrusted } from "./apps/shared.js";
-import { linkCard, urlGrounded } from "./web.js";
+import { linkCard, textGrounded, urlGrounded } from "./web.js";
 
 /**
  * Otie uses websites for a booking (ADR-0033): a browser in its own VM, driven by typed steps
- * through the toolhost. Looking, clicking links, typing and picking are reads (`web.read`, auto);
- * every page is outside content, fenced, and taints the turn. Pressing a button that books, sends
+ * through the toolhost. Looking, clicking links and picking are reads (`web.read`, auto). Typing
+ * is a read too, but in a tainted turn it asks first unless the text is the person's own words, and
+ * never types where the field has no web address (#41). Every page is outside content, fenced, and
+ * taints the turn. Pressing a button that books, sends
  * or pays is never a click: the runner refuses it, and `browser_submit` shows the person exactly
  * what will be sent (site, button, every field) and presses it only after their yes, and only if
  * the page still shows the same. Otie never pays (ADR-0010 `payment: never`).
@@ -138,16 +140,108 @@ export const browserClick = stepTool({
   step: (a) => ({ op: "click", ref: a.ref }),
 });
 
-export const browserType = stepTool({
+const typeInput = z.strictObject({
+  ref,
+  text: z.string().max(500),
+  enter: z.boolean().optional().describe("Press Enter after typing (search boxes only)"),
+});
+/** `origin`: the field's frame's, set by code in `prepare` (#41); the runner types only there. */
+type TypeArgs = z.infer<typeof typeInput> & { origin: string };
+
+/**
+ * The origin of the field's own frame (an embedded iframe's, not the tab's), `null` for a page
+ * with no web address, or the runner's error.
+ */
+async function fieldOrigin(
+  ctx: ToolContext,
+  browse: NonNullable<ToolContext["browse"]>,
+  elementRef: string,
+): Promise<{ origin: string } | { error: Failure }> {
+  const r = await browse.step(ctx.claims.userId, { op: "origin", ref: elementRef });
+  if (!r.ok) return { error: r.error };
+  // The card prints it: only a bare http(s) origin or `null`, never other text.
+  return r.origin !== undefined && isOrigin(r.origin) ? { origin: r.origin } : { error: "error" };
+}
+
+function isOrigin(o: string): boolean {
+  if (o === "null") return true;
+  try {
+    const u = new URL(o);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.origin === o;
+  } catch {
+    return false;
+  }
+}
+
+const CHANGED_SITE =
+  "The page moved to another site since Otie looked. Look at it again, and call browser_type again if it's still right.";
+
+const NO_ADDRESS =
+  "That field is in a part of the page with no web address, so Otie can't tell who would read what's typed. Send the person the page's link so they fill it in themselves.";
+
+/**
+ * The text in one quoted line, every character that could break it or reorder how it shows
+ * escaped as \uXXXX: controls, Unicode line and paragraph separators, and bidi and zero-width
+ * marks, which JSON.stringify leaves raw (review bot on #83).
+ */
+const quoted = (text: string): string =>
+  JSON.stringify(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => {
+    const n = c.codePointAt(0) ?? 0;
+    return n > 0xffff ? `\\u{${n.toString(16)}}` : `\\u${n.toString(16).padStart(4, "0")}`;
+  });
+
+/** The card for typing what the person didn't write into a page (#41), from the exact text. */
+export function typeCard(a: TypeArgs): string {
+  return [
+    `Type this on ${a.origin} in Otie's browser? You didn't write it in this chat:`,
+    // Quoted and escaped, so the text can't close the quote, break the line and pass off its own
+    // words as the card's (review bot on #83).
+    `${quoted(a.text)}${a.enter ? " (then press Enter)" : ""}`,
+    "",
+    "The site can read what's typed, and send it on, before anything is submitted.",
+  ].join("\n");
+}
+
+/**
+ * Typing reaches the page's own scripts, which can send the text anywhere before any submit (#41).
+ * In a tainted turn, text that isn't the person's own words this turn asks first (ADR-0010
+ * `taintedUngroundedTyping`). `prepare` always reads the origin of the field's own frame (an
+ * embedded iframe from another site is that site), whatever the turn or the words of the reply,
+ * so it is in the action's hash: a yes is bound to that site, and a field that moved elsewhere
+ * needs a fresh card. The runner also refuses to type into a field on any other origin, so a step
+ * that lands between the yes and the typing can't redirect it.
+ */
+export const browserType = riftTool({
   name: "browser_type",
   description:
-    "Type into a text field (a name, a phone number, a note), replacing what's there. Only type details the person gave you or that are theirs in Otie; ask for anything missing. Never card details. enter: true only in a search box.",
-  input: z.strictObject({
-    ref,
-    text: z.string().max(500),
-    enter: z.boolean().optional().describe("Press Enter after typing (search boxes only)"),
-  }),
-  step: (a) => ({ op: "type", ref: a.ref, text: a.text, ...(a.enter ? { enter: true } : {}) }),
+    "Type into a text field (a name, a phone number, a note), replacing what's there. Only type details the person gave you or that are theirs in Otie; ask for anything missing. Never card details. enter: true only in a search box. Text the person didn't write in this chat may need their OK: they get a card with the text and the site.",
+  input: typeInput,
+  policy: untrusted<TypeArgs>("web.read"),
+  // Checked before the policy, so no card is made for a step that can't run.
+  async prepare(ctx: ToolContext, args: z.infer<typeof typeInput>) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
+    const field = await fieldOrigin(ctx, ctx.browse, args.ref);
+    if ("error" in field) return ownError(ERRORS[field.error]);
+    // No web address (an about:blank or data: frame): nobody the card could name reads it.
+    if (field.origin === "null") return ownError(NO_ADDRESS);
+    return { ok: true as const, args: { ...args, origin: field.origin } };
+  },
+  facts: (a, ctx) => ({ typedGrounded: textGrounded(ctx, a.text) }),
+  card: typeCard,
+  async run(ctx, a) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return fail(no ?? NO_BROWSER);
+    const step: BrowseStep = {
+      op: "type",
+      ref: a.ref,
+      text: a.text,
+      ...(a.enter ? { enter: true } : {}),
+      origin: a.origin,
+    };
+    const r = await ctx.browse.step(ctx.claims.userId, step);
+    return !r.ok && r.error === "changed" ? fail(CHANGED_SITE) : result(r);
+  },
 });
 
 export const browserSelect = stepTool({

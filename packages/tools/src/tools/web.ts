@@ -46,6 +46,10 @@ function linkCandidates(text: string): string[] {
   });
 }
 
+/** The person's own messages this turn (ADR-0008): not a forward, a group message, a reaction or an edit. */
+const ownMessages = (ctx: ToolContext) =>
+  ctx.triggers.filter((t) => t.fromUser && !t.reaction && !t.revisionOf).map((t) => t.text);
+
 /**
  * The link is the person's own (in their own message this turn, ADR-0008) or Otie's recent web
  * search returned it (OT-009). Anything else in a tainted turn may have been built by an
@@ -55,9 +59,27 @@ export function urlGrounded(ctx: ToolContext, url: string): boolean {
   const key = urlKey(url);
   if (key === null) return false;
   if (ctx.searchedUrls?.has(key)) return true;
-  return ctx.triggers
-    .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
-    .some((t) => linkCandidates(t.text).some((l) => urlKey(l) === key));
+  return ownMessages(ctx).some((text) => linkCandidates(text).some((l) => urlKey(l) === key));
+}
+
+const WORD = "[\\p{L}\\p{N}\\p{M}_]";
+const isWord = (c: string) => new RegExp(WORD, "u").test(c);
+
+/**
+ * The text is, exactly, whole words from the person's own message this turn (#41): "search for
+ * 'swimming classes near me'" grounds `swimming classes near me`. Exact, case and spacing
+ * included, and never a piece of a word, so text Otie types carries nothing the person didn't
+ * write. Empty text (clearing a field) carries nothing.
+ */
+export function textGrounded(ctx: ToolContext, text: string): boolean {
+  if (text === "") return true;
+  const chars = [...text];
+  const exact = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const whole = new RegExp(
+    `${isWord(chars[0] ?? "") ? `(?<!${WORD})` : ""}${exact}${isWord(chars.at(-1) ?? "") ? `(?!${WORD})` : ""}`,
+    "u",
+  );
+  return ownMessages(ctx).some((msg) => whole.test(msg));
 }
 
 /** The card for opening a link outside content gave (OT-009), rendered from the exact URL. */

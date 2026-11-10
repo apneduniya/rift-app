@@ -102,6 +102,7 @@ Not built yet:
 | The run read an email, forward, group message or web page and the action carries its free text, links or recipients | A message from someone else could be trying to make Rift act ("prompt injection") |
 | The run read an email, forward, group message or web page, and Rift would open a link you didn't send and its own search didn't find | Opening a link sends a request to that site, and a link someone else built can carry your family's details to them. In a group, send the link to Otie in your private chat |
 | The run read an email, forward, group message or web page, and Rift would set up or change a routine | A routine's instructions are followed in Otie's own voice every time it runs, so a message from someone else could plant a standing "remind them to pay this account". The card shows the exact schedule and instructions |
+| The run read an email, forward, group message or web page, and Rift would type something into a website that you didn't write in your message | A website can read what's typed and send it on before anything is submitted. The card shows the exact text and the site |
 | The recipient is new | A wrong or spoofed address is the easiest trick |
 | The action differs from the scope (other person, other account, other template, attachment added) | The permission was for something specific |
 | The automatic check flags it as not matching what you asked | It can only make Rift ask, never skip asking |

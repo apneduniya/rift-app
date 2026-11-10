@@ -86,6 +86,11 @@ export const DecisionContextSchema = z.strictObject({
    */
   urlGrounded: z.boolean().optional(),
   /**
+   * For an action that types text into an open web page (#41): the text is, word for word, in the
+   * person's own message this turn. Set by code, never the model. Missing = types nothing.
+   */
+  typedGrounded: z.boolean().optional(),
+  /**
    * The action saves instructions or a schedule Otie later acts on by itself, in its own voice (a
    * routine, OT-010). Set by code, never the model. Missing = it doesn't.
    */
