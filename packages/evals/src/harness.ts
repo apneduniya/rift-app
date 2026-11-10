@@ -65,7 +65,8 @@ export function fakeBrowse() {
     async step(_userId, step) {
       if (step.op === "open") opened.push((url = step.url));
       if (step.op === "type") typed.push(step.text);
-      return { ok: true, url, title: "A page", snapshot: "", truncated: false };
+      const page = { ok: true as const, url, title: "A page", snapshot: "", truncated: false };
+      return step.op === "origin" ? { ...page, origin: new URL(url).origin } : page;
     },
     async close() {},
   };

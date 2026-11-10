@@ -58,6 +58,8 @@ const PAGES: Record<string, string> = {
 
 let site: Server;
 let base = "";
+/** The same test site under another origin. */
+const otherBase = () => base.replace("127.0.0.1", "localhost");
 
 beforeAll(async () => {
   site = createServer((req, res) => {
@@ -74,6 +76,16 @@ beforeAll(async () => {
       }
       if (url.pathname === "/search")
         return res.end(page("Results", `<p>Results for ${url.searchParams.get("q") ?? ""}</p>`));
+      // A field in an iframe from another origin (localhost, where the page is 127.0.0.1).
+      if (url.pathname === "/framed")
+        return res.end(
+          page(
+            "Framed",
+            `<h1>Slots</h1><iframe src="${otherBase()}/frame" title="Widget"></iframe>`,
+          ),
+        );
+      if (url.pathname === "/frame")
+        return res.end(page("Frame", `<label>Child's class <input name="cls"></label>`));
       res.end(PAGES[url.pathname] ?? page("Missing", "nope"));
     });
   });
@@ -203,8 +215,16 @@ describe("browse session", () => {
     expect(posts).toEqual([]);
   });
 
-  it("types only on the site the card named (#41)", async () => {
+  it("reads a field's origin from its own frame, and types only on the site the card named (#41)", async () => {
     const s = start();
+    const framedPage = await s.step({ op: "open", url: `${base}/framed` });
+    const inFrame = refOf(framedPage, /textbox "Child's class"/);
+    const framed = await s.step({ op: "origin", ref: inFrame });
+    expect(framed.ok && framed.origin).toBe(new URL(otherBase()).origin);
+    // A card naming the tab's site doesn't let Otie type into another site's iframe.
+    expect(
+      await s.step({ op: "type", ref: inFrame, text: "3B", origin: new URL(base).origin }),
+    ).toMatchObject({ ok: false, error: "changed" });
     const r = await s.step({ op: "open", url: `${base}/book` });
     const ref = refOf(r, /textbox "Your name"/);
     const other = await s.step({ op: "type", ref, text: "Priya Tan", origin: "https://a.example" });

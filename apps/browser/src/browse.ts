@@ -316,10 +316,11 @@ export class BrowseSession {
           return await this.view();
         }
         case "type": {
-          // Typed text reaches the page's scripts: only on the site the card named (#41).
-          if (step.origin !== undefined && new URL(page.url()).origin !== step.origin)
-            throw new StepError("changed");
           const el = await this.element(step.ref);
+          // Typed text reaches the scripts of the field's own frame: only on the site the card
+          // named (#41), checked on the field (an iframe from another site is that site).
+          if (step.origin !== undefined && (await frameOrigin(el)) !== step.origin)
+            throw new StepError("changed");
           const p = await el.evaluate(probeElement);
           if (p.kind !== "field") throw new StepError("not_possible", "That isn't a text field.");
           if (p.cardField) throw new StepError("payment");
@@ -353,6 +354,10 @@ export class BrowseSession {
             throw new StepError("not_possible", "No such option in that list.");
           await this.settle(page);
           return await this.view();
+        }
+        case "origin": {
+          const origin = await frameOrigin(await this.element(step.ref));
+          return { ...(await this.view()), origin };
         }
         case "inspect": {
           const commit = await this.commitOf(step.ref);
@@ -449,6 +454,11 @@ export class BrowseSession {
       truncated,
     };
   }
+}
+
+/** The origin of the frame an element is in: whose scripts can read what's typed into it. */
+function frameOrigin(el: Locator): Promise<string> {
+  return el.evaluate((e) => e.ownerDocument.defaultView?.location.origin ?? "null");
 }
 
 function hostOf(url: string): string | null {

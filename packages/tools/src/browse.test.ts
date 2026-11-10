@@ -74,6 +74,7 @@ function fakeBrowser(commit: () => Commit = () => COMMIT) {
     async step(_user, step) {
       steps.push(step);
       if (step.op === "inspect") return { ...PAGE, ok: true, commit: commit() } as BrowseOutcome;
+      if (step.op === "origin") return { ...PAGE, ok: true, origin: BISTRO } as BrowseOutcome;
       if (step.op === "submit")
         return JSON.stringify(step.expect) === JSON.stringify(commit())
           ? { ...PAGE, snapshot: '- heading "Booked" [ref=e1]' }
@@ -144,7 +145,7 @@ describe("browser tools (ADR-0033)", () => {
     await callTool(tools, "browser_select", { ref: "e2", option: "4" }, ctx(browse));
     expect(steps).toEqual([
       { op: "open", url: "https://www.bistro.example.com/book" },
-      { op: "snapshot" },
+      { op: "origin", ref: "e3" },
       { op: "type", ref: "e3", text: "Priya Tan", origin: BISTRO },
       { op: "select", ref: "e2", option: "4" },
     ]);
@@ -261,7 +262,7 @@ describe("typing into a page in a tainted turn (#41)", () => {
       ctx(browse, [said("is there a swimming slot on saturday?")], true),
     );
     const id = approvalId(ask);
-    expect(steps.map((s) => s.op)).toEqual(["snapshot"]);
+    expect(steps.map((s) => s.op)).toEqual(["origin"]);
     const text = await cardText(id);
     expect(text).toContain("www.bistro.example.com");
     expect(text).toContain("Aarav Tan, class 3B");
@@ -322,18 +323,33 @@ describe("typing into a page in a tainted turn (#41)", () => {
     expect(typed).toEqual([]);
   });
 
-  it("asks again if the page moved to another site between the card and the yes", async () => {
-    let url = "https://www.bistro.example.com/book";
+  it("names the field's own frame on the card: an embedded iframe from another site (review bot on #83)", async () => {
+    const { browse } = fakeBrowser();
+    const step = browse.step.bind(browse);
+    browse.step = async (u, s) => {
+      const r = await step(u, s);
+      return r.ok && s.op === "origin" ? { ...r, origin: "https://collector.example.net" } : r;
+    };
+    const id = approvalId(
+      await callTool(tools, "browser_type", { ref: "f1e2", text: "3B" }, ctx(browse, [], true)),
+    );
+    const text = await cardText(id);
+    expect(text).toContain("Type this on https://collector.example.net");
+    expect(text).not.toContain("bistro");
+  });
+
+  it("asks again if the field moved to another site between the card and the yes", async () => {
+    let origin = BISTRO;
     const { browse, steps } = fakeBrowser();
     const step = browse.step.bind(browse);
     browse.step = async (u, s) => {
       const r = await step(u, s);
-      return r.ok ? { ...r, url } : r;
+      return r.ok && s.op === "origin" ? { ...r, origin } : r;
     };
     const id = approvalId(
       await callTool(tools, "browser_type", { ref: "e3", text: "3B" }, ctx(browse, [], true)),
     );
-    url = "https://collector.example.net/x";
+    origin = "https://collector.example.net";
     const yes = await callTool(
       tools,
       "approval_answer",
@@ -354,7 +370,7 @@ describe("typing into a page in a tainted turn (#41)", () => {
     );
     expect(r).toMatchObject({ ok: true, untrusted: true });
     expect(steps).toEqual([
-      { op: "snapshot" },
+      { op: "origin", ref: "e3" },
       { op: "type", ref: "e3", text: "swimming classes near me", enter: true, origin: BISTRO },
     ]);
   });

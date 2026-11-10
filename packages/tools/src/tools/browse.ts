@@ -143,21 +143,21 @@ const typeInput = z.strictObject({
   text: z.string().max(500),
   enter: z.boolean().optional().describe("Press Enter after typing (search boxes only)"),
 });
-/** `origin`: the open page's, set by code in `prepare` (#41); the runner types only there. */
+/** `origin`: the field's frame's, set by code in `prepare` (#41); the runner types only there. */
 type TypeArgs = z.infer<typeof typeInput> & { origin: string };
 
-/** The open page's origin (`null` for a page with no web address), or the runner's error. */
-async function pageOrigin(
+/**
+ * The origin of the field's own frame (an embedded iframe's, not the tab's), `null` for a page
+ * with no web address, or the runner's error.
+ */
+async function fieldOrigin(
   ctx: ToolContext,
   browse: NonNullable<ToolContext["browse"]>,
+  elementRef: string,
 ): Promise<{ origin: string } | { error: Failure }> {
-  const r = await browse.step(ctx.claims.userId, { op: "snapshot" });
+  const r = await browse.step(ctx.claims.userId, { op: "origin", ref: elementRef });
   if (!r.ok) return { error: r.error };
-  try {
-    return { origin: new URL(r.url).origin };
-  } catch {
-    return { origin: "null" };
-  }
+  return r.origin === undefined ? { error: "error" } : { origin: r.origin };
 }
 
 const CHANGED_SITE =
@@ -177,10 +177,11 @@ export function typeCard(a: TypeArgs): string {
 /**
  * Typing reaches the page's own scripts, which can send the text anywhere before any submit (#41).
  * In a tainted turn, text that isn't the person's own words this turn asks first (ADR-0010
- * `taintedUngroundedTyping`). `prepare` always reads the open page's origin, whatever the turn
- * or the words of the reply, so it is in the action's hash: a yes is bound to that site, and a
- * page that moved elsewhere needs a fresh card. The runner also refuses to type on any other
- * origin, so a step that lands between the yes and the typing can't redirect it.
+ * `taintedUngroundedTyping`). `prepare` always reads the origin of the field's own frame (an
+ * embedded iframe from another site is that site), whatever the turn or the words of the reply,
+ * so it is in the action's hash: a yes is bound to that site, and a field that moved elsewhere
+ * needs a fresh card. The runner also refuses to type into a field on any other origin, so a step
+ * that lands between the yes and the typing can't redirect it.
  */
 export const browserType = riftTool({
   name: "browser_type",
@@ -192,9 +193,9 @@ export const browserType = riftTool({
   async prepare(ctx: ToolContext, args: z.infer<typeof typeInput>) {
     const no = refusal(ctx);
     if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
-    const page = await pageOrigin(ctx, ctx.browse);
-    if ("error" in page) return ownError(ERRORS[page.error]);
-    return { ok: true as const, args: { ...args, origin: page.origin } };
+    const field = await fieldOrigin(ctx, ctx.browse, args.ref);
+    if ("error" in field) return ownError(ERRORS[field.error]);
+    return { ok: true as const, args: { ...args, origin: field.origin } };
   },
   facts: (a, ctx) => ({ typedGrounded: textGrounded(ctx, a.text) }),
   card: typeCard,
