@@ -357,7 +357,16 @@ export class BrowseSession {
         }
         case "origin": {
           const origin = await frameOrigin(await this.element(step.ref));
-          return { ...(await this.view()), origin };
+          // No new snapshot: that would rebuild the refs the model is about to type with (review bot on #83).
+          const title = (await page.title().catch(() => "")).slice(0, 800);
+          return {
+            ok: true,
+            url: page.url().slice(0, 2000),
+            title,
+            snapshot: "",
+            truncated: false,
+            origin,
+          };
         }
         case "inspect": {
           const commit = await this.commitOf(step.ref);

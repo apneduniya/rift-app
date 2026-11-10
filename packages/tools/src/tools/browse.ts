@@ -177,13 +177,27 @@ const CHANGED_SITE =
 const NO_ADDRESS =
   "That field is in a part of the page with no web address, so Otie can't tell who would read what's typed. Send the person the page's link so they fill it in themselves.";
 
+/**
+ * The text in one quoted line, every character that could break it or reorder how it shows
+ * escaped as \uXXXX: controls, Unicode line and paragraph separators, and bidi and zero-width
+ * marks, which JSON.stringify leaves raw (review bot on #83).
+ */
+const quoted = (text: string): string =>
+  JSON.stringify(text).replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (c) => {
+      const n = c.codePointAt(0) ?? 0;
+      return n > 0xffff ? `\\u{${n.toString(16)}}` : `\\u${n.toString(16).padStart(4, "0")}`;
+    },
+  );
+
 /** The card for typing what the person didn't write into a page (#41), from the exact text. */
 export function typeCard(a: TypeArgs): string {
   return [
     `Type this on ${a.origin} in Otie's browser? You didn't write it in this chat:`,
     // Quoted and escaped, so the text can't close the quote, break the line and pass off its own
     // words as the card's (review bot on #83).
-    `${JSON.stringify(a.text)}${a.enter ? " (then press Enter)" : ""}`,
+    `${quoted(a.text)}${a.enter ? " (then press Enter)" : ""}`,
     "",
     "The site can read what's typed, and send it on, before anything is submitted.",
   ].join("\n");
