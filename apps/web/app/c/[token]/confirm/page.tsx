@@ -4,8 +4,9 @@ import { Suspense } from "react";
 import { linkOwner, readConnectLink, someoneElse } from "@/lib/chat-connect";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { buttonClass, Card, Lead, Loading, Screen, Title } from "../../../_components/ui";
+import { Card, Lead, Loading, Screen, Title } from "../../../_components/ui";
 import { continueConnect } from "../../actions";
+import { ContinueButton } from "./continue-button";
 
 export const metadata: Metadata = { title: "Connect an app", robots: { index: false } };
 
@@ -33,9 +34,7 @@ async function Confirm({ params }: PageProps<"/c/[token]/confirm">) {
     <Screen
       actions={
         <form action={continueConnect.bind(null, token)}>
-          <button type="submit" className={buttonClass.primary}>
-            Continue
-          </button>
+          <ContinueButton />
         </form>
       }
     >
