@@ -33,7 +33,7 @@ C, built as follows.
 
 ### Tools (packages/tools/src/tools/browse.ts)
 
-`browser_open {url}`, `browser_snapshot`, `browser_click {ref}`, `browser_type {ref, text, enter?}`, `browser_select {ref, option}`, `browser_back`, `browser_close`, all `web.read` (auto) with untrusted output: the page comes back as Playwright's AI snapshot (`page.ariaSnapshot({mode: "ai"})`, refs like `e12`, cut to 24,000 characters), fenced with a notice, and the turn is tainted. Refs are the only way to name an element: no selectors, scripts, coordinates, files or clipboard. Interactive turns only, never routines or background runs.
+`browser_open {url}`, `browser_snapshot`, `browser_click {ref}`, `browser_type {ref, text, enter?}`, `browser_select {ref, option}`, `browser_back`, `browser_close`, all `web.read` (auto) with untrusted output: the page comes back as Playwright's AI snapshot (`page.ariaSnapshot({mode: "ai"})`, refs like `e12`, cut to 24,000 characters), fenced with a notice, and the turn is tainted. Refs are the only way to name an element: no selectors, scripts, coordinates, files or clipboard. Interactive turns only, never routines or background runs. As built (OT-009, 2026-11-04): in a tainted turn, `browser_open` asks first for a link the person didn't send and Otie's recent searches in the chat didn't return (ADR-0010, "links from outside content ask first").
 
 `browser_submit {ref, kind: booking|other}` presses a committing button:
 - `prepare` asks the runner to **inspect** the element: page origin, the button's label, every filled field of its form (label and value), and whether the page takes payment. A payment page gets no card.

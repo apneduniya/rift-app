@@ -64,6 +64,14 @@ export const taintDisablesGrants: Rule = ({ descriptor, ctx }) => {
   return ask("tainted");
 };
 
+/**
+ * §4 taint, for links (OT-009): opening a URL is a request to whoever runs that server, carrying
+ * whatever the URL holds. With untrusted content in the run, a URL the person didn't send and this
+ * turn's search didn't return could be one an injection built to carry family data out. Ask.
+ */
+export const taintedUngroundedUrl: Rule = ({ ctx }) =>
+  ctx.taint.tainted && ctx.urlGrounded === false ? ask("tainted_url") : undefined;
+
 /** Vendor hints or an unmapped tool: ask every time, never a standing grant. */
 export const strictAskEach: Rule = ({ descriptor, spec }) =>
   descriptor.askEach === true || effectRank(descriptor.effect) > effectRank(spec.effect)

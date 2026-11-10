@@ -487,6 +487,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       timeZone,
       triggers,
       receipts: state.receipts(claims.turnId),
+      searchedUrls: state.searchedUrls(claims.conversationId),
       markTainted: () => markTainted(claims),
       ...(manifest ? { manifest } : {}),
       ...(opts.apps ? { apps: opts.apps } : {}),

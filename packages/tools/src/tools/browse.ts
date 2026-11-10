@@ -5,6 +5,7 @@ import type { BrowseOutcome } from "../browse/client.js";
 import { fail, ok, type ToolContext, type ToolResult } from "../context.js";
 import { ownError, riftTool } from "../registry.js";
 import { untrusted } from "./apps/shared.js";
+import { linkCard, urlGrounded } from "./web.js";
 
 /**
  * Otie uses websites for a booking (ADR-0033): a browser in its own VM, driven by typed steps
@@ -78,12 +79,28 @@ function stepTool<S extends z.ZodType>(spec: {
   description: string;
   input: S;
   step(args: z.infer<S>): BrowseStep;
+  /** For a step that goes to a URL: whether it's grounded, and its card (OT-009). */
+  link?: { url(args: z.infer<S>): string };
 }) {
+  const link = spec.link;
   return riftTool({
     name: spec.name,
     description: spec.description,
     input: spec.input,
     policy: untrusted("web.read"),
+    // Checked before the policy, so no card is made for a step that can't run.
+    async prepare(ctx: ToolContext, args: z.infer<S>) {
+      const no = refusal(ctx);
+      return no ? ownError(no) : { ok: true as const, args };
+    },
+    ...(link
+      ? {
+          facts: (a: z.infer<S>, ctx: ToolContext) => ({
+            urlGrounded: urlGrounded(ctx, link.url(a)),
+          }),
+          card: (a: z.infer<S>) => linkCard("Open this site in Otie's browser", link.url(a)),
+        }
+      : {}),
     async run(ctx, args) {
       const no = refusal(ctx);
       if (no || !ctx.browse) return fail(no ?? NO_BROWSER);
@@ -103,6 +120,7 @@ export const browserOpen = stepTool({
       .describe("The page's full http(s) address"),
   }),
   step: (a) => ({ op: "open", url: a.url }),
+  link: { url: (a) => a.url },
 });
 
 export const browserSnapshot = stepTool({

@@ -22,6 +22,7 @@ export const REASONS = [
   "new_recipient",
   "dictated_send",
   "tainted",
+  "tainted_url",
   "grant",
   "routine_manifest",
   // §1 defaults

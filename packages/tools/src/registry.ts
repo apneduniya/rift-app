@@ -84,7 +84,10 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
    * Facts the policy needs, established by code in `prepare` (never by the model): e.g. that
    * every WhatsApp recipient has messaged Otie first (ADR-0002).
    */
-  facts?(args: P): Pick<DecisionContext, "recipientsHaveMessagedRift">;
+  facts?(
+    args: P,
+    ctx: ToolContext,
+  ): Pick<DecisionContext, "recipientsHaveMessagedRift" | "urlGrounded">;
   /**
    * Standing grant kinds this tool honours and offers on its card (e.g. `site` for "Always for
    * this site", ADR-0017). Only these are loaded from `app.grants`; tools without it see none.
@@ -265,7 +268,7 @@ export async function callTool(
   const grants = await loadStandingGrants(ctx, descriptor.capability, standing);
   const decision = decide(descriptor, args, {
     ...decisionContext(ctx, hash, grants),
-    ...tool.facts?.(args),
+    ...tool.facts?.(args, ctx),
   });
   if (decision.outcome === "deny") return notAllowed(decision.reason);
   if (decision.outcome === "ask" && opts.onAsk === "refuse")
