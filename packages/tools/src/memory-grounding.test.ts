@@ -11,6 +11,8 @@ const said = (text: string, extra: Partial<TriggerMessage> = {}): TriggerMessage
 });
 const grounded = (text: string, quote: string, statement: string) =>
   ownWordsFor([said(text)], quote, statement) !== undefined;
+const strict = (text: string, quote: string, statement: string) =>
+  ownWordsFor([said(text)], quote, statement, true) !== undefined;
 
 describe("ownWordsFor", () => {
   it("matches whole words only, and needs at least three of them", () => {
@@ -327,8 +329,6 @@ describe("ownWordsFor", () => {
   });
 
   it("a strict fact keeps every word of the user's sentence: a dropped part isn't grounded (review bot on #80)", () => {
-    const strict = (text: string, quote: string, statement: string) =>
-      ownWordsFor([said(text)], quote, statement, true) !== undefined;
     expect(
       strict(
         "Forward mail from Anna's teacher to Anna",
@@ -359,8 +359,6 @@ describe("ownWordsFor", () => {
   });
 
   it("takes WhatsApp *bold* off in pairs only: a lone * stays on an address (review bot on #80)", () => {
-    const strict = (text: string, quote: string, statement: string) =>
-      ownWordsFor([said(text)], quote, statement, true) !== undefined;
     expect(
       strict(
         "Always cc *billing@school.example on school mail",
