@@ -161,6 +161,29 @@ export async function hasMessagedRift(
   return r.rows[0]?.["ok"] === true;
 }
 
+/** STOP/START state of a sender (OT-002): `unknown` when the number has no identity. */
+export type OptState = "unknown" | "in" | "out";
+
+export async function optState(tx: Tx, channel: Channel, externalId: string): Promise<OptState> {
+  const r = await tx.execute(
+    sql`select app_private.gw_opt_state(${channel}::app.channel, ${externalId}) as s`,
+  );
+  return r.rows[0]?.["s"] as OptState;
+}
+
+/** Records STOP (`out`) or START; false when the sender has no identity. */
+export async function setOptedOut(
+  tx: Tx,
+  channel: Channel,
+  externalId: string,
+  out: boolean,
+): Promise<boolean> {
+  const r = await tx.execute(
+    sql`select app_private.gw_set_opted_out(${channel}::app.channel, ${externalId}, ${out}) as ok`,
+  );
+  return r.rows[0]?.["ok"] === true;
+}
+
 export interface ClaimedOutbox {
   id: string;
   userId: string;

@@ -37,6 +37,7 @@ import {
   linkWhatsApp,
   openChat,
   openWeekHandover,
+  optState,
   pendingGroup,
   recordEdit,
   recordInbound,
@@ -44,6 +45,7 @@ import {
   resolveIdentity,
   schema,
   setMessageMedia,
+  setOptedOut,
   syncGroup,
   withSystem,
   withUser,
@@ -59,6 +61,7 @@ import {
   withoutPending,
 } from "./media.js";
 import { pastedSecretReply, scrubSecrets } from "./secrets.js";
+import { OPT_REPLIES, optKeyword } from "./opt-out.js";
 import { pageForLatestUpdate } from "./page-reply.js";
 import { answerSummaryShortcut, summaryShortcut } from "./summary-reply.js";
 import { DailyCapReached, DailySendCap } from "./send-cap.js";
@@ -111,10 +114,16 @@ export function replyFirstGate(
   return async (target) => {
     const isGroup = Boolean(target.groupId);
     const id = target.groupId ?? target.to;
+    const justWrote = !isGroup && recent.has(id);
     const messaged =
-      (!isGroup && recent.has(id)) ||
-      (await withSystem(db, (tx) => hasMessagedRift(tx, target.channel, id, isGroup)));
-    return mayMessage({ hasMessagedRift: messaged, optedOut: false });
+      justWrote || (await withSystem(db, (tx) => hasMessagedRift(tx, target.channel, id, isGroup)));
+    // STOP (OT-002): refused, except the gateway's fixed answer to what they just sent (the STOP
+    // confirmation, START, the reminder). The outbox drops every row to them before this.
+    const optedOut =
+      !isGroup &&
+      !justWrote &&
+      (await withSystem(db, (tx) => optState(tx, target.channel, id))) === "out";
+    return mayMessage({ hasMessagedRift: messaged, optedOut });
   };
 }
 
@@ -215,6 +224,8 @@ export class Gateway {
   private stopped = false;
   /** Script replies per number per day, in memory only (nothing is stored about strangers). */
   private readonly scriptCount = new Map<string, { day: string; n: number }>();
+  /** The UTC day an opted-out number last got the "send START" reminder, in memory only. */
+  private readonly optReminded = new Map<string, string>();
 
   /** Blue ticks and "typing…", paced per chat; replies wait only for a read still pending. */
   private readonly presence: ChatPresence;
@@ -265,6 +276,7 @@ export class Gateway {
     // setup script, the "page" reply or "typing…": it is only stored and, if addressed, a turn.
     const plain = !event.reaction;
     if (!event.groupId && plain) this.opts.recentSenders.add(event.from);
+    if (!event.groupId && (await this.tryOptOut(event, plain))) return;
     if (!event.groupId && plain && (await this.tryLinkCode(event))) return;
     if (!event.groupId && plain && (await this.tryGroupAnswer(event))) return;
     if (!event.groupId && plain && (await this.tryInviteRenewalAnswer(event))) return;
@@ -636,6 +648,33 @@ export class Gateway {
   /** The portal's address, from the setup link ("https://app.heyotie.com/start" → "…/signin"). */
   private portalUrl(path: string): string {
     return new URL(path, this.opts.links.setupUrl).toString();
+  }
+
+  /**
+   * STOP and START (OT-002, ADR-0002 §3 as built), before anything else in a private chat. STOP
+   * records the opt-out and is confirmed once. While opted out, START opts back in; anything else
+   * is not stored, starts no turn and gets at most one "send START" reminder a day (a reaction:
+   * nothing). A stranger's STOP gets no reply: Otie never writes to them first anyway.
+   */
+  private async tryOptOut(event: InboundEvent, plain: boolean): Promise<boolean> {
+    const { db } = this.opts;
+    const kind = plain && event.media.length === 0 ? optKeyword(event.text) : null;
+    const state = await withSystem(db, (tx) => optState(tx, event.channel, event.from));
+    if (state === "unknown") return kind === "stop";
+    if (state === "in" && kind !== "stop") return false;
+    let text: string;
+    if (state === "in" || kind === "start") {
+      await withSystem(db, (tx) => setOptedOut(tx, event.channel, event.from, state === "in"));
+      text = state === "in" ? OPT_REPLIES.stopped : OPT_REPLIES.started;
+    } else {
+      const day = event.receivedAt.toISOString().slice(0, 10);
+      if (!plain || this.optReminded.get(event.from) === day) return true;
+      this.optReminded.set(event.from, day);
+      text = OPT_REPLIES.reminder;
+    }
+    this.acknowledge(event, false);
+    await this.reply(this.privateTo(event), { text }, `${event.messageId}:opt`);
+    return true;
   }
 
   /**

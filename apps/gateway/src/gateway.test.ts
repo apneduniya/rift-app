@@ -1154,7 +1154,7 @@ describe("a forward and the note sent with it (OT-003)", () => {
 });
 
 describe("STOP and START (OT-002, ADR-0002 §3)", () => {
-  const KAVYA = "+99955550010";
+  const KAVYA = "+99955550060";
   let kavya = "";
   let conversationId = "";
   const queue = async (texts: Array<[string, boolean]>) => {
@@ -1206,7 +1206,7 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
       ["Sure, done.", false],
     ]);
     const before = sentTo().length;
-    expect(await gateway.drainOutbox()).toBe(0);
+    await gateway.drainOutbox(); // other tests' rows may go out too
     expect(sentTo()).toHaveLength(before);
     expect((await outbox(ids)).map((r) => [r.status, r.error])).toEqual([
       ["blocked", "opted_out"],
@@ -1241,8 +1241,9 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
     const gate = replyFirstGate(db, new RecentSenders());
     expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({ allowed: true });
     const ids = await queue([["Reminder: pick up Aarav", true]]);
-    expect(await gateway.drainOutbox()).toBe(1);
+    await gateway.drainOutbox();
     expect((await outbox(ids))[0]?.status).toBe("sent");
+    expect(sentTo().at(-1)).toBe("Reminder: pick up Aarav");
     // "start" from someone who never stopped is an ordinary message.
     const turns = enqueued.length;
     await gateway.onInbound(event(KAVYA, "k-start-2", "start"));
@@ -1251,7 +1252,7 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
 
   it("a stranger's STOP gets no reply at all", async () => {
     const before = adapter.sent.length;
-    await gateway.onInbound(event("+99955550011", "x-stop", "stop"));
+    await gateway.onInbound(event("+99955550061", "x-stop", "stop"));
     expect(adapter.sent).toHaveLength(before);
   });
 });
