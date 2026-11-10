@@ -23,7 +23,7 @@ import { type AlertMailBatch, MAIL_ALERT_TOOL, type UnscopedApp } from "@rift/to
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { alertMessage, mailAlertPrompt } from "./mail-alert-text.js";
-import { localHhMm } from "./routines.js";
+import { localHhMm } from "./local-time.js";
 import { callBox, cfg, markPlanSignedOut, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 

@@ -708,38 +708,36 @@ async function finishTurn(
     },
     turn.scope,
   );
-  await recordPlanOutcome(userId, turn.provider, outcome);
+  await recordPlanLimit(userId, turn.provider, outcome);
+  // Further messages get the reconnect link from the gateway until the plan is back.
+  if (outcome.errorCode === "auth_required")
+    await withUser(cfg().db, userId, (tx) => markPlanSignedOut(tx, userId, turn.provider));
 }
 
 /**
- * What a run's outcome means for the person's own plan, after any turn (chat or background). At its
- * usage limit (or usable again): the plan is skipped for their next turns until the reset, so a
- * second plan takes over (ADR-0005, choosing between two plans). A shared plan's row is its
- * owner's: it isn't marked from someone else's turn. Signed out (`auth_required`): further
- * messages get the reconnect link from the gateway until the plan is back.
+ * At its usage limit (or usable again), after any turn (chat or background): the user's own plan
+ * is skipped for their next turns until the reset, so a second plan takes over (ADR-0005, choosing
+ * between two plans). A shared plan's row is its owner's: it isn't marked from someone else's turn.
  */
-export async function recordPlanOutcome(
+export async function recordPlanLimit(
   userId: string,
   provider: "claude" | "codex",
   outcome: BoxTurnOutcome,
 ): Promise<void> {
-  if (outcome.limitedUntil !== undefined && outcome.account === userId) {
-    const until = outcome.limitedUntil ? new Date(outcome.limitedUntil) : null;
-    await withUser(cfg().db, userId, (tx) =>
-      tx
-        .update(schema.aiPlans)
-        .set({ limitedUntil: until })
-        .where(
-          and(
-            eq(schema.aiPlans.ownerUserId, userId),
-            eq(schema.aiPlans.provider, provider),
-            ne(schema.aiPlans.status, "removed"),
-          ),
+  if (outcome.limitedUntil === undefined || outcome.account !== userId) return;
+  const until = outcome.limitedUntil ? new Date(outcome.limitedUntil) : null;
+  await withUser(cfg().db, userId, (tx) =>
+    tx
+      .update(schema.aiPlans)
+      .set({ limitedUntil: until })
+      .where(
+        and(
+          eq(schema.aiPlans.ownerUserId, userId),
+          eq(schema.aiPlans.provider, provider),
+          ne(schema.aiPlans.status, "removed"),
         ),
-    );
-  }
-  if (outcome.errorCode === "auth_required")
-    await withUser(cfg().db, userId, (tx) => markPlanSignedOut(tx, userId, provider));
+      ),
+  );
 }
 
 /** A finished turn's status from the box's outcome (a chat turn may also end `no_reply`). */

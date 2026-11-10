@@ -15,19 +15,9 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { escapeUntrusted } from "./fence.js";
 import { STYLE_LINES } from "./prompt.js";
 import type { BoxTurnOutcome } from "./box-client.js";
-import { callBox, cfg, type OpenedTurn, recordPlanOutcome, turnStatusOf } from "./turn.js";
-
-/** Local wall-clock "HH:mm" of `at` in `timeZone`. */
-export function localHhMm(at: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(at);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
-  return `${get("hour")}:${get("minute")}`;
-}
+import { localHhMm } from "./local-time.js";
+import { signedOutInBackground } from "./mail-alerts.js";
+import { callBox, cfg, type OpenedTurn, recordPlanLimit, turnStatusOf } from "./turn.js";
 
 /**
  * Routines (updates-and-pages §3.6–3.8): a 30 s sweep starts each due routine a few minutes early;
@@ -112,8 +102,8 @@ async function routineRunImpl(
     await DBOS.runStep(() => deliver(userId, prepared, new Date(scheduledFor), outcome), {
       name: "deliver",
     });
-    await DBOS.runStep(() => recordPlanOutcome(userId, prepared.turn.provider, outcome), {
-      name: "planOutcome",
+    await DBOS.runStep(() => recordPlanLimit(userId, prepared.turn.provider, outcome), {
+      name: "planLimit",
     });
   }
   await DBOS.runStep(() => advance(routineId, userId, new Date(scheduledFor)), { name: "advance" });
@@ -232,6 +222,10 @@ async function deliver(
       .update(schema.turns)
       .set({ status: turnStatusOf(outcome), outcome: { ...outcome } })
       .where(eq(schema.turns.id, p.turn.turnId));
+    // Signed out: mark the plan and tell the person once, as mail alerts and school mail do. A bare
+    // mark here would use up that one notice and leave every background run paused in silence.
+    if (outcome.errorCode === "auth_required")
+      await signedOutInBackground(tx, userId, p.turn.provider, p.turn.conversationId);
     const RR = schema.routineRuns;
     const [run] = await tx.select().from(RR).where(eq(RR.id, p.runId));
     if (!run) return;

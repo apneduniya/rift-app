@@ -748,6 +748,13 @@ describe("routine runs (updates-and-pages §3.6–3.8)", () => {
     });
     const plans = await withUser(db, person.id, (tx) => tx.select().from(schema.aiPlans));
     expect(plans.map((p) => p.status)).toEqual(["signed_out"]);
+    // Told once, in their own chat, like a mail-alert run that finds the plan signed out.
+    const out = await withUser(db, person.id, (tx) => tx.select().from(schema.outboxMessages));
+    const notices = out.filter((o) => o.idempotencyKey.startsWith("plan-signed-out:"));
+    expect(notices).toHaveLength(1);
+    expect((notices[0]?.payload as { text?: string } | undefined)?.text).toMatch(
+      /^I've been signed out of your AI account, so I've paused checking your mail\./,
+    );
   });
 });
 
