@@ -297,6 +297,34 @@ const textsIn = async (turnId: string) =>
 describe("send_to_user after a card in the same turn (OT-004)", () => {
   const CARD = "Add a task for Arjun: pick up Ravi's school uniform, Friday 5pm.";
 
+  it("holds what looks like a repeat, never loses it: with news it goes out (review on #21)", async () => {
+    // The reviews' examples: news made only of a card's words. The guess may say "repeat"; the
+    // message still reaches them once the agent says it is news.
+    const typed = "Type into Mira's form?\n“I emailed Mira about Friday”\n\nShall I go ahead?";
+    for (const [card, text] of [
+      [typed, "I emailed Mira about Friday. Check the card above."],
+      [
+        "✉️ Send from priya@example.com\nTo: ravi@example.com\nSubject: The report\n\nHi Ravi.\n\nShall I go ahead?",
+        "I've sent you the report. Check the card above.",
+      ],
+    ] as const) {
+      const c = ctx([said("do both")]);
+      await requestApproval(c, {
+        tool: "family_task_add",
+        capability: "calendar.write_family",
+        hash: `ot-004-${uuidv7()}`,
+        input: {},
+        card,
+      });
+      const first = await callTool(tools, "send_to_user", { text }, c);
+      expect(first, text).toMatchObject({ ok: true, data: { queued: false } });
+      expect(JSON.stringify(first)).toContain("news: true");
+      const again = await callTool(tools, "send_to_user", { text, news: true }, c);
+      expect(again, text).toMatchObject({ ok: true, data: { queued: true } });
+      expect(await textsIn(c.claims.turnId)).toEqual([text]);
+    }
+  });
+
   it("drops a message that only says the card again, and keeps one with news of its own", async () => {
     const c = ctx([said("ask arjun to pick up ravi's uniform on friday")]);
     const asked = await requestApproval(c, {

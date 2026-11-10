@@ -15,6 +15,12 @@ const Input = z.strictObject({
     .optional()
     .describe("Options the user can answer with a number."),
   multiSelect: z.boolean().optional().describe("Allow picking several choices."),
+  news: z
+    .boolean()
+    .optional()
+    .describe(
+      "Only after a message was held as a repeat of this turn's card: true if it tells them something the card doesn't.",
+    ),
 });
 
 /** The only way the agent talks to the user (lecture: one `send_to_user` tool). */
@@ -44,8 +50,10 @@ export const sendToUser = riftTool({
       ctx.claims.userId,
       async (tx) => {
         // A card this turn already says what will happen and how to answer; a second message
-        // saying it again ("I've sent you a card… reply yes") is noise (OT-004).
-        if (!args.choices?.length && receipts.length === 0) {
+        // saying it again ("I've sent you a card… reply yes") is noise (OT-004). Word overlap is
+        // only a guess (a card can quote any text), so a match is held, never dropped: the agent
+        // sends it again with `news` if it says anything new, and nothing is lost on a wrong guess.
+        if (!args.choices?.length && receipts.length === 0 && !args.news) {
           const cards = await cardsThisTurn(tx, ctx.claims.conversationId, ctx.claims.turnId);
           if (cards.some((card) => repeatsCard(args.text, card))) return false;
         }
@@ -66,7 +74,7 @@ export const sendToUser = riftTool({
     if (!queued)
       return ok({
         queued: false,
-        skipped: "The user already has the card saying this, so nothing was sent. Don't repeat it.",
+        held: "Not sent yet: this looks like it only repeats the card the user already has from this turn. If it tells them anything the card doesn't (something already done, a change, a question, other news), call send_to_user again with the same text and news: true. If it only repeats the card, don't send it.",
       });
     return ok({ queued: true });
   },
