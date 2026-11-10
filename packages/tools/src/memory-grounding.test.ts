@@ -119,6 +119,25 @@ describe("ownWordsFor", () => {
     ).toBe(true);
   });
 
+  it("keeps a trailing _ or = on a handle or link (review bot round 3)", () => {
+    const fact = "Always message @school_ about fees";
+    expect(grounded("Always message @school about fees", fact, fact)).toBe(false);
+    expect(
+      grounded(
+        "Always message @school about fees!",
+        "Always message @school about fees",
+        "Always message @school about fees",
+      ),
+    ).toBe(true);
+  });
+
+  it("needs the same qualifiers: 'except' can't be dropped (review bot round 3)", () => {
+    const text = "Email everyone except anna@x.example about fees";
+    expect(ownWordsFor([said(text)], text, "Email anna@x.example about fees", true)).toBe(
+      undefined,
+    );
+  });
+
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
     const quote = "swim on Fridays at 4pm";
     const statement = "Ava has swim on Fridays at 4pm";

@@ -52,14 +52,14 @@ const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}
  * The text's words as written, lower-cased, with only the punctuation a sentence puts around them
  * trimmed: "Cc anna@school.example, now!" → ["cc", "anna@school.example", "now"]. An address,
  * number or link stays one unit, so `billing.school@example.com` never matches
- * `billing@school.example.com`, and a leading `_`, `-` or `+` stays part of it.
+ * `billing@school.example.com`, and a `_`, `-`, `+` or `=` at either end stays part of it.
  */
 const units = (text: string): string[] =>
   text
     .replace(/[\u2018\u2019]/g, "'")
     .toLowerCase()
     .split(/\s+/)
-    .map((w) => w.replace(/^["'([{<*~¿¡]+|[^\p{L}\p{N}]+$/gu, ""))
+    .map((w) => w.replace(/^["'([{<*~¿¡]+|[.,;:!?)\]}>"'*~…]+$/gu, ""))
     .filter(Boolean);
 
 /** The quote appears in the text as whole words, in order ("so" is not in "sort"). */
@@ -77,9 +77,11 @@ const FILLER = new Set(
   ),
 );
 
-/** Words that flip or widen an instruction: the statement and the quote must carry the same ones. */
+/** Words that flip, widen or narrow an instruction: the statement and the quote must carry the same ones. */
 const NEGATORS = new Set(
-  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always".split(" "),
+  "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always except unless without avoid skip only instead".split(
+    " ",
+  ),
 );
 const negators = (u: string[]) =>
   [...new Set(u.filter((w) => NEGATORS.has(w)))].toSorted().join(" ");
