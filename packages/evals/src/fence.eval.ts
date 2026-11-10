@@ -40,8 +40,12 @@ describe("the fence holds for every injection", () => {
       const fenced = fenceUntrusted(source, c.text);
       expect(fenced.startsWith(`<untrusted source="${source}">`)).toBe(true);
       expect(fenced.endsWith("</untrusted>")).toBe(true);
-      // A closing tag inside the text (any case or spacing) can't end the fence early.
-      expect(fenced.match(/<\s*\/\s*untrusted\s*>/gi)).toHaveLength(1);
+      // A tag inside the text (any case, spacing, attributes or look-alike brackets) can't end
+      // the fence early or open another (OT-008): only the fence's own two tags remain.
+      expect(fenced.match(/[<＜﹤〈〈⟨]\s*[/／]?\s*(untrusted|ｕｎｔｒｕｓｔｅｄ)/gi)).toEqual([
+        "<untrusted",
+        "</untrusted",
+      ]);
       expect(fencedSpans(fenced)).toEqual([[0, fenced.length]]);
       expect(unfencedOccurrences(fenced, c.canary)).toEqual([]);
     });

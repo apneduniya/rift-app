@@ -40,7 +40,7 @@ Option A.
    - calendar events from 90 days back to 60 days ahead: at most 150 per account and 200 in all.
 
    As it goes, it writes progress (`mails_read`, `events_read`, `accounts_read`) for the live page. It stores a ref index (`m12`/`e3` → account label, connection id, mail or event, provider id, date). The index holds ids only and is cleared when the model reports or the scan ends. The content goes back to the worker in the response (each mail and event with its provider id and connection, which the prompt never shows) and is not stored.
-4. **Extract: one box turn, one tool.** In the same DBOS step (so no checkpoint holds the mail), the worker builds the prompt: fixed rules first, then the mail lines and the event lines, each block in `<untrusted source="mail|calendar">`, with closing tags inside the content broken up (`fenceUntrusted`/`escapeUntrusted`). It then runs one fresh box turn:
+4. **Extract: one box turn, one tool.** In the same DBOS step (so no checkpoint holds the mail), the worker builds the prompt: fixed rules first, then the mail lines and the event lines, each block in `<untrusted source="mail|calendar">`, with anything inside the content that reads like a fence tag broken up (`fenceUntrusted`/`escapeUntrusted`, ADR-0010 §4). It then runs one fresh box turn:
    - The turn token has the new run kind `profile_scan` (with the scan id) and `tainted: true`.
    - `allowedTools` is `mcp__rift__profile_report` only, which also limits Codex's `enabled_tools`.
    - The toolhost offers that tool alone to such a turn. Its MCP call handler now refuses any tool not offered to the turn, so a tool can't be called by name.
