@@ -69,9 +69,11 @@ Pipedream's per-credit pricing makes chatty agent workloads expensive unless a B
   - It is `PUBLIC_URL/c/<token>`: HMAC-signed with `CONNECT_LINK_KEY`, shared by the toolhost and the portal. It is bound to the user, the app and the chat, and valid for 30 minutes.
   - The return leg accepts it for 30 minutes more.
   - It stands in for a portal session, so no sign-in is needed in WhatsApp's in-app browser.
-  - It is not single-use. Opening it again only restarts the same user's connection.
+  - It is not single-use. Using it again only restarts the same user's connection.
+  - **It connects only for the person it was made for (OT-011, 2026-11-10).** A link can be forwarded, and whoever signs in on Composio's page has their account recorded under the user the link names. So opening it starts nothing (WhatsApp's link preview opens it too): `/c/<token>` redirects to `/c/<token>/confirm`, which says "This connects your Google Calendar to Priya's Otie, on the WhatsApp number ending 42" (first name and last two digits only) and asks anyone it isn't meant for to close the page. Its Continue is a Server Action (a same-origin POST) that checks the link again and starts the sign-in. Someone signed in to the portal as a different person is sent to `/connected?state=not-yours` from the page and the action. Signed out is fine, because the link is usually opened without a portal session.
+  - Left open: the Composio sign-in URL itself is a bearer link too. A link owner who presses Continue and forwards that URL bypasses the confirm page. Binding the return leg to the browser that pressed Continue needs a cookie, which in-app browsers can lose across Google's redirects; not done until it is tested on phones.
 - **The flow.**
-  - `/c/<token>` goes to Composio's hosted sign-in. `/c/<token>/done` takes the user's live Composio account for that toolkit, records it, and queues "✅ Google Calendar is connected." in the chat the link came from (idempotent per account). It then adds an inbound note "[connected: Google Calendar]" to that private chat (`app_private.note_app_connected`, which only the chat's owner can call), and the portal enqueues a turn on the worker's queue (DBOSClient, as the gateway does). Rift then finishes what the person asked, e.g. "what's on my calendar?", without being asked again.
+  - `/c/<token>` goes to the confirm page, and Continue to Composio's hosted sign-in. `/c/<token>/done` takes the user's live Composio account for that toolkit, records it, and queues "✅ Google Calendar is connected." in the chat the link came from (idempotent per account). It then adds an inbound note "[connected: Google Calendar]" to that private chat (`app_private.note_app_connected`, which only the chat's owner can call), and the portal enqueues a turn on the worker's queue (DBOSClient, as the gateway does). Rift then finishes what the person asked, e.g. "what's on my calendar?", without being asked again.
   - The person then lands on `/connected`, which has a "Back to WhatsApp" button.
   - No cookies are used, because in-app browsers can lose them across Google's redirects. Query parameters are never trusted.
 
@@ -79,6 +81,7 @@ Pipedream's per-credit pricing makes chatty agent workloads expensive unless a B
   - When a turn fails with `auth_required`, the worker marks the plan `signed_out` and replies in the person's private chat with a link whose app is `"plan"`. In a group it asks them to message privately instead.
   - Later messages get the same kind of link from the gateway's setup script, instead of the sign-up link.
   - `/c/<token>` for `"plan"` opens `/reconnect/<token>`. That page runs the onboarding sign-in rows (`PlanConnect`) through Server Actions bound to the token. The token is accepted for 15 minutes past expiry, because sign-in can take up to 10 minutes.
+  - The reconnect page names whose Otie it is in the same way, and it and its Server Actions refuse someone signed in to the portal as another person (OT-011). Its sign-in buttons are already the confirm step: nothing starts until one is pressed.
   - On success Rift says "✅ Claude is reconnected. I'm back.", adds a `[connected: Claude]` note and enqueues a turn, so whatever arrived while it was signed out gets answered.
 
 ## As built: accounts, Microsoft and writes (feat/connectors-rw, 2026-10-17)

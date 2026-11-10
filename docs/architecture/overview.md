@@ -362,7 +362,9 @@ sequenceDiagram
     WK->>WK: no calendar account → create connect intent (user, scopes=calendar, ttl 15 min)
     WK->>U: one link: rift.app/c/{signed-token}
     U->>WEB: open link (phone browser)
-    WEB->>WEB: verify token, single use, not expired
+    WEB->>WEB: verify token, not expired; refuse a portal session of someone else
+    WEB-->>U: confirm page: "Connect to Priya's Otie (WhatsApp …42)", Continue
+    U->>WEB: Continue (same-origin POST)
     WEB->>GO: redirect: PKCE, state, access_type=offline, include_granted_scopes, login_hint
     GO-->>WEB: callback code
     WEB->>GO: exchange code → tokens
@@ -372,7 +374,7 @@ sequenceDiagram
     WK->>U: answers the original question
 ```
 
-The link knows the user, so it opens Google consent directly without a Rift login (pattern from Folk, Luzia). Gmail scopes are requested later, only when a mail task needs them ([ADR-0009](../adr/0009-google-integration.md)).
+The link knows the user, so it needs no Rift login (pattern from Folk, Luzia). Because it is a bearer link, opening it starts nothing: a confirm page names whose Otie it connects to, and only its Continue starts the sign-in (OT-011, [ADR-0019](../adr/0019-app-connectors.md)). Gmail scopes are requested later, only when a mail task needs them ([ADR-0009](../adr/0009-google-integration.md)).
 
 ### 6.6 First contact and onboarding link
 
