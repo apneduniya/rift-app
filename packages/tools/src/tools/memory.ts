@@ -45,22 +45,36 @@ const WriteInput = z.strictObject({
   share_with_household: z.boolean().optional().describe("Only if the user asked to share it."),
 });
 
-/** Letters and digits only, lower-cased: "Aarav's bus, 7:10" → ["aarav", "s", "bus", "7", "10"]. */
-const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Punctuation and emoji a sentence puts around a word; anything else is part of the word. */
+const AROUND = String.raw`\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}`;
+const TRIM = new RegExp(String.raw`^[${AROUND}"'([{<*~¿¡]+|[${AROUND}.,;:!?)\]}>"'*~…]+$`, "gu");
+
+/** Chinese and Japanese write without spaces: split those runs into words. */
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const cjkWords = new Intl.Segmenter("zh", { granularity: "word" });
 
 /**
- * The text's words as written, lower-cased, with only the punctuation a sentence puts around them
- * trimmed: "Cc anna@school.example, now!" → ["cc", "anna@school.example", "now"]. An address,
- * number or link stays one unit, so `billing.school@example.com` never matches
+ * The text's words as written, lower-cased, with only the punctuation and emoji a sentence puts
+ * around them trimmed: "Cc anna@school.example, now!" → ["cc", "anna@school.example", "now"]. An
+ * address, number or link stays one unit, so `billing.school@example.com` never matches
  * `billing@school.example.com`, and a `_`, `-`, `+` or `=` at either end stays part of it.
  */
 const units = (text: string): string[] =>
   text
-    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[‘’]/g, "'")
     .toLowerCase()
     .split(/\s+/)
-    .map((w) => w.replace(/^["'([{<*~¿¡]+|[.,;:!?)\]}>"'*~…]+$/gu, ""))
+    .map((w) => w.replace(TRIM, ""))
+    .flatMap((w) =>
+      CJK.test(w)
+        ? [...cjkWords.segment(w)].filter((x) => x.isWordLike).map((x) => x.segment)
+        : [w],
+    )
     .filter(Boolean);
+
+/** Letters and digits only: "Aarav's bus, 7:10" → ["aarav", "s", "bus", "7", "10"]. */
+const tokens = (text: string): string[] =>
+  units(text).flatMap((u) => u.match(/[\p{L}\p{N}]+/gu) ?? []);
 
 /** The quote appears in the text as whole words, in order ("so" is not in "sort"). */
 const hasWords = (text: string, quote: string): boolean => {
@@ -68,11 +82,12 @@ const hasWords = (text: string, quote: string): boolean => {
   return q.length > 0 && ` ${units(text).join(" ")} `.includes(` ${q.join(" ")} `);
 };
 
-/** Three words is the shortest fact a person says ("Leo is 7", "I'm vegan"); less grounds nothing. */
+/** Three words is the shortest fact a person says ("Leo is 7"); less grounds nothing. */
 const MIN_QUOTE_WORDS = 3;
 
+/** Words a faithful rewrite may add or drop ("my son" → "the user's son"). */
 const FILLER = new Set(
-  "the and for are has have had was were with that this from they them their his her its our your you will can user mine".split(
+  "a an the is am are was were be has have had and for with that this from they them their his her its our your you will can user mine my i s m of in on at".split(
     " ",
   ),
 );
@@ -102,15 +117,26 @@ function keyTerms(statement: string): string[] {
   });
 }
 
+/** `wanted` appears in `seq` in the same order, not necessarily side by side. */
+const inOrder = (wanted: string[], seq: string[]): boolean => {
+  let at = 0;
+  for (const w of wanted) {
+    at = seq.indexOf(w, at) + 1;
+    if (at === 0) return false;
+  }
+  return true;
+};
+
 /**
  * The user's own message this turn that the quote comes from, when the quote also backs the
  * statement (OT-007). The grounding check is code, not model: the quote is at least three whole
  * words of a message the user typed (not a forward, a reaction or an edit, as in `urlGrounded`);
  * every number, address, link and name in the statement is in the quote as the same unit; the
  * two carry the same negators ("never", "don't", "always"…); and the statement's other words
- * are all in the quote when `strict` (kinds that change what Otie does), or else all in that
- * message and at least half in the quote, so "allergic to cats" can't back "allergic to peanuts".
- * Anything less is not `user_direct` (ADR-0008).
+ * (bar `FILLER`) are all in the quote, with names and negators in the same order, when `strict`
+ * (kinds that change what Otie does), or else all in that message and at least half in the
+ * quote, so "allergic to cats" can't back "allergic to peanuts". Anything less is not
+ * `user_direct` (ADR-0008).
  */
 export function ownWordsFor(
   triggers: readonly TriggerMessage[],
@@ -118,13 +144,18 @@ export function ownWordsFor(
   statement: string,
   strict = false,
 ): TriggerMessage | undefined {
-  if (tokens(quote).length < MIN_QUOTE_WORDS) return undefined;
   const quotedUnits = units(quote);
+  if (quotedUnits.length < MIN_QUOTE_WORDS) return undefined;
   const inQuote = new Set(quotedUnits);
-  if (!keyTerms(statement).every((t) => inQuote.has(t))) return undefined;
-  if (negators(units(statement)) !== negators(quotedUnits)) return undefined;
+  const keys = keyTerms(statement);
+  if (!keys.every((t) => inQuote.has(t))) return undefined;
+  const stated = units(statement);
+  if (negators(stated) !== negators(quotedUnits)) return undefined;
+  const marked = new Set(keys);
+  const order = stated.filter((u) => marked.has(u) || NEGATORS.has(u));
+  if (strict && !inOrder(order, quotedUnits)) return undefined;
   const quoted = new Set(tokens(quote));
-  const content = tokens(statement).filter((t) => t.length >= 3 && !FILLER.has(t));
+  const content = tokens(statement).filter((t) => !FILLER.has(t));
   const found = content.filter((t) => quoted.has(t)).length;
   if (strict ? found < content.length : found * 2 < content.length) return undefined;
   return triggers

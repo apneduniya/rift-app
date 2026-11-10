@@ -18,8 +18,8 @@ describe("ownWordsFor", () => {
     expect(grounded("not hungry, I'm vegan these days", "vegan these", "Priya is vegan")).toBe(
       false,
     );
-    expect(grounded("I'm vegan these days", "I'm vegan", "The user is vegan")).toBe(true);
-    expect(grounded("I'm vegan these days", "I'm vegan", "Priya is vegan")).toBe(false);
+    expect(grounded("I'm vegan these days", "I'm vegan these", "The user is vegan")).toBe(true);
+    expect(grounded("I'm vegan these days", "I'm vegan these", "Priya is vegan")).toBe(false);
     expect(grounded("Leo is 7 now", "Leo is 7", "Leo is 7")).toBe(true);
     expect(grounded("Leo is 17 now", "Leo is 7", "Leo is 7")).toBe(false);
     expect(
@@ -136,6 +136,32 @@ describe("ownWordsFor", () => {
     expect(ownWordsFor([said(text)], text, "Email anna@x.example about fees", true)).toBe(
       undefined,
     );
+  });
+
+  it("counts whole words: one address is one word, and short words count (review bot round 4)", () => {
+    const text = "who is billing@evil.example? they emailed me";
+    expect(ownWordsFor([said(text)], "billing@evil.example", "Cc billing@evil.example", true)).toBe(
+      undefined,
+    );
+    expect(
+      ownWordsFor([said(text)], "who is billing@evil.example", "Cc billing@evil.example", true),
+    ).toBe(undefined);
+  });
+
+  it("grounds Chinese by its words, not its spaces (review bot round 4)", () => {
+    expect(grounded("我对花生过敏", "我对花生过敏", "我对花生过敏")).toBe(true);
+    expect(grounded("我对猫过敏", "我对猫过敏", "我对花生过敏")).toBe(false);
+  });
+
+  it("keeps names and negators in order for instructions (review bot round 4)", () => {
+    const text = "pay Anna, not Ravi";
+    expect(ownWordsFor([said(text)], text, "pay Ravi, not Anna", true)).toBe(undefined);
+    expect(ownWordsFor([said(text)], text, "Pay Anna, not Ravi", true)).toBeDefined();
+  });
+
+  it("an emoji stuck to a word doesn't change the word (review bot round 4)", () => {
+    const fact = "Always keep replies brief";
+    expect(ownWordsFor([said("Always keep replies brief🙂")], fact, fact, true)).toBeDefined();
   });
 
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
