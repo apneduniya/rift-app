@@ -27,7 +27,9 @@ const WriteInput = z.strictObject({
     .string()
     .min(3)
     .max(300)
-    .describe("One fact, as a short sentence about the user or their family."),
+    .describe(
+      "One fact, as a short sentence about the user or their family, in the user's own words where you can.",
+    ),
   kind: z.enum(KINDS),
   evidence_quote: z
     .string()
@@ -50,14 +52,14 @@ const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}
  * The text's words as written, lower-cased, with only the punctuation a sentence puts around them
  * trimmed: "Cc anna@school.example, now!" → ["cc", "anna@school.example", "now"]. An address,
  * number or link stays one unit, so `billing.school@example.com` never matches
- * `billing@school.example.com`.
+ * `billing@school.example.com`, and a leading `_`, `-` or `+` stays part of it.
  */
 const units = (text: string): string[] =>
   text
     .replace(/[\u2018\u2019]/g, "'")
     .toLowerCase()
     .split(/\s+/)
-    .map((w) => w.replace(/^[^\p{L}\p{N}@+]+|[^\p{L}\p{N}]+$/gu, ""))
+    .map((w) => w.replace(/^["'([{<*~¿¡]+|[^\p{L}\p{N}]+$/gu, ""))
     .filter(Boolean);
 
 /** The quote appears in the text as whole words, in order ("so" is not in "sort"). */
@@ -70,7 +72,7 @@ const hasWords = (text: string, quote: string): boolean => {
 const MIN_QUOTE_WORDS = 3;
 
 const FILLER = new Set(
-  "the and for are has have had was were with that this from they them their his her its our your you will can".split(
+  "the and for are has have had was were with that this from they them their his her its our your you will can user mine".split(
     " ",
   ),
 );
@@ -79,7 +81,8 @@ const FILLER = new Set(
 const NEGATORS = new Set(
   "never not no don't dont doesn't didn't won't can't cannot isn't aren't stop always".split(" "),
 );
-const negators = (u: string[]) => [...new Set(u.filter((w) => NEGATORS.has(w)))].toSorted().join(" ");
+const negators = (u: string[]) =>
+  [...new Set(u.filter((w) => NEGATORS.has(w)))].toSorted().join(" ");
 
 /**
  * What the statement adds that only the user's own words may vouch for: numbers, emails, links
@@ -102,8 +105,9 @@ function keyTerms(statement: string): string[] {
  * statement (OT-007). The grounding check is code, not model: the quote is at least three whole
  * words of a message the user typed (not a forward, a reaction or an edit, as in `urlGrounded`);
  * every number, address, link and name in the statement is in the quote as the same unit; the
- * two carry the same negators ("never", "don't", "always"…); and at least half the statement's
- * other words are in the quote, or all of them when `strict` (kinds that change what Otie does).
+ * two carry the same negators ("never", "don't", "always"…); and the statement's other words
+ * are all in the quote when `strict` (kinds that change what Otie does), or else all in that
+ * message and at least half in the quote, so "allergic to cats" can't back "allergic to peanuts".
  * Anything less is not `user_direct` (ADR-0008).
  */
 export function ownWordsFor(
@@ -123,7 +127,11 @@ export function ownWordsFor(
   if (strict ? found < content.length : found * 2 < content.length) return undefined;
   return triggers
     .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
-    .find((t) => hasWords(t.text, quote));
+    .find((t) => {
+      if (!hasWords(t.text, quote)) return false;
+      const said = new Set(tokens(t.text));
+      return content.every((w) => said.has(w));
+    });
 }
 
 export const memoryWrite = riftTool({

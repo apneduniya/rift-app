@@ -18,7 +18,8 @@ describe("ownWordsFor", () => {
     expect(grounded("not hungry, I'm vegan these days", "vegan these", "Priya is vegan")).toBe(
       false,
     );
-    expect(grounded("I'm vegan these days", "I'm vegan", "Priya is vegan")).toBe(true);
+    expect(grounded("I'm vegan these days", "I'm vegan", "The user is vegan")).toBe(true);
+    expect(grounded("I'm vegan these days", "I'm vegan", "Priya is vegan")).toBe(false);
     expect(grounded("Leo is 7 now", "Leo is 7", "Leo is 7")).toBe(true);
     expect(grounded("Leo is 17 now", "Leo is 7", "Leo is 7")).toBe(false);
     expect(
@@ -89,6 +90,33 @@ describe("ownWordsFor", () => {
     const text = "Always cc Anna on school mail";
     expect(ownWordsFor([said(text)], text, "Always cc priya on school mail", true)).toBe(undefined);
     expect(ownWordsFor([said(text)], text, "Always cc Anna on school mail", true)).toBeDefined();
+  });
+
+  it("lets the statement say 'the user' for 'my' (review bot round 2)", () => {
+    expect(
+      ownWordsFor([said("Leo is my son")], "Leo is my son", "Leo is the user's son", true),
+    ).toBeDefined();
+  });
+
+  it("keeps a leading _ or - as part of an address or number (review bot round 2)", () => {
+    const fact = "Always cc billing@school.example";
+    expect(grounded("Always cc _billing@school.example", fact, fact)).toBe(false);
+    expect(grounded("the fee is -500 this term", "fee is 500", "The fee is 500")).toBe(false);
+  });
+
+  it("needs every word of the statement in the user's message, so one can't be swapped (review bot round 2)", () => {
+    const text = "Leo is allergic to cats";
+    expect(grounded(text, text, "Leo is allergic to peanuts")).toBe(false);
+    expect(
+      grounded("pickup moved to tuesday", "pickup moved to tuesday", "Pickup moved to monday"),
+    ).toBe(false);
+    expect(
+      grounded(
+        "Ava has swim on Fridays at 4pm",
+        "swim on Fridays at 4pm",
+        "Ava has swim on Fridays at 4pm",
+      ),
+    ).toBe(true);
   });
 
   it("only counts messages the user typed: not forwards, reactions or edits", () => {
