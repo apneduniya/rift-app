@@ -185,13 +185,10 @@ const NO_ADDRESS =
  * marks, which JSON.stringify leaves raw (review bot on #83).
  */
 const quoted = (text: string): string =>
-  JSON.stringify(text).replace(
-    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
-    (c) => {
-      const n = c.codePointAt(0) ?? 0;
-      return n > 0xffff ? `\\u{${n.toString(16)}}` : `\\u${n.toString(16).padStart(4, "0")}`;
-    },
-  );
+  JSON.stringify(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => {
+    const n = c.codePointAt(0) ?? 0;
+    return n > 0xffff ? `\\u{${n.toString(16)}}` : `\\u${n.toString(16).padStart(4, "0")}`;
+  });
 
 /** The card for typing what the person didn't write into a page (#41), from the exact text. */
 export function typeCard(a: TypeArgs): string {
