@@ -112,6 +112,17 @@ const box = createServer((req: IncomingMessage, res) => {
       return;
     }
     // The box goes away mid-turn (stopped by the idle sweep, OT-049): the connection just closes.
+    // The reply went out, then the box went away before its final event.
+    if (String(r["prompt"]).includes("dropped-after-reply-test")) {
+      void queueReply((r["mcp"] as { turnToken: string }).turnToken, "Swim at 4.").then(() => {
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        res.write(
+          `${JSON.stringify({ type: "session_init", turnId: r["turnId"], sessionId: "sess-drop2" })}\n`,
+          () => res.destroy(),
+        );
+      });
+      return;
+    }
     if (String(r["prompt"]).includes("dropped-stream-test")) {
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       res.write(
@@ -753,7 +764,7 @@ describe("routine runs (updates-and-pages §3.6–3.8)", () => {
     const notices = out.filter((o) => o.idempotencyKey.startsWith("plan-signed-out:"));
     expect(notices).toHaveLength(1);
     expect((notices[0]?.payload as { text?: string } | undefined)?.text).toMatch(
-      /^I've been signed out of your AI account, so I've paused your mail checks and routines\./,
+      /^I've been signed out of your AI account, so I've paused the background work that runs on it/,
     );
   });
 });
@@ -921,6 +932,22 @@ describe("a box that goes away mid-turn (OT-053)", () => {
     expect(out.map((o) => (o.payload as { text: string }).text)).toEqual([
       "Sorry, I was cut off while answering that. It's a problem on my side, not yours: please send it again in a minute.",
     ]);
+  });
+});
+
+describe("a box that goes away after the reply went out (OT-053, review bot on #88)", () => {
+  it("closes the turn as failed but asks nobody to send it again", async () => {
+    const person = await newPerson("+99944440193");
+    const { req } = await person.say("ds2", "dropped-after-reply-test: what's on today?");
+    const [turn] = await withUser(db, person.id, (tx) =>
+      tx
+        .select()
+        .from(schema.turns)
+        .where(eq(schema.turns.id, String(req["turnId"]))),
+    );
+    expect(turn).toMatchObject({ status: "failed", outcome: { errorCode: "box_stream" } });
+    const out = await withUser(db, person.id, (tx) => tx.select().from(schema.outboxMessages));
+    expect(out.map((o) => (o.payload as { text: string }).text)).toEqual(["Swim at 4."]);
   });
 });
 
