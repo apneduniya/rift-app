@@ -355,6 +355,20 @@ describe("typing into a page in a tainted turn (#41)", () => {
     expect(steps.some((s) => s.op === "type")).toBe(false);
   });
 
+  it("won't type into a frame with no web address, card or not (review bot on #83)", async () => {
+    const { browse, steps } = fakeBrowser();
+    const step = browse.step.bind(browse);
+    browse.step = async (u, s) => {
+      const r = await step(u, s);
+      return r.ok && s.op === "origin" ? { ...r, origin: "null" } : r;
+    };
+    for (const turn of [ctx(browse, [], true), ctx(browse, [said("type 3B")], false)]) {
+      const r = await callTool(tools, "browser_type", { ref: "e3", text: "3B" }, turn);
+      expect(r).toMatchObject({ ok: false, error: expect.stringContaining("no web address") });
+    }
+    expect(steps.some((s) => s.op === "type")).toBe(false);
+  });
+
   it("asks again if the field moved to another site between the card and the yes", async () => {
     let origin = BISTRO;
     const { browse, steps } = fakeBrowser();

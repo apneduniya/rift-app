@@ -174,11 +174,13 @@ function isOrigin(o: string): boolean {
 const CHANGED_SITE =
   "The page moved to another site since Otie looked. Look at it again, and call browser_type again if it's still right.";
 
+const NO_ADDRESS =
+  "That field is in a part of the page with no web address, so Otie can't tell who would read what's typed. Send the person the page's link so they fill it in themselves.";
+
 /** The card for typing what the person didn't write into a page (#41), from the exact text. */
 export function typeCard(a: TypeArgs): string {
-  const site = a.origin === "null" ? "a page with no web address" : a.origin;
   return [
-    `Type this on ${site} in Otie's browser? You didn't write it in this chat:`,
+    `Type this on ${a.origin} in Otie's browser? You didn't write it in this chat:`,
     `“${a.text}”${a.enter ? " (then press Enter)" : ""}`,
     "",
     "The site can read what's typed, and send it on, before anything is submitted.",
@@ -206,6 +208,8 @@ export const browserType = riftTool({
     if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
     const field = await fieldOrigin(ctx, ctx.browse, args.ref);
     if ("error" in field) return ownError(ERRORS[field.error]);
+    // No web address (an about:blank or data: frame): nobody the card could name reads it.
+    if (field.origin === "null") return ownError(NO_ADDRESS);
     return { ok: true as const, args: { ...args, origin: field.origin } };
   },
   facts: (a, ctx) => ({ typedGrounded: textGrounded(ctx, a.text) }),
