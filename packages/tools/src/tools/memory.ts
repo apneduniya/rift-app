@@ -75,7 +75,8 @@ const seg = (s: string): string[] =>
  * 孩子 and can be grounded (review bot on #80), while 0091-223344 still never matches 223344-0091.
  */
 function cjkUnits(w: string): string[] {
-  if (!hasEmail(w) && LINK_LIKE.test(w)) return [w];
+  // A link stays whole even with an email in it (its host, path and query are what change).
+  if (/:\/\//.test(w) || (!hasEmail(w) && LINK_LIKE.test(w))) return [w];
   const out: string[] = [];
   let at = 0;
   for (const m of w.matchAll(KEY_SPAN)) {
@@ -114,6 +115,15 @@ const hasWords = (text: string, quote: string): boolean => {
   return q.length > 0 && ` ${units(text).join(" ")} `.includes(` ${q.join(" ")} `);
 };
 
+/**
+ * The sentence of `text` that holds the quote: split after . ! ? ; and their CJK forms, and on new
+ * lines. If the quote spans sentences, the whole text.
+ */
+function sentenceOf(text: string, quote: string): string {
+  const parts = text.split(/(?<=[.!?;。！？；])\s+|(?<=[。！？；])|\n+/u);
+  return parts.find((s) => hasWords(s, quote)) ?? text;
+}
+
 /** Three words is the shortest fact a person says ("Leo is 7"); less grounds nothing. */
 const MIN_QUOTE_WORDS = 3;
 
@@ -144,7 +154,8 @@ function keyTerms(statement: string): string[] {
     const [u] = words(w);
     if (!u) return [];
     // In Chinese or Japanese text, only the numbers are key terms (as `cjkUnits` cuts them out).
-    if (CJK.test(u) && (hasEmail(u) || !LINK_LIKE.test(u))) return u.match(KEY_SPAN) ?? [];
+    if (CJK.test(u) && !/:\/\//.test(u) && (hasEmail(u) || !LINK_LIKE.test(u)))
+      return u.match(KEY_SPAN) ?? [];
     if (KEY_LIKE.test(u)) return [u];
     if (i > 0 && /^[^\p{L}]*\p{Lu}/u.test(w) && u !== "i") return [u];
     return [];
@@ -196,9 +207,10 @@ export function ownWordsFor(
     .filter((t) => t.fromUser && !t.reaction && !t.revisionOf)
     .find((t) => {
       if (!hasWords(t.text, quote)) return false;
-      // The message as a whole carries the statement's negators: a quote that starts after the
-      // person's "don't" ("don't cc billing@…" → "cc billing@…") grounds nothing (review bot on #80).
-      if (negators(units(t.text)) !== negators(stated)) return false;
+      // The sentence the quote comes from carries the statement's negators: a quote that starts
+      // after the person's "don't" ("don't cc billing@…" → "cc billing@…") grounds nothing, while
+      // a "don't" in another sentence of the message doesn't block it (review bot on #80).
+      if (negators(units(sentenceOf(t.text, quote))) !== negators(stated)) return false;
       const said = new Set(tokens(t.text));
       return content.every((w) => said.has(w));
     });

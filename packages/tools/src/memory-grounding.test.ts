@@ -171,6 +171,10 @@ describe("ownWordsFor", () => {
       ),
     ).toBe(undefined);
     expect(grounded("不要给Priya发消息", "给Priya发消息", "给Priya发消息")).toBe(false);
+    // A "don't" in another sentence doesn't block an exact quote.
+    const two = "Leo is my son. Don't use emojis.";
+    expect(ownWordsFor([said(two)], "Leo is my son", "Leo is my son", true)).not.toBe(undefined);
+    expect(grounded("我儿子叫Leo。不要用表情。", "我儿子叫Leo", "我儿子叫Leo")).toBe(true);
   });
 
   it("keeps a sign on a Chinese number, and grounds a Chinese sentence with an email (review bot on #80)", () => {
@@ -178,6 +182,17 @@ describe("ownWordsFor", () => {
     const mail = "学校的邮箱是office@school.example";
     expect(grounded(mail, mail, mail)).toBe(true);
     expect(grounded(mail, mail, "学校的邮箱是office2@school.example")).toBe(false);
+    // A link with an email in it stays whole: a changed host or path isn't grounded.
+    const link = "Always use https://学校.ex-ample/a-b?to=x@y.example";
+    expect(grounded(link, link, link)).toBe(true);
+    expect(
+      ownWordsFor(
+        [said(link)],
+        "Always use https://学校.ex.ample/a/b?to=x@y.example",
+        "Always use https://学校.ex.ample/a/b?to=x@y.example",
+        true,
+      ),
+    ).toBe(undefined);
   });
 
   it("grounds a Chinese fact with a number in it, and only with that number (review bot on #80)", () => {
