@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { BoxEndpoint, Boxes } from "@rift/box-manager";
-import { uuidv7 } from "@rift/core";
+import { uuidv7, verifyConnectLink } from "@rift/core";
 import {
   createDatabase,
   ensureMyHousehold,
@@ -29,6 +29,7 @@ import {
   readAndAlert,
   signedOutInBackground,
   skipCheck,
+  unscopedInBackground,
 } from "./mail-alerts.js";
 import { configureWorker } from "./turn.js";
 import { configureWeekSweep } from "./week-sweep.js";
@@ -48,6 +49,7 @@ let maya = "";
 let ravi = "";
 let serve: Array<{ id: string; subject: string }> = [];
 let waitInstead = false;
+let unscopedInstead: Array<{ id: string; toolkit: string }> | null = null;
 
 /** The box: the "model" files alerts for the run's mail, as mail_alert would. */
 const box = createServer((req: IncomingMessage, res) => {
@@ -84,6 +86,10 @@ const jobs = createServer((req, res) => {
       KEY,
     );
     if (job.job !== "mail_alerts") return void res.writeHead(400).end();
+    if (unscopedInstead)
+      return void res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ mails: [], waiting: 0, reconnect: unscopedInstead }));
     if (waitInstead)
       return void res
         .writeHead(200, { "content-type": "application/json" })
@@ -376,6 +382,102 @@ describe("mail alert run (ADR-0034)", () => {
         expect(Boolean(note?.deliverAfter)).toBe(quiet);
       }
     } finally {
+      configureWorker(worker());
+    }
+  });
+
+  // OT-061: a Gmail connection without the Gmail scope was called every 6 minutes, and nobody was
+  // told. The toolhost marks it and reports it once; the person gets one message with a link.
+  it("tells the person once to reconnect a mailbox the toolhost found without its scope", async () => {
+    configureWorker({
+      ...worker(),
+      reconnect: {
+        baseUrl: "https://rift.example.com",
+        key: "test-only-connect-link-key-0123456789",
+      },
+    });
+    const user = await seedUser(adminUrl, "Meera Iyer");
+    await withUser(db, user, (tx) => ensureMyHousehold(tx));
+    await chatFor(user, "+99922220147");
+    const gmailRow = (id: string) =>
+      withUser(db, user, (tx) =>
+        tx.insert(schema.connectedAccounts).values({
+          id,
+          userId: user,
+          provider: "composio",
+          providerAccountId: `ca_${id}`,
+          externalAccountId: `ca_${id}`,
+          toolkit: "gmail",
+          scopes: [],
+        }),
+      );
+    const status = async (id: string) =>
+      (
+        await withUser(db, user, (tx) =>
+          tx
+            .select({ status: schema.connectedAccounts.status })
+            .from(schema.connectedAccounts)
+            .where(eq(schema.connectedAccounts.id, id)),
+        )
+      )[0]?.status;
+    const connection = uuidv7();
+    await gmailRow(connection);
+    turns.length = 0;
+    try {
+      unscopedInstead = [{ id: connection, toolkit: "gmail" }];
+      const p = await prepareMailAlerts(user);
+      if (!p) throw new Error("not prepared");
+      const day = { ...watch, userId: user };
+      expect(await readAndAlert(day, p)).toMatchObject({ mails: 0 });
+      // Marked with its message, so no run reads it again.
+      expect(await status(connection)).toBe("needs_reauth");
+      // Reported again (a retried step, or a toolhost run racing the mark): still one message.
+      await readAndAlert(day, p);
+      expect(turns).toEqual([]);
+      const notes = (await outbox(user)).filter((m) => m.key.startsWith("app-unscoped:"));
+      expect(notes).toHaveLength(1);
+      expect(notes[0]?.key).toBe(`app-unscoped:${connection}`);
+      expect(notes[0]?.deliverAfter).toBeNull();
+      const text = (notes[0]?.payload as { text: string } | undefined)?.text ?? "";
+      expect(text).toMatch(
+        /^Your Gmail connected without the permission I need, so I can't check it for new mail\. Reconnect it here and leave every box ticked on Google's screen: https:\/\/rift\.example\.com\/c\/\S+ \(the link works for 30 minutes; after that, ask me for a new one\)\.$/,
+      );
+      // Always a fresh sign-in, never adopting a working Gmail they also have (review bot, #82).
+      const token = /\/c\/(\S+) /.exec(text)?.[1] ?? "";
+      expect(
+        verifyConnectLink(token, "test-only-connect-link-key-0123456789", Date.now()),
+      ).toMatchObject({
+        userId: user,
+        app: "gmail",
+        conversationId: p.conversationId,
+        another: true,
+      });
+
+      // Held for quiet hours, a 30-minute link would be dead on arrival: no link, ask for one.
+      await seed(adminUrl, [
+        [
+          "update app.household_members set quiet_start = '22:00', quiet_end = '07:00' where user_id = $1",
+          [user],
+        ],
+      ]);
+      const other = uuidv7();
+      await gmailRow(other);
+      await withUser(db, user, (tx) =>
+        unscopedInBackground(
+          tx,
+          user,
+          p.conversationId,
+          [{ id: other, toolkit: "gmail" }],
+          new Date("2026-11-05T17:30:00Z"), // 01:30 in Singapore
+        ),
+      );
+      const [night] = (await outbox(user)).filter((m) => m.key === `app-unscoped:${other}`);
+      expect(night?.deliverAfter).toBeTruthy();
+      expect((night?.payload as { text: string } | undefined)?.text).toBe(
+        "Your Gmail connected without the permission I need, so I can't check it for new mail. Ask me for a link to reconnect it when you're ready, and leave every box ticked on Google's screen.",
+      );
+    } finally {
+      unscopedInstead = null;
       configureWorker(worker());
     }
   });

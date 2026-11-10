@@ -40,7 +40,10 @@ export {
   APP_TOOLKITS,
   type AppProvider,
   type AppToolkit,
+  grantedScopes,
+  hasRequiredScope,
   profileEmail,
+  REQUIRED_SCOPES,
   toolkitOfAction,
 } from "./app-toolkits.js";
 export {
