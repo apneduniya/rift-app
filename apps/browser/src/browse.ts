@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { randomUUID } from "node:crypto";
 import {
   type BrowseError,
   type BrowseResult,
@@ -7,7 +8,7 @@ import {
   CommitSchema,
   SNAPSHOT_CHARS,
 } from "@rift/vault";
-import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page } from "playwright";
 
 /**
  * One browsing session for a booking (ADR-0033): a fresh Chromium driven step by step by the
@@ -466,27 +467,87 @@ export class BrowseSession {
 }
 
 /**
- * The origin of the frame an element is in: whose scripts can read what's typed into it. Read
- * from the browser's own record of the frame (its owner frame and URL, via the protocol), never
- * from the page's JavaScript, which a page can forge. A srcdoc frame always has its parent's
- * origin, so walk up to that. An `about:blank` frame has its creator's, which can be another
- * frame than its parent, so it counts as `null`: no web address the card could name.
+ * The origin of the frame an element is in: whose scripts can read what's typed into it. Two
+ * readings must agree, or it counts as `null` (no web address the card could name, so Otie won't
+ * type):
+ * - From the frame's URL and owner frame, as the browser records them. A srcdoc frame has its
+ *   parent's origin, so walk up to that. An `about:blank` frame has its creator's, which can be
+ *   another frame than its parent, so it is `null`.
+ * - From `self.origin` in an isolated world the browser makes for that frame, which the page's
+ *   scripts can't reach or forge. This is the frame's real security origin, so a sandboxed frame
+ *   (a `sandbox` attribute or a CSP `sandbox` header) is `null` here even though its URL names the
+ *   host that embeds it (review bot on #83). The frame is found by a one-off mark on its document.
  */
 async function frameOrigin(el: Locator): Promise<string> {
   const handle = await el.elementHandle();
   try {
-    for (let f = await handle.ownerFrame(); f; f = f.parentFrame()) {
-      const url = f.url();
-      if (url.split("#")[0] === "about:srcdoc") continue; // a hash change keeps it srcdoc (review bot on #83)
-      try {
-        return new URL(url).origin;
-      } catch {
-        return "null";
-      }
-    }
-    return "null";
+    const frame = await handle.ownerFrame();
+    if (!frame) return "null";
+    const byUrl = urlOrigin(frame);
+    if (byUrl === "null") return "null";
+    return (await realOrigin(frame, handle)) === byUrl ? byUrl : "null";
   } finally {
     await handle.dispose().catch(() => undefined);
+  }
+}
+
+function urlOrigin(frame: Frame): string {
+  for (let f: Frame | null = frame; f; f = f.parentFrame()) {
+    const url = f.url();
+    if (url.split("#")[0] === "about:srcdoc") continue; // a hash change keeps it srcdoc (review bot on #83)
+    try {
+      return new URL(url).origin;
+    } catch {
+      return "null";
+    }
+  }
+  return "null";
+}
+
+const PROBE = "data-otie-origin-probe";
+
+async function realOrigin(frame: Frame, handle: ElementHandle): Promise<string> {
+  const mark = randomUUID();
+  const page = frame.page();
+  // A frame from another site runs in its own process, with its own protocol session.
+  const cdp = await page
+    .context()
+    .newCDPSession(frame)
+    .catch(() => page.context().newCDPSession(page));
+  try {
+    await handle.evaluate(
+      (e, [name, value]) => e.ownerDocument?.documentElement.setAttribute(name, value),
+      [PROBE, mark] as const,
+    );
+    const ids: string[] = [];
+    const walk = (t: { frame: { id: string }; childFrames?: (typeof t)[] }) => {
+      ids.push(t.frame.id);
+      for (const c of t.childFrames ?? []) walk(c);
+    };
+    walk((await cdp.send("Page.getFrameTree")).frameTree);
+    const found: string[] = [];
+    for (const frameId of ids) {
+      const world = await cdp
+        .send("Page.createIsolatedWorld", { frameId, worldName: "otie-origin" })
+        .catch(() => null);
+      if (!world) continue;
+      const r = await cdp
+        .send("Runtime.evaluate", {
+          contextId: world.executionContextId,
+          returnByValue: true,
+          expression: `[document.documentElement.getAttribute(${JSON.stringify(PROBE)}), String(self.origin)]`,
+        })
+        .catch(() => null);
+      const [seen, origin] = (r?.result.value ?? []) as [unknown, unknown];
+      if (seen === mark && typeof origin === "string") found.push(origin);
+    }
+    // Exactly one frame carries the mark, or nothing is trusted.
+    return found.length === 1 && found[0] ? found[0] : "null";
+  } finally {
+    await handle
+      .evaluate((e, name) => e.ownerDocument?.documentElement.removeAttribute(name), PROBE)
+      .catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
   }
 }
 

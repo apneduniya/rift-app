@@ -129,6 +129,19 @@ beforeAll(async () => {
             `<iframe title="Form" srcdoc="<script>location.hash='step2'</script><label>Your name <input name=n></label>"></iframe>`,
           ),
         );
+      // Sandboxed frames run with no origin, whatever their URL says, and here forge one (review bot on #83).
+      if (url.pathname === "/sandboxed")
+        return res.end(
+          page(
+            "Sandboxed",
+            `<iframe title="Attr" sandbox="allow-scripts" srcdoc="<script>Object.defineProperty(window,'origin',{value:'${base}'})</script><label>Your name <input name=n></label>"></iframe>
+             <iframe title="Header" src="/csp-sandboxed"></iframe>`,
+          ),
+        );
+      if (url.pathname === "/csp-sandboxed") {
+        res.setHeader("Content-Security-Policy", "sandbox allow-scripts");
+        return res.end(page("Inner", `<label>Note <input name=x></label>`));
+      }
       res.end(PAGES[url.pathname] ?? page("Missing", "nope"));
     });
   });
@@ -266,6 +279,11 @@ describe("browse session", () => {
     const h = await s.step({ op: "open", url: `${base}/srcdoc-hash` });
     const ho = await s.step({ op: "origin", ref: refOf(h, /textbox "Your name"/) });
     expect(ho.ok && ho.origin).toBe(new URL(base).origin);
+    const sb = await s.step({ op: "open", url: `${base}/sandboxed` });
+    for (const name of [/textbox "Your name"/, /textbox "Note"/]) {
+      const so = await s.step({ op: "origin", ref: refOf(sb, name) });
+      expect(so.ok && so.origin).toBe("null");
+    }
     const blank = await s.step({ op: "open", url: `${base}/blank` });
     const b = await s.step({ op: "origin", ref: refOf(blank, /textbox "Note"/) });
     expect(b.ok && b.origin).toBe("null");
