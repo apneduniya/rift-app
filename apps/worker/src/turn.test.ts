@@ -753,7 +753,7 @@ describe("routine runs (updates-and-pages §3.6–3.8)", () => {
     const notices = out.filter((o) => o.idempotencyKey.startsWith("plan-signed-out:"));
     expect(notices).toHaveLength(1);
     expect((notices[0]?.payload as { text?: string } | undefined)?.text).toMatch(
-      /^I've been signed out of your AI account, so I've paused checking your mail\./,
+      /^I've been signed out of your AI account, so I've paused your mail checks and routines\./,
     );
   });
 });

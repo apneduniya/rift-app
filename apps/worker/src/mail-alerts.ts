@@ -158,7 +158,7 @@ export async function finishMailAlertRun(
 
 /** What a background run says when it finds the person's own plan signed out: nobody asked anything. */
 const SIGNED_OUT_PAUSED =
-  "I've been signed out of your AI account, so I've paused checking your mail.";
+  "I've been signed out of your AI account, so I've paused your mail checks and routines.";
 
 /**
  * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):

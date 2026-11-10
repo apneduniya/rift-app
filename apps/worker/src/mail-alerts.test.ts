@@ -322,7 +322,7 @@ describe("mail alert run (ADR-0034)", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]?.key).toMatch(/^plan-signed-out:/);
     expect((notes[0]?.payload as { text: string } | undefined)?.text).toBe(
-      "I've been signed out of your AI account, so I've paused checking your mail. Sign in to it again in Otie's settings.",
+      "I've been signed out of your AI account, so I've paused your mail checks and routines. Sign in to it again in Otie's settings.",
     );
 
     // The third check: no own plan connected, so no run and no box (devProvider is local only).
@@ -377,7 +377,7 @@ describe("mail alert run (ADR-0034)", () => {
         const [note] = (await outbox(user)).filter((m) => m.key.startsWith("plan-signed-out:"));
         const text = (note?.payload as { text: string } | undefined)?.text;
         expect(text).toBe(
-          "I've been signed out of your AI account, so I've paused checking your mail. Sign in to it again in Otie's settings, it takes a minute: https://rift.example.com/settings",
+          "I've been signed out of your AI account, so I've paused your mail checks and routines. Sign in to it again in Otie's settings, it takes a minute: https://rift.example.com/settings",
         );
         expect(Boolean(note?.deliverAfter)).toBe(quiet);
       }
