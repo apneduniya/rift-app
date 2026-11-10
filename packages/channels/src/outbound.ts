@@ -5,9 +5,15 @@ import { renderWhatsApp } from "./render.js";
 import type { SendDecision } from "./reply-first.js";
 import type { OutboundMessage, SendTarget } from "./types.js";
 
+/**
+ * Reply-first gate, injected by the gateway (ADR-0002 §3). `idempotencyKey` names the message
+ * being sent; presence checks have none.
+ */
+export type CanMessage = (target: SendTarget, idempotencyKey?: string) => Promise<SendDecision>;
+
 export interface OutboundGateOptions {
-  /** Reply-first gate, injected by the gateway; checked before every send (ADR-0002 §3). */
-  canMessage: (target: SendTarget) => Promise<SendDecision>;
+  /** Checked before every send, and again after a pacer wait. */
+  canMessage: CanMessage;
   pacer: OutboundPacer;
   /** In-flight and finished sends remembered for dedupe. */
   idempotencyEntries?: number;
@@ -45,7 +51,7 @@ export class OutboundGate {
   ): Promise<{ messageId: string }> {
     const existing = this.sent.get(idempotencyKey);
     if (existing) return existing;
-    const pending = this.deliver(target, message, wire);
+    const pending = this.deliver(target, message, idempotencyKey, wire);
     this.sent.set(idempotencyKey, pending);
     pending.catch(() => this.sent.delete(idempotencyKey));
     return pending;
@@ -54,12 +60,19 @@ export class OutboundGate {
   private async deliver(
     target: SendTarget,
     message: OutboundMessage,
+    idempotencyKey: string,
     wire: WireSend,
   ): Promise<{ messageId: string }> {
-    const decision = await this.opts.canMessage(target);
-    if (!decision.allowed) throw new ReplyFirstViolation(decision.reason);
+    const check = async () => {
+      const decision = await this.opts.canMessage(target, idempotencyKey);
+      if (!decision.allowed) throw new ReplyFirstViolation(decision.reason);
+    };
+    await check();
     const wait = this.opts.pacer.reserve();
-    if (wait > 0) await this.sleep(wait);
+    if (wait > 0) {
+      await this.sleep(wait);
+      await check(); // things change while it waits (STOP, OT-002)
+    }
     return wire(target, renderWhatsApp(message), message);
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OutboundGate } from "./outbound.js";
 import { e164ToJid, jidToE164, timeZoneForNumber, toE164 } from "./phone.js";
 import { OutboundPacer, withinProactiveCap } from "./rate-limit.js";
 import { parseChoiceReply, renderWhatsApp, whatsAppFormatting } from "./render.js";
@@ -136,6 +137,35 @@ describe("OutboundPacer", () => {
   it("caps proactive messages per day", () => {
     expect(withinProactiveCap(2, 3)).toBe(true);
     expect(withinProactiveCap(3, 3)).toBe(false);
+  });
+});
+
+describe("OutboundGate", () => {
+  it("checks reply-first again after a pacer wait, with the message's key (OT-002)", async () => {
+    const asked: Array<string | undefined> = [];
+    let optedOut = false;
+    const gate = new OutboundGate({
+      canMessage: async (_t, key) => {
+        asked.push(key);
+        return optedOut ? { allowed: false, reason: "opted_out" } : { allowed: true };
+      },
+      pacer: { reserve: () => 1_000 } as unknown as OutboundPacer,
+      sleep: async () => {
+        optedOut = true; // STOP lands while the message waits for its slot
+      },
+    });
+    const wired: string[] = [];
+    const wire = async (_t: unknown, text: string) => (wired.push(text), { messageId: "x" });
+    await expect(
+      gate.send(
+        { channel: "whatsapp", shard: 0, to: "+99955550001" },
+        { text: "Reminder" },
+        "k1",
+        wire,
+      ),
+    ).rejects.toMatchObject({ name: "ReplyFirstViolation" });
+    expect(asked).toEqual(["k1", "k1"]);
+    expect(wired).toEqual([]);
   });
 });
 
