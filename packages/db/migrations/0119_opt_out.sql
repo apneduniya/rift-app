@@ -29,7 +29,7 @@ CREATE FUNCTION app_private.gw_set_opted_out(
   BEGIN
     IF NOT p_out THEN
       IF EXISTS (SELECT 1 FROM app.channel_identities
-          WHERE channel = p_channel AND external_id = p_external_id AND opted_out_at > p_at) THEN
+          WHERE channel = p_channel AND external_id = p_external_id AND opted_out_at >= p_at) THEN
         RETURN false;
       END IF;
       UPDATE app.outbox_messages o SET status = 'blocked', error = 'opted_out'

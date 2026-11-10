@@ -1310,6 +1310,15 @@ describe("STOP and START (OT-002, ADR-0002 §3)", () => {
       allowed: false,
       reason: "opted_out",
     });
+    // Same second (WhatsApp times are whole seconds): STOP then START delivered out of order, the
+    // START carrying the STOP's own time, is stale, never a reason to send again (review bot on #78).
+    const tie = new Date(Math.floor(Date.now() / 1000) * 1000 + 90_000);
+    await gateway.onInbound({ ...event(KAVYA, "k-stop-tie", "stop"), receivedAt: tie });
+    await gateway.onInbound({ ...event(KAVYA, "k-start-tie", "start"), receivedAt: tie });
+    expect(await gate({ channel: "whatsapp", shard: 3, to: KAVYA })).toEqual({
+      allowed: false,
+      reason: "opted_out",
+    });
     // Out of order on one connection: STOP, a later STOP, then a START sent between them. The
     // later STOP is the one in force, so that START can't undo it (review bot on #78).
     await gateway.onInbound({
