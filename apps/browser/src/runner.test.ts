@@ -171,6 +171,53 @@ describe("browser runner, mims_sls reader (fake portal)", () => {
     const { result } = await read(task({ checkTimeoutMs: 1_000 }));
     expect(result).toMatchObject({ state: "failed", error: "check_timeout" });
   });
+
+  describe("a check page that reloads slowly (#16)", () => {
+    let slow: SchoolSim;
+    beforeAll(async () => {
+      slow = await startSchoolSim({ slowCheckReload: true });
+    });
+    afterAll(() => slow.close());
+    const onSlow = (over: Partial<StartTask>) =>
+      task({ originMap: { [SLS]: slow.vleUrl, [MIMS]: slow.idpUrl }, ...over });
+
+    it("isn't taken for a check that's done: nobody approves, so it times out", async () => {
+      login = MIRA;
+      const { result } = await read(onSlow({ checkTimeoutMs: 15_000 }));
+      expect(result).toMatchObject({ state: "failed", error: "check_timeout" });
+    });
+
+    it("still reads once the parent approves after the slow reload", async () => {
+      login = MIRA;
+      let approved = false;
+      const { result } = await read(onSlow({}), (s) => {
+        if (s.state === "waiting_check" && !approved) {
+          approved = true;
+          // The newest: the test before leaves its own check pending, unapproved.
+          const p = slow.pending().findLast((x) => x.username === MIRA.username);
+          setTimeout(() => slow.approve(p?.id ?? ""), 12_000);
+        }
+      });
+      expect(result).toMatchObject({ state: "done", items: [{ title: "Art: colour wheel" }] });
+    });
+  });
+
+  it("stops at once when the portal gives up on the check, not at the deadline", async () => {
+    login = MIRA;
+    // Timed from the check, not the start: a browser slow to start on a loaded box isn't what this
+    // tests (OT-074). The run must end well before the check's 60 s deadline.
+    let checkStarted = 0;
+    const { result } = await read(task({ checkTimeoutMs: 60_000 }), (s) => {
+      if (s.state === "waiting_check" && !checkStarted) {
+        checkStarted = Date.now();
+        const p = sim.pending().findLast((x) => x.username === MIRA.username);
+        setTimeout(() => sim.reject(p?.id ?? ""), 500);
+      }
+    });
+    expect(result).toMatchObject({ state: "failed", error: "login_failed" });
+    expect(checkStarted).toBeGreaterThan(0);
+    expect(Date.now() - checkStarted).toBeLessThan(30_000);
+  });
 });
 
 describe("browser runner, the VM's egress", () => {

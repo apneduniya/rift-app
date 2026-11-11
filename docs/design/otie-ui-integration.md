@@ -653,7 +653,8 @@ These are restyled in the same design language and **flagged for Shaurya's revie
 | `/` | Signed-out landing, `ChatPreview` | Film sign-in look |
 | `/signin/email` | Name and email, then a 6-digit code | Gate card |
 | `/account` | Sign out everywhere, download my data | Settings panel style |
-| `/connected` | Result of a chat connect link (ok, cancelled, expired, unavailable) | Gate card |
+| `/c/[token]/confirm` | Before a chat connect link starts: whose Otie (first name, WhatsApp …42), Continue (OT-011) | Gate card |
+| `/connected` | Result of a chat connect link (ok, cancelled, expired, unavailable, not-yours) | Gate card |
 | `/reconnect/[token]` | Reconnect an AI plan from a chat link | Gate card with plan rows |
 | `/connections/remove` | Remove confirmation page | Dialog-styled page (N5) |
 | `/settings/leave` | Leave confirmation page | Dialog-styled page (T7) |

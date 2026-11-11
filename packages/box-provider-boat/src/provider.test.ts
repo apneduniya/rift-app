@@ -1,5 +1,8 @@
 import { boxHeaders, boxHealthy, BoxUnavailable } from "@rift/box-manager";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { INSTALL_UNITS_SH } from "./install-units.js";
 import { BoatBoxProvider, type BoatBoxProviderOptions } from "./provider.js";
 
 /** Fake Boat API: answers by "METHOD path" with canned responses; records every request. */
@@ -28,15 +31,22 @@ function fakeBoat(routes: Record<string, Array<[number, unknown]>>) {
 const ID = "bx_23456789";
 const sandbox = (state: string) => ({ ok: true, sandbox: { id: ID, state } });
 const TOKEN = "t".repeat(43);
+const DONE = { ok: true, exitCode: 0, timedOut: false };
+const MISSING = { ok: true, exitCode: 1, timedOut: false };
+/** The one command a resume runs to see the template's system files are all there (OT-056). */
+const SYSTEM_CHECK =
+  "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/claude-code/managed-settings.json && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
 
 function provider(
   routes: Record<string, Array<[number, unknown]>>,
   over: Partial<BoatBoxProviderOptions> = {},
 ) {
-  const boat = fakeBoat(routes);
+  // A resume checks the agent's token is there (OT-055): present unless a test says otherwise.
+  const boat = fakeBoat({ [`POST /sandboxes/${ID}/commands`]: [[200, DONE]], ...routes });
   const p = new BoatBoxProvider({
     apiKey: "boat_test_not_real",
     template: "rift-box-v1",
+    householdSystem: true,
     fetch: boat.f,
     sleep: async () => undefined,
     ...over,
@@ -85,6 +95,50 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     });
     const cmd = calls.find((c) => c.path.endsWith("/commands"));
     expect(JSON.stringify(cmd?.body)).not.toContain(TOKEN);
+  });
+
+  it("puts back a system file an older template lacks when it creates a box (OT-059)", async () => {
+    const { p, calls } = provider({
+      "POST /sandboxes": [[202, sandbox("provisioning")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+      // The template predates Claude Code's managed settings: the check fails, the installer runs,
+      // then the token goes in.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, MISSING],
+        [200, DONE],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toEqual({
+      externalId: ID,
+      systemRepaired: true,
+    });
+    const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
+    expect(files.map((f) => (f as { path: string }).path)).toEqual([
+      "/tmp/rift-install-units.sh",
+      "/tmp/rift-box-token.env",
+    ]);
+  });
+
+  it("never runs the household check or installer on another template, such as a browser VM", async () => {
+    const h = { boxId: "b", externalId: ID };
+    const { p, calls } = provider(
+      {
+        "POST /sandboxes": [[202, sandbox("provisioning")]],
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+        [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      },
+      { householdSystem: false },
+    );
+    expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toEqual({
+      externalId: ID,
+    });
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+    const sent = JSON.stringify(calls.map((c) => c.body));
+    expect(sent).not.toContain("rift-install-units");
+    expect(sent).not.toContain("/etc/systemd/system/rift-box.service");
   });
 
   it("re-creates a lost box under a fresh idempotency key", async () => {
@@ -140,12 +194,221 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       `POST /sandboxes/${ID}/resume`,
       `GET /sandboxes/${ID}`,
+      `POST /sandboxes/${ID}/commands`, // the system files are there (OT-056)
+      `POST /sandboxes/${ID}/commands`, // the token is there: nothing to install
       `PATCH /sandboxes/${ID}`,
       `POST /sandboxes/${ID}/stop`,
       `DELETE /sandboxes/${ID}`,
     ]);
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ ttlSeconds: 1800 });
     expect(calls.at(-1)?.headers.get("x-ascii-confirm-delete")).toBe(ID);
+  });
+
+  it("installs the agent's token again when a resume comes back without it (OT-055)", async () => {
+    const { p, calls } = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("idle")]],
+      // Restored onto another machine: /etc from the template, so `test -f` fails; then the
+      // install helper runs. The system files are there (the first check).
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(
+      await p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN }),
+    ).toEqual({
+      tokenReinstalled: true,
+    });
+    const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
+    expect(cmds).toEqual([
+      {
+        command: `flock -s /tmp/rift-install-units.lock sh -c '${SYSTEM_CHECK}'`,
+        timeoutSeconds: 60,
+      },
+      { command: "test -f /etc/rift/box.env", timeoutSeconds: 30 },
+      {
+        // Checked again inside the box first: a second waker neither reinstalls nor restarts.
+        command:
+          "test -f /etc/rift/box.env && rm -f /tmp/rift-box-token.env || sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env",
+        timeoutSeconds: 60,
+      },
+    ]);
+    // The token travels only in a file body, never in a command line.
+    expect(calls.find((c) => c.path.endsWith("/files"))?.body).toEqual({
+      path: "/tmp/rift-box-token.env",
+      content: `BOX_AGENT_TOKEN=${TOKEN}\n`,
+      encoding: "utf8",
+    });
+    expect(JSON.stringify(cmds)).not.toContain(TOKEN);
+  });
+
+  it("repairs a box already running without its token: Boat's 409, then the check (OT-055)", async () => {
+    const { p, calls } = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "sandbox_running" }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    const h = { boxId: "b", externalId: ID };
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ tokenReinstalled: true });
+    expect(calls.filter((c) => c.path.endsWith("/files"))).toHaveLength(1);
+  });
+
+  it("counts a token another process installed first as done (two starts at once)", async () => {
+    const { p } = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      // Missing; our install fails (the other helper already took the /tmp file); now present.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    const h = { boxId: "b", externalId: ID };
+    expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ tokenReinstalled: true });
+
+    // Still missing after a failed install: that's a real failure.
+    const broken = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, { ok: true, exitCode: 1, timedOut: false }],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    await expect(broken.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+      name: "BoxUnavailable",
+      reason: "provider",
+    });
+  });
+
+  it("leaves a token that's there alone, and reports a check that can't run", async () => {
+    const h = { boxId: "b", externalId: ID };
+    const there = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+    });
+    expect(await there.p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+    expect(there.calls.some((c) => c.path.endsWith("/files"))).toBe(false);
+
+    const stuck = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: null, timedOut: true }]],
+    });
+    await expect(stuck.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+      name: "BoxUnavailable",
+      reason: "provider",
+    });
+  });
+
+  it("puts back the system files a restore lost, before the token, and says so (OT-056)", async () => {
+    const { p, calls } = provider(
+      {
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("idle")]],
+        // System files gone; the installer runs; the token is gone too, so its helper runs.
+        [`POST /sandboxes/${ID}/commands`]: [
+          [200, MISSING],
+          [200, DONE],
+          [200, MISSING],
+          [200, DONE],
+        ],
+        [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      },
+      { egressHosts: ["tools.example.test"] },
+    );
+    expect(
+      await p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN }),
+    ).toEqual({ systemRepaired: true, tokenReinstalled: true });
+    const check = `${SYSTEM_CHECK} && grep -qxF tools.example.test /etc/rift/egress-hosts`;
+    const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
+    expect(cmds.slice(0, 2)).toEqual([
+      // Under the lock (shared): it can't pass while another waker's installer is part-way through.
+      { command: `flock -s /tmp/rift-install-units.lock sh -c '${check}'`, timeoutSeconds: 60 },
+      {
+        // Under a lock, checked again inside it: a second waker doesn't restart the agent again.
+        command: `flock /tmp/rift-install-units.lock sh -c '${check} || sudo bash /tmp/rift-install-units.sh tools.example.test'`,
+        timeoutSeconds: 180,
+      },
+    ]);
+    const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
+    expect(files[0]).toEqual({
+      path: "/tmp/rift-install-units.sh",
+      content: INSTALL_UNITS_SH,
+      encoding: "utf8",
+    });
+    // The installer goes in first: the token's helper restarts the agent, which needs its unit.
+    expect((files[1] as { path: string }).path).toBe("/tmp/rift-box-token.env");
+    expect(JSON.stringify(cmds)).not.toContain(TOKEN);
+  });
+
+  it("counts a repair another process finished first as done, and fails the wake when ours fails", async () => {
+    const h = { boxId: "b", externalId: ID };
+    // Missing; by the time our run takes the lock the other installer is done, so the check inside
+    // the lock passes and the run exits 0; then the token is there.
+    const raced = provider({
+      [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, MISSING],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(await raced.p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
+      systemRepaired: true,
+    });
+
+    // Our installer fails part-way (its files may all be written by then): the wake fails, and no
+    // token step runs on a box whose agent wasn't restarted.
+    for (const failed of [MISSING, { ok: true, exitCode: null, timedOut: true }]) {
+      const broken = provider({
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+        [`POST /sandboxes/${ID}/commands`]: [
+          [200, MISSING],
+          [200, failed],
+          [200, DONE],
+        ],
+        [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+      });
+      await expect(broken.p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+        name: "BoxUnavailable",
+        reason: "provider",
+      });
+      expect(broken.calls.filter((c) => c.path.endsWith("/commands"))).toHaveLength(2);
+    }
+  });
+
+  it("refuses an egress host that isn't a plain hostname", () => {
+    expect(
+      () =>
+        new BoatBoxProvider({
+          apiKey: "boat_test_not_real",
+          template: "rift-box-v1",
+          egressHosts: ["tools.example.test; reboot"],
+        }),
+    ).toThrow(/bad egress host/);
+  });
+
+  it("sends the installer the template's bootstrap runs, unchanged", () => {
+    const sh = readFileSync(
+      fileURLToPath(new URL("../../../apps/box/deploy/boat/install-units.sh", import.meta.url)),
+      "utf8",
+    );
+    expect(INSTALL_UNITS_SH).toBe(sh);
   });
 
   it("sends the route token as Boat's _port_auth cookie, never as ?_token (spike 2026-10-18)", async () => {
@@ -295,6 +558,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       `POST /sandboxes/${ID}/resume`,
       `GET /sandboxes/${ID}`,
       `GET /sandboxes/${ID}`,
+      `POST /sandboxes/${ID}/commands`, // the system files check (OT-056)
+      `POST /sandboxes/${ID}/commands`, // the token check (OT-055)
     ]);
     expect(calls[2]?.body).toEqual({ ttlSeconds: 1800, type: "large" });
   });
@@ -351,7 +616,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const h = { boxId: "b", externalId: ID };
     expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ size: "small" });
     // No state read before the resume: "a resume during `stopping` takes back the same machine".
-    expect(calls.map((c) => c.method)).toEqual(["POST", "GET"]);
+    expect(calls.map((c) => c.method)).toEqual(["POST", "GET", "POST", "POST"]); // resume, up, system files, token
   });
 
   it("waits for the archive and resumes again when Boat turns a resume of a stopping box away", async () => {

@@ -31,6 +31,9 @@ export function providerFor(config: Exclude<BoxConfig, { mode: "shared" }>): Box
         apiKey: config.apiKey,
         ...(config.apiBase ? { baseUrl: config.apiBase } : {}),
         template: config.template,
+        // The household box template: its system files are checked and repaired (OT-056).
+        householdSystem: true,
+        egressHosts: config.egressHosts,
         machineType: config.machineType,
         largeType: config.largeType,
         org: config.org,

@@ -31,8 +31,15 @@ export type AppResult =
  * to the connection server-side.
  */
 export interface AppsClient {
-  /** The user's working connections for these toolkits, oldest first. */
-  accounts(userId: string, toolkits: readonly string[]): Promise<AppAccount[]>;
+  /**
+   * The user's working connections for these toolkits, oldest first. `skip`: our row ids left
+   * out before anything is read from them (a connection without its scope, OT-061).
+   */
+  accounts(
+    userId: string,
+    toolkits: readonly string[],
+    skip?: ReadonlySet<string>,
+  ): Promise<AppAccount[]>;
   /**
    * Runs `action` with the connection labelled `account` for the action's toolkit; without a
    * label, the most recently connected one.
@@ -43,6 +50,18 @@ export interface AppsClient {
     args: Record<string, unknown>,
     account?: string,
   ): Promise<AppResult>;
+  /**
+   * The user's working connections of these toolkits that were granted without the scope they
+   * exist for (OT-061). Nothing is changed: the worker marks them and tells the person in one
+   * transaction, so a failure leaves them to be found again. Absent: not checked.
+   */
+  unscoped?(userId: string, toolkits: readonly string[]): Promise<UnscopedApp[]>;
+}
+
+/** A connection without its scope: our row id and its Composio toolkit. */
+export interface UnscopedApp {
+  id: string;
+  toolkit: string;
 }
 
 /** A message from the user that triggered this turn; used for grounding checks (ADR-0008). */
@@ -75,6 +94,12 @@ export interface ToolContext {
   apps?: AppsClient;
   /** Web search and page reading (ADR-0032); absent when no key is configured. */
   web?: WebClient;
+  /**
+   * Links Otie's recent `web_search`es in this chat returned, as {@link urlKey}s: a link from them
+   * isn't one an injection built (OT-009). Kept per chat while it's active by the toolhost, so
+   * "open the second one" in the next turn still counts. Absent: none count.
+   */
+  searchedUrls?: Set<string>;
   /** Otie's browser for bookings (ADR-0033); absent when browser VMs are off. */
   browse?: BrowseClient;
   /** Base URL for page links, e.g. https://p.rift.example.com (updates-and-pages §3.9). */

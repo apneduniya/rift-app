@@ -49,6 +49,11 @@ export interface SchoolSimOptions {
   idpPublicUrl?: string;
   /** Testing: SLS loads a script from this origin (it must be blocked). */
   thirdPartyScript?: string;
+  /**
+   * Testing: the Singpass page's second load is blank for 10 s before it reloads (a slow reload,
+   * as a slow machine sees it between two of the page's own refreshes).
+   */
+  slowCheckReload?: boolean;
 }
 
 /** A fictional student with work due, late and done, and one title that tries an injection. */
@@ -139,6 +144,8 @@ interface Pending {
   code: string;
   approved: boolean;
   returnTo: string;
+  /** How often the Singpass page was loaded for this check. */
+  loads?: number;
 }
 
 export interface SchoolSim {
@@ -148,6 +155,8 @@ export interface SchoolSim {
   pending(): Array<{ id: string; username: string; kind: "singpass" | "code"; code: string }>;
   /** The parent approves on the fake phone (Singpass). */
   approve(id: string): boolean;
+  /** The portal gives up on a check (rejected or expired): its page goes back to the login form. */
+  reject(id: string): boolean;
   /** How many times each username signed in with the right password. */
   signIns(): Record<string, number>;
   close(): Promise<void>;
@@ -326,6 +335,9 @@ export async function startSchoolSim(
           pending.delete(p.id);
           return finish(res, p.username, p.returnTo);
         }
+        p.loads = (p.loads ?? 0) + 1;
+        if (opts.slowCheckReload && p.loads === 2)
+          return send(res, 200, page("Singpass", "", `<meta http-equiv="refresh" content="10">`));
         return send(
           res,
           200,
@@ -405,6 +417,7 @@ export async function startSchoolSim(
       p.approved = true;
       return true;
     },
+    reject: (id) => pending.delete(id),
     signIns: () => ({ ...signIns }),
     close: async () => {
       vle.closeAllConnections();

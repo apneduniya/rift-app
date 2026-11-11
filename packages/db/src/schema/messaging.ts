@@ -80,9 +80,10 @@ export const messages = app
       deletedAt: timestamp("deleted_at", { withTimezone: true }),
       turnId: uuid("turn_id"),
       /**
-       * Set on an outbound message Otie built from outside content (a school portal read's
-       * summary, from its checked items): later turns see it fenced as untrusted, and it taints
-       * the history like a forward. Null for everything else.
+       * Set on an outbound message Otie built from outside content: a school portal read's
+       * summary (`school portal`), or an approval card raised in a tainted turn, whose details
+       * may quote a page or mail (`approval card`, OT-062). Later turns see it fenced as
+       * untrusted, and it taints the history like a forward. Null for everything else.
        */
       untrustedSource: text("untrusted_source"),
       sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
@@ -92,7 +93,7 @@ export const messages = app
       uniqueIndex("messages_channel_id_uq").on(t.conversationId, t.channelMessageId),
       check(
         "messages_untrusted_source",
-        sql`${t.untrustedSource} is null or (${t.direction} = 'outbound' and ${t.untrustedSource} in ('school portal'))`,
+        sql`${t.untrustedSource} is null or (${t.direction} = 'outbound' and ${t.untrustedSource} in ('school portal', 'approval card'))`,
       ),
       index("messages_conversation_time_idx").on(t.conversationId, t.sentAt),
       pgPolicy("messages_read", {

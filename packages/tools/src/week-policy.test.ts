@@ -2,6 +2,7 @@ import { type DecisionContext, decide } from "@rift/policy";
 import { describe, expect, it } from "vitest";
 import { familyWeekAskHandover, familyWeekSummary } from "./tools/week.js";
 import { calendarSetEventColour } from "./week/colours.js";
+import type { ToolContext } from "./context.js";
 
 /**
  * Policy table for the Family Week tools (conventions §4): the owner, another tier, a tainted
@@ -48,7 +49,8 @@ const automation = (mode: "do_it" | "draft_for_me" | "just_tell_me"): Partial<De
 const ask = (c: DecisionContext, args = handover) =>
   decide(familyWeekAskHandover.policy, args, {
     ...c,
-    ...familyWeekAskHandover.facts?.(args),
+    // Its facts come from the prepared args alone; it reads nothing from the context.
+    ...familyWeekAskHandover.facts?.(args, {} as ToolContext),
   }).outcome;
 
 describe("family_week_ask_handover policy", () => {

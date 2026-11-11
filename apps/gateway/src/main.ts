@@ -7,6 +7,7 @@ import {
   hasOwnConnectedPlan,
   isSettingUp,
   planProvider,
+  optState,
   resolveIdentity,
   withSystem,
 } from "@rift/db";
@@ -92,6 +93,8 @@ try {
       wake: async ({ channel, from }, need) => {
         const userId = await withSystem(db, (tx) => resolveIdentity(tx, channel, from));
         if (!userId || (await isSettingUp(db, userId))) return;
+        // Sent STOP (OT-002): no turn will run, so no box start.
+        if ((await withSystem(db, (tx) => optState(tx, channel, from))) === "out") return;
         const provider = (await planProvider(db, userId)) ?? fallback;
         if (provider) await boxes.forTurn(userId, provider, need);
       },

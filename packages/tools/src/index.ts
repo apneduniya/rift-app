@@ -45,6 +45,7 @@ export {
   type ToolContext,
   type ToolResult,
   type TriggerMessage,
+  type UnscopedApp,
 } from "./context.js";
 export {
   actionHash,
@@ -53,6 +54,7 @@ export {
   MAIL_ALERT_TOOL,
   PROFILE_REPORT,
   callTool,
+  notAllowed,
   type Prepared,
   type RiftTool,
   riftTool,

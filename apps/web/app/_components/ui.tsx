@@ -205,7 +205,7 @@ export function LogoTile({ children }: { children: ReactNode }) {
   return (
     <span
       aria-hidden
-      className="flex size-10 shrink-0 items-center justify-center rounded-[10px] border border-line bg-white"
+      className="flex size-10 shrink-0 items-center justify-center gap-0.5 rounded-[10px] border border-line bg-white"
     >
       {children}
     </span>

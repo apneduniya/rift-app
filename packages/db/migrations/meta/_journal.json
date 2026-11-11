@@ -820,6 +820,48 @@
       "when": 1793799335637,
       "tag": "0116_many_admins_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1793799475188,
+      "tag": "0117_many_admins_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1793990575147,
+      "tag": "0118_roles_any_to_any",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1794268662569,
+      "tag": "0119_opt_out",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1794283879628,
+      "tag": "0120_outbox_lease",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1794415483759,
+      "tag": "0121_card_untrusted_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1794415502991,
+      "tag": "0122_card_untrusted_finish",
+      "breakpoints": true
     }
   ]
 }

@@ -89,11 +89,11 @@ Staging runs on one server with Docker Compose: `rift-test-vm`, ap-southeast-1, 
 
 **Deviations from the decision above.** They follow from the staging decisions (Adarsh, 2026-10-24: one server, Boat boxes, Caddy for HTTPS). The README lists the trade-offs:
 
-- **Caddy on open ports 80/443 instead of a Cloudflare Tunnel**, with no WAF. The vault host serves only its two form posts, and the tools host only `/mcp`.
+- **Caddy on open ports 80/443 instead of a Cloudflare Tunnel**, with no WAF. The vault host serves its two form posts and, since school reads came on (2026-11-09), the browser runner's `/fill` and `/check-code`, which need a task token the worker signs for one read. The tools host serves only `/mcp`.
 - **`RIFT_ENV` is `staging`**, so the code's production guards are off (staging uses Composio-managed auth). `deploy.sh` re-checks them instead: it refuses dev settings and requires KMS and the Boat key, org and template.
 - **The template has no tools host in its egress list yet.** `otie-box-v4` allows only the providers' hosts. Staging uses its own template, `otie-box-v4-staging` (`otie-box-v4` plus the staging tools host and the 10-minute firewall refresh), which is not built yet: Boat refused the build with `402 billing_required` on 2026-10-27 (README, "On Boat, once", step 4).
 - **One instance role for all containers** (IMDS hop limit 2). Any container can use the vault key, where this ADR wants only the vault container to.
-- **School-portal reads stay off** (`BROWSER_MODE=off`) until the legal check (ADR-0025).
+- **School-portal reads are on** (`BROWSER_MODE=boat`, from Parameter Store) since 2026-11-09, **before** the legal check of the portals' terms (Adarsh and Shaurya; ADR-0025 §6 is still open and gates production).
 
 ### As built (2026-10-27, the portal on Vercel)
 

@@ -1,9 +1,11 @@
-import { Clock, Lock, ShieldCheck, Users } from "lucide-react";
+import { Clock, Lock, Mail, ShieldCheck, Users } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { config, googleSignIn, microsoftSignIn } from "@/lib/config";
 import { currentUserId } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { emailSignIn } from "@/lib/email-signin";
+import { joinSignIns, type SignInVia } from "@/lib/join-signin";
 import { cleanInviteToken, previewInvite } from "@/lib/family";
 import { GoogleMark } from "../../_components/google-button";
 import { MicrosoftMark } from "../../_components/sign-in-buttons";
@@ -32,8 +34,8 @@ const ERRORS: Record<string, string> = {
 
 /**
  * Flow B/C step 1, as a gate card with Otie waving (integration doc §7): who invited you, to
- * which family, as what, and what the family shares. Accept, then sign in with Google or
- * Microsoft, then the same steps as the first parent. Expired or revoked links show their own
+ * which family, as what, and what the family shares. Accept, then sign in with Google, Microsoft
+ * or email (whichever the portal has; OT-058), then the same steps as the first parent. Expired or revoked links show their own
  * page (Flow E6).
  */
 export default function JoinPage({ params, searchParams }: PageProps<"/join/[token]">) {
@@ -65,14 +67,20 @@ async function Join({
   const family = preview.householdName ?? `${preview.inviterName ?? "Your"}'s family`;
   const inviter = preview.inviterName ?? "Your family";
   const coAdmin = preview.role === "co_admin";
+  const adult = preview.role === "adult";
   const signedIn = Boolean(await currentUserId());
   const c = config();
+  const ways = joinSignIns({
+    google: googleSignIn(c),
+    microsoft: microsoftSignIn(c),
+    email: emailSignIn(),
+  });
 
   return (
     <GatePage
       eyebrow={coAdmin ? "A family invitation" : "Your family invited you"}
       title={`You belong here, ${preview.inviteeName}.`}
-      sub={`${inviter} invited you to ${family} as ${coAdmin ? "co-admin" : "a child member"}.`}
+      sub={`${inviter} invited you to ${family} as ${coAdmin ? "co-admin" : adult ? "an adult member" : "a child member"}.`}
       pose="wave"
       line={`Hi, ${preview.inviteeName}. I'm Otie.`}
     >
@@ -108,7 +116,9 @@ async function Join({
             <p className="text-[14px] leading-relaxed text-muted">
               {coAdmin
                 ? "Invite the children, manage the family pages and approve what Otie does for the family. Your own accounts stay yours."
-                : "Ask about your homework and deadlines. Your parents see your School page, not your chat."}
+                : adult
+                  ? "Ask about your week, mail and plans. Nobody else in the family can open your chat, and your accounts stay yours."
+                  : "Ask about your homework and deadlines. Your parents see your School page, not your chat."}
             </p>
           </div>
         </li>
@@ -128,27 +138,22 @@ async function Join({
           <form action={accept.bind(null, token)}>
             <button className={buttonClass.primary}>Accept invitation</button>
           </form>
+        ) : ways.length > 0 ? (
+          ways.map((via, i) => (
+            <form key={via} method="post" action={`/join/${token}/accept`}>
+              <input type="hidden" name="via" value={via} />
+              <button className={i === 0 ? buttonClass.primary : buttonClass.secondary}>
+                {ACCEPT[via].mark}
+                {ACCEPT[via].label}
+              </button>
+            </form>
+          ))
         ) : (
-          <>
-            {googleSignIn(c) && (
-              <form method="post" action={`/join/${token}/accept`}>
-                <input type="hidden" name="via" value="google" />
-                <button className={buttonClass.primary}>
-                  <GoogleMark />
-                  Accept with Google
-                </button>
-              </form>
-            )}
-            {microsoftSignIn(c) && (
-              <form method="post" action={`/join/${token}/accept`}>
-                <input type="hidden" name="via" value="microsoft" />
-                <button className={buttonClass.secondary}>
-                  <MicrosoftMark />
-                  Accept with Microsoft
-                </button>
-              </form>
-            )}
-          </>
+          // Never a page without a way on (OT-058).
+          <Notice role="alert">
+            Signing in isn&rsquo;t available right now, so this invite can&rsquo;t be accepted yet.
+            Please ask {inviter} to let us know, and try the link again later.
+          </Notice>
         )}
         <p className="text-center text-[13px] text-muted">
           Next: send Otie one WhatsApp message from your own phone.
@@ -157,6 +162,12 @@ async function Join({
     </GatePage>
   );
 }
+
+const ACCEPT: Record<SignInVia, { label: string; mark: React.ReactNode }> = {
+  google: { label: "Accept with Google", mark: <GoogleMark /> },
+  microsoft: { label: "Accept with Microsoft", mark: <MicrosoftMark /> },
+  email: { label: "Accept with email", mark: <Mail aria-hidden className="size-5" /> },
+};
 
 function Dead({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -175,7 +186,7 @@ function Expired({ token }: { token: string }) {
     <GatePage
       eyebrow="Invitation expired"
       title="Let's get you a fresh start."
-      sub="This invitation has expired or has been replaced. Your family admin can send you a new one."
+      sub="This invitation has expired or has been replaced. A parent in your family can send you a new one."
       pose="think"
     >
       <Notice>

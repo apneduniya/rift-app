@@ -77,6 +77,7 @@ put("PUBLIC_URL", "https://" + params["STAGING_WEB_HOST"])
 put("PAGE_BASE_URL", "https://" + params["STAGING_PAGES_HOST"])
 put("VAULT_PUBLIC_URL", "https://" + params["STAGING_VAULT_HOST"])
 put("TOOLHOST_URL", "https://" + params["STAGING_TOOLS_HOST"])
+put("BOAT_EGRESS_HOSTS", params["STAGING_TOOLS_HOST"])
 put("RIFT_ENV", params.get("OTIE_ENV") or "staging")
 put("AWS_REGION", params.get("AWS_REGION") or "ap-southeast-1")
 ' "$dir" "$copy" "$DB_HOST"

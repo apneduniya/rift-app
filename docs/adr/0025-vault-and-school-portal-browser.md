@@ -1,6 +1,7 @@
 # ADR-0025: Build the Vault for children's school logins and read school portals in a throwaway browser VM per task
 
 - **Status:** Proposed (built 2026-10-18 on `feat/vault-browser`). **Not to be used with real school accounts until the legal check of the portals' terms is done** (see §Legal check)
+- **Staging (2026-11-09, Adarsh and Shaurya):** reads are switched on for staging (`BROWSER_MODE=boat`, template `otie-browser-v2`, `otie-browser-v3` from 2026-11-10) for the first families, **before** the legal check, which is still open and owned by Shaurya. Production waits for it.
 - **Date:** 2026-10-18
 - **Deciders:** Adarsh (design); Shaurya (product scope)
 - **Notion record:** Otie MVP scope (16 Oct), Part 7 (school portals, MIMS first) and Flow E1 (login check); to be logged
@@ -15,7 +16,7 @@ Constraints:
 - Credentials never enter model context, logs, screenshots or tool results (AGENTS.md hard rule).
 - Anything that uses a saved login goes through the action policy (ADR-0010).
 - The whole stack should cost about $60–70 a month for 50–100 users (Adarsh, 2026-10-18).
-- Nothing may be tested against live MIMS or SLS before a legal check of their terms.
+- Nothing may be tested against live MIMS or SLS before a legal check of their terms, except on staging, where Adarsh and Shaurya turned reads on for the first families on 2026-11-09. Production waits for the legal check.
 
 ## Decision drivers
 
@@ -174,7 +175,7 @@ The activity log (`vault_activity`) has no foreign key to the login or its reads
   - no saved password in any service's log
   - afterwards, every app column is scanned for each password and code
 
-  It is not part of `pnpm check`. The e2e found a real race: while a Singpass page reloads itself, the runner could briefly see no check marker, decide the check was over, and fail. "No check" must now be seen twice, half a second apart, and a submitted form waits for its next page.
+  It is not part of `pnpm check`. The e2e found a real race: while a Singpass page reloads itself, the runner could briefly see no check marker, decide the check was over, and fail. "No check" must now be seen twice, half a second apart, and a submitted form waits for its next page. On a slow machine both looks can still land on one slow reload (#16, a CI flake: the read failed as `error`, not `check_timeout`). So once a check has been shown, only being back on SLS ends the wait. A page with no check that isn't SLS is looked at again until the check's own deadline, unless it is the portal's login form or an error: then the portal gave up on the check, and the read fails at once as `login_failed` (`apps/browser/src/runner.ts`; the fake portal's `slowCheckReload` makes one reload blank for 10 s).
 - **Live check on Boat (2026-10-18):** `BROWSER=boat pnpm e2e:vault` ran the full e2e against real Boat VMs from the dev-check copy of `otie-browser-v1`. The vault service and the fake MIMS/SLS were reached through trycloudflare.com tunnels. There were 5 VM starts: three sign-in checks after saving (one plain, one with Singpass approved on the fake phone, one with a typed SMS code), a model read approved on the Approvals page, and a read under a site grant. Both tests passed. Every VM was destroyed (0 sandboxes left), the tunnels were closed and the dev-check snapshot deleted. No live portal was touched.
 - Tests:
   - the vault service scans every app column for a canary password

@@ -1,11 +1,19 @@
 import { Composio, ComposioMultipleConnectedAccountsError } from "@composio/core";
-import { APP_TOOLKIT_VERSIONS, APP_TOOLKITS, profileEmail } from "@rift/core";
+import {
+  APP_TOOLKIT_VERSIONS,
+  APP_TOOLKITS,
+  grantedScopes,
+  hasRequiredScope,
+  profileEmail,
+  REQUIRED_SCOPES,
+} from "@rift/core";
 
 /**
  * Connecting apps through Composio (ADR-0019), server-side only. Composio's user id is the Rift
  * user id. Composio holds the app's tokens; Rift keeps only the toolkit and Composio's connected
  * account id. Connected account objects from the SDK can carry credentials, so only `id`,
- * `status`, `createdAt` and `toolkit.slug` are ever read from them — nothing else is stored or logged.
+ * `status`, `createdAt`, `toolkit.slug` and the granted scopes (`state.val.scope`, to spot a
+ * connection missing its permission) are ever read from them; nothing else is stored or logged.
  */
 export type AppStatus = "ok" | "needs_reauth" | "revoked" | "pending";
 
@@ -18,6 +26,8 @@ export interface LiveAccount {
   status: AppStatus;
   /** When Composio created the connection (ISO), to tell a new account from older ones. */
   createdAt?: string;
+  /** Composio says active, but Google didn't grant the scope the app needs (REQUIRED_SCOPES). */
+  missingScope?: true;
 }
 
 export interface AppConnector {
@@ -38,6 +48,9 @@ export interface AppConnector {
   /** Deletes the connection at Composio (revoking its tokens there). */
   remove(externalAccountId: string): Promise<void>;
 }
+
+/** Moved to @rift/core so the toolhost's mail alerts use the same check (OT-061). */
+export { grantedScopes, hasRequiredScope, REQUIRED_SCOPES };
 
 export function mapStatus(s: string): AppStatus {
   switch (s) {
@@ -71,6 +84,9 @@ export class ComposioConnector implements AppConnector {
     this.client = new Composio({
       apiKey,
       allowTracking: false,
+      // Its info and warn lines name the raw user id (e.g. [Warn:AllowMultiple]); our own logs
+      // hash it (ADR-0013). Errors still surface (review bot on #73).
+      logLevel: "error",
       toolkitVersions: { ...APP_TOOLKIT_VERSIONS },
     });
   }
@@ -97,19 +113,38 @@ export class ComposioConnector implements AppConnector {
         authConfigIds: [authConfigId],
         statuses: ["ACTIVE"],
       });
-      const id = list.items[0]?.id;
-      if (!id) throw error;
-      return { kind: "connected", externalAccountId: id };
+      // Never adopt one that lacks the permission it exists for (a missing-scope connection whose
+      // removal failed): a fresh sign-in instead (review bot on #73).
+      const id = list.items.find((a) => hasRequiredScope(toolkit, grantedScopes(a)))?.id;
+      if (id) return { kind: "connected", externalAccountId: id };
+      if (list.items.length === 0) throw error;
+      const fresh = await this.client.connectedAccounts.link(userId, authConfigId, {
+        callbackUrl,
+        allowMultiple: true,
+      });
+      if (!fresh.redirectUrl)
+        throw new Error("Composio returned no sign-in link", { cause: error });
+      return { kind: "redirect", url: fresh.redirectUrl, externalAccountId: fresh.id };
     }
   }
 
   async statuses(userId: string): Promise<Map<string, LiveAccount>> {
     const list = await this.client.connectedAccounts.list({ userIds: [userId], limit: 100 });
     return new Map(
-      list.items.map((a) => [
-        a.id,
-        { toolkit: a.toolkit.slug, status: mapStatus(a.status), createdAt: a.createdAt },
-      ]),
+      list.items.map((a) => {
+        const status = mapStatus(a.status);
+        // Connected without the permission it exists for: it needs connecting again.
+        const missingScope = status === "ok" && !hasRequiredScope(a.toolkit.slug, grantedScopes(a));
+        return [
+          a.id,
+          {
+            toolkit: a.toolkit.slug,
+            status: missingScope ? "needs_reauth" : status,
+            createdAt: a.createdAt,
+            ...(missingScope ? { missingScope: true } : {}),
+          },
+        ];
+      }),
     );
   }
 

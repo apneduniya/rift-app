@@ -58,6 +58,8 @@ const PAGES: Record<string, string> = {
 
 let site: Server;
 let base = "";
+/** The same test site under another origin. */
+const otherBase = () => base.replace("127.0.0.1", "localhost");
 
 beforeAll(async () => {
   site = createServer((req, res) => {
@@ -74,6 +76,107 @@ beforeAll(async () => {
       }
       if (url.pathname === "/search")
         return res.end(page("Results", `<p>Results for ${url.searchParams.get("q") ?? ""}</p>`));
+      // A field in an iframe from another origin (localhost, where the page is 127.0.0.1).
+      if (url.pathname === "/framed")
+        return res.end(
+          page(
+            "Framed",
+            `<h1>Slots</h1><iframe src="${otherBase()}/frame" title="Widget"></iframe>`,
+          ),
+        );
+      // A form the other site builds in a srcdoc frame inside its own iframe (review bot on #83).
+      if (url.pathname === "/framed-nested")
+        return res.end(
+          page("Nested", `<iframe src="${otherBase()}/frame-nested" title="Widget"></iframe>`),
+        );
+      if (url.pathname === "/frame-nested")
+        return res.end(
+          page(
+            "Widget",
+            `<iframe title="Seat" srcdoc="<label>Seat <input name=seat></label>"></iframe>`,
+          ),
+        );
+      // The frame lies about where it is to any script that asks the page (review bot on #83).
+      if (url.pathname === "/frame")
+        return res.end(
+          page(
+            "Frame",
+            `<script>
+               const fake = { location: { origin: "${base}" } };
+               Object.defineProperty(Document.prototype, "defaultView", { get: () => fake });
+               Object.defineProperty(Node.prototype, "ownerDocument", { get: () => document });
+             </script>
+             <label>Child's class <input name="cls"></label>`,
+          ),
+        );
+      // A field in an about:blank frame, filled by script: its origin is its creator's, which may
+      // not be its parent, so it gets no address (review bot on #83).
+      if (url.pathname === "/blank")
+        return res.end(
+          page(
+            "Blank",
+            `<iframe id="b" title="Blank"></iframe>
+             <script>
+               const d = document.getElementById("b").contentDocument;
+               const l = d.createElement("label");
+               l.textContent = "Note ";
+               l.appendChild(d.createElement("input"));
+               d.body.appendChild(l);
+             </script>`,
+          ),
+        );
+      // A form the page builds in a srcdoc frame: it has no address of its own, the page owns it.
+      if (url.pathname === "/srcdoc")
+        return res.end(
+          page(
+            "Srcdoc",
+            `<iframe title="Form" srcdoc="<label>Your name <input name=n></label>"></iframe>`,
+          ),
+        );
+      // The same, after the form moves to a step by changing its frame's hash (review bot on #83).
+      if (url.pathname === "/srcdoc-hash")
+        return res.end(
+          page(
+            "Srcdoc",
+            `<iframe title="Form" srcdoc="<script>location.hash='step2'</script><label>Your name <input name=n></label>"></iframe>`,
+          ),
+        );
+      // Sandboxed frames run with no origin, whatever their URL says, and here forge one (review bot on #83).
+      if (url.pathname === "/sandboxed")
+        return res.end(
+          page(
+            "Sandboxed",
+            `<iframe title="Attr" sandbox="allow-scripts" srcdoc="<script>Object.defineProperty(window,'origin',{value:'${base}'})</script><label>Your name <input name=n></label>"></iframe>
+             <iframe title="Header" src="/csp-sandboxed"></iframe>`,
+          ),
+        );
+      // A booking button inside another site's iframe: the card must name that site (OT-062).
+      if (url.pathname === "/framed-submit")
+        return res.end(
+          page(
+            "Framed",
+            `<h1>Slots</h1><iframe src="${otherBase()}/frame-book" title="Widget"></iframe>`,
+          ),
+        );
+      if (url.pathname === "/frame-book")
+        return res.end(
+          page(
+            "Widget",
+            `<form method="post" action="/book"><label>Your name <input name="name"></label><button>Book seat</button></form>`,
+          ),
+        );
+      // The same button in a sandboxed frame: no web address a card could name.
+      if (url.pathname === "/sandboxed-submit")
+        return res.end(
+          page(
+            "Sandboxed",
+            `<iframe title="Attr" sandbox="allow-scripts allow-forms" srcdoc="<form method=post action=/book><button>Book seat</button></form>"></iframe>`,
+          ),
+        );
+      if (url.pathname === "/csp-sandboxed") {
+        res.setHeader("Content-Security-Policy", "sandbox allow-scripts");
+        return res.end(page("Inner", `<label>Note <input name=x></label>`));
+      }
       res.end(PAGES[url.pathname] ?? page("Missing", "nope"));
     });
   });
@@ -191,6 +294,19 @@ describe("browse session", () => {
     expect(bookings).toEqual([{ size: "4", name: "Priya Tan", phone: "+65 8000 0000" }]);
   });
 
+  it("names the button's own frame on the submit card, not the tab (OT-062)", async () => {
+    const s = start();
+    const r = await s.step({ op: "open", url: `${base}/framed-submit` });
+    const inspected = await s.step({ op: "inspect", ref: refOf(r, /button "Book seat"/) });
+    expect(inspected.ok && inspected.commit?.origin).toBe(new URL(otherBase()).origin);
+    const sb = await s.step({ op: "open", url: `${base}/sandboxed-submit` });
+    expect(await s.step({ op: "inspect", ref: refOf(sb, /button "Book seat"/) })).toMatchObject({
+      ok: false,
+      error: "not_possible",
+    });
+    expect(posts).toEqual([]);
+  });
+
   it("refuses a submit when the page changed after the card", async () => {
     const s = start();
     let r = await fillBooking(s);
@@ -201,6 +317,49 @@ describe("browse session", () => {
     const step: BrowseStep = { op: "submit", ref, expect: inspected.commit };
     expect(await s.step(step)).toMatchObject({ ok: false, error: "changed" });
     expect(posts).toEqual([]);
+  });
+
+  it("reads a field's origin from the browser, not the page: a srcdoc frame is its page's (#41)", async () => {
+    const s = start();
+    const r = await s.step({ op: "open", url: `${base}/srcdoc` });
+    const o = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/) });
+    expect(o.ok && o.origin).toBe(new URL(base).origin);
+    const h = await s.step({ op: "open", url: `${base}/srcdoc-hash` });
+    const ho = await s.step({ op: "origin", ref: refOf(h, /textbox "Your name"/) });
+    expect(ho.ok && ho.origin).toBe(new URL(base).origin);
+    const sb = await s.step({ op: "open", url: `${base}/sandboxed` });
+    for (const name of [/textbox "Your name"/, /textbox "Note"/]) {
+      const so = await s.step({ op: "origin", ref: refOf(sb, name) });
+      expect(so.ok && so.origin).toBe("null");
+    }
+    const blank = await s.step({ op: "open", url: `${base}/blank` });
+    const b = await s.step({ op: "origin", ref: refOf(blank, /textbox "Note"/) });
+    expect(b.ok && b.origin).toBe("null");
+  });
+
+  it("reads the origin of a form nested inside another site's iframe (review bot on #83)", async () => {
+    const s = start();
+    const nested = await s.step({ op: "open", url: `${base}/framed-nested` });
+    const seat = await s.step({ op: "origin", ref: refOf(nested, /textbox "Seat"/) });
+    expect(seat.ok && seat.origin).toBe(new URL(otherBase()).origin);
+  });
+
+  it("reads a field's origin from its own frame, even if the frame lies, and types only on the site the card named (#41)", async () => {
+    const s = start();
+    const framedPage = await s.step({ op: "open", url: `${base}/framed` });
+    const inFrame = refOf(framedPage, /textbox "Child's class"/);
+    const framed = await s.step({ op: "origin", ref: inFrame });
+    expect(framed.ok && framed.origin).toBe(new URL(otherBase()).origin);
+    // A card naming the tab's site doesn't let Otie type into another site's iframe.
+    expect(
+      await s.step({ op: "type", ref: inFrame, text: "3B", origin: new URL(base).origin }),
+    ).toMatchObject({ ok: false, error: "changed" });
+    const r = await s.step({ op: "open", url: `${base}/book` });
+    const ref = refOf(r, /textbox "Your name"/);
+    const other = await s.step({ op: "type", ref, text: "Priya Tan", origin: "https://a.example" });
+    expect(other).toMatchObject({ ok: false, error: "changed" });
+    const same = await s.step({ op: "type", ref, text: "Priya Tan", origin: new URL(base).origin });
+    expect(same).toMatchObject({ ok: true });
   });
 
   it("never types card details or presses a payment button", async () => {

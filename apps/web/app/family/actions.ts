@@ -10,8 +10,10 @@ import { db } from "@/lib/db";
 import {
   acceptInvite,
   askForNewInvite,
+  changeRole,
   cleanInviteToken,
   getFamily,
+  handOver,
   inviteMember,
   joinUrl,
   removeMember,
@@ -25,8 +27,8 @@ import { allowAttempt, cleanName, getProgress, pathFor } from "@/lib/onboarding"
 
 /**
  * Family and access (ADR-0021). Server Actions are public endpoints: each re-checks the session,
- * validates its input with zod, and leaves every permission decision (admin or co-admin, the
- * admin's own powers, one family per person) to the database functions.
+ * validates its input with zod, and leaves every permission decision (owner or co-admin, the
+ * owner's own powers, one family per person, the family cap) to the database functions.
  */
 async function signedIn(): Promise<string> {
   const userId = await currentUserId();
@@ -44,7 +46,7 @@ export type InviteState =
     };
 
 const REASONS: Record<string, string> = {
-  not_allowed: "Only the family's admin can do that.",
+  not_allowed: "Only the family's owner or a co-admin can do that.",
   family_full:
     "Your family is full: 12 people with their own chat, counting open invites. Remove someone or revoke an invite first.",
   bad_member: "That profile isn't in your family any more.",
@@ -68,12 +70,12 @@ function linkFor(name: string, token: string): InviteState {
 }
 
 const Invite = z.object({
-  role: z.enum(["co_admin", "child"]),
+  role: z.enum(["co_admin", "adult", "child"]),
   name: z.string(),
   memberId: z.uuid().optional(),
 });
 
-/** Invite the co-admin, or a child with a phone (their own chat). Shows the link once. */
+/** Invite a co-admin, an adult or a child with a phone (their own chat). Shows the link once. */
 export async function invite(_prev: InviteState, formData: FormData): Promise<InviteState> {
   const userId = await signedIn();
   const input = Invite.safeParse({
@@ -170,6 +172,44 @@ export async function removeMemberForm(formData: FormData): Promise<void> {
   const back = Back.parse(formData.get("back"));
   await remove(formData.get("id"));
   redirect(back);
+}
+
+const RoleChange = z.object({
+  id: z.uuid(),
+  role: z.enum(["co_admin", "adult", "child"]),
+});
+
+/**
+ * "Make a co-admin" / "Make an adult" / "Make a child" in a member's drawer (ADR-0035): any parent
+ * may, never for the owner; the database decides. Back to the member, with why if it refused.
+ */
+export async function changeRoleForm(formData: FormData): Promise<void> {
+  const userId = await signedIn();
+  const input = RoleChange.safeParse({ id: formData.get("id"), role: formData.get("role") });
+  if (!input.success) redirect("/family");
+  let reason: string | null = null;
+  try {
+    await changeRole(db(), userId, input.data.id, input.data.role);
+  } catch (error) {
+    if (!(error instanceof FamilyError)) throw error;
+    reason = error.reason;
+  }
+  redirect(`/family?member=${input.data.id}${reason ? `&error=${reason}` : ""}`);
+}
+
+/** "Make owner" (the owner only): the co-admin becomes the owner, the caller a co-admin. */
+export async function handOverForm(formData: FormData): Promise<void> {
+  const userId = await signedIn();
+  const id = Id.safeParse(formData.get("id"));
+  if (!id.success) redirect("/family");
+  let reason: string | null = null;
+  try {
+    await handOver(db(), userId, id.data);
+  } catch (error) {
+    if (!(error instanceof FamilyError)) throw error;
+    reason = `handover_${error.reason}`;
+  }
+  redirect(`/family?member=${id.data}${reason ? `&error=${reason}` : ""}`);
 }
 
 /** "Revoke" in the confirm dialog: the link stops working now. */

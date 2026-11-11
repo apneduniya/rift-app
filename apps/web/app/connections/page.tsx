@@ -2,7 +2,6 @@ import { Check, MessageCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { Suspense } from "react";
 import { userTimeZone } from "@/lib/activity";
 import { APP_CATALOG, CONNECTABLE_TOOLKITS } from "@/lib/apps";
 import type { Provider } from "@/lib/box";
@@ -25,20 +24,19 @@ import { AppShell } from "../_components/app-shell";
 import { Drawer } from "../_components/drawer";
 import { say } from "../_components/otie";
 import { PageHead } from "../_components/page-head";
-import {
-  Banner,
-  buttonClass,
-  Card,
-  LogoTile,
-  Notice,
-  Skeleton,
-  StatusChip,
-} from "../_components/ui";
+import { Banner, buttonClass, Card, LogoTile, Notice, StatusChip } from "../_components/ui";
 import { SettingsPlanRow } from "../settings/plan-rows";
 import { GroupPicker, GroupPickerFooter, OwnWhatsApp } from "./own-whatsapp";
 import { ConnectionRow, PlanShareToggle } from "./rows";
 
 export const metadata: Metadata = { title: "Connections" };
+
+/**
+ * No page-wide skeleton: it reads the session, so it blocks on the server and a tap keeps the
+ * current page (and the tab bar) up until this one is ready. The skeleton showed for React's
+ * ~300 ms minimum, without the header or tab bar, and then the page jumped in under it.
+ */
+export const instant = false;
 
 const ADD = [
   { app: "gmail", label: "Gmail" },
@@ -66,24 +64,7 @@ const PROVIDERS: Array<{ id: Provider; product: string; logo: [string, number, n
  * "Remind" (C9).
  */
 export default function ConnectionsPage(props: PageProps<"/connections">) {
-  return (
-    <Suspense fallback={<ConnectionsLoading />}>
-      <Connections {...props} />
-    </Suspense>
-  );
-}
-
-function ConnectionsLoading() {
-  return (
-    <div className="mx-auto max-w-[1100px] px-6 pt-16" aria-busy="true">
-      <span className="sr-only">Checking your connections…</span>
-      <Skeleton className="h-14 w-2/3" />
-      <div className="mt-12 grid gap-6 md:grid-cols-2">
-        <Skeleton className="h-64 w-full rounded-card" />
-        <Skeleton className="h-64 w-full rounded-card" />
-      </div>
-    </div>
-  );
+  return <Connections {...props} />;
 }
 
 async function Connections({ searchParams }: PageProps<"/connections">) {
@@ -121,11 +102,13 @@ async function Connections({ searchParams }: PageProps<"/connections">) {
   const notice =
     sp["error"] === "remove"
       ? "Part of that account couldn't be removed. Try again in a few minutes."
-      : sp["error"] === "cancelled"
-        ? `${failedApp} didn't connect. Try again.`
-        : sp["error"] === "unavailable"
-          ? `We couldn't reach ${failedApp} right now. Try again in a few minutes.`
-          : null;
+      : sp["error"] === "permissions"
+        ? `${failedApp} connected without the permission Otie needs. Connect again and leave every box ticked on the sign-in screen.`
+        : sp["error"] === "cancelled"
+          ? `${failedApp} didn't connect. Try again.`
+          : sp["error"] === "unavailable"
+            ? `We couldn't reach ${failedApp} right now. Try again in a few minutes.`
+            : null;
   const ineligible = typeof sp["ineligible"] === "string" ? sp["provider"] : null;
   const canShare = maySharePlan(p.role);
   const canAdd = mayConnectOwnPlan(p.role);

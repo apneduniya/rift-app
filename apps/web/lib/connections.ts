@@ -397,8 +397,20 @@ export async function retireReplaced(
   const rows = await withUser(db, userId, (tx) => appAccounts(tx));
   const fresh = rows.find((r) => r.externalAccountId === externalAccountId);
   if (!fresh?.email) return 0;
+  // Also an older connection of the same app with no address that Composio says lacks its scope:
+  // it never got an address because the profile read needs that scope (staging 2026-11-09), so a
+  // reconnect is how it gets fixed. Not any unlabelled stale row: an address lookup can fail on a
+  // working account that later expires, and that one is another mailbox (review bot on #73).
+  const unlabelled = rows.some(
+    (r) => r.id !== fresh.id && r.toolkit === fresh.toolkit && r.email === null,
+  );
+  const live = unlabelled ? await connector.statuses(userId).catch(() => null) : null;
   const old = rows.filter(
-    (r) => r.id !== fresh.id && r.toolkit === fresh.toolkit && r.email === fresh.email,
+    (r) =>
+      r.id !== fresh.id &&
+      r.toolkit === fresh.toolkit &&
+      (r.email === fresh.email ||
+        (r.email === null && live?.get(r.externalAccountId)?.missingScope === true)),
   );
   const gone: string[] = [];
   for (const r of old) {

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { connectableApp } from "@/lib/apps";
+import { errorKind, logAppEvent } from "@/lib/app-log";
+import { connectableApp, connectPath } from "@/lib/apps";
 import { config } from "@/lib/config";
 import { settleNewConnection } from "@/lib/connections";
 import { connector } from "@/lib/connector";
@@ -20,7 +21,7 @@ export async function GET(): Promise<NextResponse> {
   const c = config();
   let path = "/start/accounts";
   const back = (q = "") => NextResponse.redirect(new URL(`${path}${q}`, c.publicUrl));
-  const pending = unseal<{ app?: string; account?: string }>(
+  const pending = unseal<{ app?: string; account?: string; next?: string; another?: boolean }>(
     jar.get(cookieName(APPS_COOKIE, c.secureCookies, true))?.value,
     c.cookieKey,
   );
@@ -41,12 +42,42 @@ export async function GET(): Promise<NextResponse> {
       if (status?.status !== "pending") break;
       await new Promise((r) => setTimeout(r, 1000));
     }
-  } catch {
+  } catch (error) {
+    logAppEvent("app_connect_failed", {
+      userId,
+      toolkit: app.toolkit,
+      stage: "status",
+      error: errorKind(error),
+    });
     return back(`?error=unavailable&app=${app.id}`);
   }
+  if (status && status.toolkit === app.toolkit && status.missingScope) {
+    // Connected, but the permission box was unticked on Google's screen: say so, keep nothing.
+    // Its address can't label a row (only working rows are labelled), so a row kept here would
+    // never be retired by the reconnect (review bot on #73): drop it at Composio instead.
+    logAppEvent("app_connect_missing_scope", { userId, toolkit: app.toolkit });
+    await connector()
+      .remove(pending.account)
+      .catch((error: unknown) =>
+        logAppEvent("app_connect_failed", {
+          userId,
+          toolkit: app.toolkit,
+          stage: "remove",
+          error: errorKind(error),
+        }),
+      );
+    return back(`?error=permissions&app=${app.id}`);
+  }
   if (!status || status.toolkit !== app.toolkit || status.status !== "ok") {
+    logAppEvent("app_connect_not_ok", {
+      userId,
+      toolkit: app.toolkit,
+      status: status?.status ?? "missing",
+      sameToolkit: status ? status.toolkit === app.toolkit : null,
+    });
     return back(`?error=cancelled&app=${app.id}`);
   }
+  logAppEvent("app_connected", { userId, toolkit: app.toolkit });
   await recordAppConnection(db(), userId, {
     toolkit: app.toolkit,
     externalAccountId: pending.account,
@@ -56,5 +87,11 @@ export async function GET(): Promise<NextResponse> {
   await settleNewConnection(db(), connector(), userId, app.toolkit, pending.account).catch(
     () => null,
   );
+  // "Add Google": Gmail is done, so straight on to Google Calendar (the cookie is signed).
+  const next = connectableApp(pending.next ?? null);
+  if (next)
+    return NextResponse.redirect(
+      new URL(connectPath(next.id, pending.another === true), c.publicUrl),
+    );
   return back();
 }

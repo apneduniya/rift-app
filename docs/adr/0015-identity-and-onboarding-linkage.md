@@ -70,7 +70,7 @@ The product is now **Otie** (heyotie.com, portal app.heyotie.com). The locked MV
    - `link_whatsapp` replaces `redeem_link_code`. It no longer finishes sign-up; the portal moves the person on.
    - It reports `expired` and `taken` (the number belongs to someone else), and the portal shows both. A wrong code gets an answer in WhatsApp only.
    - A linked person still setting up gets a fixed "finish setting up" reply with the sign-in link, not a turn.
-4. **Invites (Flows B, C, E6)** are ADR-0021: `/join/:token` shows the family, the inviter and the role.
+4. **Invites (Flows B, C, E6)** are ADR-0021: `/join/:token` shows the family, the inviter and the role. Someone signed out accepts with any sign-in the portal has: Google, Microsoft or email (the 6-digit code). Each saves the invite in the same signed cookie and ends in `finishSignIn`, which redeems it. If none is on, the page says so instead of showing no button (OT-058, 2026-11-09: staging had only email on, and the page showed no button).
    - Accepting before signing in keeps the token in a signed cookie for 30 minutes. The Google/Microsoft callback redeems it for the signed-in person.
    - Expired or revoked links get their own page with "Ask for a new invitation", which asks the parent in WhatsApp.
 5. §5 is built as ADR-0021 (household linking by invite link), but the partner signs in to the portal rather than confirming in chat.

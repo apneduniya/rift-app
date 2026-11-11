@@ -1,52 +1,23 @@
 import { type NextRequest, NextResponse } from "next/server";
-import {
-  activeAccount,
-  finishChatConnect,
-  readConnectLink,
-  readPlanLink,
-} from "@/lib/chat-connect";
+import { readConnectLink, readPlanLink } from "@/lib/chat-connect";
 import { config } from "@/lib/config";
-import { connector } from "@/lib/connector";
-import { db } from "@/lib/db";
 
 /**
- * A "connect your calendar" link Rift sent in chat: straight to Composio's hosted sign-in for
- * this user and app, then back to `done`. Already connected → straight to the result page.
+ * A "connect your calendar" link Rift sent in chat. Opening it starts nothing (WhatsApp's link
+ * preview opens it too, and a link can be forwarded): it goes to the confirm page, which says
+ * whose Otie it is and starts the sign-in only on Continue (OT-011).
  */
 export async function GET(_req: NextRequest, ctx: RouteContext<"/c/[token]">) {
   const { token } = await ctx.params;
   const c = config();
-  const result = (q: string) =>
-    NextResponse.redirect(new URL(`/connected?${q}`, c.publicUrl), {
-      headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
-    });
+  const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
   // "Reconnect your AI plan" links open the reconnect page instead.
   if (readPlanLink(token))
-    return NextResponse.redirect(new URL(`/reconnect/${token}`, c.publicUrl));
+    return NextResponse.redirect(new URL(`/reconnect/${token}`, c.publicUrl), { headers });
   const link = readConnectLink(token);
-  if (!link.ok) return result(`state=${link.reason}`);
-  const { claims, app } = link;
-  try {
-    // Asked for another account: always go to sign-in, never reuse the one already connected.
-    const existing = claims.another ? null : await activeAccount(db(), claims.userId, app.toolkit);
-    if (existing) {
-      await finishChatConnect(db(), claims, app, existing);
-      return result(`state=ok&app=${app.id}`);
-    }
-    const started = await connector().start(
-      claims.userId,
-      app.toolkit,
-      `${c.publicUrl}/c/${token}/done`,
-      { another: claims.another === true },
-    );
-    if (started.kind === "connected") {
-      await finishChatConnect(db(), claims, app, started.externalAccountId);
-      return result(`state=ok&app=${app.id}`);
-    }
-    return NextResponse.redirect(started.url, {
-      headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
+  if (!link.ok)
+    return NextResponse.redirect(new URL(`/connected?state=${link.reason}`, c.publicUrl), {
+      headers,
     });
-  } catch {
-    return result(`state=unavailable&app=${app.id}`);
-  }
+  return NextResponse.redirect(new URL(`/c/${token}/confirm`, c.publicUrl), { headers });
 }
