@@ -284,6 +284,7 @@ export async function callTool(
       input: rawArgs,
       card: tool.card(args),
       offer: decision.offer.filter((k) => standing.includes(k)),
+      quotesOutside: hasUntrustedOutput(tool, args),
     });
   if (decision.outcome === "ask" || decision.outcome === "draft") {
     return fail(

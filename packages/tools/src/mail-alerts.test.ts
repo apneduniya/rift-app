@@ -454,6 +454,8 @@ describe("family tasks in chat", () => {
     expect((card?.payload as { text?: string } | undefined)?.text).toContain(
       "📋 Give “Book the plumber” (due Fri 20 Nov) to Ravi and tell them in their chat?",
     );
+    // A clean turn's card from a tool whose output is the family's own: Otie's words (OT-062).
+    expect((card?.payload as { untrusted?: string } | undefined)?.untrusted).toBeUndefined();
     const raviBefore = await raviMessages();
     const yes = await callTool(
       tools,

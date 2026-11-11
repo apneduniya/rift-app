@@ -431,8 +431,16 @@ export class BrowseSession {
       throw new StepError("not_possible", "That isn't a button.");
     const payment =
       p.cardField || page.frames().some((f) => PAYMENT_FRAMES.test(hostOf(f.url()) ?? ""));
+    // The card names the site whose scripts receive the press: the button's own frame, read as
+    // for typing, not the tab's address. Another site's iframe is that site (OT-062).
+    const origin = await frameOrigin(el);
+    if (origin === "null")
+      throw new StepError(
+        "not_possible",
+        "That button is in a frame with no web address Otie could name on a card.",
+      );
     return CommitSchema.parse({
-      origin: new URL(page.url()).origin,
+      origin,
       label: p.label || "(unlabelled button)",
       entered: p.entered,
       payment,

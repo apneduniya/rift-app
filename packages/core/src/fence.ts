@@ -12,6 +12,8 @@ export type UntrustedSource =
   | "tool result"
   /** Otie's own message built from a school portal read's items (their titles are the portal's). */
   | "school portal"
+  /** A card Otie raised in a tainted turn: its details may quote a page or mail (OT-062). */
+  | "approval card"
   /** Messages from a group in a parent's own WhatsApp, read through a linked device (ADR-0030). */
   | "whatsapp chat";
 
