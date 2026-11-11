@@ -33,8 +33,11 @@ export interface PromptMessage {
   edited?: boolean;
   /** Deleted for everyone by its sender; the text is gone. */
   deleted?: boolean;
-  /** Otie's message built from outside content (a portal read's summary): fenced as data. */
-  outside?: "school portal";
+  /**
+   * Otie's message built from outside content (a portal read's summary, a card raised in a
+   * tainted turn): fenced as data.
+   */
+  outside?: "school portal" | "approval card";
 }
 
 export interface PromptQuote {
