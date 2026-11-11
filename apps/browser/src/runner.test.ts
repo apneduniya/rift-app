@@ -204,17 +204,19 @@ describe("browser runner, mims_sls reader (fake portal)", () => {
 
   it("stops at once when the portal gives up on the check, not at the deadline", async () => {
     login = MIRA;
-    let rejected = false;
-    const started = Date.now();
+    // Timed from the check, not the start: a browser slow to start on a loaded box isn't what this
+    // tests (OT-074). The run must end well before the check's 60 s deadline.
+    let checkStarted = 0;
     const { result } = await read(task({ checkTimeoutMs: 60_000 }), (s) => {
-      if (s.state === "waiting_check" && !rejected) {
-        rejected = true;
+      if (s.state === "waiting_check" && !checkStarted) {
+        checkStarted = Date.now();
         const p = sim.pending().findLast((x) => x.username === MIRA.username);
         setTimeout(() => sim.reject(p?.id ?? ""), 500);
       }
     });
     expect(result).toMatchObject({ state: "failed", error: "login_failed" });
-    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(checkStarted).toBeGreaterThan(0);
+    expect(Date.now() - checkStarted).toBeLessThan(30_000);
   });
 });
 
