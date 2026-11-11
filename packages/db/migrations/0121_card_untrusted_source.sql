@@ -1,0 +1,2 @@
+ALTER TABLE "app"."messages" DROP CONSTRAINT "messages_untrusted_source";--> statement-breakpoint
+ALTER TABLE "app"."messages" ADD CONSTRAINT "messages_untrusted_source" CHECK ("app"."messages"."untrusted_source" is null or ("app"."messages"."direction" = 'outbound' and "app"."messages"."untrusted_source" in ('school portal', 'approval card')));

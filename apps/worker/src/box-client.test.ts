@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limitedUntilOf, mergeLimit } from "./box-client.js";
+import { limitedUntilOf, mergeLimit, runBoxTurn } from "./box-client.js";
 
 describe("plan usage limits from the box's rate_limits events (ADR-0005)", () => {
   const now = Date.UTC(2026, 9, 18, 12);
@@ -51,5 +51,55 @@ describe("plan usage limits from the box's rate_limits events (ADR-0005)", () =>
     const later = new Date(at(5) * 1000).toISOString();
     expect(mergeLimit(limited, later)).toBe(later);
     expect(mergeLimit(undefined, null)).toBeNull();
+  });
+});
+
+const box = { url: "http://box.test", token: "t" } as Parameters<typeof runBoxTurn>[0];
+const request = { turnId: "t1", prompt: "hi" } as unknown as Parameters<typeof runBoxTurn>[1];
+/** A box that streams these lines, then the connection drops ("other side closed"). */
+const dropsAfter =
+  (...lines: object[]): typeof fetch =>
+  async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          const l = lines.shift();
+          if (l) c.enqueue(new TextEncoder().encode(`${JSON.stringify(l)}\n`));
+          else c.error(new TypeError("terminated"));
+        },
+      }),
+    );
+
+describe("a box stream that breaks mid-turn (OT-053)", () => {
+  it("ends as box_stream, keeping the session and tool calls seen so far, never throwing", async () => {
+    const out = await runBoxTurn(
+      box,
+      request,
+      dropsAfter(
+        { type: "session_init", sessionId: "s1" },
+        { type: "tool_call", id: "c1", name: "mcp__rift__memory_read" },
+      ),
+    );
+    expect(out).toMatchObject({
+      status: "error",
+      errorCode: "box_stream",
+      sessionId: "s1",
+      toolCalls: ["mcp__rift__memory_read"],
+    });
+  });
+
+  it("keeps the result when the stream drops after the final event", async () => {
+    const out = await runBoxTurn(box, request, dropsAfter({ type: "result", subtype: "success" }));
+    expect(out.status).toBe("success");
+    expect(out.errorCode).toBeUndefined();
+  });
+
+  it("a line that isn't JSON ends as box_stream", async () => {
+    const out = await runBoxTurn(
+      box,
+      request,
+      async () => new Response('{"type":"session_init",\n'),
+    );
+    expect(out).toMatchObject({ status: "error", errorCode: "box_stream" });
   });
 });

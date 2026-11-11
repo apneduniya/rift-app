@@ -23,7 +23,7 @@ import { type AlertMailBatch, MAIL_ALERT_TOOL, type UnscopedApp } from "@rift/to
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { BoxTurnOutcome } from "./box-client.js";
 import { alertMessage, mailAlertPrompt } from "./mail-alert-text.js";
-import { localHhMm } from "./routines.js";
+import { localHhMm } from "./local-time.js";
 import { callBox, cfg, markPlanSignedOut, type OpenedTurn } from "./turn.js";
 import { runJob } from "./week-sweep.js";
 
@@ -158,10 +158,10 @@ export async function finishMailAlertRun(
 
 /** What a background run says when it finds the person's own plan signed out: nobody asked anything. */
 const SIGNED_OUT_PAUSED =
-  "I've been signed out of your AI account, so I've paused checking your mail.";
+  "I've been signed out of your AI account, so I've paused the background work that runs on it, like checking your mail.";
 
 /**
- * A background run (mail alerts, school mail) found the person's own plan signed out (OT-052):
+ * A background run (mail alerts, school mail, a routine since OT-053) found the person's own plan signed out (OT-052):
  * mark it, so the next check stops before waking the box, and tell them once in their own chat.
  * It points to Settings on the portal ("Sign in again"), never a signed reconnect link: that lasts
  * 30 minutes, and this message can wait longer (quiet hours, a WhatsApp outage), while "message me

@@ -4,6 +4,7 @@ import { createDatabase } from "@rift/db";
 import { ExaWeb, v1Tools } from "@rift/tools";
 import { ComposioApps } from "./composio.js";
 import { BrowserSessions } from "./browse.js";
+import { connectLinksFromEnv } from "./connect-links.js";
 import { DevFakeApps } from "./dev-apps.js";
 import { createToolhost } from "./server.js";
 
@@ -14,6 +15,7 @@ function required(name: string): string {
 }
 
 const { db } = createDatabase(required("DATABASE_URL"));
+const connectLinks = connectLinksFromEnv(process.env);
 // Development only: actions on the portal's fake-connected accounts succeed without sending.
 const devFakeApps =
   process.env["TOOLHOST_DEV_FAKE_APPS"] === "1" && process.env["RIFT_ENV"] !== "production";
@@ -47,14 +49,7 @@ createToolhost({
   browserReads: (process.env["BROWSER_MODE"] ?? "off") !== "off",
   ...(process.env["PAGE_BASE_URL"] ? { pageBaseUrl: process.env["PAGE_BASE_URL"] } : {}),
   ...(process.env["PUBLIC_URL"] ? { portalUrl: process.env["PUBLIC_URL"] } : {}),
-  ...(process.env["CONNECT_LINK_KEY"] && process.env["PAGE_BASE_URL"]
-    ? {
-        connectLinks: {
-          baseUrl: process.env["PAGE_BASE_URL"],
-          key: process.env["CONNECT_LINK_KEY"],
-        },
-      }
-    : {}),
+  ...(connectLinks ? { connectLinks } : {}),
   ...(process.env["PORTAL_ACTION_KEY"]
     ? { portalActionKey: process.env["PORTAL_ACTION_KEY"] }
     : {}),
