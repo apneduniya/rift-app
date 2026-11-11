@@ -265,7 +265,9 @@ describe("own WhatsApp session (ADR-0030)", () => {
       expect(await count(query, [...values])).toBe(0);
     expectNoSends(t.sockets);
     await t.manager.stop();
-  });
+    // 500 messages are stored one transaction each, as live ones are: about 12 s alone, past 30 s
+    // during a full `pnpm check` on the CI box (OT-074). ADR-0030 sets the burst at 500.
+  }, 90_000);
 
   it("redacts pasted secrets before storing", async () => {
     const t = await linked();
