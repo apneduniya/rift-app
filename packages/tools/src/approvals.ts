@@ -71,6 +71,11 @@ interface CardRequest {
   card: string;
   /** Standing grants the card offers (only `site` so far: "Always for this site"). */
   offer?: readonly GrantKind[];
+  /**
+   * The card quotes outside content whatever the turn's taint: the tool's output is untrusted
+   * (`browser_submit`'s card is the page's own labels), so it is replayed fenced (OT-062).
+   */
+  quotesOutside?: boolean;
 }
 
 /** An "always" answer: only for a card that offered a standing grant. */
@@ -94,6 +99,8 @@ interface Preview {
   tainted?: boolean;
   /** Standing grants the card offered ("Always for this site"). */
   offer?: GrantKind[];
+  /** The card's text quotes outside content (`CardRequest.quotesOutside`). */
+  outside?: true;
 }
 
 const conversationOf = (conversationId: string) =>
@@ -136,7 +143,14 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
       // waiting and a yes is about it (live run 2: not showing it left the turn with no reply).
       // Within one turn, never twice.
       if (open.turnId !== turnId || !(await cardIsLatest(tx, conversationId, open.id, turnId)))
-        await queueCard(tx, ctx, `approval:${open.id}:${turnId}`, req.card, req.offer);
+        await queueCard(
+          tx,
+          ctx,
+          `approval:${open.id}:${turnId}`,
+          req.card,
+          req.offer,
+          ctx.claims.tainted || req.quotesOutside === true,
+        );
       return open.id;
     }
     const created = uuidv7();
@@ -146,6 +160,7 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
       conversationId,
       tainted: ctx.claims.tainted,
       ...(req.offer?.length ? { offer: [...req.offer] } : {}),
+      ...(req.quotesOutside ? { outside: true as const } : {}),
     };
     await tx.insert(schema.approvalRequests).values({
       id: created,
@@ -158,7 +173,14 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
       turnId,
       expiresAt: new Date(ctx.now.getTime() + APPROVAL_TTL_MS),
     });
-    await queueCard(tx, ctx, `approval:${created}`, req.card, req.offer);
+    await queueCard(
+      tx,
+      ctx,
+      `approval:${created}`,
+      req.card,
+      req.offer,
+      ctx.claims.tainted || req.quotesOutside === true,
+    );
     return created;
   });
   return ok({
@@ -354,7 +376,7 @@ export async function answerApproval(
         preview.card,
         preview.offer,
         // The card's text is the turn that raised it, not this one.
-        preview.tainted,
+        preview.outside ? true : preview.tainted,
       ),
     );
     return fail(

@@ -188,8 +188,9 @@ describe("browser tools (ADR-0033)", () => {
     const text = (out?.payload as { text: string } | undefined)?.text ?? "";
     expect(text).toContain("Book on bistro.example.com? Otie will press “Confirm booking”.");
     expect(text).toContain("• Your name: Priya Tan");
-    // A card from a clean turn is Otie's own words (OT-062).
-    expect((out?.payload as { untrusted?: string } | undefined)?.untrusted).toBeUndefined();
+    // The page's own labels, even in a clean turn: replayed later as outside content (OT-062,
+    // review bot on #90).
+    expect((out?.payload as { untrusted?: string } | undefined)?.untrusted).toBe("approval card");
 
     const yes = await callTool(
       tools,
