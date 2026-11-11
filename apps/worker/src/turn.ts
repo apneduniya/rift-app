@@ -338,7 +338,14 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       ...(x.reaction ? { reaction: x.reaction } : {}),
       ...(x.revisionOf ? { edited: true } : {}),
       ...(x.deletedAt ? { deleted: true } : {}),
-      ...(x.untrustedSource ? { outside: "school portal" as const } : {}),
+      ...(x.untrustedSource
+        ? {
+            outside:
+              x.untrustedSource === "approval card"
+                ? ("approval card" as const)
+                : ("school portal" as const),
+          }
+        : {}),
       ...(conv.groupId && x.senderUserId !== userId && x.direction === "inbound"
         ? { sender: "Group member" }
         : {}),

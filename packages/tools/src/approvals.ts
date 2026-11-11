@@ -169,12 +169,19 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
   });
 }
 
+/**
+ * Queues the card in the person's chat. A card raised in a tainted turn may quote a page or mail
+ * (a typing card's text, a link, a submit card's details), so its message is marked
+ * `approval card`: later turns replay it fenced as outside content, not as Otie's own words
+ * (OT-062). `tainted` is the turn that wrote the card's text (unknown: treated as tainted).
+ */
 async function queueCard(
   tx: Tx,
   ctx: ToolContext,
   key: string,
   card: string,
   offer: readonly GrantKind[] = [],
+  tainted: boolean | undefined = ctx.claims.tainted,
 ): Promise<void> {
   // "Always" keeps choices 1 and 2 meaning what they mean on every other card.
   const always = offer.includes("site");
@@ -194,6 +201,7 @@ async function queueCard(
           { id: "2", label: "No" },
           ...(always ? [{ id: "3", label: "Always for this site" }] : []),
         ],
+        ...(tainted === false ? {} : { untrusted: "approval card" }),
       },
     })
     .onConflictDoNothing({ target: schema.outboxMessages.idempotencyKey });
@@ -339,7 +347,15 @@ export async function answerApproval(
     return fail("The card was only just shown again. Wait for their reply in a new message.");
   if (!latest) {
     await withUser(ctx.db, userId, (tx) =>
-      queueCard(tx, ctx, `approval:${approvalId}:${turnId}`, preview.card, preview.offer),
+      queueCard(
+        tx,
+        ctx,
+        `approval:${approvalId}:${turnId}`,
+        preview.card,
+        preview.offer,
+        // The card's text is the turn that raised it, not this one.
+        preview.tainted,
+      ),
     );
     return fail(
       "You've said other things since the card, so their reply may be about something else. The card was sent to them again: don't add anything, wait for their answer to it.",

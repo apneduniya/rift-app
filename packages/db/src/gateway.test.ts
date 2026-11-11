@@ -116,6 +116,28 @@ describe("gateway entry points (ADR-0002)", () => {
     expect(marks).toMatchObject({ first: null, second: "school portal" });
   });
 
+  it("keeps a card's 'approval card' mark on the sent message (OT-062)", async () => {
+    const rec = await withSystem(db, (tx) => recordInbound(tx, inbound(PRIYA, "m-card")));
+    const conversationId = rec?.conversationId ?? "";
+    await withUser(db, priya, (tx) =>
+      tx.insert(outboxMessages).values({
+        id: uuidv7(),
+        userId: priya,
+        conversationId,
+        idempotencyKey: `${conversationId}:card`,
+        payload: { text: "Type into school.example?", untrusted: "approval card" },
+      }),
+    );
+    for (const c of (await withSystem(db, (tx) => claimOutbox(tx, 7, 10))) ?? [])
+      await withSystem(db, (tx) =>
+        finishOutbox(tx, c.id, { status: "sent", channelMessageId: `out-${c.idempotencyKey}` }),
+      );
+    const out = await withUser(db, priya, (tx) => tx.select().from(messages));
+    expect(out.find((m) => m.text === "Type into school.example?")?.untrustedSource).toBe(
+      "approval card",
+    );
+  });
+
   it("never hands a portal summary on as 'the last thing Otie said'", async () => {
     const mira = await seedUser(adminUrl, "Mira");
     const MIRA = "+99911110031";

@@ -150,6 +150,29 @@ beforeAll(async () => {
              <iframe title="Header" src="/csp-sandboxed"></iframe>`,
           ),
         );
+      // A booking button inside another site's iframe: the card must name that site (OT-062).
+      if (url.pathname === "/framed-submit")
+        return res.end(
+          page(
+            "Framed",
+            `<h1>Slots</h1><iframe src="${otherBase()}/frame-book" title="Widget"></iframe>`,
+          ),
+        );
+      if (url.pathname === "/frame-book")
+        return res.end(
+          page(
+            "Widget",
+            `<form method="post" action="/book"><label>Your name <input name="name"></label><button>Book seat</button></form>`,
+          ),
+        );
+      // The same button in a sandboxed frame: no web address a card could name.
+      if (url.pathname === "/sandboxed-submit")
+        return res.end(
+          page(
+            "Sandboxed",
+            `<iframe title="Attr" sandbox="allow-scripts allow-forms" srcdoc="<form method=post action=/book><button>Book seat</button></form>"></iframe>`,
+          ),
+        );
       if (url.pathname === "/csp-sandboxed") {
         res.setHeader("Content-Security-Policy", "sandbox allow-scripts");
         return res.end(page("Inner", `<label>Note <input name=x></label>`));
@@ -269,6 +292,19 @@ describe("browse session", () => {
     const done = await s.step({ op: "submit", ref, expect: inspected.commit });
     expect(done.ok && done.snapshot).toContain("Booked");
     expect(bookings).toEqual([{ size: "4", name: "Priya Tan", phone: "+65 8000 0000" }]);
+  });
+
+  it("names the button's own frame on the submit card, not the tab (OT-062)", async () => {
+    const s = start();
+    const r = await s.step({ op: "open", url: `${base}/framed-submit` });
+    const inspected = await s.step({ op: "inspect", ref: refOf(r, /button "Book seat"/) });
+    expect(inspected.ok && inspected.commit?.origin).toBe(new URL(otherBase()).origin);
+    const sb = await s.step({ op: "open", url: `${base}/sandboxed-submit` });
+    expect(await s.step({ op: "inspect", ref: refOf(sb, /button "Book seat"/) })).toMatchObject({
+      ok: false,
+      error: "not_possible",
+    });
+    expect(posts).toEqual([]);
   });
 
   it("refuses a submit when the page changed after the card", async () => {

@@ -188,6 +188,8 @@ describe("browser tools (ADR-0033)", () => {
     const text = (out?.payload as { text: string } | undefined)?.text ?? "";
     expect(text).toContain("Book on bistro.example.com? Otie will press “Confirm booking”.");
     expect(text).toContain("• Your name: Priya Tan");
+    // A card from a clean turn is Otie's own words (OT-062).
+    expect((out?.payload as { untrusted?: string } | undefined)?.untrusted).toBeUndefined();
 
     const yes = await callTool(
       tools,
@@ -242,14 +244,18 @@ describe("browser tools (ADR-0033)", () => {
   });
 });
 
-async function cardText(id: string): Promise<string> {
+async function cardPayload(id: string): Promise<{ text?: string; untrusted?: string }> {
   const [out] = await withUser(db, priya, (tx) =>
     tx
       .select()
       .from(schema.outboxMessages)
       .where(eq(schema.outboxMessages.idempotencyKey, `approval:${id}`)),
   );
-  return (out?.payload as { text: string } | undefined)?.text ?? "";
+  return (out?.payload as { text?: string; untrusted?: string } | undefined) ?? {};
+}
+
+async function cardText(id: string): Promise<string> {
+  return (await cardPayload(id)).text ?? "";
 }
 
 describe("typing into a page in a tainted turn (#41)", () => {
@@ -267,6 +273,8 @@ describe("typing into a page in a tainted turn (#41)", () => {
     const text = await cardText(id);
     expect(text).toContain("www.bistro.example.com");
     expect(text).toContain("Aarav Tan, class 3B");
+    // It quotes text the page may have chosen: replayed later as outside content (OT-062).
+    expect((await cardPayload(id)).untrusted).toBe("approval card");
 
     const yes = await callTool(
       tools,
