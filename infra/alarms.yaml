@@ -240,6 +240,41 @@ Resources:
       TreatMissingData: notBreaching
       AlarmActions: [!Ref AlertTopic]
 
+  # 13. Someone got "Sorry, something went wrong" (or another couldn't-finish note) twice within
+  # an hour (OT-049): one person stuck is enough to look.
+  PeopleSeeingErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-people-seeing-errors
+      AlarmDescription: Someone got Otie's couldn't-finish reply twice or more in the last hour. Runbook "People seeing errors".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: PeopleSeeingErrors
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  # 14. Turns that never finished: the person was left without an answer.
+  StuckTurnsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub otie-${Environment}-stuck-turns
+      AlarmDescription: A turn updated in the last day is still unfinished 30 minutes on. Runbook "Stuck turns".
+      Namespace: !Sub Otie/${Environment}
+      MetricName: StuckTurns
+      Statistic: Maximum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
   # 8. A migration failed (infra/scripts/migrate.sh reports 1 on a non-zero exit, 0 on success).
   MigrationFailedAlarm:
     Type: AWS::CloudWatch::Alarm

@@ -56,6 +56,8 @@ Everything is CloudWatch and one SNS topic with email subscriptions ([infra/alar
 | Gateway or toolhost unhealthy | probe: `/health` answers inside each container | `GatewayHealthy`, `ToolhostHealthy` |
 | Gateway memory | probe: `docker stats` of the gateway; `/health` `ownWhatsApp.sessions` | `GatewayMemoryMiB`, `OwnWaSessions` |
 | Box failing to start | probe: turns failed in the last minute with `box_provider`, `box_unhealthy` or `box_error` (`turns.outcome`) | `BoxStartFailures` |
+| Someone got a couldn't-finish reply twice in an hour | probe: people with 2 or more `<turn>:note` or `<turn>:no_reply` rows in the outbox in the last hour | `PeopleSeeingErrors` |
+| Turns that never finished | probe: turns still `assembling`, `dispatched` or `running` 30 minutes after their last update (updated in the last day) | `StuckTurns` |
 | Migration failed | `infra/scripts/migrate.sh` | `MigrationFailed` |
 | Nightly backup failed | `infra/scripts/pg-backup.sh` (cron, 18:30 UTC) | `BackupFailed` |
 
@@ -71,6 +73,8 @@ The probe ([infra/probe/otie-probe.sh](../../infra/probe/otie-probe.sh)) runs ev
 | `otie-number-disconnected` | `connected` is false for 2 minutes, or (prod) the probe is silent | Otie number disconnected |
 | `gateway-unhealthy`, `toolhost-unhealthy` | `/health` doesn't answer for 2 minutes, or (prod) the probe is silent | Gateway or toolhost unhealthy |
 | `box-start-failures` | 3 or more turns in 15 minutes fail because the box wouldn't start | Box failing to start |
+| `people-seeing-errors` | anyone got the couldn't-finish reply twice or more in the last hour | People seeing errors |
+| `stuck-turns` | a turn is still unfinished 30 minutes after its last update | Stuck turns |
 | `migration-failed` | a migration run exits non-zero | Migration failed |
 | `backup-failed` | the nightly backup fails, or reports nothing for a whole UTC day | Backup failed |
 | `gateway-memory` | gateway above `GatewayMemoryAlarmMiB` (default 1024) for 5 minutes | Gateway memory |
@@ -85,7 +89,7 @@ In prod, the health alarms treat a silent probe as failing, so a dead probe or s
    `aws cloudformation deploy --region ap-southeast-1 --stack-name otie-alarms-prod --template-file infra/alarms.yaml --parameter-overrides Environment=prod AlertEmail=<team address>`.
    **Confirm the subscription email** AWS sends; until then nothing is delivered.
 2. Ship container logs to the log groups: in each service's Compose entry, `logging: {driver: awslogs, options: {awslogs-region: ap-southeast-1, awslogs-group: /otie/<env>/<service>}}` (done in `deploy/staging/compose.yml`). `docker logs` still works through Docker's dual logging.
-3. Instance role: `cloudwatch:PutMetricData` (probe and migrate wrapper), `logs:CreateLogStream` and `logs:PutLogEvents` on `/otie/<env>/*`.
+3. Instance role: `cloudwatch:PutMetricData` (probe and migrate wrapper), `logs:CreateLogStream` and `logs:PutLogEvents` on `/otie/<env>/*`. Then check that logs arrive (`aws logs describe-log-streams --log-group-name /otie/<env>/worker`): Docker's `non-blocking` awslogs mode drops them quietly when the role can't write (staging, until 2026-11-06: a broken ARN in the policy, so the log-filter alarms were blind too).
 4. Name the containers `otie-gateway`, `otie-toolhost`, `otie-postgres` (or set `GATEWAY_CONTAINER`, `TOOLHOST_CONTAINER`, `POSTGRES_CONTAINER` in `/etc/otie/probe.env`).
 5. Install the probe: copy `infra/` to `/opt/otie/infra`, create the `otie-probe` user in the `docker` group, write `/etc/otie/probe.env` with `OTIE_ENV=prod`, copy `infra/probe/otie-probe.{service,timer}` to `/etc/systemd/system`, then `systemctl enable --now otie-probe.timer`. Check with `journalctl -u otie-probe`.
 6. After a week, set `GatewayBaselineMiB` to the gateway's measured memory with no linked phones, and re-deploy the stack.
@@ -134,6 +138,18 @@ Turns failed because the household box wouldn't start (`box_provider`: Boat refu
 1. Check Boat's status and the cost cap ([box-manager.md](box-manager.md)).
 2. `select outcome->>'errorCode', count(*) from app.turns where status = 'failed' and updated_at > now() - interval '1 hour' group by 1;` (as the migration role) shows which reason dominates.
 3. One household only: follow box-manager.md for that box. Many: treat it as a Boat outage.
+
+#### People seeing errors
+
+Someone got "Sorry, something went wrong on my side" (or the signed-out, lost-message or "couldn't finish that" reply) twice or more in an hour. They are probably still trying.
+
+1. Who and why: `select t.user_id, t.outcome->>'errorCode', count(*) from app.turns t where t.status in ('failed', 'no_reply') and t.updated_at > now() - interval '1 hour' group by 1, 2;`
+2. `box_*`: see "Box failing to start" and `docker logs -t otie-worker` around the turn's time (`box_start` and `box_stop` lines for their box; OT-049 was a stop during a start). `auth_required`: their plan is signed out, the note already sent a reconnect link. Anything else: the worker log for that turn.
+3. File or update the issue (`otie-watch` skill, step 2). P1 if it is every message they send.
+
+#### Stuck turns
+
+A turn never finished, so the person got no answer and no note. Find them with `select id, user_id, status, created_at, updated_at from app.turns where status in ('assembling','dispatched','running') and updated_at < now() - interval '30 minutes' and updated_at >= now() - interval '1 day' order by updated_at desc;` (the probe's window), then the worker log around `created_at`. Look for a crash or restart (`docker ps` uptime), a box stopped under the turn, or a DBOS workflow that never resumed. The probe counts only turns updated in the last day, so an OK email about a day after the alarm can just mean the turn aged out of the count, not that it finished: check that it did. While the alarm is in ALARM, a second stuck turn sends no new email (CloudWatch emails only on a state change), so list every stuck turn with the query above, not just the first, and the daily watch catches any that come later.
 
 #### Migration failed
 
