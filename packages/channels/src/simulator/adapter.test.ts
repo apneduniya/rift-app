@@ -309,8 +309,10 @@ describe("SimulatorAdapter", () => {
   it("waits for the pacer when the burst is spent", async () => {
     const { adapter } = await setup({ burst: 1 });
     await adapter.ready();
-    await adapter.send(TO_PRIYA, { text: "1" }, "p1");
+    // Timed from before the first send: on a loaded box the first send alone can take the pacer's
+    // whole 100 ms, so the second, timed on its own, rightly doesn't wait.
     const t0 = Date.now();
+    await adapter.send(TO_PRIYA, { text: "1" }, "p1");
     await adapter.send(TO_PRIYA, { text: "2" }, "p2");
     expect(Date.now() - t0).toBeGreaterThanOrEqual(80); // 600/min = one per 100 ms
   });
