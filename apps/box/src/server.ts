@@ -347,35 +347,56 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       if (!d.oneShot) return json(res, 200, { ok: false, code: "unavailable" });
       const account = users ? r.data.account : undefined;
       const key = `${r.data.provider}:${account}`;
-      await prepareAccount(r.data.account);
-      await isolation.folder(own);
-      // A folder runs one driver at a time (see enterUser); a review never waits for another.
-      if (account && (onUser.get(own)?.driver ?? key) !== key)
-        return json(res, 200, { ok: false, code: "busy" });
-      if (account) void enterUser(own, key); // same driver or free: enters at once
-      openTurns++;
-      try {
-        const ready = account ? await planReady(account, own, r.data.provider) : true;
-        if (!ready) return json(res, 200, { ok: false, code: "auth_required" });
-        // Never in the turn folder: the CLI would read a CLAUDE.md or AGENTS.md the agent wrote.
-        const review = await isolation.reviewFolder(own);
-        let out: OneShotResult;
+      const oneShot = d.oneShot.bind(d);
+      // One deadline for everything (folder setup included): the answer is back by timeoutMs,
+      // and the CLI gets only what is left. A part that is still slow then does nothing more.
+      const deadline = now() + r.data.timeoutMs;
+      const timeout = { ok: false, code: "timeout" } as const;
+      const work = async (): Promise<OneShotResult | { ok: false; code: string }> => {
+        await prepareAccount(r.data.account);
+        await isolation.folder(own);
+        if (now() >= deadline) return timeout;
+        // A folder runs one driver at a time (see enterUser); a review never waits for another.
+        if (account && (onUser.get(own)?.driver ?? key) !== key) return { ok: false, code: "busy" };
+        if (account) void enterUser(own, key); // same driver or free: enters at once
+        openTurns++;
         try {
-          out = await d.oneShot({
-            cwd: review.dir,
-            model,
-            system: r.data.system,
-            prompt: r.data.prompt,
-            timeoutMs: r.data.timeoutMs,
-            denyPaths: await denyFor(own),
-          });
+          // Never a refresh here: it isn't bounded. A stale shared sign-in asks (the card); the
+          // person's next turn refreshes it as before.
+          const status = account
+            ? await isolation.planStatus(account, own, r.data.provider)
+            : "own";
+          if (status !== "own" && status !== "fresh") return { ok: false, code: "auth_required" };
+          const denyPaths = await denyFor(own);
+          // Never in the turn folder: the CLI would read a CLAUDE.md or AGENTS.md the agent wrote.
+          const review = await isolation.reviewFolder(own);
+          try {
+            const left = deadline - now();
+            if (left < 500) return timeout;
+            return await oneShot({
+              cwd: review.dir,
+              model,
+              system: r.data.system,
+              prompt: r.data.prompt,
+              timeoutMs: left,
+              denyPaths,
+            });
+          } finally {
+            await review.done();
+          }
         } finally {
-          await review.done();
+          openTurns--;
+          if (account) leaveUser(own);
         }
-        return json(res, 200, out);
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<typeof timeout>((done) => {
+        timer = setTimeout(() => done(timeout), r.data.timeoutMs);
+      });
+      try {
+        return json(res, 200, await Promise.race([work(), late]));
       } finally {
-        openTurns--;
-        if (account) leaveUser(own);
+        clearTimeout(timer);
       }
     }
     if (url.pathname === "/turn") {

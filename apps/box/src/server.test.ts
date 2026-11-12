@@ -204,7 +204,10 @@ describe("POST /review (ADR-0036 reviewer on the person's plan)", () => {
       ok: true,
       text: "allow",
     });
-    expect(reviews[0]).toMatchObject({ model: "haiku", ...reviewBody });
+    expect(reviews[0]).toMatchObject({ model: "haiku", system: "Sys.", prompt: "Step." });
+    // The CLI gets what is left of the request's budget.
+    expect(reviews[0]?.timeoutMs).toBeLessThanOrEqual(8_000);
+    expect(reviews[0]?.timeoutMs).toBeGreaterThan(7_000);
     expect(reviews[0]?.cwd.startsWith(tmpRoot)).toBe(false);
     expect(seenDir).toEqual({ files: [], mode: 0o555 });
     expect(existsSync(reviews[0]?.cwd ?? "")).toBe(false); // removed after
