@@ -1,16 +1,20 @@
 import type { ChildProcess } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import type { AgentDriver, DriverEvent, TurnRequest } from "@rift/agent-driver";
-import { existsSync, mkdtempSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
 import {
   type Isolation,
   isolationMode,
+  isolationOff,
   isolationUsers,
   type PlanStatus,
+  REVIEW_ROOT,
   scopeOf,
+  writableAncestor,
 } from "./isolation.js";
 import { createBoxAgent } from "./server.js";
 
@@ -41,6 +45,30 @@ describe("scopeOf", () => {
   });
 });
 
+describe("review folders' parents (ADR-0036, review bot on #101)", () => {
+  // Inside this package: nobody else can write it or its parents (unlike /tmp).
+  const safe = mkdtempSync(join(fileURLToPath(new URL("..", import.meta.url)), ".review-test-"));
+  afterAll(() => rmSync(safe, { recursive: true, force: true }));
+
+  it("with isolation off, a review folder and every parent are writable by nobody else", async () => {
+    const off = isolationOff(join(safe, "workspace"));
+    const review = await off.reviewFolder(join(safe, "workspace", "members", A));
+    expect(review.dir.startsWith(join(safe, "workspace", ".review"))).toBe(true);
+    expect(await writableAncestor(review.dir)).toBeNull();
+    // A CLAUDE.md planted in /tmp, or in the member's own folder, is no parent of it.
+    for (const planted of [tmpdir(), join(safe, "workspace", "members", A)])
+      expect(review.dir.startsWith(`${planted}/`)).toBe(false);
+    await review.done();
+  });
+
+  it("refuses a review root under /tmp, which anyone can write", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "box-off-"));
+    expect(await writableAncestor(tmp)).toBe(tmpdir());
+    await expect(isolationOff(tmp).reviewFolder(`${tmp}/members/${A}`)).rejects.toThrow(/parents/);
+    expect(REVIEW_ROOT.startsWith("/tmp")).toBe(false);
+  });
+});
+
 describe("isolationMode", () => {
   it("is off for development, users when set, and never silently off in production", () => {
     expect(isolationMode({})).toBe("off");
@@ -58,7 +86,7 @@ describe("isolationUsers", () => {
   let planOut = "fresh\n";
   const iso = isolationUsers({
     root: ROOT,
-    argRoot: mkdtempSync(join(tmpdir(), "rift-args-")),
+    reviewRoot: mkdtempSync(join(tmpdir(), "rift-review-root-")),
     exec: async (args) => {
       helperCalls.push([...args]);
       if (failNext) {
@@ -418,12 +446,12 @@ describe("box agent with separate users", () => {
 
   it("answers timeout by its budget when setup is slow, runs nothing late, and frees the folder", async () => {
     reviewed.length = 0;
-    folderDelay = 900;
+    folderDelay = 1_900;
     const started = Date.now();
-    const res = await call("/review", review("claude", { timeoutMs: 500 }));
+    const res = await call("/review", review("claude", { timeoutMs: 1_500 }));
     expect(await res.json()).toEqual({ ok: false, code: "timeout" });
-    expect(Date.now() - started).toBeLessThan(850);
-    await new Promise((r) => setTimeout(r, 500)); // the slow setup finishes after the answer
+    expect(Date.now() - started).toBeLessThan(1_850);
+    await new Promise((r) => setTimeout(r, 600)); // the slow setup finishes after the answer
     folderDelay = 0;
     expect(reviewed).toEqual([]);
     // Nothing holds B's folder: another driver's turn starts there at once.
@@ -435,9 +463,9 @@ describe("box agent with separate users", () => {
 
   it("a slow plan check answers timeout by its budget and never takes the folder's slot", async () => {
     reviewed.length = 0;
-    planDelay = 900;
+    planDelay = 1_900;
     const started = Date.now();
-    const pending = call("/review", review("claude", { timeoutMs: 500 }));
+    const pending = call("/review", review("claude", { timeoutMs: 1_500 }));
     await new Promise((r) => setTimeout(r, 100)); // the review is now in its plan check
     // Meanwhile another driver's turn starts in B's folder at once: the review holds no slot.
     log.length = 0;
@@ -448,9 +476,9 @@ describe("box agent with separate users", () => {
     expect(Date.now() - asked).toBeLessThan(300); // not after the plan check
     expect(Date.now() - started).toBeLessThan(500); // before the review even answers
     expect(await (await pending).json()).toEqual({ ok: false, code: "timeout" });
-    expect(Date.now() - started).toBeLessThan(850);
+    expect(Date.now() - started).toBeLessThan(1_850);
     await finish();
-    await new Promise((r) => setTimeout(r, 500)); // the slow check finishes after the answer
+    await new Promise((r) => setTimeout(r, 600)); // the slow check finishes after the answer
     expect(reviewed).toEqual([]);
   });
 

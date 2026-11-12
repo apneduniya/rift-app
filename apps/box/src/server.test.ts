@@ -1,9 +1,19 @@
 import type { AddressInfo } from "node:net";
 import type { AgentDriver, DriverEvent, OneShotRequest, TurnRequest } from "@rift/agent-driver";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { isolationOff } from "./isolation.js";
 import { createBoxAgent } from "./server.js";
 
 const TOKEN = "test-only-box-agent-token-0123";
@@ -44,9 +54,13 @@ const fake: AgentDriver = {
 };
 
 const accounts: string[] = [];
+// Review folders need parents nobody else can write (never /tmp): one inside this package.
+const reviewRoot = mkdtempSync(join(fileURLToPath(new URL("..", import.meta.url)), ".review-"));
+afterAll(() => rmSync(reviewRoot, { recursive: true, force: true }));
 const server = createBoxAgent({
   token: TOKEN,
   workspaceRoot: tmpRoot,
+  isolation: isolationOff(tmpRoot, reviewRoot),
   drivers: (account) => {
     accounts.push(account);
     return { claude: fake };
@@ -209,6 +223,11 @@ describe("POST /review (ADR-0036 reviewer on the person's plan)", () => {
     expect(reviews[0]?.timeoutMs).toBeLessThanOrEqual(8_000);
     expect(reviews[0]?.timeoutMs).toBeGreaterThan(7_000);
     expect(reviews[0]?.cwd.startsWith(tmpRoot)).toBe(false);
+    expect(reviews[0]?.cwd.startsWith(`${reviewRoot}/`)).toBe(true); // not under /tmp
+    // The smallest budget still leaves the CLI its 500 ms after setup.
+    const smallest = await call("/review", review({ ...reviewBody, timeoutMs: 1_500 }));
+    expect(await smallest.json()).toEqual({ ok: true, text: "allow" });
+    reviews.splice(1);
     expect(seenDir).toEqual({ files: [], mode: 0o555 });
     expect(existsSync(reviews[0]?.cwd ?? "")).toBe(false); // removed after
     expect(reviews[0]?.denyPaths).toContain(join(tmpRoot, "accounts"));
@@ -220,7 +239,12 @@ describe("POST /review (ADR-0036 reviewer on the person's plan)", () => {
     reviews.length = 0;
     for (const cwd of ["/etc", tmpRoot, `${tmpRoot}/accounts/u1`, "members/u1"])
       expect((await call("/review", review({ ...reviewBody, cwd }))).status).toBe(400);
-    for (const over of [{ timeoutMs: 8_001 }, { prompt: "x".repeat(8_193) }, { tools: [] }])
+    for (const over of [
+      { timeoutMs: 8_001 },
+      { timeoutMs: 1_499 },
+      { prompt: "x".repeat(8_193) },
+      { tools: [] },
+    ])
       expect((await call("/review", review({ ...reviewBody, ...over }))).status).toBe(400);
     const codex = await call("/review", review({ ...reviewBody, provider: "codex" }));
     expect(await codex.json()).toEqual({ ok: false, code: "unavailable" });
