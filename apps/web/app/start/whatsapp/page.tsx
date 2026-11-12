@@ -1,13 +1,18 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
 import { stepNumber } from "@/lib/steps";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
-import { Loading } from "../../_components/ui";
 import { SignUpCard } from "../_components/start-card";
 import { WhatsAppLink } from "./whatsapp-link";
 
 export const metadata: Metadata = { title: "Send Otie one message" };
+
+/**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Flow A step 2 (and B/C): the reverse OTP (ADR-0015 §1–2). The person sends Otie a prefilled
@@ -15,11 +20,7 @@ export const metadata: Metadata = { title: "Send Otie one message" };
  * Not drawn in the prototype (integration doc §7): the film's layout, Otie holding a phone.
  */
 export default function WhatsAppPage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <WhatsApp />
-    </Suspense>
-  );
+  return <WhatsApp />;
 }
 
 async function WhatsApp() {
