@@ -244,11 +244,43 @@ export const browserType = riftTool({
   },
 });
 
-export const browserSelect = stepTool({
+const selectInput = z.strictObject({ ref, option: z.string().min(1).max(200) });
+
+const CHANGED_SITE_LIST =
+  "The list moved to another site since Otie looked. Look at the page again, and call browser_select again if it's still right.";
+
+const NO_ADDRESS_LIST =
+  "That list is in a part of the page with no web address, so Otie can't tell who would see the choice. Send the person the page's link so they pick it themselves.";
+
+/**
+ * A choice reaches the scripts of the list's own frame, like typed text (#97). `prepare` reads
+ * that frame's origin, refuses one with no web address (`null`), and the runner picks only on
+ * that origin, so a list that moved to another site between the read and the pick isn't used.
+ */
+export const browserSelect = riftTool({
   name: "browser_select",
   description: "Pick an option in a drop-down list (party size, a time), by its text.",
-  input: z.strictObject({ ref, option: z.string().min(1).max(200) }),
-  step: (a) => ({ op: "select", ref: a.ref, option: a.option }),
+  input: selectInput,
+  policy: untrusted<z.infer<typeof selectInput> & { origin: string }>("web.read"),
+  async prepare(ctx: ToolContext, args: z.infer<typeof selectInput>) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
+    const list = await fieldOrigin(ctx, ctx.browse, args.ref);
+    if ("error" in list) return ownError(ERRORS[list.error]);
+    if (list.origin === "null") return ownError(NO_ADDRESS_LIST);
+    return { ok: true as const, args: { ...args, origin: list.origin } };
+  },
+  async run(ctx, a) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return fail(no ?? NO_BROWSER);
+    const r = await ctx.browse.step(ctx.claims.userId, {
+      op: "select",
+      ref: a.ref,
+      option: a.option,
+      origin: a.origin,
+    });
+    return !r.ok && r.error === "changed" ? fail(CHANGED_SITE_LIST) : result(r);
+  },
 });
 
 export const browserBack = stepTool({

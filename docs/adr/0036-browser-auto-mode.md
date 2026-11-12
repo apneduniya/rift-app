@@ -62,7 +62,7 @@ A step **always asks**, whatever the reviewer says, when:
 4. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
 5. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
 
-**Refused, never a card:** typing or selecting in a frame whose origin is `null` (an `about:blank`, `data:` or sandboxed frame). No site a card could name would read it, so no yes can make it run (ADR-0010 "As built: typing"). `browser_type` refuses it today. `browser_select` doesn't read the frame origin yet, so follow-up 2 adds the `origin {ref}` read and the same refusal to it (review bot on #96).
+**Refused, never a card:** typing or selecting in a frame whose origin is `null` (an `about:blank`, `data:` or sandboxed frame). No site a card could name would read it, so no yes can make it run (ADR-0010 "As built: typing"). `browser_type` refuses it today. `browser_select` reads it and refuses `null` too since #97 (OT-097), and the runner picks only on the origin it read.
 
 ### 3. Task sites
 

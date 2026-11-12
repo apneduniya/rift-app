@@ -360,6 +360,14 @@ describe("browse session", () => {
     expect(other).toMatchObject({ ok: false, error: "changed" });
     const same = await s.step({ op: "type", ref, text: "Priya Tan", origin: new URL(base).origin });
     expect(same).toMatchObject({ ok: true });
+    // The same for a list: only on the site Otie read for it (#97).
+    const list = refOf(await s.step({ op: "snapshot" }), /combobox "Party size"/);
+    expect(
+      await s.step({ op: "select", ref: list, option: "4", origin: "https://a.example" }),
+    ).toMatchObject({ ok: false, error: "changed" });
+    expect(
+      await s.step({ op: "select", ref: list, option: "4", origin: new URL(base).origin }),
+    ).toMatchObject({ ok: true });
   });
 
   it("never types card details or presses a payment button", async () => {
