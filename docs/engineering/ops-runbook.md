@@ -149,7 +149,7 @@ Someone got "Sorry, something went wrong on my side" (or the signed-out, lost-me
 
 #### Stuck turns
 
-A turn never finished, so the person got no answer and no note. Find them with `select id, user_id, status, created_at, updated_at from app.turns where status in ('assembling','dispatched','running') and updated_at < now() - interval '30 minutes' order by updated_at desc;`, then the worker log around `created_at`. Look for a crash or restart (`docker ps` uptime), a box stopped under the turn, or a DBOS workflow that never resumed.
+A turn never finished, so the person got no answer and no note. Find them with `select id, user_id, status, created_at, updated_at from app.turns where status in ('assembling','dispatched','running') and updated_at < now() - interval '30 minutes' and updated_at >= now() - interval '1 day' order by updated_at desc;` (the probe's window), then the worker log around `created_at`. Look for a crash or restart (`docker ps` uptime), a box stopped under the turn, or a DBOS workflow that never resumed. The probe counts only turns updated in the last day, so an OK email about a day after the alarm can just mean the turn aged out of the count, not that it finished: check that it did.
 
 #### Migration failed
 
