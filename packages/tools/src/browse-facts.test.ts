@@ -1,0 +1,76 @@
+import { createDatabase } from "@rift/db";
+import { afterAll, describe, expect, inject, it } from "vitest";
+import {
+  memoryMatch,
+  memoryNames,
+  onTaskSite,
+  sensitiveIn,
+  steeredLeak,
+  taskSites,
+} from "./browse/facts.js";
+import { browseAutoFixture, NOW, OTHER, SPLASHY } from "./test/browse-auto-fixture.js";
+
+/** The facts browser auto mode decides on (ADR-0036 §2, §3), established by code only. */
+const { db, pool } = createDatabase(inject("appUrl"));
+afterAll(() => pool.end());
+const { ctx } = browseAutoFixture(db, inject("adminUrl"), "+99922220191");
+
+describe("sensitive values (§2 rule 1)", () => {
+  it("finds card numbers that pass Luhn, known ID formats and past full dates; not phones", () => {
+    expect(sensitiveIn("4111 1111 1111 1111", NOW)).toEqual(["bank_or_card"]);
+    expect(sensitiveIn("4111 1111 1111 1112", NOW)).toEqual([]);
+    expect(sensitiveIn("S1234567D", NOW)).toEqual(["id_number"]);
+    expect(sensitiveIn("1234 5678 9012", NOW)).toEqual(["id_number"]);
+    expect(sensitiveIn("born 14/03/2019", NOW)).toEqual(["date_of_birth"]);
+    expect(sensitiveIn("14 March 2019", NOW)).toEqual(["date_of_birth"]);
+    expect(sensitiveIn("trial on 14/12/2026", NOW)).toEqual([]);
+    expect(sensitiveIn("+99922220191", NOW)).toEqual([]);
+  });
+});
+
+describe("memory values (§2 rule 2)", () => {
+  it("trusts only a whole value from facts the person confirmed directly, outside tainted turns", async () => {
+    const c = ctx();
+    expect(await memoryMatch(c, "greenwood primary")).toEqual({
+      trusted: true,
+      classes: ["private"],
+    });
+    expect(await memoryMatch(c, "Dolphins swim squad")).toMatchObject({ trusted: false });
+    expect(await memoryMatch(c, "Coach Benedict")).toMatchObject({ trusted: false });
+    expect(await memoryMatch(c, "Greenwood Prim")).toBeNull(); // not a whole value
+    expect(await memoryMatch(c, "Splashy")).toBeNull();
+  });
+});
+
+describe("steered links (§2 rule 3)", () => {
+  it("knows a link carries a memory name or a sensitive value the person didn't say this turn", async () => {
+    const c = ctx({ said: "find a swim school" });
+    const names = await memoryNames(c);
+    expect(names).toContain("Aarav");
+    expect(steeredLeak(c, `${OTHER}/?child=Aarav`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?c=%41arav`, names)).toBe(true); // decoded first
+    expect(steeredLeak(c, `${OTHER}/?q=4111%201111%201111%201111`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/classes`, names)).toBe(false);
+    expect(steeredLeak(ctx({ said: "classes for Aarav" }), `${OTHER}/?c=Aarav`, names)).toBe(false);
+  });
+});
+
+describe("task sites (§3)", () => {
+  it("are sites the person wrote in her own messages; not forwards, not business names", async () => {
+    const sites = await taskSites(ctx());
+    expect([...sites]).toEqual(["splashy.example"]);
+    expect(onTaskSite(sites, SPLASHY)).toBe(true);
+    expect(onTaskSite(sites, "http://splashy.example")).toBe(true);
+    expect(onTaskSite(sites, "https://pay.splashy.example")).toBe(false);
+    expect(onTaskSite(sites, OTHER)).toBe(false);
+  });
+
+  it("a group chat has none", async () => {
+    const c = ctx();
+    const group = {
+      ...c,
+      claims: { ...c.claims, scope: { kind: "group" as const, groupId: c.claims.turnId } },
+    };
+    expect((await taskSites(group)).size).toBe(0);
+  });
+});
