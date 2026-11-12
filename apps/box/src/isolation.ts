@@ -1,7 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, mkdirSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProcessRuntime } from "@rift/agent-driver";
 
@@ -67,6 +66,24 @@ async function emptyFolder(parent: string, mode: number): Promise<string> {
   return dir;
 }
 
+/**
+ * The first of `dir` and its parents that someone other than this process's user may write, or
+ * null: writable by others, or by a group that isn't the user's own (a user-private group, as on
+ * Ubuntu, is the user alone). Claude Code reads CLAUDE.md from every parent of its working folder,
+ * and Codex AGENTS.md up to the project root, so a review folder must sit where nobody else can
+ * plant one (review bot on #101): never under /tmp.
+ */
+export async function writableAncestor(
+  dir: string,
+  ownGid = process.getgid?.() ?? -1,
+): Promise<string | null> {
+  for (let d = resolve(dir); ; d = dirname(d)) {
+    const s = await stat(d);
+    if ((s.mode & 0o002) !== 0 || ((s.mode & 0o020) !== 0 && s.gid !== ownGid)) return d;
+    if (d === dirname(d)) return null;
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SCOPES = ["members", "groups"] as const;
 /** The helper's fixed folder for per-turn argument files (`ARG_ROOT` in userctl.conf). */
@@ -94,8 +111,18 @@ export function scopeOf(
   return { kind: kind as (typeof SCOPES)[number], id };
 }
 
-/** Isolation off: everything runs as the agent's user, folders are created 0700 as before. */
-export function isolationOff(root: string): Isolation {
+/**
+ * Where review folders go with separate users: made by the helper's `prepare`, the agent's, 0711,
+ * every parent root-owned and writable by root only. The helper takes `--cwd` only inside it.
+ */
+export const REVIEW_ROOT = "/var/lib/rift-review";
+
+/**
+ * Isolation off: everything runs as the agent's user, folders are created 0700 as before. Review
+ * folders go in `reviewRoot` (default `<workspace>/.review`, 0700), refused if anyone else can
+ * write it or a parent.
+ */
+export function isolationOff(root: string, reviewRoot = join(root, ".review")): Isolation {
   return {
     mode: "off",
     prepare: async () => undefined,
@@ -110,7 +137,10 @@ export function isolationOff(root: string): Isolation {
     inboxModes: { dir: 0o700, file: 0o600 },
     // One user for everything here: no write bit, so the CLI can't write it either.
     reviewFolder: async () => {
-      const dir = await emptyFolder(tmpdir(), 0o555);
+      await mkdir(reviewRoot, { recursive: true, mode: 0o700 });
+      const open = await writableAncestor(reviewRoot);
+      if (open) throw new Error("isolation: the review folder's parents must be yours alone");
+      const dir = await emptyFolder(reviewRoot, 0o555);
       return { dir, done: () => rm(dir, { recursive: true, force: true }) };
     },
   };
@@ -126,8 +156,8 @@ export interface UserIsolationOptions {
   spawn?: ProcessRuntime["spawn"];
   sudo?: string;
   helper?: string;
-  /** Where review folders go; the helper accepts them only in its ARG_ROOT. */
-  argRoot?: string;
+  /** Where review folders go (test seam); the helper accepts them only in REVIEW_ROOT. */
+  reviewRoot?: string;
 }
 
 /** Per-member Unix users through the root helper (the Boat template and the Docker image). */
@@ -230,7 +260,7 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
     // The agent owns it (0755): the folder's user can enter it, never write it.
     reviewFolder: async (folder) => {
       if (!scopeOf(root, folder)) throw new Error("isolation: not a member's or group's folder");
-      const dir = await emptyFolder(opts.argRoot ?? ARG_ROOT, 0o755);
+      const dir = await emptyFolder(opts.reviewRoot ?? REVIEW_ROOT, 0o755);
       reviews.set(dir, folder);
       return {
         dir,
