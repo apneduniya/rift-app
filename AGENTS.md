@@ -15,7 +15,7 @@ Read `docs/engineering/workflow.md`. In short:
 3. **Open a small PR into `launch`** with the template filled. The review bot (Codex plus Claude) comments within about 10 minutes. CI is local: run `scripts/ci/local.sh <pr>` after each push (GitHub Actions is off). Fix or answer every finding (`otie-babysit`).
 4. **Adarsh merges.** Then deploy staging (`otie-deploy`) and leave a lesson behind (an eval, a test, a lint rule or `docs/solutions/`).
 
-Skills live in `.agents/skills/` (Codex) and are linked at `.claude/skills/` (Claude Code): `otie-triage`, `otie-fix`, `otie-review`, `otie-babysit`, `otie-deploy`. They build on published skills (tstack, compound-engineering, pstack, rpi); install those once per machine as in `workflow.md`, "Shared skills".
+Skills live in `.agents/skills/` (Codex) and are linked at `.claude/skills/` (Claude Code): `otie-triage`, `otie-fix`, `otie-review`, `otie-babysit`, `otie-deploy`, `otie-watch` (the daily check of staging). They build on published skills (tstack, compound-engineering, pstack, rpi); install those once per machine as in `workflow.md`, "Shared skills".
 
 ## Commands
 
