@@ -439,6 +439,20 @@ describe("CodexDriver.oneShot (ADR-0036 reviewer)", () => {
     expect(child.exited).toBe(true);
   });
 
+  it("close() waits for a finished one-shot's app-server to be stopped", async () => {
+    // Answers, then lingers after stdin closes: teardown needs the SIGTERM fallback.
+    const { driver, runtime } = setup((call) => {
+      scriptCodex(call.child, { fixture: answered });
+      call.child.removeAllListeners("stdin-end");
+    });
+    expect(await driver.oneShot(review)).toEqual({ ok: true, text: "allow" });
+    const { child } = runtime.last();
+    expect(child.exited).toBe(false); // still being stopped
+    await driver.close();
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+  });
+
   it("maps timeout, sign-in, usage limit and spawn failure to typed errors", async () => {
     expect(await code(setup({ holdTurnStart: true }).driver, { ...review, timeoutMs: 30 })).toBe(
       "timeout",
