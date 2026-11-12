@@ -1,26 +1,25 @@
 import { Check, ChevronDown, Lock } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
-import { Suspense } from "react";
 import { planLabel, type Provider } from "@/lib/box";
 import { config } from "@/lib/config";
 import { requireStep } from "@/lib/dal";
 import { type ConnectedPlan, maySharePlan } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
-import {
-  actionsClass,
-  buttonClass,
-  Loading,
-  LogoTile,
-  Notice,
-  StatusChip,
-} from "../../_components/ui";
+import { actionsClass, buttonClass, LogoTile, Notice, StatusChip } from "../../_components/ui";
 import { SignUpCard } from "../_components/start-card";
 import { finishPlan } from "../actions";
 import { DevConnect, PlanConnect } from "./plan-connect";
 
 export const metadata: Metadata = { title: "Bring your AI plan" };
+
+/**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
 
 /** Connect starts the family's box when it is stopped (up to 90 s) before Claude's sign-in. */
 export const maxDuration = 300;
@@ -67,11 +66,7 @@ function tier(plan: ConnectedPlan): string {
  * whose family shares a plan may go on without one of their own (OT-057).
  */
 export default function AiPage({ searchParams }: PageProps<"/start/ai">) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Ai searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Ai searchParams={searchParams} />;
 }
 
 async function Ai({

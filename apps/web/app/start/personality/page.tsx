@@ -1,6 +1,5 @@
 import { type ChatStyle, MEMBER_COLOURS, type MemberColour } from "@rift/db";
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getFamily } from "@/lib/family";
@@ -8,11 +7,17 @@ import { STYLES_FOR } from "@/lib/onboarding";
 import { stepNumber } from "@/lib/steps";
 import { STYLE_COPY } from "@/lib/style";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
-import { Loading } from "../../_components/ui";
 import { SignUpCard } from "../_components/start-card";
 import { PersonalityForm } from "./personality-form";
 
 export const metadata: Metadata = { title: "How should I talk to you?" };
+
+/**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Flow A step 6 / Flow C step 4 (rows O4 and O5, prototype `index.html?step=3`): each person
@@ -22,11 +27,7 @@ export const metadata: Metadata = { title: "How should I talk to you?" };
  * short and direct for parents, the study buddy for children.
  */
 export default function PersonalityPage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Personality />
-    </Suspense>
-  );
+  return <Personality />;
 }
 
 async function Personality() {

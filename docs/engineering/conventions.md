@@ -40,6 +40,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 - Keep what doesn't need the request in the prerendered shell, and put only the request-bound part (session, search params, runtime env) in a small `<Suspense>`. Behind a page-wide `<Loading />`, a streamed part that lands after the first paint (usual on phones) keeps the skeleton up for React's ~300 ms reveal throttle and then swaps the whole page in (the `/start` stutter on phones).
 - Route Handlers for webhooks and OAuth callbacks: verify → persist → enqueue → 2xx fast.
 - Mobile-first (360 px), WCAG 2.2 AA, plain language; never show "OAuth", "cron", "CLI" to users.
+- A page that needs the signed-in person throughout (the sign-up steps) exports `instant = false` and renders without a page-wide `<Loading />`, so a tap keeps the current page up until the next is ready instead of a skeleton held for React's ~300 ms minimum. A `redirect()` from such a page reaches the browser in the page data (a 200 error document), so it needs scripts.
 
 ## 4. Agent code (packages/agent, worker)
 

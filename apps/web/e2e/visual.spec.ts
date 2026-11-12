@@ -167,6 +167,23 @@ for (const r of ROUTES)
       expect(problems, "CSP violations, page errors and sideways overflow").toEqual([]);
     });
 
+// The sign-up steps block on the server (`instant = false`) instead of a page-wide <Loading />:
+// that skeleton stayed up for React's ~300 ms minimum on every step, then the page jumped in.
+for (const r of ROUTES.filter((x) => x.path.startsWith("/start/")))
+  test(`${r.name}: the step comes as one page, no loading skeleton first`, async ({ request }) => {
+    const res = await request.get(routeUrl(r.path), {
+      headers: { cookie: `rift_session=${r.as ? (SESSIONS[r.as] ?? "") : token}` },
+      maxRedirects: 0,
+    });
+    const html = await res.text();
+    expect(res.status(), "the person's own step, not a redirect").toBe(200);
+    expect(/<h1[\s>]/.test(html), "the step's title is in the HTML").toBe(true);
+    expect(
+      html.includes('aria-busy="true" aria-live="polite"'),
+      "no page-wide loading skeleton",
+    ).toBe(false);
+  });
+
 test("keyboard: skip link, focus visible, the phone menu and a drawer close with Escape", async ({
   browser,
   baseURL,
