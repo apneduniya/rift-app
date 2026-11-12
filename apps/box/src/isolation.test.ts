@@ -1,13 +1,21 @@
 import type { ChildProcess } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import type { AgentDriver, DriverEvent, TurnRequest } from "@rift/agent-driver";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fileURLToPath } from "node:url";
 import {
   type Isolation,
+  defaultReviewRoot,
   isolationMode,
   isolationOff,
   isolationUsers,
@@ -46,25 +54,39 @@ describe("scopeOf", () => {
 });
 
 describe("review folders' parents (ADR-0036, review bot on #101)", () => {
-  // Inside this package: nobody else can write it or its parents (unlike /tmp).
-  const safe = mkdtempSync(join(fileURLToPath(new URL("..", import.meta.url)), ".review-test-"));
-  afterAll(() => rmSync(safe, { recursive: true, force: true }));
+  // The test's own base (0700): parents are checked up to it, wherever the checkout is (local CI
+  // checks out under /tmp).
+  const base = mkdtempSync(join(tmpdir(), "box-review-"));
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+  const workspace = join(base, "workspace");
 
-  it("with isolation off, a review folder and every parent are writable by nobody else", async () => {
-    const off = isolationOff(join(safe, "workspace"));
-    const review = await off.reviewFolder(join(safe, "workspace", "members", A));
-    expect(review.dir.startsWith(join(safe, "workspace", ".review"))).toBe(true);
-    expect(await writableAncestor(review.dir)).toBeNull();
-    // A CLAUDE.md planted in /tmp, or in the member's own folder, is no parent of it.
-    for (const planted of [tmpdir(), join(safe, "workspace", "members", A)])
+  it("with isolation off, review folders go in the agent's state folder, outside the workspace", async () => {
+    const root = defaultReviewRoot({ XDG_STATE_HOME: join(base, "state") });
+    expect(root).toBe(join(base, "state", "rift-review"));
+    expect(defaultReviewRoot({})).toBe(join(homedir(), ".local", "state", "rift-review"));
+    const off = isolationOff(workspace, { root, trustedUpTo: base });
+    const review = await off.reviewFolder(join(workspace, "members", A));
+    expect(review.dir.startsWith(`${root}/`)).toBe(true);
+    expect(statSync(review.dir).mode & 0o777).toBe(0o555);
+    expect(await writableAncestor(review.dir, { trustedUpTo: base })).toBeNull();
+    // A CLAUDE.md planted in the workspace or a member's folder is no parent of it (/tmp: below).
+    for (const planted of [workspace, join(workspace, "members", A)])
       expect(review.dir.startsWith(`${planted}/`)).toBe(false);
     await review.done();
+    expect(existsSync(review.dir)).toBe(false);
+    const inside = isolationOff(workspace, { root: join(workspace, ".review"), trustedUpTo: base });
+    await expect(inside.reviewFolder(workspace)).rejects.toThrow(/workspace/);
   });
 
-  it("refuses a review root under /tmp, which anyone can write", async () => {
-    const tmp = mkdtempSync(join(tmpdir(), "box-off-"));
-    expect(await writableAncestor(tmp)).toBe(tmpdir());
-    await expect(isolationOff(tmp).reviewFolder(`${tmp}/members/${A}`)).rejects.toThrow(/parents/);
+  it("refuses a review root under a folder anyone can write (as /tmp is), naming that folder", async () => {
+    const open = join(base, "open");
+    mkdirSync(open);
+    chmodSync(open, 0o777);
+    const root = join(open, "rift-review");
+    expect(await writableAncestor(join(open), { trustedUpTo: base })).toBe(open);
+    const off = isolationOff(workspace, { root, trustedUpTo: base });
+    await expect(off.reviewFolder(join(workspace, "members", A))).rejects.toThrow(/parents/);
+    expect(await writableAncestor(root, { trustedUpTo: base })).toBe(open);
     expect(REVIEW_ROOT.startsWith("/tmp")).toBe(false);
   });
 });
@@ -228,6 +250,8 @@ describe("box agent with separate users", () => {
   let folderDelay = 0;
   // How long the helper takes to check a shared plan's sign-in.
   let planDelay = 0;
+  // The review root is missing (a box whose helper hasn't made it).
+  let reviewBroken = false;
   const reviewed: string[] = [];
   const isolation: Pick<
     Isolation,
@@ -245,7 +269,10 @@ describe("box agent with separate users", () => {
       return folder.endsWith(`/members/${owner}`) ? "own" : (planStates.shift() ?? "fresh");
     },
     inboxModes: { dir: 0o750, file: 0o640 },
-    reviewFolder: async (f) => ({ dir: `/review-for/${basename(f)}`, done: async () => undefined }),
+    reviewFolder: async (f) => {
+      if (reviewBroken) throw new Error("no review root");
+      return { dir: `/review-for/${basename(f)}`, done: async () => undefined };
+    },
   };
   let refreshed = 0;
   // A driver whose turns end only when released, to see which turns run at the same time.
@@ -479,6 +506,16 @@ describe("box agent with separate users", () => {
     expect(Date.now() - started).toBeLessThan(1_850);
     await finish();
     await new Promise((r) => setTimeout(r, 600)); // the slow check finishes after the answer
+    expect(reviewed).toEqual([]);
+  });
+
+  it("answers failed, not a server error, when the review folder can't be made", async () => {
+    reviewed.length = 0;
+    reviewBroken = true;
+    const res = await call("/review", review("claude"));
+    reviewBroken = false;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: false, code: "failed" });
     expect(reviewed).toEqual([]);
   });
 
