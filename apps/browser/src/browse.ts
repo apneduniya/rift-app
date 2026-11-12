@@ -353,6 +353,10 @@ export class BrowseSession {
         }
         case "select": {
           const el = await this.element(step.ref);
+          // The choice reaches the scripts of the list's own frame: only on the site the tool
+          // read for it (#97), as for typing.
+          if (step.origin !== undefined && (await frameOrigin(el)) !== step.origin)
+            throw new StepError("changed");
           const p = await el.evaluate(probeElement);
           if (p.kind !== "select") throw new StepError("not_possible", "That isn't a list.");
           const picked = await el

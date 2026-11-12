@@ -54,7 +54,13 @@ export const BrowseStepSchema = z.discriminatedUnion("op", [
   }),
   /** The origin of the frame an element is in (an iframe's, not the tab's): who can read it. */
   z.strictObject({ op: z.literal("origin"), ref }),
-  z.strictObject({ op: z.literal("select"), ref, option: z.string().min(1).max(200) }),
+  z.strictObject({
+    op: z.literal("select"),
+    ref,
+    option: z.string().min(1).max(200),
+    /** The list's own frame's origin, as `origin` read it (#97): refused (`changed`) elsewhere. */
+    origin: z.string().max(300).optional(),
+  }),
   z.strictObject({ op: z.literal("back") }),
   z.strictObject({ op: z.literal("inspect"), ref }),
   z.strictObject({ op: z.literal("submit"), ref, expect: CommitSchema }),
