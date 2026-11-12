@@ -4,7 +4,7 @@
 # The box agent runs as an unprivileged user (`rift`) and calls this through one sudoers rule
 # (install.sh). It does these things and nothing else:
 #   prepare                     fix the workspace's top-level folders and every member's, sign-in's
-#                               and group's folder (agent start; migrates older boxes)
+#                               and group's folder, and the review root (agent start; migrates older boxes)
 #   ensure-account <id>         a Unix user for a member, owning accounts/<id> (0700): their CLI
 #                               config folders, sign-ins and session transcripts
 #   ensure-member  <id>         ensure-account, plus the member's folder members/<id> (rift:member, 2770)
@@ -127,6 +127,28 @@ fix_inbox() { # path group
   chown -R -P "$AGENT_USER:$group" -- "$path"
   chmod -R u+rwX,g+rX,g-w,o-rwx -- "$path"
   chmod 2750 -- "$path"
+}
+
+# Review folders (ADR-0036): the agent's, 0711, in a folder no member can write, whose every parent
+# is root's and writable by root only. Fixed here, not in the config, so it is the same on every box.
+REVIEW_ROOT=/var/lib/rift-review
+review_root_safe() {
+  [ -d "$REVIEW_ROOT" ] && [ ! -L "$REVIEW_ROOT" ] || return 1
+  [ "$(stat -c %U:%a "$REVIEW_ROOT")" = "$AGENT_USER:711" ] || return 1
+  local d=$REVIEW_ROOT owner mode
+  while [ "$d" != / ]; do
+    d=$(dirname "$d")
+    [ ! -L "$d" ] || return 1
+    read -r owner mode < <(stat -c '%u %a' "$d")
+    [ "$owner" = 0 ] && (((8#$mode & 8#022) == 0)) || return 1
+  done
+}
+review_root() {
+  [ -L "$REVIEW_ROOT" ] && die "symlink at $REVIEW_ROOT"
+  [ -e "$REVIEW_ROOT" ] || mkdir -m 711 "$REVIEW_ROOT"
+  chown -h "$AGENT_USER:$AGENT_USER" "$REVIEW_ROOT"
+  chmod 711 "$REVIEW_ROOT"
+  review_root_safe || die "$REVIEW_ROOT or a parent is writable by someone other than root"
 }
 
 top_dirs() {
@@ -271,13 +293,16 @@ cmd_run() {
     shift 2
   fi
   # A review (ADR-0036): run in the agent's empty review folder, not the turn folder, so nothing
-  # the agent wrote there (a CLAUDE.md, an AGENTS.md) is read. The user can enter it, not write it.
+  # the agent wrote there (a CLAUDE.md, an AGENTS.md) is read. The user can enter it, not write
+  # it, and it sits under REVIEW_ROOT, whose parents only root can write: Claude Code reads
+  # CLAUDE.md from every parent, so never under /tmp (review bot on #101).
   if [ "$1" = "--cwd" ]; then
     run_in=$2
     shift 2
-    [[ "$run_in" =~ ^"$ARG_ROOT"/rift-review-[A-Za-z0-9]{6}$ ]] || die "bad --cwd"
+    [[ "$run_in" =~ ^"$REVIEW_ROOT"/rift-review-[A-Za-z0-9]{6}$ ]] || die "bad --cwd"
     [ -d "$run_in" ] && [ ! -L "$run_in" ] || die "bad --cwd"
     [ "$(stat -c %U:%a "$run_in")" = "$AGENT_USER:755" ] || die "bad --cwd"
+    review_root_safe || die "bad --cwd"
   fi
   [ "${1:-}" = "--" ] || die "expected --"
   shift
@@ -408,6 +433,7 @@ case "$command" in
   prepare)
     [ $# -eq 0 ] || die "prepare takes no arguments"
     top_dirs
+    review_root
     each_id accounts ensure_account
     each_id members ensure_member
     each_id groups ensure_group
