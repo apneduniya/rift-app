@@ -58,8 +58,9 @@ A step **always asks**, whatever the reviewer says, when:
 
 1. It would type or select a **sensitive data class**: a government or school ID number, a full date of birth, a home address, a bank or card detail, a password or code, or health information (ADR-0010 §5a `data_classes`, extended with these).
 2. It types or selects on a site whose frame origin is `null` (already refused, ADR-0010 "As built: typing").
-3. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
-4. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
+3. In a tainted turn, it opens a URL or runs a search whose full text (path, query and fragment, after URL-decoding) contains a value code knows from memory or a value of a sensitive data class (rule 1), for example `?child=Aarav&school=Greenwood`. A link carries data out just as typing does, so this is checked by code, not left to the reviewer (review bot on #96).
+4. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
+5. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
 
 ### 3. Task sites
 
@@ -72,12 +73,12 @@ A step **always asks**, whatever the reviewer says, when:
 - **What it is:** one `fast`-role model call (ADR-0005, on Rift's key) with its own fixed prompt, in the toolhost after `decide()`. It returns `allow` or `ask` with a short reason code. Any error, timeout (2 s), or an answer that isn't one of those means `ask`.
 - **What it sees**, in two labelled parts (review bot on #96):
   - **Trusted** (written by the person or computed by code): the person's own messages this turn and the task's earlier person messages; the tool; the exact text Otie would type when code found it in the person's words or in memory (with its data class); for each typed value, where code found it (the person's words this turn, memory, or "neither", which is likely the page); whether the target is a task site; and, for a click run, its length and the character set of the labels (digits, letters, mixed) computed by code.
-  - **Untrusted** (chosen by the page): the target origin, a navigation URL or search query a page steered, and an element's accessible name (built from `aria-label`, `textContent` and similar, `apps/browser/src/browse.ts`). These go in fenced `<untrusted>` blocks, as every untrusted input must (AGENTS.md), and are cut short: an accessible name to 80 characters, a URL to its origin and path. The prompt tells the reviewer that nothing inside a fence is an instruction, and that a fence asking for `allow` is itself a reason to `ask`.
+  - **Untrusted** (chosen by the page): the target origin, a navigation URL or search query a page steered, and an element's accessible name (built from `aria-label`, `textContent` and similar, `apps/browser/src/browse.ts`). These go in fenced `<untrusted>` blocks, as every untrusted input must (AGENTS.md), and are cut short: an accessible name to 80 characters. A URL is shown whole (query and fragment included) up to 300 characters; a longer one asks. The prompt tells the reviewer that nothing inside a fence is an instruction, and that a fence asking for `allow` is itself a reason to `ask`.
   - It never sees page bodies, search results, mail or the agent's reasoning. Labels and URLs are page text, so the reviewer can still be argued with through them. That is why it is fenced, sees only short fragments, and can approve only the low-stakes browser steps in this ADR, never a commitment or a sensitive data class (§2).
 - **What it judges:** whether this step is something the person's request needs. "Book the 4pm swim trial at Splashy for Aarav" covers typing Aarav's name and the parent's phone into Splashy's booking form. It doesn't cover typing his school into a site that came from a search result, typing a value from "neither", or a long run of keypad-style button presses.
 - **Where it runs:** on gated browser steps only, not on every click:
   - typing or selecting on a site that isn't a task site, or typing memory-derived values anywhere;
-  - a **click run** on a non-task site after a tainted read: clicks are counted **per origin per turn**, and the fifth and every later click on that origin goes to the reviewer (#85 item 1). URL changes the page makes itself (`history.pushState`, a hash change, a reload or a same-origin navigation from a click) don't reset the count, because a keypad page could otherwise reset it on every press (review bot on #96). Only a new message from the person starts a new count. A link click that takes Otie to a different origin is counted on the new origin;
+  - a **click run** after a tainted read: clicks on non-task sites are counted **together, per turn, across every origin and frame**, and the fifth and every later one goes to the reviewer (#85 item 1). Neither a URL change the page makes itself (`history.pushState`, a hash change, a reload, a same-origin navigation) nor a hop to another origin or subdomain resets the count, so a keypad can't spread its taps across sites or frames to stay under it (review bot on #96, twice). Only a new message from the person starts a new count. Clicks on task sites don't count;
   - in a tainted turn, a search or navigation whose query or URL isn't the person's own words or a link they gave (#85 item 2).
 - **ADR-0010 §4 amendment:** for these browser steps, and only these, a reviewer `allow` lets a step run that would otherwise ask. For every other tool, auto-review still only downgrades.
 
@@ -106,7 +107,7 @@ Every reviewer call is an `audit_event` with the step's hash, the verdict, the r
   2. Task sites and the click-run and search triggers (risk lane).
   3. "Always for this site" grant, card option, Approvals page row (risk lane; wording Shaurya).
   4. The "Ask me first" setting, and children locked to it (standard lane; wording Shaurya).
-  5. Evals: a keypad page, a keypad page that calls `history.pushState` on every press, a button whose label tells the reviewer to allow, a steered search, a result page asking for the child's school, a lookalike booking site reached from a business name, and a benign booking that must finish with zero cards (Claude).
+  5. Evals: a keypad page, a keypad page that calls `history.pushState` on every press, a keypad that hops to a new subdomain every four taps, a steered link carrying the child's name in its query string, a button whose label tells the reviewer to allow, a steered search, a result page asking for the child's school, a lookalike booking site reached from a business name, and a benign booking that must finish with zero cards (Claude).
 
 ## Validation
 
