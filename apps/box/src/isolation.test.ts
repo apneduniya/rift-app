@@ -198,6 +198,8 @@ describe("box agent with separate users", () => {
   const planStates: PlanStatus[] = [];
   // How long the helper takes to set a folder up.
   let folderDelay = 0;
+  // How long the helper takes to check a shared plan's sign-in.
+  let planDelay = 0;
   const reviewed: string[] = [];
   const isolation: Pick<
     Isolation,
@@ -210,8 +212,10 @@ describe("box agent with separate users", () => {
       prepared.push(`folder ${f.slice(root.length + 1)}`);
     },
     inboxSaved: async (f) => void prepared.push(`saved ${f.slice(root.length + 1)}`),
-    planStatus: async (owner, folder) =>
-      folder.endsWith(`/members/${owner}`) ? "own" : (planStates.shift() ?? "fresh"),
+    planStatus: async (owner, folder, cli) => {
+      await new Promise((r) => setTimeout(r, cli === "claude" ? planDelay : 0));
+      return folder.endsWith(`/members/${owner}`) ? "own" : (planStates.shift() ?? "fresh");
+    },
     inboxModes: { dir: 0o750, file: 0o640 },
     reviewFolder: async (f) => ({ dir: `/review-for/${basename(f)}`, done: async () => undefined }),
   };
@@ -427,6 +431,27 @@ describe("box agent with separate users", () => {
     const finish = await held("codex");
     expect(log).toEqual(["start codex"]);
     await finish();
+  });
+
+  it("a slow plan check answers timeout by its budget and never takes the folder's slot", async () => {
+    reviewed.length = 0;
+    planDelay = 900;
+    const started = Date.now();
+    const pending = call("/review", review("claude", { timeoutMs: 500 }));
+    await new Promise((r) => setTimeout(r, 100)); // the review is now in its plan check
+    // Meanwhile another driver's turn starts in B's folder at once: the review holds no slot.
+    log.length = 0;
+    planDelay = 0;
+    const asked = Date.now();
+    const finish = await held("codex");
+    expect(log).toEqual(["start codex"]);
+    expect(Date.now() - asked).toBeLessThan(300); // not after the plan check
+    expect(Date.now() - started).toBeLessThan(500); // before the review even answers
+    expect(await (await pending).json()).toEqual({ ok: false, code: "timeout" });
+    expect(Date.now() - started).toBeLessThan(850);
+    await finish();
+    await new Promise((r) => setTimeout(r, 500)); // the slow check finishes after the answer
+    expect(reviewed).toEqual([]);
   });
 
   it("checks the folder and the account", async () => {
