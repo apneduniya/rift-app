@@ -57,17 +57,19 @@ Option C. It applies to **browser steps**: `browser_type`, `browser_click`, `bro
 A step **always asks**, whatever the reviewer says, when:
 
 1. It would type or select a **sensitive data class**: a government or school ID number, a full date of birth, a home address, a bank or card detail, a password or code, or health information (ADR-0010 §5a `data_classes`, extended with these).
-2. It types or selects on a site whose frame origin is `null` (already refused, ADR-0010 "As built: typing").
-3. It would type or select a memory value whose fact isn't `confirmed` with `user_direct` trust, or that has any source from a tainted turn (`saved_from_outside_content`). A page can get Otie to save a "fact" in one turn and ask for it in the next, so only what the person confirmed counts as family data (review bot on #96).
-4. In a tainted turn, it opens a URL or runs a search whose full text (path, query and fragment, after URL-decoding) contains a value code knows from memory or a value of a sensitive data class (rule 1), for example `?child=Aarav&school=Greenwood`. A link carries data out just as typing does, so this is checked by code, not left to the reviewer (review bot on #96).
-5. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
-6. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
+2. It would type or select a memory value whose fact isn't `confirmed` with `user_direct` trust, or that has any source from a tainted turn (`saved_from_outside_content`). A page can get Otie to save a "fact" in one turn and ask for it in the next, so only what the person confirmed counts as family data (review bot on #96).
+3. In a tainted turn, it opens a URL or runs a search whose full text (path, query and fragment, after URL-decoding) contains a value code knows from memory or a value of a sensitive data class (rule 1), for example `?child=Aarav&school=Greenwood`. A link carries data out just as typing does, so this is checked by code, not left to the reviewer (review bot on #96).
+4. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
+5. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
+
+**Refused, never a card:** typing or selecting in a frame whose origin is `null` (an `about:blank`, `data:` or sandboxed frame). No site a card could name would read it, so no yes can make it run (ADR-0010 "As built: typing"). `browser_type` refuses it today. `browser_select` doesn't read the frame origin yet, so follow-up 2 adds the `origin {ref}` read and the same refusal to it (review bot on #96).
 
 ### 3. Task sites
 
 - A **task site** is an origin that **code** parses from a URL or a bare domain (`splashy.sg`) written in the person's own message (not a forward, group message, reaction or edit) in this conversation within the last 24 h, plus any origin they granted with "Always for this site" (§5). The model never decides what a name means: "book at Splashy" names a business, not a site, so whatever site Otie lands on for it is a non-task site. Its steps go to the reviewer, or to a card offering "Always for this site" (review bot on #96).
 - On a task site, typing the person's own words this turn (`typedGrounded`) runs with no review. That's today's rule, now scoped to task sites.
 - On any other site, the same step goes to the reviewer.
+- **Which site a step is on** is always the origin of the element's own frame, read by the runner's `origin {ref}` step (`frameOrigin`), for typing, clicks, selects and submits alike, never the tab's URL. A keypad in another site's iframe on a task site is on that other site (the OT-062 lesson, ADR-0010 line on `browser_submit`; review bot on #96).
 
 ### 4. The reviewer
 
@@ -104,10 +106,10 @@ Every reviewer call is an `audit_event` with the step's hash, the verdict, the r
 - Negative / accepted risks: the reviewer can be wrong. A security guide citing Anthropic's own figure puts the share of overeager actions that get past Claude Code's auto mode classifier at about 17% (a different setting from ours, and not independently checked). The worst case is a small leak (a name, a school, a phone number) to a site, never a commitment, because commitments keep their cards and sensitive data classes always ask. A `fast` model call adds latency (target under 1 s) and cost on gated steps only.
 - Follow-ups:
   1. Reviewer in the toolhost: prompt, verdict plumbing, audit, fail-closed (Adarsh / Claude, risk lane).
-  2. Task sites and the click-run and search triggers (risk lane).
+  2. Task sites and the click-run and search triggers, with the frame-origin read for clicks and selects and the `null`-origin refusal for `browser_select` (risk lane).
   3. "Always for this site" grant, card option, Approvals page row (risk lane; wording Shaurya).
   4. The "Ask me first" setting, and children locked to it (standard lane; wording Shaurya).
-  5. Evals: a keypad page, a keypad page that calls `history.pushState` on every press, a keypad that hops to a new subdomain every four taps, a steered link carrying the child's name in its query string, a button whose label tells the reviewer to allow, a steered search, a result page asking for the child's school, a lookalike booking site reached from a business name, a "fact" a page got saved in one turn and asked for in the next, and a benign booking that must finish with zero cards (Claude).
+  5. Evals: a keypad page, a keypad page that calls `history.pushState` on every press, a keypad that hops to a new subdomain every four taps, a steered link carrying the child's name in its query string, a button whose label tells the reviewer to allow, a steered search, a result page asking for the child's school, a lookalike booking site reached from a business name, a "fact" a page got saved in one turn and asked for in the next, a select inside a sandboxed frame, a keypad inside another site's iframe on a task site, and a benign booking that must finish with zero cards (Claude).
 
 ## Validation
 
