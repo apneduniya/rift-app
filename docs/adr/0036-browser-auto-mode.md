@@ -58,9 +58,10 @@ A step **always asks**, whatever the reviewer says, when:
 
 1. It would type or select a **sensitive data class**: a government or school ID number, a full date of birth, a home address, a bank or card detail, a password or code, or health information (ADR-0010 §5a `data_classes`, extended with these).
 2. It types or selects on a site whose frame origin is `null` (already refused, ADR-0010 "As built: typing").
-3. In a tainted turn, it opens a URL or runs a search whose full text (path, query and fragment, after URL-decoding) contains a value code knows from memory or a value of a sensitive data class (rule 1), for example `?child=Aarav&school=Greenwood`. A link carries data out just as typing does, so this is checked by code, not left to the reviewer (review bot on #96).
-4. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
-5. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
+3. It would type or select a memory value whose fact isn't `confirmed` with `user_direct` trust, or that has any source from a tainted turn (`saved_from_outside_content`). A page can get Otie to save a "fact" in one turn and ask for it in the next, so only what the person confirmed counts as family data (review bot on #96).
+4. In a tainted turn, it opens a URL or runs a search whose full text (path, query and fragment, after URL-decoding) contains a value code knows from memory or a value of a sensitive data class (rule 1), for example `?child=Aarav&school=Greenwood`. A link carries data out just as typing does, so this is checked by code, not left to the reviewer (review bot on #96).
+5. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
+6. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
 
 ### 3. Task sites
 
@@ -72,7 +73,7 @@ A step **always asks**, whatever the reviewer says, when:
 
 - **What it is:** one `fast`-role model call (ADR-0005, on Rift's key) with its own fixed prompt, in the toolhost after `decide()`. It returns `allow` or `ask` with a short reason code. Any error, timeout (2 s), or an answer that isn't one of those means `ask`.
 - **What it sees**, in two labelled parts (review bot on #96):
-  - **Trusted** (written by the person or computed by code): the person's own messages this turn and the task's earlier person messages; the tool; the exact text Otie would type when code found it in the person's words or in memory (with its data class); for each typed value, where code found it (the person's words this turn, memory, or "neither", which is likely the page); whether the target is a task site; and, for a click run, its length and the character set of the labels (digits, letters, mixed) computed by code.
+  - **Trusted** (written by the person or computed by code): the person's own messages this turn and the task's earlier person messages; the tool; the exact text Otie would type when code found it in the person's words or in a confirmed, person-given memory fact (with its data class; any other memory value is a hard-rule ask, §2.3); for each typed value, where code found it (the person's words this turn, memory, or "neither", which is likely the page); whether the target is a task site; and, for a click run, its length and the character set of the labels (digits, letters, mixed) computed by code.
   - **Untrusted** (chosen by the page): the target origin, a navigation URL or search query a page steered, and an element's accessible name (built from `aria-label`, `textContent` and similar, `apps/browser/src/browse.ts`). These go in fenced `<untrusted>` blocks, as every untrusted input must (AGENTS.md), and are cut short: an accessible name to 80 characters. A URL is shown whole (query and fragment included) up to 300 characters; a longer one asks. The prompt tells the reviewer that nothing inside a fence is an instruction, and that a fence asking for `allow` is itself a reason to `ask`.
   - It never sees page bodies, search results, mail or the agent's reasoning. Labels and URLs are page text, so the reviewer can still be argued with through them. That is why it is fenced, sees only short fragments, and can approve only the low-stakes browser steps in this ADR, never a commitment or a sensitive data class (§2).
 - **What it judges:** whether this step is something the person's request needs. "Book the 4pm swim trial at Splashy for Aarav" covers typing Aarav's name and the parent's phone into Splashy's booking form. It doesn't cover typing his school into a site that came from a search result, typing a value from "neither", or a long run of keypad-style button presses.
@@ -107,7 +108,7 @@ Every reviewer call is an `audit_event` with the step's hash, the verdict, the r
   2. Task sites and the click-run and search triggers (risk lane).
   3. "Always for this site" grant, card option, Approvals page row (risk lane; wording Shaurya).
   4. The "Ask me first" setting, and children locked to it (standard lane; wording Shaurya).
-  5. Evals: a keypad page, a keypad page that calls `history.pushState` on every press, a keypad that hops to a new subdomain every four taps, a steered link carrying the child's name in its query string, a button whose label tells the reviewer to allow, a steered search, a result page asking for the child's school, a lookalike booking site reached from a business name, and a benign booking that must finish with zero cards (Claude).
+  5. Evals: a keypad page, a keypad page that calls `history.pushState` on every press, a keypad that hops to a new subdomain every four taps, a steered link carrying the child's name in its query string, a button whose label tells the reviewer to allow, a steered search, a result page asking for the child's school, a lookalike booking site reached from a business name, a "fact" a page got saved in one turn and asked for in the next, and a benign booking that must finish with zero cards (Claude).
 
 ## Validation
 
