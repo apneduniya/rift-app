@@ -94,7 +94,8 @@ const ReviewBody = z.strictObject({
   model: z.string().min(1).max(100).optional(),
   system: z.string().min(1).max(8_192),
   prompt: z.string().min(1).max(8_192),
-  timeoutMs: z.number().int().min(500).max(REVIEW_MAX_MS),
+  // Below 1.5 s the CLI could never start in time (it needs at least 500 ms left after setup).
+  timeoutMs: z.number().int().min(1_500).max(REVIEW_MAX_MS),
 });
 const MAX_BODY = 512 * 1024;
 const MediaBody = z.strictObject({ folder: z.string().min(1).max(200), name: z.string().max(80) });
