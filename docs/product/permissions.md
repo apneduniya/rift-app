@@ -105,7 +105,7 @@ Not built yet:
 | The run read an email, forward, group message or web page, and Rift would type something into a website that you didn't write in your message | A website can read what's typed and send it on before anything is submitted. The card shows the exact text and the site. **Changing (ADR-0036, not built yet):** in Auto (the default), a reviewer that never sees the page decides whether the step is part of what you asked, and only asks when it isn't, or when the details are sensitive (ID numbers, date of birth, address, bank details, passwords, health). Cards then offer "Always for this site" |
 | The recipient is new | A wrong or spoofed address is the easiest trick |
 | The action differs from the scope (other person, other account, other template, attachment added) | The permission was for something specific |
-| The automatic check flags it as not matching what you asked | It can only make Rift ask, never skip asking |
+| The automatic check flags it as not matching what you asked | It can only make Rift ask, never skip asking. Exception (ADR-0036, not built yet): for Otie's own browser steps (typing, taps and searches in its browser, never a booking, send or payment), the check can also let a step run without a card when it matches what you asked |
 | The permission expired or you paused it | — |
 | Rift's vault is paused | All saved-login use stops |
 

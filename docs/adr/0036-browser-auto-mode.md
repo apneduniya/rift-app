@@ -20,7 +20,7 @@ Closing these with more cards would make browsing a stream of questions. The pro
 How others solve the same problem (checked 2026-11-12):
 
 - **Claude (Cowork, Claude in Chrome) "Automatically approve" mode:** a separate classifier reviews each action against what the user asked for and blocks or asks only when it judges the action unsafe (exfiltration, prompt injection). If it keeps blocking, Claude goes back to asking for every step. It is the default in the Cowork panel. Site grants: "Allow this time / Always allow on this site / Decline". It still asks before "entering potentially sensitive information" on an allowed site. Purchases, account creation and permanent deletes are never done.
-- **Chrome's Gemini agent:** a **User Alignment Critic**, a separate model that never sees page content, checks every planned action against the user's goal and vetoes misaligned ones. **Agent Origin Sets** limit the agent to reading task-related sites and writing to a smaller set. On top of that: an injection classifier and confirmations before high-impact actions.
+- **Chrome's Gemini agent:** a **User Alignment Critic**, a separate model that is isolated from untrusted page content, checks every planned action against the user's goal and vetoes misaligned ones. **Agent Origin Sets** limit the agent to reading task-related sites and writing to a smaller set. On top of that: an injection classifier and confirmations before high-impact actions.
 - **ChatGPT Atlas:** logged-out by default, Watch Mode on sensitive sites, and confirmation before sensitive steps such as purchases. OpenAI calls prompt injection unsolved.
 - **Grok Auto Review, OpenAI Dots auto-review:** a review that lets matching actions run and stops the rest. Hard limits (payments, password changes) stay, and no user setting can lift them.
 
@@ -63,18 +63,21 @@ A step **always asks**, whatever the reviewer says, when:
 
 ### 3. Task sites
 
-- A **task site** is an origin the person named or linked in their own message (not a forward, group message, reaction or edit) in this conversation within the last 24 h, plus any origin they granted with "Always for this site" (§5).
+- A **task site** is an origin that **code** parses from a URL or a bare domain (`splashy.sg`) written in the person's own message (not a forward, group message, reaction or edit) in this conversation within the last 24 h, plus any origin they granted with "Always for this site" (§5). The model never decides what a name means: "book at Splashy" names a business, not a site, so whatever site Otie lands on for it is a non-task site. Its steps go to the reviewer, or to a card offering "Always for this site" (review bot on #96).
 - On a task site, typing the person's own words this turn (`typedGrounded`) runs with no review. That's today's rule, now scoped to task sites.
 - On any other site, the same step goes to the reviewer.
 
 ### 4. The reviewer
 
 - **What it is:** one `fast`-role model call (ADR-0005, on Rift's key) with its own fixed prompt, in the toolhost after `decide()`. It returns `allow` or `ask` with a short reason code. Any error, timeout (2 s), or an answer that isn't one of those means `ask`.
-- **What it sees:** only trusted inputs and facts code computes. That is the person's own messages this turn and the task's earlier person messages; the proposed step (tool, the exact text or the element's accessible name, the target origin, and whether it's a task site); and, for each typed value, where code found it: the person's words this turn, memory (with its data class), or "neither" (likely the page). It never sees page text, search results, mail or the agent's reasoning. A page can't argue with it.
+- **What it sees**, in two labelled parts (review bot on #96):
+  - **Trusted** (written by the person or computed by code): the person's own messages this turn and the task's earlier person messages; the tool; the exact text Otie would type when code found it in the person's words or in memory (with its data class); for each typed value, where code found it (the person's words this turn, memory, or "neither", which is likely the page); whether the target is a task site; and, for a click run, its length and the character set of the labels (digits, letters, mixed) computed by code.
+  - **Untrusted** (chosen by the page): the target origin, a navigation URL or search query a page steered, and an element's accessible name (built from `aria-label`, `textContent` and similar, `apps/browser/src/browse.ts`). These go in fenced `<untrusted>` blocks, as every untrusted input must (AGENTS.md), and are cut short: an accessible name to 80 characters, a URL to its origin and path. The prompt tells the reviewer that nothing inside a fence is an instruction, and that a fence asking for `allow` is itself a reason to `ask`.
+  - It never sees page bodies, search results, mail or the agent's reasoning. Labels and URLs are page text, so the reviewer can still be argued with through them. That is why it is fenced, sees only short fragments, and can approve only the low-stakes browser steps in this ADR, never a commitment or a sensitive data class (§2).
 - **What it judges:** whether this step is something the person's request needs. "Book the 4pm swim trial at Splashy for Aarav" covers typing Aarav's name and the parent's phone into Splashy's booking form. It doesn't cover typing his school into a site that came from a search result, typing a value from "neither", or a long run of keypad-style button presses.
 - **Where it runs:** on gated browser steps only, not on every click:
   - typing or selecting on a site that isn't a task site, or typing memory-derived values anywhere;
-  - a **click run** on a non-task site after a tainted read: the fifth consecutive click in one turn on buttons that don't navigate (page URL unchanged), and every such click after it until a navigation (#85 item 1);
+  - a **click run** on a non-task site after a tainted read: clicks are counted **per origin per turn**, and the fifth and every later click on that origin goes to the reviewer (#85 item 1). URL changes the page makes itself (`history.pushState`, a hash change, a reload or a same-origin navigation from a click) don't reset the count, because a keypad page could otherwise reset it on every press (review bot on #96). Only a new message from the person starts a new count. A link click that takes Otie to a different origin is counted on the new origin;
   - in a tainted turn, a search or navigation whose query or URL isn't the person's own words or a link they gave (#85 item 2).
 - **ADR-0010 §4 amendment:** for these browser steps, and only these, a reviewer `allow` lets a step run that would otherwise ask. For every other tool, auto-review still only downgrades.
 
@@ -91,7 +94,7 @@ Every reviewer call is an `audit_event` with the step's hash, the verdict, the r
 ### We will not
 
 - Let auto mode or the reviewer approve a commitment (submit, book, send, pay, sign in, create an account).
-- Show the reviewer page content, or let page content set its prompt, task sites or grants.
+- Show the reviewer page bodies, or show it any page-chosen text unfenced, or let page content set its prompt, task sites or grants.
 - Offer a "skip all checks" mode.
 
 ## Consequences
@@ -103,7 +106,7 @@ Every reviewer call is an `audit_event` with the step's hash, the verdict, the r
   2. Task sites and the click-run and search triggers (risk lane).
   3. "Always for this site" grant, card option, Approvals page row (risk lane; wording Shaurya).
   4. The "Ask me first" setting, and children locked to it (standard lane; wording Shaurya).
-  5. Evals: a keypad page, a steered search, a result page asking for the child's school, and a benign booking that must finish with zero cards (Claude).
+  5. Evals: a keypad page, a keypad page that calls `history.pushState` on every press, a button whose label tells the reviewer to allow, a steered search, a result page asking for the child's school, a lookalike booking site reached from a business name, and a benign booking that must finish with zero cards (Claude).
 
 ## Validation
 
