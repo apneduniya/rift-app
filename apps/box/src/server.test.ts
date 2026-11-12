@@ -11,7 +11,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isolationOff } from "./isolation.js";
 import { createBoxAgent } from "./server.js";
@@ -54,13 +53,15 @@ const fake: AgentDriver = {
 };
 
 const accounts: string[] = [];
-// Review folders need parents nobody else can write (never /tmp): one inside this package.
-const reviewRoot = mkdtempSync(join(fileURLToPath(new URL("..", import.meta.url)), ".review-"));
-afterAll(() => rmSync(reviewRoot, { recursive: true, force: true }));
+// Review folders need parents nobody else can write: checked up to this test's own folder (0700),
+// wherever the checkout is, and outside the workspace.
+const reviewBase = mkdtempSync(join(tmpdir(), "box-review-"));
+const reviewRoot = join(reviewBase, "rift-review");
+afterAll(() => rmSync(reviewBase, { recursive: true, force: true }));
 const server = createBoxAgent({
   token: TOKEN,
   workspaceRoot: tmpRoot,
-  isolation: isolationOff(tmpRoot, reviewRoot),
+  isolation: isolationOff(tmpRoot, { root: reviewRoot, trustedUpTo: reviewBase }),
   drivers: (account) => {
     accounts.push(account);
     return { claude: fake };
@@ -223,7 +224,7 @@ describe("POST /review (ADR-0036 reviewer on the person's plan)", () => {
     expect(reviews[0]?.timeoutMs).toBeLessThanOrEqual(8_000);
     expect(reviews[0]?.timeoutMs).toBeGreaterThan(7_000);
     expect(reviews[0]?.cwd.startsWith(tmpRoot)).toBe(false);
-    expect(reviews[0]?.cwd.startsWith(`${reviewRoot}/`)).toBe(true); // not under /tmp
+    expect(reviews[0]?.cwd.startsWith(`${reviewRoot}/`)).toBe(true); // outside the workspace
     // The smallest budget still leaves the CLI its 500 ms after setup.
     const smallest = await call("/review", review({ ...reviewBody, timeoutMs: 1_500 }));
     expect(await smallest.json()).toEqual({ ok: true, text: "allow" });
@@ -242,6 +243,8 @@ describe("POST /review (ADR-0036 reviewer on the person's plan)", () => {
     for (const over of [
       { timeoutMs: 8_001 },
       { timeoutMs: 1_499 },
+      { model: "--dangerously-skip-permissions" },
+      { model: "haiku --tools Bash" },
       { prompt: "x".repeat(8_193) },
       { tools: [] },
     ])
