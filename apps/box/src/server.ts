@@ -87,6 +87,8 @@ const TurnBody = z.strictObject({
 });
 /** A review is at most this long; the toolhost asks the person instead past it (ADR-0036). */
 export const REVIEW_MAX_MS = 8_000;
+/** The longest a review's folder slot waits for its CLI to say it is gone (see `/review`). */
+export const REVIEW_EXIT_WAIT_MS = 30_000;
 const ReviewBody = z.strictObject({
   provider: ProviderSchema,
   account: Account,
@@ -369,30 +371,42 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         const denyPaths = await denyFor(own);
         // Never in the turn folder: the CLI would read a CLAUDE.md or AGENTS.md the agent wrote.
         const review = await isolation.reviewFolder(own);
-        try {
-          const left = deadline - now();
-          if (left < 500) return timeout;
-          // A folder runs one driver at a time (see enterUser); a review never waits for another.
-          // No await between this check and entering, so the slot is held only for the CLI.
-          if (account && (onUser.get(own)?.driver ?? key) !== key)
-            return { ok: false, code: "busy" };
-          if (account) void enterUser(own, key); // same driver or free: enters at once
-          openTurns++;
-          try {
-            return await oneShot({
-              cwd: review.dir,
-              model,
-              system: r.data.system,
-              prompt: r.data.prompt,
-              timeoutMs: left,
-              denyPaths,
-            });
-          } finally {
-            openTurns--;
-            if (account) leaveUser(own);
-          }
-        } finally {
+        const left = deadline - now();
+        // A folder runs one driver at a time (see enterUser); a review never waits for another.
+        // No await between this check and entering, so the slot is held only for the CLI.
+        const busy = account !== undefined && (onUser.get(own)?.driver ?? key) !== key;
+        if (left < 500 || busy) {
           await review.done();
+          return busy ? { ok: false, code: "busy" } : timeout;
+        }
+        if (account) void enterUser(own, key); // same driver or free: enters at once
+        openTurns++;
+        // The slot is held until the CLI process is gone, not just until its answer: the drivers
+        // answer first and stop the process after, and it runs as the folder's user, on a shared
+        // plan holding that plan's token (ADR-0026). A driver that never says so frees it only
+        // after REVIEW_EXIT_WAIT_MS, long after any kill path ends.
+        const exited = Promise.withResolvers<void>();
+        const bound = setTimeout(exited.resolve, REVIEW_EXIT_WAIT_MS);
+        bound.unref();
+        void exited.promise.then(async () => {
+          clearTimeout(bound);
+          openTurns--;
+          if (account) leaveUser(own);
+          await review.done().catch(() => undefined);
+        });
+        try {
+          return await oneShot({
+            cwd: review.dir,
+            model,
+            system: r.data.system,
+            prompt: r.data.prompt,
+            timeoutMs: left,
+            denyPaths,
+            onExited: () => exited.resolve(),
+          });
+        } catch (error) {
+          exited.resolve(); // nothing is running: oneShot never throws once it has spawned
+          throw error;
         }
       };
       let timer: ReturnType<typeof setTimeout> | undefined;

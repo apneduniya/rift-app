@@ -226,6 +226,7 @@ export class CodexDriver implements AgentDriver {
         env: this.env(),
       });
     } catch {
+      request.onExited?.();
       return { ok: false, code: "spawn_failed" };
     }
     const { promise, resolve } = Promise.withResolvers<OneShotResult>();
@@ -283,11 +284,15 @@ export class CodexDriver implements AgentDriver {
     const result = await promise;
     clearTimeout(timer);
     this.oneShots.delete(stop);
-    // Stop the app-server without holding the caller (it may be past its wall clock).
+    // Stop the app-server without holding the caller (it may be past its wall clock), and say when
+    // it is gone (`close` waits for the exit).
     const tearing = client
       .close()
       .catch(() => undefined)
-      .finally(() => this.teardowns.delete(tearing));
+      .finally(() => {
+        this.teardowns.delete(tearing);
+        request.onExited?.();
+      });
     this.teardowns.add(tearing);
     return result;
   }
