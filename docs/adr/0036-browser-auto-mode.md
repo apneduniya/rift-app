@@ -4,7 +4,7 @@
 - **Date:** 2026-11-12
 - **Deciders:** Adarsh (technical and product direction); Shaurya (card and settings wording)
 - **Notion record:** to be logged (browser auto mode)
-- **Related:** ADR-0010 (action policy; §4 "auto-review only downgrades" is amended here for browser steps), ADR-0018 (agent browser), ADR-0033 (bookings), ADR-0005 (`fast` role), #85 (OT-062), #41
+- **Related:** ADR-0010 (action policy; §4 "auto-review only downgrades" is amended here for browser steps), ADR-0018 (agent browser), ADR-0033 (bookings), ADR-0005 (its `fast` role on Rift's key is not used for the reviewer: see the amendment), #85 (OT-062), #41
 
 ## Context
 
@@ -40,7 +40,7 @@ Public incidents (Comet leaking an email address and OTP through a hidden Reddit
 |---|---|---|
 | A. More cards (ask before typing on any non-chosen site, before click runs, before steered searches) | Simple; nothing leaks unseen | Browsing turns become question chains; card fatigue; fails the product goal |
 | B. Rules only (task sites, click-run limit, grounded searches), no model | Cheap, deterministic | Still asks for every memory-derived detail and every new site; can't tell "type the child's name into the swim school's booking form the person asked for" from an injection asking for it |
-| **C. Auto mode: rules first, then a reviewer model that can approve; task sites and "Always for this site"** | Most browsing steps run without a card; the reviewer sees the request and the action, never the page; matches Claude and Chrome | One `fast` model call per gated step; the reviewer can be wrong, so a small leak is possible |
+| **C. Auto mode: rules first, then a reviewer model that can approve; task sites and "Always for this site"** | Most browsing steps run without a card; the reviewer sees the request and the action, never the page; matches Claude and Chrome | One small-model call per gated step, on the person's plan; the reviewer can be wrong, so a small leak is possible |
 
 ## Decision
 
@@ -105,6 +105,7 @@ Every reviewer call is an `audit_event` with the step's hash, the verdict, the r
 Rift has no model account of its own: ADR-0005's `fast` role on Rift's key was never built, and every model call runs on a family's own Claude or ChatGPT plan inside their box. Adarsh chose (2026-11-12) to run the reviewer there too, on a small model, rather than open a Rift API account.
 
 - **Where:** a new box endpoint, `/review`, next to `/media/transcribe`. The toolhost calls it through `@rift/box-manager`, as it already reaches the box for browsing. The box starts its own short CLI process with the person's existing sign-in: one turn, no tools, no MCP servers, no session saved, the fixed reviewer prompt and the §4 input. It doesn't go through the agent's turn queue, and the agent can't call `/review` or see its input or answer: only the toolhost can, through the box's authenticated control channel.
+- **Whose plan:** the same plan and account the person's turns use, with the same readiness check and token refresh (`planReady`, `apps/box/src/server.ts`). A member on a family member's shared plan is reviewed on that shared plan, and the review counts against it like their turns do. If that plan isn't ready, the step asks.
 - **Model:** the plan's small model. On a Claude plan that's the CLI's `haiku` alias. On a ChatGPT plan it's the model named in `BOX_REVIEW_MODEL_CODEX`. If none is set, the reviewer is unavailable there and those steps ask (fail closed).
 - **Speed:** a CLI cold start plus a small model takes seconds, not milliseconds. The timeout is 8 s and the p95 target is 5 s (Validation). A browsing turn is already several seconds per step, so this adds roughly one step's worth of time to a gated step, still far quicker than a card.
 - **Plan usage:** each review uses a little of the person's own plan. Rift pays nothing. Usage limits behave like any other turn: a plan at its limit can't review, so those steps ask.
@@ -113,7 +114,7 @@ Rift has no model account of its own: ADR-0005's `fast` role on Rift's key was n
 ## Consequences
 
 - Positive: most browsing tasks run with no card. Memory details go into a booking form the person asked for without a question. #85 items 1–3 are covered by one rule set; the product goal and the security goal no longer pull against each other.
-- Negative / accepted risks: the reviewer can be wrong. A security guide citing Anthropic's own figure puts the share of overeager actions that get past Claude Code's auto mode classifier at about 17% (a different setting from ours, and not independently checked). The worst case is a small leak (a name, a school, a phone number) to a site, never a commitment, because commitments keep their cards and sensitive data classes always ask. A `fast` model call adds latency (target under 1 s) and cost on gated steps only.
+- Negative / accepted risks: the reviewer can be wrong. A security guide citing Anthropic's own figure puts the share of overeager actions that get past Claude Code's auto mode classifier at about 17% (a different setting from ours, and not independently checked). The worst case is a small leak (a name, a school, a phone number) to a site, never a commitment, because commitments keep their cards and sensitive data classes always ask. A small-model call on the person's plan adds latency (p95 target 5 s) and uses a little of their plan, on gated steps only.
 - Follow-ups:
   1. Reviewer: the box's `/review` endpoint and the toolhost client, prompt, verdict plumbing, audit, fail-closed, behind `BROWSER_AUTO` (Adarsh / Claude, risk lane).
   2. Task sites and the click-run and search triggers, with the frame-origin read for clicks and selects and the `null`-origin refusal for `browser_select` (risk lane).
