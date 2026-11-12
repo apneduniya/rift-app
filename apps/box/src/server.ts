@@ -356,23 +356,24 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         await prepareAccount(r.data.account);
         await isolation.folder(own);
         if (now() >= deadline) return timeout;
-        // A folder runs one driver at a time (see enterUser); a review never waits for another.
-        if (account && (onUser.get(own)?.driver ?? key) !== key) return { ok: false, code: "busy" };
-        if (account) void enterUser(own, key); // same driver or free: enters at once
-        openTurns++;
+        // Never a refresh here: it isn't bounded. A stale shared sign-in asks (the card); the
+        // person's next turn refreshes it as before. Checked before taking the folder's slot, so
+        // a slow helper never holds up the folder's other turns.
+        const status = account ? await isolation.planStatus(account, own, r.data.provider) : "own";
+        if (status !== "own" && status !== "fresh") return { ok: false, code: "auth_required" };
+        const denyPaths = await denyFor(own);
+        // Never in the turn folder: the CLI would read a CLAUDE.md or AGENTS.md the agent wrote.
+        const review = await isolation.reviewFolder(own);
         try {
-          // Never a refresh here: it isn't bounded. A stale shared sign-in asks (the card); the
-          // person's next turn refreshes it as before.
-          const status = account
-            ? await isolation.planStatus(account, own, r.data.provider)
-            : "own";
-          if (status !== "own" && status !== "fresh") return { ok: false, code: "auth_required" };
-          const denyPaths = await denyFor(own);
-          // Never in the turn folder: the CLI would read a CLAUDE.md or AGENTS.md the agent wrote.
-          const review = await isolation.reviewFolder(own);
+          const left = deadline - now();
+          if (left < 500) return timeout;
+          // A folder runs one driver at a time (see enterUser); a review never waits for another.
+          // No await between this check and entering, so the slot is held only for the CLI.
+          if (account && (onUser.get(own)?.driver ?? key) !== key)
+            return { ok: false, code: "busy" };
+          if (account) void enterUser(own, key); // same driver or free: enters at once
+          openTurns++;
           try {
-            const left = deadline - now();
-            if (left < 500) return timeout;
             return await oneShot({
               cwd: review.dir,
               model,
@@ -382,11 +383,11 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
               denyPaths,
             });
           } finally {
-            await review.done();
+            openTurns--;
+            if (account) leaveUser(own);
           }
         } finally {
-          openTurns--;
-          if (account) leaveUser(own);
+          await review.done();
         }
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
