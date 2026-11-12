@@ -580,6 +580,19 @@ describe("ClaudeCliDriver.oneShot (ADR-0036 reviewer)", () => {
     expect(existsSync(filesDir)).toBe(false);
   });
 
+  it("close() waits for a finished one-shot's process to be stopped and its files removed", async () => {
+    // Answers, then lingers after stdin closes: teardown needs the SIGTERM fallback.
+    const { driver, runtime } = setup({ fixture: [answer], ignoreStdinEnd: true });
+    expect(await driver.oneShot(review)).toEqual({ ok: true, text: "allow" });
+    const { args, child } = runtime.last();
+    const filesDir = dirname(argValue(args, "--settings") ?? "");
+    expect(child.exited).toBe(false); // still being stopped
+    await driver.close();
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+    expect(existsSync(filesDir)).toBe(false);
+  });
+
   it("maps timeout, sign-in, usage limit, crash and spawn failure to typed errors", async () => {
     const slow = setup({ fixture: [], ignoreStdinEnd: true });
     expect(await code(slow.driver, { ...review, timeoutMs: 30 })).toBe("timeout");

@@ -77,6 +77,8 @@ export class ClaudeCliDriver implements AgentDriver {
   private login: ClaudeLogin | undefined;
   /** One-shot calls in flight: `close()` ends each with `failed` and stops its process. */
   private readonly oneShots = new Set<() => Promise<void>>();
+  /** Finished one-shots whose process is still being stopped: `close()` waits for them. */
+  private readonly teardowns = new Set<Promise<void>>();
 
   constructor(private readonly options: ClaudeCliDriverOptions) {
     this.runtime = resolveRuntime(options.runtime);
@@ -219,7 +221,10 @@ export class ClaudeCliDriver implements AgentDriver {
     clearTimeout(timer);
     this.oneShots.delete(stop);
     // The answer is back (or too late): stop the process without holding the caller.
-    void teardown(timedOut);
+    const tearing = teardown(timedOut)
+      .catch(() => undefined)
+      .finally(() => this.teardowns.delete(tearing));
+    this.teardowns.add(tearing);
     return result;
   }
 
@@ -228,7 +233,11 @@ export class ClaudeCliDriver implements AgentDriver {
     this.login = undefined;
     const oneShots = [...this.oneShots];
     this.oneShots.clear();
-    await Promise.all([this.scheduler.close(), ...oneShots.map((stop) => stop())]);
+    await Promise.all([
+      this.scheduler.close(),
+      ...oneShots.map((stop) => stop()),
+      ...this.teardowns,
+    ]);
   }
 
   private startTurn(request: TurnRequest, channel: TurnChannel): TurnExecution {
