@@ -24,6 +24,8 @@ export interface CtxOptions {
   tainted?: boolean;
   turn?: BrowseTurn;
   said?: string;
+  /** The accessible name the runner reads with the origin. */
+  name?: string;
 }
 
 export function browseAutoFixture(db: Database, adminUrl: string, phone: string) {
@@ -57,7 +59,8 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
       async step(_u, step) {
         steps.push(step);
         if (step.op !== "origin") return page;
-        return { ...page, origin: o.origin ?? SPLASHY } as BrowseOutcome;
+        const name = o.name ? { name: o.name } : {};
+        return { ...page, origin: o.origin ?? SPLASHY, ...name } as BrowseOutcome;
       },
       async close() {},
     };

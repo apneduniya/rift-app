@@ -65,7 +65,7 @@ describe("browser auto mode in callTool", () => {
   });
 
   it("after two reviewer flags in a turn, every browser step asks, even one that would run", async () => {
-    const turn: BrowseTurn = { flags: 0, clicks: { other: 0, task: 0 } };
+    const turn: BrowseTurn = { flags: 0, clicks: { other: [], task: [] } };
     const r = fakeReviewer(flag);
     for (let i = 0; i < 2; i++) await type(ctx({ review: r.review, origin: OTHER, turn }), "Nisha");
     expect(turn.flags).toBe(2);

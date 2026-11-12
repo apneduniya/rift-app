@@ -39,7 +39,12 @@ export type Commit = z.infer<typeof CommitSchema>;
 export const BrowseStepSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("open"), url: z.url({ protocol: /^https?$/ }).max(2000) }),
   z.strictObject({ op: z.literal("snapshot") }),
-  z.strictObject({ op: z.literal("click"), ref }),
+  z.strictObject({
+    op: z.literal("click"),
+    ref,
+    /** The element's own frame's origin, as `origin` read it (ADR-0036): refused elsewhere. */
+    origin: z.string().max(300).optional(),
+  }),
   z.strictObject({
     op: z.literal("type"),
     ref,
@@ -99,6 +104,8 @@ export const BrowseResultSchema = z.discriminatedUnion("ok", [
     commit: CommitSchema.optional(),
     /** For `origin`: the element's frame's origin (`null` for a page with no web address). */
     origin: z.string().max(300).optional(),
+    /** For `origin`: the element's accessible name, page text, cut to 80 characters (ADR-0036). */
+    name: z.string().max(80).optional(),
   }),
   z.strictObject({ ok: z.literal(false), error: BrowseErrorSchema, detail: line(300).optional() }),
 ]);

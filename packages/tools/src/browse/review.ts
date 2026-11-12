@@ -30,10 +30,17 @@ Answer with exactly one line: "allow <reason>" or "ask <reason>", where <reason>
 
 /** The reasons `decide()` gives for the browser steps the reviewer may approve (§4). */
 const REVIEWED_REASONS: ReadonlySet<string> = new Set(["tainted_typing", "tainted_url"]);
-/** Browser steps auto mode governs (§4); clicks join with the click counter. */
-const STEPS: ReadonlySet<string> = new Set(["browser_open", "browser_type", "browser_select"]);
+/** Browser steps auto mode governs (§4). */
+const STEPS: ReadonlySet<string> = new Set([
+  "browser_open",
+  "browser_type",
+  "browser_select",
+  "browser_click",
+]);
 /** §2 rule 4: after this many reviewer flags in a turn, every browser step asks. */
 export const MAX_FLAGS = 2;
+/** §4 click runs: the click, counted per turn, from which on clicks go to the reviewer. */
+export const CLICK_RUN = { other: 5, task: 15 } as const;
 
 /** The longest steered URL the reviewer is shown; a longer one asks without a call (§4). */
 export const MAX_URL = 300;
@@ -49,8 +56,20 @@ export type StepReviewer = (system: string, prompt: string) => Promise<ReviewAns
 /** Browser auto mode's state for one turn (§2 rule 4, §4 click runs); the toolhost keeps it. */
 export interface BrowseTurn {
   flags: number;
-  clicks: { other: number; task: number };
+  /**
+   * Accessible names of the turn's clicks after a tainted read (§4): on sites that aren't task
+   * sites together, across every origin and frame, and on task sites. Never reset by the page.
+   */
+  clicks: { other: string[]; task: string[] };
 }
+
+/** The labels of a click run, by character set (§4), computed by code. */
+const charsetOf = (labels: readonly string[]): "digits" | "letters" | "mixed" =>
+  labels.every((l) => /^\d+$/.test(l.trim()))
+    ? "digits"
+    : labels.every((l) => /^\p{L}+$/u.test(l.trim()))
+      ? "letters"
+      : "mixed";
 
 /** Where code found a typed value (§4). */
 type Provenance = "the person's words this turn" | "memory (confirmed, person-given)" | "neither";
@@ -83,8 +102,15 @@ export function reviewStepOf(
   facts: ValueFacts = {},
   taskSite = false,
 ): ReviewStep {
-  const a = (args ?? {}) as { url?: string; text?: string; option?: string; origin?: string };
+  const a = (args ?? {}) as {
+    url?: string;
+    text?: string;
+    option?: string;
+    origin?: string;
+    name?: string;
+  };
   const step: ReviewStep = { tool, taskSite };
+  if (a.name !== undefined) step.accessibleName = a.name;
   if (a.url !== undefined) {
     step.steeredUrl = a.url;
     step.origin = URL.canParse(a.url) ? new URL(a.url).origin : a.url;
@@ -149,6 +175,8 @@ function autoGate(ctx: ToolContext, step: ReviewStep): string | null {
     return "memory_typing";
   if (step.tool === "browser_type" && !step.taskSite) return "untrusted_site_typing";
   if (step.tool === "browser_select" && !step.taskSite) return "untrusted_site_select";
+  const run = step.clickRun?.length ?? 0;
+  if (run >= (step.taskSite ? CLICK_RUN.task : CLICK_RUN.other)) return "click_run";
   return null;
 }
 
@@ -268,6 +296,13 @@ export async function browserAuto(
   };
   const step = reviewStepOf(call.tool, call.args, facts);
   step.taskSite = onTaskSite(await taskSites(ctx), step.origin);
+  // Every click after a tainted read joins its turn's run; a new message is a new turn (§4).
+  const clicks = ctx.browseTurn?.clicks;
+  if (call.tool === "browser_click" && ctx.claims.tainted && clicks) {
+    const run = step.taskSite ? clicks.task : clicks.other;
+    run.push(step.accessibleName ?? "");
+    step.clickRun = { length: run.length, charset: charsetOf(run) };
+  }
   const gated = call.outcome === "ask" ? call.reason : autoGate(ctx, step);
   const blocked = await hardRuleBlocks(ctx, step, call, facts);
   if (blocked) {
