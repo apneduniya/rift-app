@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProcessRuntime } from "@rift/agent-driver";
@@ -75,13 +76,26 @@ async function emptyFolder(parent: string, mode: number): Promise<string> {
  */
 export async function writableAncestor(
   dir: string,
-  ownGid = process.getgid?.() ?? -1,
+  opts: { ownGid?: number; trustedUpTo?: string } = {},
 ): Promise<string | null> {
+  const ownGid = opts.ownGid ?? process.getgid?.() ?? -1;
+  // Tests stop at a folder they made themselves: a checkout may sit under /tmp (local CI).
+  const stop = resolve(opts.trustedUpTo ?? "/");
   for (let d = resolve(dir); ; d = dirname(d)) {
     const s = await stat(d);
     if ((s.mode & 0o002) !== 0 || ((s.mode & 0o020) !== 0 && s.gid !== ownGid)) return d;
-    if (d === dirname(d)) return null;
+    if (d === stop || d === dirname(d)) return null;
   }
+}
+
+/**
+ * Isolation off: review folders' default root, in the agent user's own state folder
+ * (`$XDG_STATE_HOME/rift-review`, else `~/.local/state/rift-review`), outside the workspace,
+ * where a turn could plant a CLAUDE.md the review would read from a parent.
+ */
+export function defaultReviewRoot(env: NodeJS.ProcessEnv = process.env): string {
+  const state = env["XDG_STATE_HOME"] || join(homedir(), ".local", "state");
+  return join(state, "rift-review");
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -118,11 +132,17 @@ export function scopeOf(
 export const REVIEW_ROOT = "/var/lib/rift-review";
 
 /**
- * Isolation off: everything runs as the agent's user, folders are created 0700 as before. Review
- * folders go in `reviewRoot` (default `<workspace>/.review`, 0700), refused if anyone else can
- * write it or a parent.
+ * Isolation off (development only; production refuses it): everything runs as the agent's user,
+ * folders are created 0700 as before. Review folders go in `review.root` (default
+ * {@link defaultReviewRoot}, 0700), never inside the workspace, and are refused if anyone else can
+ * write it or a parent (up to `review.trustedUpTo`, a test seam).
  */
-export function isolationOff(root: string, reviewRoot = join(root, ".review")): Isolation {
+export function isolationOff(
+  root: string,
+  review: { root?: string; trustedUpTo?: string } = {},
+): Isolation {
+  const reviewRoot = resolve(review.root ?? defaultReviewRoot());
+  const workspace = resolve(root);
   return {
     mode: "off",
     prepare: async () => undefined,
@@ -137,8 +157,14 @@ export function isolationOff(root: string, reviewRoot = join(root, ".review")): 
     inboxModes: { dir: 0o700, file: 0o600 },
     // One user for everything here: no write bit, so the CLI can't write it either.
     reviewFolder: async () => {
+      const rel = relative(workspace, reviewRoot);
+      if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)))
+        throw new Error("isolation: review folders never go inside the workspace");
       await mkdir(reviewRoot, { recursive: true, mode: 0o700 });
-      const open = await writableAncestor(reviewRoot);
+      const open = await writableAncestor(
+        reviewRoot,
+        review.trustedUpTo ? { trustedUpTo: review.trustedUpTo } : {},
+      );
       if (open) throw new Error("isolation: the review folder's parents must be yours alone");
       const dir = await emptyFolder(reviewRoot, 0o555);
       return { dir, done: () => rm(dir, { recursive: true, force: true }) };
