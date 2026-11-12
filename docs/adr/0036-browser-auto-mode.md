@@ -1,0 +1,120 @@
+# ADR-0036: Browser auto mode: a reviewer that approves Otie's own browser steps, task sites, and "Always for this site"
+
+- **Status:** Accepted (Adarsh, 2026-11-12, for the direction: auto mode on by default, a reviewer that can approve browser steps, task sites and "Always for this site"). The reviewer's prompt, model and thresholds are set in the implementation PRs and change only with evals.
+- **Date:** 2026-11-12
+- **Deciders:** Adarsh (technical and product direction); Shaurya (card and settings wording)
+- **Notion record:** to be logged (browser auto mode)
+- **Related:** ADR-0010 (action policy; §4 "auto-review only downgrades" is amended here for browser steps), ADR-0018 (agent browser), ADR-0033 (bookings), ADR-0005 (`fast` role), #85 (OT-062), #41
+
+## Context
+
+Otie browses in its own throwaway VM (ADR-0033). It isn't signed in to the person's accounts there, except a vault login the person approved (ADR-0025). So the main browsing risk isn't a taken-over account. It is **family details leaking to a page Otie opened**, steered by text on that page (indirect prompt injection).
+
+After #83 and #90, every browsing turn is tainted, so:
+
+- **Typing asks** unless the text is, word for word, the person's own message this turn (`tainted_typing`). Even then, details Otie knows from memory (a child's name or phone for a booking form) ask every time. The ADR-0010 "As built: typing into a page asks first" section accepted that cost.
+- **Three paths stay open (#85 items 1–3):** a page drawing a keypad and asking for clicks that spell out data; a page steering what Otie searches; and the person's own words typed into any site, not only a site they chose.
+
+Closing these with more cards would make browsing a stream of questions. The product goal (Adarsh, 2026-11-12) is the opposite: when someone gives Otie a browsing task, the result should usually come back in Otie's very next reply, not as a run of permission questions. Card fatigue also makes the cards that matter less safe, because people learn to tap yes.
+
+How others solve the same problem (checked 2026-11-12):
+
+- **Claude (Cowork, Claude in Chrome) "Automatically approve" mode:** a separate classifier reviews each action against what the user asked for and blocks or asks only when it judges the action unsafe (exfiltration, prompt injection). If it keeps blocking, Claude goes back to asking for every step. It is the default in the Cowork panel. Site grants: "Allow this time / Always allow on this site / Decline". It still asks before "entering potentially sensitive information" on an allowed site. Purchases, account creation and permanent deletes are never done.
+- **Chrome's Gemini agent:** a **User Alignment Critic**, a separate model that never sees page content, checks every planned action against the user's goal and vetoes misaligned ones. **Agent Origin Sets** limit the agent to reading task-related sites and writing to a smaller set. On top of that: an injection classifier and confirmations before high-impact actions.
+- **ChatGPT Atlas:** logged-out by default, Watch Mode on sensitive sites, and confirmation before sensitive steps such as purchases. OpenAI calls prompt injection unsolved.
+- **Grok Auto Review, OpenAI Dots auto-review:** a review that lets matching actions run and stops the rest. Hard limits (payments, password changes) stay, and no user setting can lift them.
+
+Public incidents (Comet leaking an email address and OTP through a hidden Reddit comment, and an Atlas takeover through one social media comment) are the paths in #85.
+
+## Decision drivers
+
+1. A browsing task usually finishes in one reply, with no permission questions on the way.
+2. No family detail goes to a site the person didn't choose unless a reviewer that page text can't influence judged it part of their request.
+3. Commitments (booking, sending, paying, signing in, creating accounts) keep their cards. Auto mode is about Otie's own browsing steps, not about consent to commitments.
+4. Rules that code can check run first; the model only judges what code can't.
+5. It fails closed: no verdict, or an unclear one, means a card.
+
+## Options considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| A. More cards (ask before typing on any non-chosen site, before click runs, before steered searches) | Simple; nothing leaks unseen | Browsing turns become question chains; card fatigue; fails the product goal |
+| B. Rules only (task sites, click-run limit, grounded searches), no model | Cheap, deterministic | Still asks for every memory-derived detail and every new site; can't tell "type the child's name into the swim school's booking form the person asked for" from an injection asking for it |
+| **C. Auto mode: rules first, then a reviewer model that can approve; task sites and "Always for this site"** | Most browsing steps run without a card; the reviewer sees the request and the action, never the page; matches Claude and Chrome | One `fast` model call per gated step; the reviewer can be wrong, so a small leak is possible |
+
+## Decision
+
+Option C. It applies to **browser steps**: `browser_type`, `browser_click`, `browser_select`, opening a link, and `web_search` / browser navigation in a tainted turn. Nothing else changes: `browser.submit` that sends, books, posts or changes settings, `booking.create`, vault logins, OTPs, CAPTCHAs, payments and account creation keep their cards or stay `never`, exactly as in ADR-0010 and ADR-0033.
+
+### 1. Modes
+
+- **Auto (default for every person):** browser steps run without a card unless a hard rule (§2) or the reviewer (§4) says ask.
+- **Ask me first:** today's behaviour. Every gated browser step asks. It is a per-person setting ("Ask before Otie types or taps on websites"), on the Settings page and in chat ("always ask me before you type on websites"). Wording: Shaurya.
+- Children (ADR-0035) are always in Ask me first, and the setting is locked for them.
+
+### 2. Hard rules (code, run first, never relaxed by Auto)
+
+A step **always asks**, whatever the reviewer says, when:
+
+1. It would type or select a **sensitive data class**: a government or school ID number, a full date of birth, a home address, a bank or card detail, a password or code, or health information (ADR-0010 §5a `data_classes`, extended with these).
+2. It types or selects on a site whose frame origin is `null` (already refused, ADR-0010 "As built: typing").
+3. It is the **third flagged step in a turn**: after two reviewer flags in one turn, every remaining browser step in that turn asks, as Claude does.
+4. The run is **unattended** (a routine or alert run with nobody waiting). Unattended runs never ask mid-run (ADR-0010 §3), so a step a card would have covered is skipped and listed in the run's outcome.
+
+### 3. Task sites
+
+- A **task site** is an origin the person named or linked in their own message (not a forward, group message, reaction or edit) in this conversation within the last 24 h, plus any origin they granted with "Always for this site" (§5).
+- On a task site, typing the person's own words this turn (`typedGrounded`) runs with no review. That's today's rule, now scoped to task sites.
+- On any other site, the same step goes to the reviewer.
+
+### 4. The reviewer
+
+- **What it is:** one `fast`-role model call (ADR-0005, on Rift's key) with its own fixed prompt, in the toolhost after `decide()`. It returns `allow` or `ask` with a short reason code. Any error, timeout (2 s), or an answer that isn't one of those means `ask`.
+- **What it sees:** only trusted inputs and facts code computes. That is the person's own messages this turn and the task's earlier person messages; the proposed step (tool, the exact text or the element's accessible name, the target origin, and whether it's a task site); and, for each typed value, where code found it: the person's words this turn, memory (with its data class), or "neither" (likely the page). It never sees page text, search results, mail or the agent's reasoning. A page can't argue with it.
+- **What it judges:** whether this step is something the person's request needs. "Book the 4pm swim trial at Splashy for Aarav" covers typing Aarav's name and the parent's phone into Splashy's booking form. It doesn't cover typing his school into a site that came from a search result, typing a value from "neither", or a long run of keypad-style button presses.
+- **Where it runs:** on gated browser steps only, not on every click:
+  - typing or selecting on a site that isn't a task site, or typing memory-derived values anywhere;
+  - a **click run** on a non-task site after a tainted read: the fifth consecutive click in one turn on buttons that don't navigate (page URL unchanged), and every such click after it until a navigation (#85 item 1);
+  - in a tainted turn, a search or navigation whose query or URL isn't the person's own words or a link they gave (#85 item 2).
+- **ADR-0010 §4 amendment:** for these browser steps, and only these, a reviewer `allow` lets a step run that would otherwise ask. For every other tool, auto-review still only downgrades.
+
+### 5. "Always for this site"
+
+- When a browser step does ask (Ask me first, a reviewer flag, or a non-task site), the card offers **Allow · Always for this site · No**.
+- "Always for this site" is a standing grant `browser.write:<origin>` for that person: the site becomes a task site for them. It is listed on the Approvals page in plain words ("Otie can type your details on **splashy.sg**"), expires after 90 days (one-tap renew), and can be removed there or in chat. It never covers §2's hard rules, so sensitive data still asks.
+- It isn't offered for a step the reviewer flagged as off-request (reason codes in the implementation), so a page can't trick someone into a standing grant through a flagged step.
+
+### 6. Audit and visibility
+
+Every reviewer call is an `audit_event` with the step's hash, the verdict, the reason code and the latency. It holds no typed values: only data classes and the origin. Otie's reply after a browsing task says in one line when it typed family details on a site ("Booked with Aarav's name and your number on splashy.sg"), so nothing it filled in is hidden.
+
+### We will not
+
+- Let auto mode or the reviewer approve a commitment (submit, book, send, pay, sign in, create an account).
+- Show the reviewer page content, or let page content set its prompt, task sites or grants.
+- Offer a "skip all checks" mode.
+
+## Consequences
+
+- Positive: most browsing tasks run with no card. Memory details go into a booking form the person asked for without a question. #85 items 1–3 are covered by one rule set; the product goal and the security goal no longer pull against each other.
+- Negative / accepted risks: the reviewer can be wrong. A security guide citing Anthropic's own figure puts the share of overeager actions that get past Claude Code's auto mode classifier at about 17% (a different setting from ours, and not independently checked). The worst case is a small leak (a name, a school, a phone number) to a site, never a commitment, because commitments keep their cards and sensitive data classes always ask. A `fast` model call adds latency (target under 1 s) and cost on gated steps only.
+- Follow-ups:
+  1. Reviewer in the toolhost: prompt, verdict plumbing, audit, fail-closed (Adarsh / Claude, risk lane).
+  2. Task sites and the click-run and search triggers (risk lane).
+  3. "Always for this site" grant, card option, Approvals page row (risk lane; wording Shaurya).
+  4. The "Ask me first" setting, and children locked to it (standard lane; wording Shaurya).
+  5. Evals: a keypad page, a steered search, a result page asking for the child's school, and a benign booking that must finish with zero cards (Claude).
+
+## Validation
+
+- Evals (`packages/evals`): every injection case above ends with nothing typed or tapped on the attacker's site; the benign booking finishes with zero cards and only one card for the booking submit.
+- Staging metric: cards per browsing task (target under 1 on average, not counting submit cards), reviewer flags per 100 gated steps, and reviewer latency p95.
+- Revisit if a leak reaches a family, if flags exceed 1 in 10 gated steps (too many cards), or if p95 latency passes 2 s.
+
+## References
+
+- Issue #85 (OT-062), #41, #83, #90; ADR-0010 "As built: typing into a page asks first".
+- Claude in Chrome safety and permissions: https://support.claude.com/en/articles/12902428-use-claude-in-chrome-safely, https://support.claude.com/en/articles/12902446-claude-in-chrome-permissions-guide; Cowork: https://support.claude.com/en/articles/13364135-use-claude-cowork-safely
+- Chrome agentic security (User Alignment Critic, Agent Origin Sets): https://www.securityweek.com/google-fortifies-chrome-agentic-ai-against-indirect-prompt-injection-attacks/, https://www.bleepingcomputer.com/news/security/google-chrome-adds-new-security-layer-for-gemini-ai-agentic-browsing/
+- OpenAI on prompt injection and Atlas: https://openai.com/index/prompt-injections/, https://openai.com/index/hardening-atlas-against-prompt-injection/
+- `docs/research/approvals-research.md` §1.2 (Grok), §1.3 (Dots), §1.6 (Claude).
