@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { requireStep } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getProfileView } from "@/lib/profile";
 import { stepNumber } from "@/lib/steps";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
-import { Loading } from "../../_components/ui";
 import { SignUpCard } from "../_components/start-card";
 import { ProfileReview } from "../../profile/_components/profile-review";
 import { saveProfileStep, skipProfile } from "../actions";
 
 export const metadata: Metadata = { title: "What I learned" };
+
+/**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
 
 /**
  * Flow A step 5, "Here is what I learned" (ADR-0023): the profile Otie built from this person's
@@ -19,11 +24,7 @@ export const metadata: Metadata = { title: "What I learned" };
  * scan may still be running: they can carry on, and Home says when it's ready.
  */
 export default function ProfilePage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Profile />
-    </Suspense>
-  );
+  return <Profile />;
 }
 
 async function Profile() {

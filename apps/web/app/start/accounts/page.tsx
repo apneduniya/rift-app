@@ -1,7 +1,6 @@
 import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
-import { Suspense } from "react";
 import { userTimeZone } from "@/lib/activity";
 import { APP_CATALOG, CONNECTABLE_TOOLKITS, googleRow } from "@/lib/apps";
 import { type Connection, listConnections } from "@/lib/connections";
@@ -13,13 +12,20 @@ import { loadOwnWhatsApp, ownWhatsAppShown } from "@/lib/own-whatsapp";
 import { stepNumber } from "@/lib/steps";
 import { Drawer } from "../../_components/drawer";
 import { FilmHead, StartFrame } from "../../_components/onboarding";
-import { actionsClass, buttonClass, Loading, LogoTile, Notice } from "../../_components/ui";
+import { actionsClass, buttonClass, LogoTile, Notice } from "../../_components/ui";
 import { GroupPicker, GroupPickerFooter, OwnWhatsApp } from "../../connections/own-whatsapp";
 import { finishAccounts } from "../actions";
 import { SignUpCard } from "../_components/start-card";
 import { AccountRow } from "./account-row";
 
 export const metadata: Metadata = { title: "Connect your mail and calendars" };
+
+/**
+ * No page-wide `<Loading />`: it reads the session, so it blocks on the server and a tap keeps
+ * the step on screen until this one is ready. A skeleton showed for React's ~300 ms minimum on
+ * every step and then the page jumped in under it.
+ */
+export const instant = false;
 
 /** Outlook's row; Google's comes from what is connected already (`googleRow`). */
 const OUTLOOK = {
@@ -41,11 +47,7 @@ const BASE = "/start/accounts";
  * waits for it. No consent screen (Adarsh, 2026-10-22).
  */
 export default function AccountsPage({ searchParams }: PageProps<"/start/accounts">) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Accounts searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Accounts searchParams={searchParams} />;
 }
 
 async function Accounts({
