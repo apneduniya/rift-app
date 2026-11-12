@@ -75,6 +75,8 @@ export class ClaudeCliDriver implements AgentDriver {
   private readonly guard: CrashLoopGuard;
   private readonly scheduler: TurnScheduler;
   private login: ClaudeLogin | undefined;
+  /** One-shot calls in flight: `close()` ends each with `failed` and stops its process. */
+  private readonly oneShots = new Set<() => Promise<void>>();
 
   constructor(private readonly options: ClaudeCliDriverOptions) {
     this.runtime = resolveRuntime(options.runtime);
@@ -203,21 +205,30 @@ export class ClaudeCliDriver implements AgentDriver {
         resolve({ ok: false, code: "auth_required" });
       else resolve({ ok: false, code: limited ? "usage_limit" : "failed" });
     })();
-    const result = await promise;
-    clearTimeout(timer);
-    // The answer is back (or too late): stop the process without holding the caller.
-    void (async () => {
-      if (timedOut) await transport.kill();
+    const teardown = async (kill: boolean): Promise<void> => {
+      if (kill) await transport.kill();
       await transport.close();
       files.cleanup();
-    })();
+    };
+    const stop = async (): Promise<void> => {
+      resolve({ ok: false, code: "failed" });
+      await teardown(true);
+    };
+    this.oneShots.add(stop);
+    const result = await promise;
+    clearTimeout(timer);
+    this.oneShots.delete(stop);
+    // The answer is back (or too late): stop the process without holding the caller.
+    void teardown(timedOut);
     return result;
   }
 
   async close(): Promise<void> {
     await this.login?.cancel();
     this.login = undefined;
-    await this.scheduler.close();
+    const oneShots = [...this.oneShots];
+    this.oneShots.clear();
+    await Promise.all([this.scheduler.close(), ...oneShots.map((stop) => stop())]);
   }
 
   private startTurn(request: TurnRequest, channel: TurnChannel): TurnExecution {
