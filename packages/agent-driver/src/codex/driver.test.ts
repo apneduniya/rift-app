@@ -445,10 +445,14 @@ describe("CodexDriver.oneShot (ADR-0036 reviewer)", () => {
       scriptCodex(call.child, { fixture: answered });
       call.child.removeAllListeners("stdin-end");
     });
-    expect(await driver.oneShot(review)).toEqual({ ok: true, text: "allow" });
+    let exitedSeen: boolean | undefined;
+    const onExited = () => void (exitedSeen = runtime.last().child.exited);
+    expect(await driver.oneShot({ ...review, onExited })).toEqual({ ok: true, text: "allow" });
     const { child } = runtime.last();
     expect(child.exited).toBe(false); // still being stopped
+    expect(exitedSeen).toBeUndefined(); // so onExited hasn't been called
     await driver.close();
+    expect(exitedSeen).toBe(true); // called once the process was gone, not before
     expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
     expect(child.exited).toBe(true);
   });
