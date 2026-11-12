@@ -12,7 +12,7 @@ import { AuthFlowError } from "../core/errors.js";
 import type { DriverEvent } from "../core/events.js";
 import { checkCliHealth } from "../core/health.js";
 import { denyAll, type PermissionHandler } from "../core/permissions.js";
-import { execCli, type ProcessRuntime, resolveRuntime } from "../core/process.js";
+import { execCli, type ProcessRuntime, resolveRuntime, settledWithin } from "../core/process.js";
 import { errorEvent, type TurnChannel, type TurnExecution, TurnScheduler } from "../core/turns.js";
 import type {
   AgentDriver,
@@ -174,6 +174,7 @@ export class ClaudeCliDriver implements AgentDriver {
       });
     } catch {
       files.cleanup();
+      request.onExited?.();
       return { ok: false, code: "spawn_failed" };
     }
     const { promise, resolve } = Promise.withResolvers<OneShotResult>();
@@ -220,10 +221,15 @@ export class ClaudeCliDriver implements AgentDriver {
     const result = await promise;
     clearTimeout(timer);
     this.oneShots.delete(stop);
-    // The answer is back (or too late): stop the process without holding the caller.
+    // The answer is back (or too late): stop the process without holding the caller, and say when
+    // it is gone (after the kill, its exit is awaited a little longer).
     const tearing = teardown(timedOut)
+      .then(async () => void (await settledWithin(transport.waitForExit(), 2_000)))
       .catch(() => undefined)
-      .finally(() => this.teardowns.delete(tearing));
+      .finally(() => {
+        this.teardowns.delete(tearing);
+        request.onExited?.();
+      });
     this.teardowns.add(tearing);
     return result;
   }
