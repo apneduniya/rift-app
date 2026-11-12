@@ -91,7 +91,11 @@ const ReviewBody = z.strictObject({
   provider: ProviderSchema,
   account: Account,
   cwd: z.string().min(1),
-  model: z.string().min(1).max(100).optional(),
+  // A model name only: it goes on the CLI's argv, so never anything that reads as a flag.
+  model: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/)
+    .optional(),
   system: z.string().min(1).max(8_192),
   prompt: z.string().min(1).max(8_192),
   // Below 1.5 s the CLI could never start in time (it needs at least 500 ms left after setup).
@@ -396,7 +400,9 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         timer = setTimeout(() => done(timeout), r.data.timeoutMs);
       });
       try {
-        return json(res, 200, await Promise.race([work(), late]));
+        // Any failure (the helper, the review folder) is a plain `failed`: the toolhost asks.
+        const answer = work().catch(() => ({ ok: false, code: "failed" }) as const);
+        return json(res, 200, await Promise.race([answer, late]));
       } finally {
         clearTimeout(timer);
       }
