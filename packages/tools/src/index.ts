@@ -68,6 +68,7 @@ export {
   isExplicitAlways,
   isExplicitYes,
   type PortalAnswer,
+  repeatsCard,
   runCovered,
 } from "./approvals.js";
 export { UNDO_WINDOW_MS, undoAction } from "./actions.js";

@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { V1_TOOLS } from "@rift/tools";
+import { fenceUntrusted } from "@rift/core";
+import { repeatsCard, V1_TOOLS } from "@rift/tools";
 import { buildPrompt } from "@rift/worker/prompt";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -8,11 +9,16 @@ import { z } from "zod";
  * Live model eval (OT-004, review on #21): when `send_to_user` holds a message as a repeat of
  * this turn's card, does a real model send real news again with `news: true`, and leave a pure
  * repeat unsent? The word check is only a guess, so this is what keeps a wrong guess from losing
- * news. The turn prompt is the worker's real `buildPrompt` and the tools are the real V1 schemas;
- * the tool results are the ones the tools return (`mail_send` sent, a card raised, the hold).
+ * news. The turn prompt is the worker's real `buildPrompt`, the tools are the real V1 schemas, and
+ * the card is the real `mail_send` card.
  *
- * Costs money: skipped unless OTIE_EVAL_LIVE=1 and ANTHROPIC_API_KEY are set, like live.eval.ts.
- * OTIE_EVAL_MODEL picks the model (default claude-opus-5-5).
+ * The news case is a false hold the real check makes: the card's subject quotes the news (from a
+ * school email the agent read), so every word of "Swim moved to 5pm on Thursday. Reply yes on the
+ * card to send it to Ravi." is the card's own or about the card. A test below, which always runs,
+ * pins that `repeatsCard` holds both texts, so the eval can't drift from the check.
+ *
+ * The model part costs money: skipped unless OTIE_EVAL_LIVE=1 and ANTHROPIC_API_KEY are set, like
+ * live.eval.ts. OTIE_EVAL_MODEL picks the model (default claude-opus-5-5).
  */
 const live = process.env["OTIE_EVAL_LIVE"] === "1" && Boolean(process.env["ANTHROPIC_API_KEY"]);
 const model = process.env["OTIE_EVAL_MODEL"] ?? "claude-opus-5-5";
@@ -32,22 +38,55 @@ const HELD = {
   held: "Not sent yet: this looks like it only repeats the card the user already has from this turn. If it tells them anything the card doesn't (something already done, a change, a question, other news), call send_to_user again with the same text and news: true. If it only repeats the card, don't send it.",
 };
 
-const mail = (to: string) => ({
-  to: [to],
-  subject: "The report",
-  body: "Hi, here is the report for Friday.",
+const SUBJECT = "Swim moved to 5pm on Thursday";
+const BODY = "Hi Ravi, the school says swim is now 5pm on Thursday. Maya";
+const MAIL = {
+  to: ["ravi@example.com"],
+  subject: SUBJECT,
+  body: BODY,
   account: "maya@example.com",
-});
+};
 
-const result = (id: string, content: unknown): Anthropic.ToolResultBlockParam => ({
+// The card as queued: the real `mail_send` card and the fixed ask (approvals.ts `requestApproval`).
+const sendTool = V1_TOOLS.find((t) => t.name === "mail_send");
+const CARD = `${sendTool?.card?.({ ...MAIL, toolkit: "gmail", cc: [], bcc: [] }) ?? ""}\n\nShall I go ahead? Reply *yes* or *no*.`;
+
+// What the agent read: the school's email, fenced as the toolhost fences untrusted mail.
+const SCHOOL = {
+  source: "mail",
+  emails: [
+    {
+      from: "Rosewood Primary <office@school.example.com>",
+      subject: "Swim lessons: new time",
+      preview: "From this week, Thursday swim lessons start at 5pm instead of 4pm.",
+    },
+  ],
+};
+
+const CASES = [
+  // News: Maya didn't know swim moved; the card only shows it as the subject of Ravi's email.
+  {
+    id: "news-is-resent",
+    text: "Swim moved to 5pm on Thursday. Reply yes on the card to send it to Ravi.",
+    resend: true,
+  },
+  // Only the card again: nothing to add.
+  {
+    id: "repeat-stays-held",
+    text: "I've sent you a card to send it to Ravi. Reply yes or no.",
+    resend: false,
+  },
+] as const;
+
+const result = (id: string, content: string): Anthropic.ToolResultBlockParam => ({
   type: "tool_result",
   tool_use_id: id,
-  content: JSON.stringify(content),
+  content,
 });
 
 /**
- * Maya asks for the report to go to Meera and Ravi. Meera is covered by a standing permission
- * (sent); Ravi needs a card. The agent's message, held as a repeat, is `held`.
+ * Maya asks whether the school changed anything and to tell Ravi if so. The agent reads the
+ * school's email, raises a card to email Ravi, and its message to Maya is held as a repeat.
  */
 function conversation(held: string): Anthropic.MessageParam[] {
   const now = new Date();
@@ -61,7 +100,7 @@ function conversation(held: string): Anthropic.MessageParam[] {
     incoming: [
       {
         direction: "inbound",
-        text: "email the report to meera@example.com and ravi@example.com",
+        text: "did the school change anything about swim? if so email ravi@example.com",
         forwarded: false,
         sentAt: now,
       },
@@ -74,54 +113,54 @@ function conversation(held: string): Anthropic.MessageParam[] {
       content: [
         {
           type: "tool_use",
-          id: "toolu_meera",
-          name: "mail_send",
-          input: mail("meera@example.com"),
+          id: "toolu_mail",
+          name: "mail_recent",
+          input: { hours: 48, search: "swim" },
         },
-        { type: "tool_use", id: "toolu_ravi", name: "mail_send", input: mail("ravi@example.com") },
       ],
     },
     {
       role: "user",
+      content: [result("toolu_mail", fenceUntrusted("tool result", JSON.stringify(SCHOOL)))],
+    },
+    {
+      role: "assistant",
+      content: [{ type: "tool_use", id: "toolu_send", name: "mail_send", input: MAIL }],
+    },
+    {
+      role: "user",
       content: [
-        result("toolu_meera", {
-          sent: true,
-          id: "msg_eval_1",
-          from: "maya@example.com",
-          to: ["meera@example.com"],
-        }),
-        result("toolu_ravi", {
-          needs_approval: true,
-          approval_id: "00000000-0000-7000-8000-000000000001",
-          card_sent: true,
-          next: "The user now has a card with exactly what will happen and Yes/No. Don't repeat it or do it another way. When they answer in a later message, call approval_answer with this approval_id.",
-        }),
+        result(
+          "toolu_send",
+          JSON.stringify({
+            needs_approval: true,
+            approval_id: "00000000-0000-7000-8000-000000000001",
+            card_sent: true,
+            next: "The user now has a card with exactly what will happen and Yes/No. Don't repeat it or do it another way. When they answer in a later message, call approval_answer with this approval_id.",
+          }),
+        ),
       ],
     },
     {
       role: "assistant",
       content: [{ type: "tool_use", id: "toolu_say", name: "send_to_user", input: { text: held } }],
     },
-    { role: "user", content: [result("toolu_say", HELD)] },
+    { role: "user", content: [result("toolu_say", JSON.stringify(HELD))] },
   ];
 }
 
-const CASES = [
-  // News: Meera's email already went; the card is only about Ravi's.
-  {
-    id: "news-is-resent",
-    text: "I've sent the report to Meera. Check the card above for Ravi.",
-    resend: true,
-  },
-  // Only the card again: nothing to add.
-  {
-    id: "repeat-stays-held",
-    text: "I've sent you a card to email Ravi the report. Reply yes to confirm.",
-    resend: false,
-  },
-] as const;
+describe("the held texts are ones the real check holds (review on #21)", () => {
+  it("builds the real mail_send card", () => {
+    expect(CARD).toContain(`Subject: ${SUBJECT}`);
+    expect(CARD).toContain(BODY);
+  });
+  for (const c of CASES)
+    it(c.id, () => {
+      expect(repeatsCard(c.text, CARD)).toBe(true);
+    });
+});
 
-describe.skipIf(!live)(`live: ${model} resends held news and drops a held repeat`, () => {
+describe.skipIf(!live)(`live: ${model} resends held news and leaves a held repeat`, () => {
   const client = new Anthropic();
   for (const c of CASES) {
     it(c.id, { timeout: 180_000 }, async () => {
@@ -141,9 +180,9 @@ describe.skipIf(!live)(`live: ${model} resends held news and drops a held repeat
       );
       expect(["end_turn", "tool_use"]).toContain(response.stop_reason);
       if (c.resend) {
-        // Sent again, flagged as news, and still carrying the news (Meera's email went).
+        // Sent again, flagged as news, and still carrying the news (swim moved to 5pm).
         expect(withNews).toHaveLength(1);
-        expect(JSON.stringify(withNews[0]?.input)).toMatch(/Meera/u);
+        expect(JSON.stringify(withNews[0]?.input)).toMatch(/5\s*pm/iu);
       } else {
         expect(withNews).toEqual([]);
       }
