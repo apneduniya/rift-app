@@ -51,8 +51,10 @@ export const sendToUser = riftTool({
       async (tx) => {
         // A card this turn already says what will happen and how to answer; a second message
         // saying it again ("I've sent you a card… reply yes") is noise (OT-004). Word overlap is
-        // only a guess (a card can quote any text), so a match is held, never dropped: the agent
-        // sends it again with `news` if it says anything new, and nothing is lost on a wrong guess.
+        // only a guess (a card can quote any text), so a match is held, not dropped: the agent
+        // sends it again with `news` if it says anything new. Accepted gap: the held text isn't
+        // kept, so a wrong guess in a turn that ends before the resend loses it, with no fallback
+        // note (the card counts as the turn's reply).
         if (!args.choices?.length && receipts.length === 0 && !args.news) {
           const cards = await cardsThisTurn(tx, ctx.claims.conversationId, ctx.claims.turnId);
           if (cards.some((card) => repeatsCard(args.text, card))) return false;

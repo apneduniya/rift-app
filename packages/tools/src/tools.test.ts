@@ -297,7 +297,7 @@ const textsIn = async (turnId: string) =>
 describe("send_to_user after a card in the same turn (OT-004)", () => {
   const CARD = "Add a task for Arjun: pick up Ravi's school uniform, Friday 5pm.";
 
-  it("holds what looks like a repeat, never loses it: with news it goes out (review on #21)", async () => {
+  it("holds what looks like a repeat: with news it goes out (review on #21)", async () => {
     // The reviews' examples: news made only of a card's words. The guess may say "repeat"; the
     // message still reaches them once the agent says it is news.
     const typed = "Type into Mira's form?\n“I emailed Mira about Friday”\n\nShall I go ahead?";
