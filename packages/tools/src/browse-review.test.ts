@@ -213,8 +213,14 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
   });
 
   it("shows typed text only when code found it in the person's words", () => {
-    const fromPage = reviewInput(ctx(), reviewStepOf("browser_type", { text: "Greenwood" }, false));
-    const own = reviewInput(ctx(), reviewStepOf("browser_type", { text: "Kabir" }, true));
+    const fromPage = reviewInput(
+      ctx(),
+      reviewStepOf("browser_type", { text: "Greenwood" }, { grounded: false }),
+    );
+    const own = reviewInput(
+      ctx(),
+      reviewStepOf("browser_type", { text: "Kabir" }, { grounded: true }),
+    );
     expect("prompt" in fromPage && fromPage.prompt).not.toContain("Greenwood");
     expect("prompt" in fromPage && fromPage.prompt).toContain("Where code found it: neither");
     expect("prompt" in own && own.prompt).toContain('Text Otie would type or pick: "Kabir"');

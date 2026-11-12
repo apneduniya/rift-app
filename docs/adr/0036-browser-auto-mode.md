@@ -146,6 +146,25 @@ The toolhost side of follow-up 1, behind `BROWSER_AUTO=1` (default off: with it 
 - **Box client** (`apps/toolhost/src/reviewer.ts`): the turn's provider (`turns.provider`), the box manager's `forTurn` (the same plan and sign-in as the turn), and the person's or group's folder. It posts to `/review` and gets 8 s for all of it, the box lookup included; the CLI gets 7 s. The model is the box's choice (Claude `haiku`; Codex `BOX_REVIEW_MODEL_CODEX`).
 - **Not yet:** the §2 hard rules that need new facts all wait in one seam, `hardRuleBlocks`, which returns "not blocked" today: sensitive data classes, unconfirmed memory, the steered-URL value check, the flag count, the click counter and task sites. So do memory provenance, the task's earlier messages, accessible names and click runs in the input, since none of those facts exist yet. No step that today's code doesn't gate goes to the reviewer. Follow-ups 2–5 fill these in.
 
+## As built: hard rules and task sites (2026-11-13)
+
+Follow-up 2, first part, still behind `BROWSER_AUTO`. With it unset, nothing changes, and tests say so for typing, picks and sensitive values.
+
+- **Facts, all by code** (`packages/tools/src/browse/facts.ts`):
+  - Sensitive values (§2 rule 1). A value is detected on its own only conservatively: a card number that passes Luhn, an NRIC/FIN, PAN, SSN or 12-digit Aadhaar, or a full date in a past year. Phone numbers never count. Home address, password or code, health and money come only from the memory fact a value matches.
+  - Memory provenance (§2 rule 2, §4). The typed value has to appear as whole words, any case, in a fact. It counts as trusted only if every fact holding it is `confirmed`, its primary source is `user_direct`, and no source came from a tainted turn.
+  - The steered-link check (§2 rule 3): memory's names (people, schools, places) and sensitive values in the decoded link, except those in the person's message this turn.
+  - Task sites (§3): hosts parsed from links and bare domains in the person's own messages in this private chat within 24 hours. Forwards, reactions and edits don't count, and neither do business names or group chats. `www.` aside, a subdomain isn't the same site. `grantedSites` is the seam for §5.
+- **Hook** (`browse/review.ts` `browserAuto`, called from `callTool`), for `browser_open`, `browser_type` and `browser_select` in a person's own interactive turn, never a child's:
+  - A hard rule makes the step a card with no review. That includes a step that would otherwise run, such as the person's own card number on a task site.
+  - The reviewer gets today's `tainted_typing` and `tainted_url` asks. In a tainted turn it also gets typing a confirmed memory value anywhere, and typing or picking on a site that isn't a task site.
+  - On a task site, the person's own words still run with no review.
+  - A reviewer `ask` counts as a flag in the toolhost's per-turn state (`TurnState.browsing`). After two flags, every governed step in that turn asks (§2 rule 4).
+  - Every review and every hard-rule card is a `browser.review` audit event, now with `task_site`.
+  - An auto mode card never offers a standing grant.
+  - `browser_select` gained a card.
+- **Next part:** clicks (the click-run counter and its thresholds), the origin read for clicks, and accessible names from the runner.
+
 ## References
 
 - Issue #85 (OT-062), #41, #83, #90; ADR-0010 "As built: typing into a page asks first".

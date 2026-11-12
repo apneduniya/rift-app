@@ -270,6 +270,13 @@ export const browserSelect = riftTool({
     if (list.origin === "null") return ownError(NO_ADDRESS_LIST);
     return { ok: true as const, args: { ...args, origin: list.origin } };
   },
+  // Only browser auto mode asks for a pick (ADR-0036 §4, a site that isn't a task site).
+  card: (a) =>
+    [
+      `Pick ${quoted(a.option)} on ${a.origin} in Otie's browser?`,
+      "",
+      "The site can read the choice, and send it on, before anything is submitted.",
+    ].join("\n"),
   async run(ctx, a) {
     const no = refusal(ctx);
     if (no || !ctx.browse) return fail(no ?? NO_BROWSER);

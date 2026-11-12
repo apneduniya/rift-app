@@ -11,7 +11,7 @@ import {
 import type { z } from "zod";
 import { recordAuto } from "./actions.js";
 import { requestApproval } from "./approvals.js";
-import { reviewAllows } from "./browse/review.js";
+import { browserAuto } from "./browse/review.js";
 import { fail, type ToolContext, type ToolResult } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
 import { loadStandingGrants, useStandingGrant } from "./standing-grants.js";
@@ -273,32 +273,35 @@ export async function callTool(
   const facts = tool.facts?.(args, ctx);
   const decision = decide(descriptor, args, { ...decisionContext(ctx, hash, grants), ...facts });
   if (decision.outcome === "deny") return notAllowed(decision.reason);
-  // Browser auto mode (ADR-0036 §4): the reviewer may let a gated browser step run without its
-  // card. Only with BROWSER_AUTO (`ctx.reviewer`); anything but its `allow` keeps the card.
-  const reviewed =
-    decision.outcome === "ask" &&
-    (await reviewAllows(ctx, {
-      tool: name,
-      args,
-      reason: decision.reason,
-      hash,
-      ...(facts?.typedGrounded !== undefined ? { grounded: facts.typedGrounded } : {}),
-    }));
-  if (decision.outcome === "ask" && !reviewed && opts.onAsk === "refuse")
+  // Browser auto mode (ADR-0036): code's hard rules, task sites and the reviewer decide a browser
+  // step's card. Only with BROWSER_AUTO (`ctx.reviewer`); null leaves the decision as it was.
+  const auto = await browserAuto(ctx, {
+    tool: name,
+    args,
+    outcome: decision.outcome,
+    reason: decision.reason,
+    hash,
+    ...(facts?.typedGrounded !== undefined ? { grounded: facts.typedGrounded } : {}),
+    ...(facts?.urlGrounded !== undefined ? { urlGrounded: facts.urlGrounded } : {}),
+  });
+  const asks = auto === "card" || (auto === null && decision.outcome === "ask");
+  // An auto mode card never offers a standing grant (§5).
+  const offer = auto ? [] : decision.offer.filter((k) => standing.includes(k));
+  if (asks && opts.onAsk === "refuse")
     return fail("This needs the user's OK in their chat with Otie.");
-  if (decision.outcome === "ask" && !reviewed && tool.card)
+  if (asks && tool.card)
     return requestApproval(ctx, {
       tool: name,
       capability: descriptor.capability,
       hash,
       input: rawArgs,
       card: tool.card(args),
-      offer: decision.offer.filter((k) => standing.includes(k)),
+      offer,
       quotesOutside: hasUntrustedOutput(tool, args),
     });
-  if ((decision.outcome === "ask" && !reviewed) || decision.outcome === "draft") {
+  if (asks || decision.outcome === "draft") {
     return fail(
-      `This needs the user's OK first (${decision.reason}). Ask them in plain words before trying again.`,
+      `This needs the user's OK first (${auto ? "browser_auto" : decision.reason}). Ask them in plain words before trying again.`,
     );
   }
   const result = await runTool(tool, ctx, args);

@@ -87,6 +87,7 @@ export {
   reviewInput,
   reviewStepOf,
   type StepReviewer,
+  type BrowseTurn,
 } from "./browse/review.js";
 export { BROWSE_NOTICE, submitCard } from "./tools/browse.js";
 export { EXA_API_BASE, ExaWeb, type WebClient, type WebPage, type WebResult } from "./web/exa.js";
