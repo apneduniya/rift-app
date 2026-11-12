@@ -428,6 +428,17 @@ describe("CodexDriver.oneShot (ADR-0036 reviewer)", () => {
     await turn;
   });
 
+  it("close() ends a one-shot in flight with failed and kills its app-server", async () => {
+    const { driver, runtime, handles } = setup({ holdTurnStart: true });
+    const pending = driver.oneShot(review);
+    await waitFor(() => handles[0]?.requests.some((r) => r.method === "turn/start") === true);
+    const { child } = runtime.last();
+    await driver.close();
+    expect(await pending).toEqual({ ok: false, code: "failed" });
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+  });
+
   it("maps timeout, sign-in, usage limit and spawn failure to typed errors", async () => {
     expect(await code(setup({ holdTurnStart: true }).driver, { ...review, timeoutMs: 30 })).toBe(
       "timeout",

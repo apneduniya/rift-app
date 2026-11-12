@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DriverEvent } from "../core/events.js";
 import type { OneShotRequest, TurnRequest } from "../core/types.js";
@@ -564,6 +564,20 @@ describe("ClaudeCliDriver.oneShot (ADR-0036 reviewer)", () => {
     expect(runtime.calls).toHaveLength(2);
     await driver.cancel("t1");
     await turn;
+  });
+
+  it("close() ends a one-shot in flight with failed, kills its process and removes its files", async () => {
+    const { driver, runtime } = setup({ fixture: [], ignoreStdinEnd: true });
+    const pending = driver.oneShot(review);
+    await waitFor(() => runtime.calls[0]?.child.stdinLines.length === 2); // initialize, user
+    const { args, child } = runtime.last();
+    const filesDir = dirname(argValue(args, "--settings") ?? "");
+    expect(existsSync(filesDir)).toBe(true);
+    await driver.close();
+    expect(await pending).toEqual({ ok: false, code: "failed" });
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+    expect(existsSync(filesDir)).toBe(false);
   });
 
   it("maps timeout, sign-in, usage limit, crash and spawn failure to typed errors", async () => {

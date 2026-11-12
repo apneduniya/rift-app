@@ -83,6 +83,8 @@ export class CodexDriver implements AgentDriver {
   private readonly guard: CrashLoopGuard;
   private readonly scheduler: TurnScheduler;
   private login: CodexDeviceLogin | undefined;
+  /** One-shot calls in flight: `close()` ends each with `failed` and stops its app-server. */
+  private readonly oneShots = new Set<() => Promise<void>>();
 
   constructor(private readonly options: CodexDriverOptions) {
     this.runtime = resolveRuntime(options.runtime);
@@ -197,7 +199,9 @@ export class CodexDriver implements AgentDriver {
   async close(): Promise<void> {
     await this.login?.cancel();
     this.login = undefined;
-    await this.scheduler.close();
+    const oneShots = [...this.oneShots];
+    this.oneShots.clear();
+    await Promise.all([this.scheduler.close(), ...oneShots.map((stop) => stop())]);
   }
 
   /**
@@ -264,8 +268,15 @@ export class CodexDriver implements AgentDriver {
       });
       codexTurnId = turn.turn.id;
     })().catch(() => resolve({ ok: false, code: "failed" }));
+    const stop = async (): Promise<void> => {
+      resolve({ ok: false, code: "failed" });
+      await client.kill();
+      await client.close();
+    };
+    this.oneShots.add(stop);
     const result = await promise;
     clearTimeout(timer);
+    this.oneShots.delete(stop);
     // Stop the app-server without holding the caller (it may be past its wall clock).
     void client.close();
     return result;
