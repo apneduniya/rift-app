@@ -252,6 +252,9 @@ describe("box agent with separate users", () => {
   let planDelay = 0;
   // The review root is missing (a box whose helper hasn't made it).
   let reviewBroken = false;
+  // How long a review's CLI lingers after its answer, and the answer it gives.
+  let linger = 0;
+  let lingerAnswer: { ok: false; code: "timeout" } | undefined;
   const reviewed: string[] = [];
   const isolation: Pick<
     Isolation,
@@ -288,7 +291,9 @@ describe("box agent with separate users", () => {
     refreshSignIn: async () => void refreshed++,
     oneShot: async (req) => {
       reviewed.push(provider);
-      return { ok: true, text: `${provider}:${req.model}:${req.cwd}` };
+      // The CLI answers, then lingers `linger` ms before its process is gone.
+      setTimeout(() => req.onExited?.(), linger);
+      return lingerAnswer ?? { ok: true, text: `${provider}:${req.model}:${req.cwd}` };
     },
     async *turn(req: TurnRequest): AsyncIterable<DriverEvent> {
       log.push(`start ${provider}`);
@@ -508,6 +513,34 @@ describe("box agent with separate users", () => {
     await new Promise((r) => setTimeout(r, 600)); // the slow check finishes after the answer
     expect(reviewed).toEqual([]);
   });
+
+  for (const [what, answer] of [
+    ["its answer", undefined],
+    ["a timeout", { ok: false, code: "timeout" } as const],
+  ] as const)
+    it(`after ${what}, keeps the folder until the review's CLI is gone; answers at once`, async () => {
+      releases.delete("codex");
+      linger = 600;
+      lingerAnswer = answer;
+      const started = Date.now();
+      const res = await call("/review", review("claude"));
+      expect(await res.json()).toMatchObject(answer ?? { ok: true });
+      expect(Date.now() - started).toBeLessThan(300); // the answer isn't held back
+      // Another driver's turn in B's folder (A's shared plan) waits for the CLI to exit...
+      log.length = 0;
+      const turnRes = call("/turn", turn("codex"));
+      await new Promise((r) => setTimeout(r, 200));
+      expect(log).toEqual([]);
+      // ...and starts once it has: the slot is always freed.
+      await until(() => releases.has("codex"));
+      expect(log).toEqual(["start codex"]);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(550);
+      releases.get("codex")?.();
+      releases.delete("codex");
+      await (await turnRes).text();
+      linger = 0;
+      lingerAnswer = undefined;
+    });
 
   it("answers failed, not a server error, when the review folder can't be made", async () => {
     reviewed.length = 0;

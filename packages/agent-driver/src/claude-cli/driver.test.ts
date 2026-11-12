@@ -583,11 +583,15 @@ describe("ClaudeCliDriver.oneShot (ADR-0036 reviewer)", () => {
   it("close() waits for a finished one-shot's process to be stopped and its files removed", async () => {
     // Answers, then lingers after stdin closes: teardown needs the SIGTERM fallback.
     const { driver, runtime } = setup({ fixture: [answer], ignoreStdinEnd: true });
-    expect(await driver.oneShot(review)).toEqual({ ok: true, text: "allow" });
+    let exitedSeen: boolean | undefined;
+    const onExited = () => void (exitedSeen = runtime.last().child.exited);
+    expect(await driver.oneShot({ ...review, onExited })).toEqual({ ok: true, text: "allow" });
     const { args, child } = runtime.last();
     const filesDir = dirname(argValue(args, "--settings") ?? "");
     expect(child.exited).toBe(false); // still being stopped
+    expect(exitedSeen).toBeUndefined(); // so onExited hasn't been called
     await driver.close();
+    expect(exitedSeen).toBe(true); // called once the process was gone, not before
     expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
     expect(child.exited).toBe(true);
     expect(existsSync(filesDir)).toBe(false);

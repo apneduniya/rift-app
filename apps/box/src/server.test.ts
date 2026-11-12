@@ -48,6 +48,7 @@ const fake: AgentDriver = {
   oneShot: async (req) => {
     reviews.push(req);
     seenDir = { files: readdirSync(req.cwd), mode: statSync(req.cwd).mode & 0o777 };
+    req.onExited?.(); // the fake CLI is gone at once
     return { ok: true, text: "allow" };
   },
 };
@@ -230,7 +231,8 @@ describe("POST /review (ADR-0036 reviewer on the person's plan)", () => {
     expect(await smallest.json()).toEqual({ ok: true, text: "allow" });
     reviews.splice(1);
     expect(seenDir).toEqual({ files: [], mode: 0o555 });
-    expect(existsSync(reviews[0]?.cwd ?? "")).toBe(false); // removed after
+    // Removed once the CLI is gone.
+    await vi.waitFor(() => expect(existsSync(reviews[0]?.cwd ?? "")).toBe(false));
     expect(reviews[0]?.denyPaths).toContain(join(tmpRoot, "accounts"));
     await call("/review", review({ ...reviewBody, model: "sonnet" }));
     expect(reviews[1]?.model).toBe("sonnet");
