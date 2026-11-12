@@ -20,6 +20,8 @@ import type {
   AuthStartResult,
   AuthStatusResult,
   HealthStatus,
+  OneShotRequest,
+  OneShotResult,
   TurnRequest,
 } from "../core/types.js";
 import type { RateLimits } from "../core/usage.js";
@@ -32,11 +34,13 @@ import {
   buildThreadParams,
   codexConfigArgs,
   codexConfigOverrides,
+  codexOneShotOverrides,
   TURN_TOKEN_ENV,
 } from "./options.js";
 import type {
   GetAccountRateLimitsResponse,
   GetAccountResponse,
+  ThreadStartParams,
   ThreadStartResponse,
   TurnStartResponse,
 } from "./protocol.js";
@@ -79,6 +83,10 @@ export class CodexDriver implements AgentDriver {
   private readonly guard: CrashLoopGuard;
   private readonly scheduler: TurnScheduler;
   private login: CodexDeviceLogin | undefined;
+  /** One-shot calls in flight: `close()` ends each with `failed` and stops its app-server. */
+  private readonly oneShots = new Set<() => Promise<void>>();
+  /** Finished one-shots whose process is still being stopped: `close()` waits for them. */
+  private readonly teardowns = new Set<Promise<void>>();
 
   constructor(private readonly options: CodexDriverOptions) {
     this.runtime = resolveRuntime(options.runtime);
@@ -193,7 +201,95 @@ export class CodexDriver implements AgentDriver {
   async close(): Promise<void> {
     await this.login?.cancel();
     this.login = undefined;
-    await this.scheduler.close();
+    const oneShots = [...this.oneShots];
+    this.oneShots.clear();
+    await Promise.all([
+      this.scheduler.close(),
+      ...oneShots.map((stop) => stop()),
+      ...this.teardowns,
+    ]);
+  }
+
+  /**
+   * One tool-less call in its own app-server (ADR-0036 amendment): an ephemeral thread with the
+   * caller's instructions in place of Codex's, no MCP servers, not queued behind the running turn.
+   * The prompt and the answer are never logged.
+   */
+  async oneShot(request: OneShotRequest): Promise<OneShotResult> {
+    const transport = this.options.configTransport ?? "both";
+    const overrides = codexOneShotOverrides();
+    let client: CodexRpcClient;
+    try {
+      const spawnArgs = transport === "thread" ? [] : codexConfigArgs(overrides);
+      client = new CodexRpcClient(this.runtime, this.command, ["app-server", ...spawnArgs], {
+        cwd: request.cwd,
+        env: this.env(),
+      });
+    } catch {
+      return { ok: false, code: "spawn_failed" };
+    }
+    const { promise, resolve } = Promise.withResolvers<OneShotResult>();
+    const timer = setTimeout(() => resolve({ ok: false, code: "timeout" }), request.timeoutMs);
+    let authFailed = false;
+    let limited = false;
+    let text = "";
+    let codexTurnId: string | undefined;
+    client.onServerRequest((method, params) => handleCodexServerRequest(method, params, denyAll));
+    client.onNotification((method, params) => {
+      const decoded = decodeCodexNotification(method, params);
+      if (decoded.authFailed) authFailed = true;
+      if (codexTurnId && decoded.codexTurnId && decoded.codexTurnId !== codexTurnId) return;
+      for (const e of decoded.events) {
+        if (e.type === "text_delta") text += e.text;
+        if (e.type === "rate_limits" && e.limits.status === "rejected") limited = true;
+      }
+      if (!decoded.result) return;
+      if (authFailed) resolve({ ok: false, code: "auth_required" });
+      else if (decoded.result.subtype !== "success")
+        resolve({ ok: false, code: limited ? "usage_limit" : "failed" });
+      else resolve({ ok: true, text });
+    });
+    void client.waitForExit().then((exit) => {
+      if (exit.spawnError) resolve({ ok: false, code: "spawn_failed" });
+      else resolve({ ok: false, code: authFailed ? "auth_required" : "failed" });
+    });
+    void (async () => {
+      await client.request("initialize", { clientInfo: CLIENT_INFO, capabilities: CAPABILITIES });
+      client.notify("initialized");
+      const account = await client.request<GetAccountResponse>("account/read", {});
+      if (!accountToStatus(account).signedIn) return resolve({ ok: false, code: "auth_required" });
+      const start = await client.request<ThreadStartResponse>("thread/start", {
+        cwd: request.cwd,
+        approvalPolicy: "never",
+        sandbox: "read-only",
+        model: request.model,
+        baseInstructions: request.system,
+        ephemeral: true,
+        ...(transport === "spawn" ? {} : { config: overrides }),
+      } satisfies ThreadStartParams);
+      const turn = await client.request<TurnStartResponse>("turn/start", {
+        threadId: start.thread.id,
+        input: [{ type: "text", text: request.prompt, text_elements: [] }],
+        model: request.model,
+      });
+      codexTurnId = turn.turn.id;
+    })().catch(() => resolve({ ok: false, code: "failed" }));
+    const stop = async (): Promise<void> => {
+      resolve({ ok: false, code: "failed" });
+      await client.kill();
+      await client.close();
+    };
+    this.oneShots.add(stop);
+    const result = await promise;
+    clearTimeout(timer);
+    this.oneShots.delete(stop);
+    // Stop the app-server without holding the caller (it may be past its wall clock).
+    const tearing = client
+      .close()
+      .catch(() => undefined)
+      .finally(() => this.teardowns.delete(tearing));
+    this.teardowns.add(tearing);
+    return result;
   }
 
   private startTurn(request: TurnRequest, channel: TurnChannel): TurnExecution {

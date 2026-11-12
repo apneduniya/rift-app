@@ -19,6 +19,8 @@ import type {
   AuthStartResult,
   AuthStatusResult,
   HealthStatus,
+  OneShotRequest,
+  OneShotResult,
   TurnRequest,
 } from "../core/types.js";
 import type { RateLimits } from "../core/usage.js";
@@ -26,7 +28,7 @@ import { PINNED_CLI_VERSIONS } from "../core/versions.js";
 import { ClaudeArgFiles } from "./arg-files.js";
 import { CLAUDE_STATUS_ARGS, ClaudeLogin, parseClaudeAuthStatus } from "./auth.js";
 import { ClaudeStreamDecoder, isClaudeAuthFailureText } from "./normalize.js";
-import { buildClaudeTurnArgs } from "./options.js";
+import { buildClaudeOneShotArgs, buildClaudeTurnArgs } from "./options.js";
 import { buildCanUseTool } from "./permissions.js";
 import { ClaudeCliTransport } from "./transport.js";
 import { readClaudeRateLimits } from "./usage.js";
@@ -73,6 +75,10 @@ export class ClaudeCliDriver implements AgentDriver {
   private readonly guard: CrashLoopGuard;
   private readonly scheduler: TurnScheduler;
   private login: ClaudeLogin | undefined;
+  /** One-shot calls in flight: `close()` ends each with `failed` and stops its process. */
+  private readonly oneShots = new Set<() => Promise<void>>();
+  /** Finished one-shots whose process is still being stopped: `close()` waits for them. */
+  private readonly teardowns = new Set<Promise<void>>();
 
   constructor(private readonly options: ClaudeCliDriverOptions) {
     this.runtime = resolveRuntime(options.runtime);
@@ -144,10 +150,94 @@ export class ClaudeCliDriver implements AgentDriver {
     return this.scheduler.cancel(turnId);
   }
 
+  /**
+   * One tool-less call in its own process (ADR-0036 amendment). Not queued behind the running
+   * turn, not counted by the crash guard. The prompt and the answer are never logged.
+   */
+  async oneShot(request: OneShotRequest): Promise<OneShotResult> {
+    const files = new ClaudeArgFiles(this.options.tempDir, this.options.groupReadableArgFiles);
+    let transport: ClaudeCliTransport;
+    try {
+      const args = buildClaudeOneShotArgs(request, files, {
+        denyPaths: [
+          this.options.configDir,
+          ...(this.options.extraDenyPaths ?? []),
+          ...(request.denyPaths ?? []),
+        ],
+      });
+      transport = new ClaudeCliTransport(args, {
+        runtime: this.runtime,
+        command: this.command,
+        cwd: request.cwd,
+        // No CLAUDE.md from anywhere (the agent may have written one); memory is already off.
+        env: { ...this.env(), CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
+      });
+    } catch {
+      files.cleanup();
+      return { ok: false, code: "spawn_failed" };
+    }
+    const { promise, resolve } = Promise.withResolvers<OneShotResult>();
+    const decoder = new ClaudeStreamDecoder();
+    let authFailed = false;
+    let limited = false;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      resolve({ ok: false, code: "timeout" });
+    }, request.timeoutMs);
+    transport.onCanUseTool(buildCanUseTool(denyAll));
+    transport.onStream((message) => {
+      const decoded = decoder.decode(message);
+      if (decoded.authFailed) authFailed = true;
+      for (const e of decoded.events)
+        if (e.type === "rate_limits" && e.limits.status === "rejected") limited = true;
+      if (!decoded.result) return;
+      if (authFailed) resolve({ ok: false, code: "auth_required" });
+      else if (decoded.result.isError)
+        resolve({ ok: false, code: limited ? "usage_limit" : "failed" });
+      else resolve({ ok: true, text: decoded.result.text ?? "" });
+      transport.endInput();
+    });
+    void (async () => {
+      await transport.control("initialize", { hooks: {} }).catch(() => undefined);
+      transport.sendUser(request.prompt);
+      const exit = await transport.waitForExit();
+      if (exit.spawnError) resolve({ ok: false, code: "spawn_failed" });
+      else if (authFailed || isClaudeAuthFailureText(exit.stderr))
+        resolve({ ok: false, code: "auth_required" });
+      else resolve({ ok: false, code: limited ? "usage_limit" : "failed" });
+    })();
+    const teardown = async (kill: boolean): Promise<void> => {
+      if (kill) await transport.kill();
+      await transport.close();
+      files.cleanup();
+    };
+    const stop = async (): Promise<void> => {
+      resolve({ ok: false, code: "failed" });
+      await teardown(true);
+    };
+    this.oneShots.add(stop);
+    const result = await promise;
+    clearTimeout(timer);
+    this.oneShots.delete(stop);
+    // The answer is back (or too late): stop the process without holding the caller.
+    const tearing = teardown(timedOut)
+      .catch(() => undefined)
+      .finally(() => this.teardowns.delete(tearing));
+    this.teardowns.add(tearing);
+    return result;
+  }
+
   async close(): Promise<void> {
     await this.login?.cancel();
     this.login = undefined;
-    await this.scheduler.close();
+    const oneShots = [...this.oneShots];
+    this.oneShots.clear();
+    await Promise.all([
+      this.scheduler.close(),
+      ...oneShots.map((stop) => stop()),
+      ...this.teardowns,
+    ]);
   }
 
   private startTurn(request: TurnRequest, channel: TurnChannel): TurnExecution {

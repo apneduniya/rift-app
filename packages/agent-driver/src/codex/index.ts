@@ -14,6 +14,7 @@ export {
   buildThreadParams,
   codexConfigArgs,
   codexConfigOverrides,
+  codexOneShotOverrides,
   TURN_TOKEN_ENV,
 } from "./options.js";
 export type * from "./protocol.js";

@@ -15,6 +15,27 @@ import type { JsonValue, ThreadStartParams } from "./protocol.js";
 /** The child env var holding the turn token; Codex reads it via `bearer_token_env_var`. */
 export const TURN_TOKEN_ENV = "RIFT_TURN_TOKEN";
 
+/** No shell, apps, plugins, web search or memory; read-only sandbox; nothing asks. */
+const LOCKED_DOWN: Record<string, JsonValue> = {
+  "features.shell_tool": false,
+  "features.apps": false,
+  "features.plugins": false,
+  "features.remote_plugin": false,
+  // ADR-0016 §5: the CLI's own memory is off; lasting memory goes through the toolhost.
+  "features.memories": false,
+  web_search: "disabled",
+  sandbox_mode: "read-only",
+  approval_policy: "never",
+};
+
+/**
+ * A one-shot review (ADR-0036 amendment): the turn's lock-down, no MCP servers at all, and no
+ * AGENTS.md (the agent may have written one).
+ */
+export function codexOneShotOverrides(): Record<string, JsonValue> {
+  return { mcp_servers: {}, project_doc_max_bytes: 0, ...LOCKED_DOWN };
+}
+
 /**
  * Dotted config overrides for one turn.
  * SPIKE: confirm each key on the pinned Codex (`features.*` names from `codex features list` on
@@ -41,15 +62,7 @@ export function codexConfigOverrides(request: TurnRequest): Record<string, JsonV
     // Codex's default is 60 s per tool call; browser_open may start a browser VM and load a slow
     // booking page first (ADR-0033).
     [`mcp_servers.${RIFT_MCP_SERVER}.tool_timeout_sec`]: 120,
-    "features.shell_tool": false,
-    "features.apps": false,
-    "features.plugins": false,
-    "features.remote_plugin": false,
-    // ADR-0016 §5: the CLI's own memory is off; lasting memory goes through the toolhost.
-    "features.memories": false,
-    web_search: "disabled",
-    sandbox_mode: "read-only",
-    approval_policy: "never",
+    ...LOCKED_DOWN,
   };
   if (riftTools.length > 0) overrides[`mcp_servers.${RIFT_MCP_SERVER}.enabled_tools`] = riftTools;
   return overrides;
