@@ -111,6 +111,8 @@ const agent = createBoxAgent({
   ...(single ? {} : { forgetAccount }),
   transcriber,
   isolation,
+  // The browsing reviewer's model on a ChatGPT plan (ADR-0036); unset: reviews there ask.
+  reviewModelCodex: process.env["BOX_REVIEW_MODEL_CODEX"] || undefined,
   // Peak memory and OOM kills for the box manager's sizing (GET /metrics).
   memory: new MemoryWatch().start(),
 });

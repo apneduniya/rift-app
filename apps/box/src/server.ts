@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { access, mkdir, readdir, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { AgentDriver } from "@rift/agent-driver";
+import type { AgentDriver, OneShotResult } from "@rift/agent-driver";
 import { z } from "zod";
 import { type Isolation, isolationOff } from "./isolation.js";
 import { inboxFile, MediaError, saveUpload } from "./media.js";
@@ -42,6 +42,8 @@ export interface BoxAgentOptions {
    * developer's shared box (BOX_ACCOUNTS=single) has one sign-in, the developer's own.
    */
   forgetAccount?: (account: string) => Promise<void>;
+  /** The Codex model for `POST /review` (`BOX_REVIEW_MODEL_CODEX`); absent: `unavailable`. */
+  reviewModelCodex?: string | undefined;
   /** Machine memory for `GET /metrics` (dynamic sizing); absent: `/metrics` answers 404. */
   memory?: Pick<MemoryWatch, "read">;
   /**
@@ -50,7 +52,7 @@ export interface BoxAgentOptions {
    */
   isolation?: Pick<
     Isolation,
-    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved"
+    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved" | "reviewFolder"
   >;
   now?: () => number;
 }
@@ -82,6 +84,17 @@ const TurnBody = z.strictObject({
   model: z.string().min(1).optional(),
   /** Photos for Codex's image input; each must be inside the turn's own folder. */
   images: z.array(z.string().min(1).max(1_000)).max(10).optional(),
+});
+/** A review is at most this long; the toolhost asks the person instead past it (ADR-0036). */
+export const REVIEW_MAX_MS = 8_000;
+const ReviewBody = z.strictObject({
+  provider: ProviderSchema,
+  account: Account,
+  cwd: z.string().min(1),
+  model: z.string().min(1).max(100).optional(),
+  system: z.string().min(1).max(8_192),
+  prompt: z.string().min(1).max(8_192),
+  timeoutMs: z.number().int().min(500).max(REVIEW_MAX_MS),
 });
 const MAX_BODY = 512 * 1024;
 const MediaBody = z.strictObject({ folder: z.string().min(1).max(200), name: z.string().max(80) });
@@ -317,6 +330,53 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         clearInterval(keepAlive);
       }
       return void res.end();
+    }
+    if (url.pathname === "/review") {
+      // ADR-0036 amendment: one tool-less call on the plan the person's turns use, beside the
+      // turn that is waiting for it (never through its queue). Prompt and answer are not logged.
+      const r = ReviewBody.safeParse(body);
+      if (!r.success) return json(res, 400, { error: "bad request" });
+      const own = ownFolder(r.data.cwd);
+      if (!own || (users && resolve(r.data.cwd) !== own))
+        return json(res, 400, { error: "cwd must be the member's or group's folder itself" });
+      // Fail closed: no small model configured for ChatGPT plans on this box.
+      const model = r.data.provider === "codex" ? opts.reviewModelCodex : (r.data.model ?? "haiku");
+      if (!model) return json(res, 200, { ok: false, code: "unavailable" });
+      const d = driverOf(r.data.provider, r.data.account);
+      if (!d) return json(res, 404, { error: "unknown provider" });
+      if (!d.oneShot) return json(res, 200, { ok: false, code: "unavailable" });
+      const account = users ? r.data.account : undefined;
+      const key = `${r.data.provider}:${account}`;
+      await prepareAccount(r.data.account);
+      await isolation.folder(own);
+      // A folder runs one driver at a time (see enterUser); a review never waits for another.
+      if (account && (onUser.get(own)?.driver ?? key) !== key)
+        return json(res, 200, { ok: false, code: "busy" });
+      if (account) void enterUser(own, key); // same driver or free: enters at once
+      openTurns++;
+      try {
+        const ready = account ? await planReady(account, own, r.data.provider) : true;
+        if (!ready) return json(res, 200, { ok: false, code: "auth_required" });
+        // Never in the turn folder: the CLI would read a CLAUDE.md or AGENTS.md the agent wrote.
+        const review = await isolation.reviewFolder(own);
+        let out: OneShotResult;
+        try {
+          out = await d.oneShot({
+            cwd: review.dir,
+            model,
+            system: r.data.system,
+            prompt: r.data.prompt,
+            timeoutMs: r.data.timeoutMs,
+            denyPaths: await denyFor(own),
+          });
+        } finally {
+          await review.done();
+        }
+        return json(res, 200, out);
+      } finally {
+        openTurns--;
+        if (account) leaveUser(own);
+      }
     }
     if (url.pathname === "/turn") {
       const t = TurnBody.safeParse(body);

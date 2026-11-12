@@ -107,6 +107,7 @@ flowchart LR
 | `POST /media/upload?folder&name` (raw body) | added 2026-10-17 (ADR-0014 as built): store a known user's attachment in a turn folder's inbox, from the gateway only |
 | `POST /media/transcribe {folder, name}` | added 2026-10-17: transcribe a stored voice note with whisper.cpp, one at a time per box; NDJSON with keep-alives |
 | `POST /accounts/remove {account}` | added 2026-10-18 (ADR-0021 as built, leaving a family): stop that member's CLIs and delete their sign-in folder `accounts/<user id>` and own folder `members/<user id>`; a user id only, idempotent; refused (409) on the developer's shared box |
+| `POST /review {provider, account, cwd, model?, system, prompt, timeoutMs}` | added 2026-11-12 (ADR-0036, the browsing reviewer on the person's plan): one short model call in its own CLI process beside any running turn, never through the turn queue, in a fresh empty folder the CLI can't write (never the turn folder); fresh session, nothing saved, one turn, no tools, no MCP servers; same account, folder and shared-plan checks as `/turn`; text up to 8 KB each, at most 8 s; plain JSON `{ok: true, text}` or `{ok: false, code}` (`timeout`, `auth_required`, `usage_limit`, `spawn_failed`, `failed`, `busy`, `unavailable`); prompt and answer never logged |
 
 The box agent never reads, logs or returns provider credential files.
 

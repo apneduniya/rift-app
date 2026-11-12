@@ -1,9 +1,9 @@
 import type { ChildProcess } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import type { AgentDriver, DriverEvent, TurnRequest } from "@rift/agent-driver";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type Isolation,
@@ -58,6 +58,7 @@ describe("isolationUsers", () => {
   let planOut = "fresh\n";
   const iso = isolationUsers({
     root: ROOT,
+    argRoot: mkdtempSync(join(tmpdir(), "rift-args-")),
     exec: async (args) => {
       helperCalls.push([...args]);
       if (failNext) {
@@ -113,6 +114,28 @@ describe("isolationUsers", () => {
     expect(spawned.at(-1)?.args.slice(2, 8)).toEqual(["run", A, "none", "-", "--", "codex"]);
     iso.runtime(B)?.spawn?.("codex", ["app-server"], { cwd: `${ROOT}/groups/${G}` });
     expect(spawned.at(-1)?.args.slice(2, 6)).toEqual(["run", B, "groups", G]);
+  });
+
+  it("runs a review as the folder's user in an empty folder only the agent can write (ADR-0036)", async () => {
+    const review = await iso.reviewFolder(`${ROOT}/members/${B}`);
+    expect(readdirSync(review.dir)).toEqual([]);
+    expect(statSync(review.dir).mode & 0o777).toBe(0o755);
+    iso.runtime(A)?.spawn?.("claude", ["--print"], { cwd: review.dir });
+    expect(spawned.at(-1)?.args.slice(2, 10)).toEqual([
+      "run",
+      A,
+      "members",
+      B,
+      "--cwd",
+      review.dir,
+      "--",
+      "claude",
+    ]);
+    await review.done();
+    expect(existsSync(review.dir)).toBe(false);
+    // Once done, the folder is no longer a place a CLI may run.
+    expect(() => iso.runtime(A)?.spawn?.("claude", [], { cwd: review.dir })).toThrow(/folder/);
+    await expect(iso.reviewFolder(`${ROOT}/accounts/${B}`)).rejects.toThrow(/folder/);
   });
 
   it("refuses other programs, other folders and ids that aren't member ids", () => {
@@ -175,7 +198,7 @@ describe("box agent with separate users", () => {
   const planStates: PlanStatus[] = [];
   const isolation: Pick<
     Isolation,
-    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved"
+    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved" | "reviewFolder"
   > = {
     mode: "users",
     account: async (id) => void prepared.push(`account ${id}`),
@@ -184,6 +207,7 @@ describe("box agent with separate users", () => {
     planStatus: async (owner, folder) =>
       folder.endsWith(`/members/${owner}`) ? "own" : (planStates.shift() ?? "fresh"),
     inboxModes: { dir: 0o750, file: 0o640 },
+    reviewFolder: async (f) => ({ dir: `/review-for/${basename(f)}`, done: async () => undefined }),
   };
   let refreshed = 0;
   // A driver whose turns end only when released, to see which turns run at the same time.
@@ -197,6 +221,7 @@ describe("box agent with separate users", () => {
     authStatus: async () => ({ signedIn: true }),
     rateLimits: async () => undefined,
     refreshSignIn: async () => void refreshed++,
+    oneShot: async (req) => ({ ok: true, text: `${provider}:${req.model}:${req.cwd}` }),
     async *turn(req: TurnRequest): AsyncIterable<DriverEvent> {
       log.push(`start ${provider}`);
       await new Promise<void>((r) => releases.set(provider, r));
@@ -326,5 +351,47 @@ describe("box agent with separate users", () => {
     const again = await (await call("/turn", turn("claude"))).text();
     expect(again).toContain('"code":"auth_required"');
     expect(refreshed).toBe(1);
+  });
+
+  const review = (provider: string, over: Record<string, unknown> = {}) => ({
+    provider,
+    account: A,
+    cwd: `${root}/members/${B}`,
+    system: "Sys.",
+    prompt: "Step.",
+    timeoutMs: 8_000,
+    ...over,
+  });
+  const held = async (provider: "claude" | "codex") => {
+    releases.delete(provider);
+    const res = call("/turn", turn(provider));
+    await until(() => releases.has(provider));
+    return async () => {
+      releases.get(provider)?.();
+      releases.delete(provider);
+      await (await res).text();
+    };
+  };
+
+  it("reviews beside a running turn on the same plan, never waiting on another driver's", async () => {
+    log.length = 0;
+    let finish = await held("claude");
+    const ok = await call("/review", review("claude"));
+    expect(await ok.json()).toEqual({ ok: true, text: `claude:haiku:/review-for/${B}` });
+    expect(log).toEqual(["start claude"]); // the turn is still running
+    await finish();
+    finish = await held("codex");
+    const busy = await call("/review", review("claude"));
+    expect(await busy.json()).toEqual({ ok: false, code: "busy" });
+    await finish();
+  });
+
+  it("answers auth_required when the shared plan isn't ready, and checks the folder", async () => {
+    planStates.push("missing");
+    const res = await call("/review", review("claude"));
+    expect(await res.json()).toEqual({ ok: false, code: "auth_required" });
+    const below = await call("/review", review("claude", { cwd: `${root}/members/${B}/inbox` }));
+    expect(below.status).toBe(400);
+    expect((await call("/review", review("claude", { account: undefined }))).status).toBe(404);
   });
 });

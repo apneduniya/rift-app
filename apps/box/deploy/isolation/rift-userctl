@@ -10,7 +10,7 @@
 #   ensure-member  <id>         ensure-account, plus the member's folder members/<id> (rift:member, 2770)
 #   ensure-group   <id>         a Unix user for a chat group, owning accounts/group-<id> (0700), and
 #                               the group's folder groups/<id> (rift:group, 2770)
-#   run <owner> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]
+#   run <owner> <members|groups|none> <id|-> [--grant <dir>] [--cwd <dir>] -- <claude|codex> [args...]
 #                               run a pinned CLI as the folder's own user (the member, or the group;
 #                               `none`: the plan owner, for sign-in and status), with the folder's
 #                               group as its only group, no new privileges and no capabilities. On
@@ -259,16 +259,25 @@ cmd_plan_status() {
 
 # Environment for the CLI: only these names survive from the agent (sudo's env_keep holds the
 # same list), then the helper sets the user's own folders. Nothing goes on argv.
-KEEP_ENV=" RIFT_TURN_TOKEN CLAUDE_CODE_DISABLE_AUTO_MEMORY DISABLE_AUTOUPDATER ENABLE_TOOL_SEARCH LANG LANGUAGE TZ HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR "
+KEEP_ENV=" RIFT_TURN_TOKEN CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_DISABLE_CLAUDE_MDS DISABLE_AUTOUPDATER ENABLE_TOOL_SEARCH LANG LANGUAGE TZ HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR "
 
 cmd_run() {
-  [ $# -ge 5 ] || die "usage: run <owner> <members|groups|none> <id|-> [--grant <dir>] -- <claude|codex> [args...]"
-  local owner=$1 scope=$2 scope_id=$3 grant=""
+  [ $# -ge 5 ] || die "usage: run <owner> <members|groups|none> <id|-> [--grant <dir>] [--cwd <dir>] -- <claude|codex> [args...]"
+  local owner=$1 scope=$2 scope_id=$3 grant="" run_in=""
   shift 3
   uuid "$owner"
   if [ "$1" = "--grant" ]; then
     grant=$2
     shift 2
+  fi
+  # A review (ADR-0036): run in the agent's empty review folder, not the turn folder, so nothing
+  # the agent wrote there (a CLAUDE.md, an AGENTS.md) is read. The user can enter it, not write it.
+  if [ "$1" = "--cwd" ]; then
+    run_in=$2
+    shift 2
+    [[ "$run_in" =~ ^"$ARG_ROOT"/rift-review-[A-Za-z0-9]{6}$ ]] || die "bad --cwd"
+    [ -d "$run_in" ] && [ ! -L "$run_in" ] || die "bad --cwd"
+    [ "$(stat -c %U:%a "$run_in")" = "$AGENT_USER:755" ] || die "bad --cwd"
   fi
   [ "${1:-}" = "--" ] || die "expected --"
   shift
@@ -358,7 +367,7 @@ cmd_run() {
   # Only here, after the environment was reset: the agent never sees or passes a token.
   if [ -n "$token" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$token"; fi
   token=""
-  cd -- "$cwd"
+  cd -- "${run_in:-$cwd}"
   umask 007
   exec setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
     --inh-caps=-all --pdeathsig=KILL -- "$bin" "$@"
