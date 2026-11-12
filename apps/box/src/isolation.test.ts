@@ -196,13 +196,19 @@ describe("box agent with separate users", () => {
   const prepared: string[] = [];
   // Shared-plan token states the fake helper reports, in order; then `fresh`.
   const planStates: PlanStatus[] = [];
+  // How long the helper takes to set a folder up.
+  let folderDelay = 0;
+  const reviewed: string[] = [];
   const isolation: Pick<
     Isolation,
     "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved" | "reviewFolder"
   > = {
     mode: "users",
     account: async (id) => void prepared.push(`account ${id}`),
-    folder: async (f) => void prepared.push(`folder ${f.slice(root.length + 1)}`),
+    folder: async (f) => {
+      await new Promise((r) => setTimeout(r, folderDelay));
+      prepared.push(`folder ${f.slice(root.length + 1)}`);
+    },
     inboxSaved: async (f) => void prepared.push(`saved ${f.slice(root.length + 1)}`),
     planStatus: async (owner, folder) =>
       folder.endsWith(`/members/${owner}`) ? "own" : (planStates.shift() ?? "fresh"),
@@ -221,7 +227,10 @@ describe("box agent with separate users", () => {
     authStatus: async () => ({ signedIn: true }),
     rateLimits: async () => undefined,
     refreshSignIn: async () => void refreshed++,
-    oneShot: async (req) => ({ ok: true, text: `${provider}:${req.model}:${req.cwd}` }),
+    oneShot: async (req) => {
+      reviewed.push(provider);
+      return { ok: true, text: `${provider}:${req.model}:${req.cwd}` };
+    },
     async *turn(req: TurnRequest): AsyncIterable<DriverEvent> {
       log.push(`start ${provider}`);
       await new Promise<void>((r) => releases.set(provider, r));
@@ -386,10 +395,41 @@ describe("box agent with separate users", () => {
     await finish();
   });
 
-  it("answers auth_required when the shared plan isn't ready, and checks the folder", async () => {
-    planStates.push("missing");
-    const res = await call("/review", review("claude"));
-    expect(await res.json()).toEqual({ ok: false, code: "auth_required" });
+  it("never refreshes: a stale or missing shared sign-in asks at once; fresh and own run", async () => {
+    refreshed = 0;
+    reviewed.length = 0;
+    for (const state of ["stale", "missing"] as const) {
+      planStates.push(state);
+      const res = await call("/review", review("claude"));
+      expect(await res.json()).toEqual({ ok: false, code: "auth_required" });
+    }
+    expect(refreshed).toBe(0);
+    expect(reviewed).toEqual([]);
+    planStates.push("fresh");
+    expect(await (await call("/review", review("claude"))).json()).toMatchObject({ ok: true });
+    const mine = review("claude", { account: B }); // B's own plan in B's folder
+    expect(await (await call("/review", mine)).json()).toMatchObject({ ok: true });
+    expect(reviewed).toEqual(["claude", "claude"]);
+  });
+
+  it("answers timeout by its budget when setup is slow, runs nothing late, and frees the folder", async () => {
+    reviewed.length = 0;
+    folderDelay = 900;
+    const started = Date.now();
+    const res = await call("/review", review("claude", { timeoutMs: 500 }));
+    expect(await res.json()).toEqual({ ok: false, code: "timeout" });
+    expect(Date.now() - started).toBeLessThan(850);
+    await new Promise((r) => setTimeout(r, 500)); // the slow setup finishes after the answer
+    folderDelay = 0;
+    expect(reviewed).toEqual([]);
+    // Nothing holds B's folder: another driver's turn starts there at once.
+    log.length = 0;
+    const finish = await held("codex");
+    expect(log).toEqual(["start codex"]);
+    await finish();
+  });
+
+  it("checks the folder and the account", async () => {
     const below = await call("/review", review("claude", { cwd: `${root}/members/${B}/inbox` }));
     expect(below.status).toBe(400);
     expect((await call("/review", review("claude", { account: undefined }))).status).toBe(404);
