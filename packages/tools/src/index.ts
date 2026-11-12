@@ -80,6 +80,14 @@ export {
 export type { CallOptions, UndoCall } from "./registry.js";
 export { formatLocal, toUtc } from "./time.js";
 export type { BrowseClient, BrowseOutcome, BrowseRefusal } from "./browse/client.js";
+export {
+  parseVerdict,
+  REVIEW_TIMEOUT_MS,
+  type ReviewAnswer,
+  reviewInput,
+  reviewStepOf,
+  type StepReviewer,
+} from "./browse/review.js";
 export { BROWSE_NOTICE, submitCard } from "./tools/browse.js";
 export { EXA_API_BASE, ExaWeb, type WebClient, type WebPage, type WebResult } from "./web/exa.js";
 export {
