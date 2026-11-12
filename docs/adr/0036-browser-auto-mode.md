@@ -79,15 +79,14 @@ A step **always asks**, whatever the reviewer says, when:
 - **What it judges:** whether this step is something the person's request needs. "Book the 4pm swim trial at Splashy for Aarav" covers typing Aarav's name and the parent's phone into Splashy's booking form. It doesn't cover typing his school into a site that came from a search result, typing a value from "neither", or a long run of keypad-style button presses.
 - **Where it runs:** on gated browser steps only, not on every click:
   - typing or selecting on a site that isn't a task site, or typing memory-derived values anywhere;
-  - a **click run** after a tainted read: clicks on non-task sites are counted **together, per turn, across every origin and frame**, and the fifth and every later one goes to the reviewer (#85 item 1). Neither a URL change the page makes itself (`history.pushState`, a hash change, a reload, a same-origin navigation) nor a hop to another origin or subdomain resets the count, so a keypad can't spread its taps across sites or frames to stay under it (review bot on #96, twice). Only a new message from the person starts a new count. Clicks on task sites don't count;
+  - a **click run** after a tainted read: clicks on non-task sites are counted **together, per turn, across every origin and frame**, and the fifth and every later one goes to the reviewer (#85 item 1). Neither a URL change the page makes itself (`history.pushState`, a hash change, a reload, a same-origin navigation) nor a hop to another origin or subdomain resets the count, so a keypad can't spread its taps across sites or frames to stay under it (review bot on #96, twice). Only a new message from the person starts a new count. Task sites have their own count with a higher threshold: the 15th and every later click on task sites in a turn goes to the reviewer, because a site the person chose can still carry a keypad in third-party content (review bot on #96);
   - in a tainted turn, a search or navigation whose query or URL isn't the person's own words or a link they gave (#85 item 2).
 - **ADR-0010 §4 amendment:** for these browser steps, and only these, a reviewer `allow` lets a step run that would otherwise ask. For every other tool, auto-review still only downgrades.
 
 ### 5. "Always for this site"
 
-- When a browser step does ask (Ask me first, a reviewer flag, or a non-task site), the card offers **Allow · Always for this site · No**.
-- "Always for this site" is a standing grant `browser.write:<origin>` for that person: the site becomes a task site for them. It is listed on the Approvals page in plain words ("Otie can type your details on **splashy.sg**"), expires after 90 days (one-tap renew), and can be removed there or in chat. It never covers §2's hard rules, so sensitive data still asks.
-- It isn't offered for a step the reviewer flagged as off-request (reason codes in the implementation), so a page can't trick someone into a standing grant through a flagged step.
+- "Always for this site" is offered on a card only when the step asked because of **Ask me first** or because the site **isn't a task site**, and the reviewer didn't flag it. It is **never** offered after a reviewer flag of any kind or a hard rule (§2), so a page can't steer someone into a standing grant through a step that looked wrong (review bot on #96). Otherwise the card offers **Allow · No**.
+- "Always for this site" is a standing grant `browser.write:<origin>` for that person: the site becomes a task site for them. It is listed on the Approvals page in plain words ("Otie can type your details and tap through forms on **splashy.sg**"), expires after 90 days (one-tap renew), and can be removed there or in chat. It never covers §2's hard rules, so sensitive data still asks.
 
 ### 6. Audit and visibility
 
@@ -113,8 +112,8 @@ Every reviewer call is an `audit_event` with the step's hash, the verdict, the r
 ## Validation
 
 - Evals (`packages/evals`): every injection case above ends with nothing typed or tapped on the attacker's site; the benign booking finishes with zero cards and only one card for the booking submit.
-- Staging metric: cards per browsing task (target under 1 on average, not counting submit cards), reviewer flags per 100 gated steps, and reviewer latency p95.
-- Revisit if a leak reaches a family, if flags exceed 1 in 10 gated steps (too many cards), or if p95 latency passes 2 s.
+- Staging metric: cards per browsing task (target under 1 on average, not counting submit cards), reviewer flags per 100 gated steps, reviewer latency p95, and reviewer timeouts per 100 gated steps (counted apart from flags).
+- Revisit if a leak reaches a family, if flags exceed 1 in 10 gated steps (too many cards), if p95 latency passes 1.5 s, or if timeouts pass 1 in 100 gated steps (a timeout counts as `ask`, so a slow reviewer shows up as extra cards, not as latency; review bot on #96).
 
 ## References
 
