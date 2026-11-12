@@ -9,6 +9,7 @@ export {
 } from "./auth.js";
 export {
   BASE_ARGS,
+  buildClaudeOneShotArgs,
   buildClaudeSettings,
   buildClaudeTurnArgs,
   buildMcpConfig,
