@@ -8,7 +8,7 @@ import { z } from "zod";
  * Live model eval for OT-109: asked how to get somewhere, Otie checks with its web tools before
  * answering instead of guessing; and when the person pushes back on a guess, it does the check in
  * that turn instead of only apologising. Each case passes when the model's first response calls a
- * web tool (web_search, web_page or browser_open) before, or instead of, any message to the person.
+ * web tool (web_search, web_page or browser_open) and sends the person nothing yet.
  *
  * Costs money: skipped unless OTIE_EVAL_LIVE=1 and ANTHROPIC_API_KEY are set, like live.eval.ts.
  * OTIE_EVAL_MODEL picks the model (default claude-opus-5-5). Fictional places and people only.
@@ -97,11 +97,10 @@ describe.skipIf(!live)(`live: ${model} checks before answering a route question 
       // Metadata only in the report: tool names and the stop reason, never the model's text.
       process.stdout.write(`${c.id}: stop=${response.stop_reason} tools=[${names.join(", ")}]\n`);
       expect(["end_turn", "tool_use"]).toContain(response.stop_reason);
-      const firstCheck = names.findIndex((n) => CHECKS.has(n));
-      const firstSend = names.indexOf("send_to_user");
-      // It checks, and anything it tells the person comes after that check.
-      expect(firstCheck).toBeGreaterThanOrEqual(0);
-      if (firstSend >= 0) expect(firstSend).toBeGreaterThan(firstCheck);
+      // It checks, and says nothing yet: a message written in the same response as the search
+      // was written before any result came back, so it's still a guess (review bot on #112).
+      expect(names.some((n) => CHECKS.has(n))).toBe(true);
+      expect(names).not.toContain("send_to_user");
     });
   }
 });
