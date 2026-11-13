@@ -1,0 +1,71 @@
+// The in-place box agent updater (ADR-0037), sent into a box whose agent is older than this
+// release's bundle. A copy of apps/box/deploy/boat/install-agent.sh; a test keeps the two the same.
+// Edit the .sh file, then this copy.
+export const INSTALL_AGENT_SH = `#!/usr/bin/env bash
+# Updates the box agent in place (ADR-0037): run as root by the box provider on a create or wake,
+# under the same lock as install-units.sh, so a box gets agent fixes without a new template.
+#
+#   install-agent.sh <bundle.tgz> <sha256 of the bundle> [egress hosts…]
+#
+# Refuses a bundle whose hash isn't the one asked for. Swaps /opt/rift/box for the new bundle (the
+# old one stays as /opt/rift/box.prev), runs the new bundle's install-units.sh (isolation helper,
+# sudoers rule, units), restarts the agent when it has its token, and checks it listens again. On
+# any failure it puts the previous agent back and exits non-zero; the provider then carries on with
+# the old agent. Never touches /home/user (members' sign-ins and folders).
+set -euo pipefail
+bundle="\${1:?usage: install-agent.sh <bundle.tgz> <sha256> [hosts…]}"
+want="\${2:?usage: install-agent.sh <bundle.tgz> <sha256> [hosts…]}"
+shift 2
+[[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "bad hash" >&2; exit 2; }
+got=$(sha256sum "$bundle" | cut -d' ' -f1)
+if [ "$got" != "$want" ]; then
+  rm -f "$bundle"
+  echo "bundle hash mismatch" >&2
+  exit 3
+fi
+
+cur=/opt/rift/box
+new=/opt/rift/box.new
+prev=/opt/rift/box.prev
+rm -rf "$new"
+mkdir -p "$new"
+tar -xzf "$bundle" -C "$new"
+rm -f "$bundle"
+if [ ! -f "$new/dist/main.js" ] || [ ! -f "$new/deploy/boat/install-units.sh" ]; then
+  rm -rf "$new"
+  echo "bundle has no agent" >&2
+  exit 4
+fi
+echo "$want" > "$new/VERSION"
+chown -R root:root "$new"
+chmod -R u+rwX,go+rX,go-w "$new"
+
+# The agent answers on 127.0.0.1:4900 once it's up (its routes need the token; a listening port
+# is enough to know it started).
+listening() {
+  for _ in $(seq 1 30); do
+    if (exec 3<>/dev/tcp/127.0.0.1/4900) 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+restart() { if [ -f /etc/rift/box.env ]; then systemctl restart rift-box.service && listening; fi; }
+
+rollback() {
+  echo "update failed, putting the previous agent back" >&2
+  if [ -d "$prev" ]; then
+    rm -rf "$cur"
+    mv "$prev" "$cur"
+    bash "$cur/deploy/boat/install-units.sh" "$@" || true
+    restart || true
+  fi
+  exit 5
+}
+
+rm -rf "$prev"
+if [ -d "$cur" ]; then mv "$cur" "$prev"; fi
+mv "$new" "$cur"
+bash "$cur/deploy/boat/install-units.sh" "$@" || rollback "$@"
+restart || rollback "$@"
+echo "box agent now $want"
+`;

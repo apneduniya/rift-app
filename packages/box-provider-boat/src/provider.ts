@@ -18,6 +18,7 @@ import {
   type MachineType,
   type SandboxState,
 } from "./api.js";
+import { INSTALL_AGENT_SH } from "./install-agent.js";
 import { INSTALL_UNITS_SH } from "./install-units.js";
 
 /**
@@ -62,6 +63,13 @@ export interface BoatBoxProviderOptions extends BoatApiOptions {
    * have none of these files and would fail the check every time.
    */
   householdSystem?: boolean;
+  /**
+   * This release's box agent bundle (`apps/box`, pnpm deploy output as a .tgz) and its SHA-256
+   * (ADR-0037). With `householdSystem`, a create or start installs it in place when the box's
+   * agent is another version, so agent fixes reach existing households. Unset: no updates (dev,
+   * tests, services that don't wake boxes).
+   */
+  agentBundle?: { data: Buffer; version: string } | undefined;
   /** The box agent's port inside the sandbox (systemd unit in the template). */
   agentPort?: number;
   /** Boat snapshots only /home/user (and system changes), so the workspace lives there. */
@@ -121,6 +129,11 @@ const SYSTEM_FILES = [
 ];
 const UNITS_FILE = "/tmp/rift-install-units.sh";
 const UNITS_LOCK = "/tmp/rift-install-units.lock";
+const AGENT_FILE = "/tmp/rift-box-agent.tgz";
+const AGENT_SCRIPT = "/tmp/rift-install-agent.sh";
+const AGENT_VERSION = "/opt/rift/box/VERSION";
+/** The files API takes 5 MiB at most; base64 grows the bytes by a third. */
+const AGENT_CHUNK = 3 * 1024 * 1024;
 /** A host as the firewall's host list takes it; anything else never reaches a command line. */
 export const EGRESS_HOST = /^[A-Za-z0-9.-]+$/;
 
@@ -234,13 +247,17 @@ export class BoatBoxProvider implements BoxProvider {
     // on different portal instances (OT-110): Boat's idempotency key gives both one sandbox. As on
     // a resume, the token goes in only if it's missing, so the second neither fails on the first's
     // /tmp file nor restarts the agent under a sign-in already started (review bot on #111).
+    // After the agent update: on a new box the installer can't restart an agent with no token, so
+    // the token helper's restart starts the new one (ADR-0037 §4). A second creator finds the
+    // version already current under the units lock and leaves it alone.
+    const agent = await this.updateAgent(sandbox.id);
     if (!(await this.hasToken(sandbox.id)))
       try {
         await this.installToken(sandbox.id, spec.agentToken, true);
       } catch (error) {
         if (!(await this.hasToken(sandbox.id))) throw error;
       }
-    return { externalId: sandbox.id, ...sizeOf(up), ...repaired };
+    return { externalId: sandbox.id, ...sizeOf(up), ...repaired, ...agent };
   }
 
   /**
@@ -275,7 +292,9 @@ export class BoatBoxProvider implements BoxProvider {
     const repaired = (await this.repairSystem(box.externalId))
       ? { systemRepaired: true as const }
       : {};
-    if (await this.hasToken(box.externalId)) return { ...up, ...repaired };
+    // Before anyone is handed the box, so the agent restart never lands under a turn (ADR-0037).
+    const agent = await this.updateAgent(box.externalId);
+    if (await this.hasToken(box.externalId)) return { ...up, ...repaired, ...agent };
     try {
       // Checked again inside the box, just before the helper: a second process waking the same
       // box then neither reinstalls nor restarts the agent under the first one's turn.
@@ -285,7 +304,7 @@ export class BoatBoxProvider implements BoxProvider {
       // ours wrote, so ours failed, but the token is there.
       if (!(await this.hasToken(box.externalId))) throw error;
     }
-    return { ...up, ...repaired, tokenReinstalled: true };
+    return { ...up, ...repaired, ...agent, tokenReinstalled: true };
   }
 
   /**
@@ -315,6 +334,54 @@ export class BoatBoxProvider implements BoxProvider {
     const result = await this.retryStarting(() => this.api.command(id, run.trim(), 180));
     if (result.exitCode === 0 && !result.timedOut) return true;
     throw new BoxUnavailable("provider", "could not put back the box's system files");
+  }
+
+  /**
+   * ADR-0037: brings the box agent to this release's bundle when it's another version. One check
+   * under the units lock when it already is. Otherwise the bundle goes to /tmp in parts and the
+   * installer runs as root under the lock (the check repeated inside it, so a second waker doesn't
+   * install twice): hash-checked, swapped in, rolled back on failure. Never throws: a failed update
+   * is reported and the box keeps its previous agent, as before this ADR.
+   */
+  private async updateAgent(
+    id: string,
+  ): Promise<
+    | { agentUpdated: { to: string } }
+    | { agentUpdateFailed: { to: string; step: string } }
+    | Record<string, never>
+  > {
+    const bundle = this.opts.agentBundle;
+    if (!bundle || !this.opts.householdSystem) return {};
+    const to = bundle.version;
+    if (!/^[0-9a-f]{64}$/.test(to)) return { agentUpdateFailed: { to, step: "version" } };
+    const same = `test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${to}`;
+    let step = "check";
+    try {
+      const check = await this.retryStarting(() =>
+        this.api.command(id, `flock -s ${UNITS_LOCK} sh -c '${same}'`, 60),
+      );
+      if (check.exitCode === 0 && !check.timedOut) return {};
+      step = "upload";
+      const parts: string[] = [];
+      for (let i = 0; i * AGENT_CHUNK < bundle.data.length; i++) {
+        const part = `${AGENT_FILE}.part${i}`;
+        const chunk = bundle.data.subarray(i * AGENT_CHUNK, (i + 1) * AGENT_CHUNK);
+        await this.retryStarting(() =>
+          this.api.writeFile(id, part, chunk.toString("base64"), "base64"),
+        );
+        parts.push(part);
+      }
+      await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
+      step = "install";
+      const hosts = (this.opts.egressHosts ?? []).join(" ");
+      const install = `cat ${parts.join(" ")} > ${AGENT_FILE} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${AGENT_FILE} ${to} ${hosts}`;
+      const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }'`;
+      const result = await this.retryStarting(() => this.api.command(id, run, 180));
+      if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
+      return { agentUpdateFailed: { to, step } };
+    } catch {
+      return { agentUpdateFailed: { to, step } };
+    }
   }
 
   async stop(box: BoxHandle): Promise<void> {

@@ -2,6 +2,7 @@ import { boxHeaders, boxHealthy, BoxUnavailable } from "@rift/box-manager";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { INSTALL_AGENT_SH } from "./install-agent.js";
 import { INSTALL_UNITS_SH } from "./install-units.js";
 import { BoatBoxProvider, type BoatBoxProviderOptions } from "./provider.js";
 
@@ -59,6 +60,11 @@ const typed = (state: string, type: string) => ({ ok: true, sandbox: { id: ID, s
 const HAS_TOKEN =
   'test -f /etc/rift/box.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box.service; do sleep 1; done"';
 const TOKEN_FILE = expect.stringMatching(/^\/tmp\/rift-box-token-[0-9a-f]{12}\.env$/);
+/** The shell commands a provider ran in the box, in order. */
+const commandsRun = (calls: Array<{ path: string; body: unknown }>) =>
+  calls
+    .filter((c) => c.path.endsWith("/commands"))
+    .map((c) => (c.body as { command: string }).command);
 
 describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
   it("creates from the template with no account secrets and monitoring off, idempotently", async () => {
@@ -507,6 +513,97 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       "utf8",
     );
     expect(INSTALL_UNITS_SH).toBe(sh);
+  });
+
+  it("sends the agent updater the repository has, unchanged (ADR-0037)", () => {
+    const sh = readFileSync(
+      fileURLToPath(new URL("../../../apps/box/deploy/boat/install-agent.sh", import.meta.url)),
+      "utf8",
+    );
+    expect(INSTALL_AGENT_SH).toBe(sh);
+  });
+
+  describe("updates the box agent in place on a wake (ADR-0037)", () => {
+    const VERSION = "a".repeat(64);
+    const bundle = { data: Buffer.alloc(7 * 1024 * 1024, 7), version: VERSION };
+    const h = { boxId: "b", externalId: ID };
+    const wake = (commands: Array<[number, unknown]>) =>
+      provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          [`POST /sandboxes/${ID}/commands`]: commands,
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle, egressHosts: ["tools.example.test"] },
+      );
+
+    it("leaves an agent already at this version alone: one check, nothing sent", async () => {
+      // System files there, agent current, token there.
+      const { p, calls } = wake([[200, DONE]]);
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+      expect(calls.some((c) => c.path.endsWith("/files"))).toBe(false);
+      expect(commandsRun(calls)[1]).toBe(
+        `flock -s /tmp/rift-install-units.lock sh -c 'test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION}'`,
+      );
+    });
+
+    it("sends an older agent the bundle in parts and the hash-checked installer, under the lock", async () => {
+      // System files there; agent older; install ok; token there.
+      const { p, calls } = wake([
+        [200, DONE],
+        [200, MISSING],
+        [200, DONE],
+        [200, DONE],
+      ]);
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
+        agentUpdated: { to: VERSION },
+      });
+      const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body as never);
+      expect(files.map((f: { path: string }) => f.path)).toEqual([
+        "/tmp/rift-box-agent.tgz.part0",
+        "/tmp/rift-box-agent.tgz.part1",
+        "/tmp/rift-box-agent.tgz.part2",
+        "/tmp/rift-install-agent.sh",
+      ]);
+      expect((files[0] as unknown as { encoding: string }).encoding).toBe("base64");
+      const joined = Buffer.concat(
+        files.slice(0, 3).map((f: { content: string }) => Buffer.from(f.content, "base64")),
+      );
+      expect(joined.equals(bundle.data)).toBe(true);
+      expect(commandsRun(calls)[2]).toBe(
+        `flock /tmp/rift-install-units.lock sh -c 'test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || { cat /tmp/rift-box-agent.tgz.part0 /tmp/rift-box-agent.tgz.part1 /tmp/rift-box-agent.tgz.part2 > /tmp/rift-box-agent.tgz && rm -f /tmp/rift-box-agent.tgz.part0 /tmp/rift-box-agent.tgz.part1 /tmp/rift-box-agent.tgz.part2 && sudo bash /tmp/rift-install-agent.sh /tmp/rift-box-agent.tgz ${VERSION} tools.example.test; }'`,
+      );
+    });
+
+    it("never fails the wake: a failed install is reported and the box keeps its agent", async () => {
+      const { p } = wake([
+        [200, DONE],
+        [200, MISSING],
+        [200, { ok: true, exitCode: 5, timedOut: false }],
+        [200, DONE],
+      ]);
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
+        agentUpdateFailed: { to: VERSION, step: "install" },
+      });
+    });
+
+    it("does nothing without a bundle, or for a template that isn't the household box", async () => {
+      const none = provider({
+        [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      });
+      expect(await none.p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+      const browser = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+        },
+        { agentBundle: bundle, householdSystem: false },
+      );
+      await browser.p.start(h, { boxId: "b", agentToken: TOKEN });
+      expect(browser.calls.some((c) => c.path.endsWith("/files"))).toBe(false);
+    });
   });
 
   it("sends the route token as Boat's _port_auth cookie, never as ?_token (spike 2026-10-18)", async () => {
