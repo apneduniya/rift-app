@@ -9,11 +9,14 @@ import {
   taskSites,
 } from "./browse/facts.js";
 import { browseAutoFixture, NOW, OTHER, SPLASHY } from "./test/browse-auto-fixture.js";
+import { seed } from "@rift/db/testing";
 
 /** The facts browser auto mode decides on (ADR-0036 §2, §3), established by code only. */
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
 const { ctx } = browseAutoFixture(db, inject("adminUrl"), "+99922220191");
+/** A second person whose memory gets 200+ facts that hold "ann" only inside other words. */
+const crowded = browseAutoFixture(db, inject("adminUrl"), "+99922220192");
 
 describe("sensitive values (§2 rule 1)", () => {
   it("finds card numbers that pass Luhn, known ID formats and past full dates; not phones", () => {
@@ -48,6 +51,27 @@ describe("memory values (§2 rule 2)", () => {
     expect(await memoryMatch(c, "Splashy")).toBeNull();
     // `_` is matched as written, not dropped from the pattern (review bot on #104).
     expect(await memoryMatch(c, "nisha_k")).toMatchObject({ trusted: true });
+  });
+});
+
+describe("memory values past the row cap (review bot on #104)", () => {
+  it("still finds a short name when 200+ older facts hold it only inside other words", async () => {
+    const c = crowded.ctx();
+    // 210 copies of one of their facts, reworded so "ann" sits inside a word, older than the name.
+    await seed(inject("adminUrl"), [
+      [
+        `insert into app.memory_facts
+           select (jsonb_populate_record(null::app.memory_facts, to_jsonb(f) || jsonb_build_object(
+             'id', uuidv7(), 'statement', 'planned the annual channel trip ' || g,
+             'statement_hash', md5('planned the annual channel trip ' || g)))).*
+           from app.memory_facts f, generate_series(1, 210) g
+           where f.owner_user_id = $1 and f.statement = 'Her username is nisha_k'`,
+        [crowded.who.user],
+      ],
+    ]);
+    expect(await memoryMatch(c, "Ann")).toBeNull();
+    await crowded.remember("Her friend is Ann", "Her friend is Ann", true, false);
+    expect(await memoryMatch(c, "Ann")).toEqual({ trusted: true, classes: ["private"] });
   });
 });
 

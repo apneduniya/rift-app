@@ -135,7 +135,7 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
     await remember(tainted, tainted, true, true);
   });
 
-  return { who, ctx };
+  return { who, ctx, remember };
 }
 
 /** A reviewer that always gives `answer`, recording each prompt. */

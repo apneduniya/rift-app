@@ -179,6 +179,14 @@ const SECRET = /\b(password|passcode|pin|otp)\b/i;
  */
 const MATCH_LIMIT = 200;
 
+/**
+ * A Postgres regular expression for `value` as a whole word, case aside (`~*`): not inside a longer
+ * word. ASCII punctuation and spaces are escaped (a backslash before one is that character), so the
+ * value is matched as written. `hasWhole` still decides afterwards, with Unicode letters.
+ */
+const wholeWordPattern = (value: string): string =>
+  `(^|[^[:alnum:]])${value.replace(/[\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g, (c) => `\\${c}`)}($|[^[:alnum:]])`;
+
 export async function memoryMatch(
   ctx: ToolContext,
   value: string,
@@ -208,18 +216,20 @@ export async function memoryMatch(
         .where(
           and(
             sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`,
-            // `%`, `_` and `\` are escaped, not dropped, so the value is matched as written.
-            sql`${f.statement} ilike ${`%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`,
+            // The whole value, in SQL, so the row cap counts only real matches: a short name like
+            // "Ann" isn't crowded out by facts with "planned" or "annual" (review bot on #104).
+            sql`${f.statement} ~* ${wholeWordPattern(v)}`,
           ),
         )
         .orderBy(f.id)
         .limit(MATCH_LIMIT),
     ctx.claims.scope,
   );
-  // Too many facts hold it to read them all: never call that trusted (review bot on #104).
+  // Too many facts hold it to read them all: never call that trusted, and never "not in memory"
+  // (review bot on #104).
   const capped = rows.length === MATCH_LIMIT;
   const held = rows.filter((r) => hasWhole(r.statement, v));
-  if (held.length === 0) return null;
+  if (held.length === 0) return capped ? { trusted: false, classes: ["private"] } : null;
   const classes = new Set<string>();
   for (const r of held) {
     if (r.kind === "health" || r.sensitive === "health") classes.add("health");
