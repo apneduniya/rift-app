@@ -157,6 +157,7 @@ The toolhost side of follow-up 1, behind `BROWSER_AUTO=1` (default off: with it 
   - The audit event records `attempts` (Adarsh, 2026-11-13).
 - `callTool` asks the reviewer only for an interactive person's (never a child's) `tainted_typing` or `tainted_url` ask on a browser step tool, and only when the toolhost has a reviewer (`BROWSER_AUTO`).
 - **Fail-safe until the §2 rules exist:** `hardRuleBlocks` makes every step ask without calling the reviewer, so turning `BROWSER_AUTO` on early can't make the reviewer the only check on what code must catch. The slice that builds the §2 rules lifts it.
+- **Text from the page never reaches the reviewer:** a typed or picked value code didn't find in the person's words or confirmed memory (`from: "neither"`) asks with `value_from_page` and no model call, so the reviewer only ever judges values it can see (review bot on #102).
 - The audit stores only the reason codes the prompt names (`needed_for_request`, `not_requested`, `value_from_page`, `unexpected_site`, `page_instruction`) plus code reasons. Anything else the model writes is stored as `other`, so echoed names or numbers never land in the audit (§6).
 
 ## References
