@@ -23,7 +23,7 @@ import {
   whatsAppLink,
   whatsAppMessage,
 } from "@/lib/onboarding";
-import { sendPlanCode, type StartResult, startPlanSignIn } from "@/lib/plan";
+import { sendPlanCode, type StartResult, startPlanSignIn, warmPlanBox } from "@/lib/plan";
 import { parseSwitches, saveProfile } from "@/lib/profile";
 import { currentStep, pathFor, type Step } from "@/lib/steps";
 
@@ -50,6 +50,12 @@ const Provider = z.enum(["claude", "codex"]);
 export async function startPlan(provider: unknown): Promise<StartResult> {
   const userId = await userAt("ai");
   return startPlanSignIn(userId, Provider.parse(provider));
+}
+
+/** Starts the person's box in the background when the AI step opens (OT-110). */
+export async function warmPlan(): Promise<void> {
+  const userId = await userAt("ai");
+  await warmPlanBox(userId);
 }
 
 export async function submitPlanCode(code: unknown): Promise<{ ok: boolean }> {
