@@ -1,10 +1,11 @@
-import { browserProviderFromEnv } from "@rift/box-runtime";
+import { boxesFromEnv, browserProviderFromEnv } from "@rift/box-runtime";
 import { schoolFeedKeysFromEnv } from "@rift/crypto";
 import { createDatabase } from "@rift/db";
 import { ExaWeb, v1Tools } from "@rift/tools";
 import { ComposioApps } from "./composio.js";
 import { BrowserSessions } from "./browse.js";
 import { connectLinksFromEnv } from "./connect-links.js";
+import { boxReviewer } from "./reviewer.js";
 import { DevFakeApps } from "./dev-apps.js";
 import { createToolhost } from "./server.js";
 
@@ -55,6 +56,11 @@ createToolhost({
     : {}),
   ...(process.env["EXA_API_KEY"] ? { web: new ExaWeb(process.env["EXA_API_KEY"]) } : {}),
   ...(browse ? { browse } : {}),
+  // Browser auto mode (ADR-0036): off unless BROWSER_AUTO=1; the reviewer runs in the person's
+  // own box, found through the same box settings as the worker's turns.
+  ...(process.env["BROWSER_AUTO"] === "1"
+    ? { reviewer: boxReviewer({ db, boxes: boxesFromEnv(db) }) }
+    : {}),
   ...(process.env["COMPOSIO_API_KEY"]
     ? { apps: ComposioApps.withKey(process.env["COMPOSIO_API_KEY"], db) }
     : devFakeApps

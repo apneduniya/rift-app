@@ -259,6 +259,9 @@ services:
       BROWSER_BOAT_TEMPLATE:
       BROWSE_DAILY_LIMIT:
       BROWSE_MAX_LIVE:
+      # Browser auto mode's reviewer (ADR-0036): off. "1" also needs the box settings (box-env)
+      # here, since the toolhost then reaches people's boxes (README item 11).
+      BROWSER_AUTO: ${BROWSER_AUTO:-0}
       CONNECT_LINK_KEY:
       PORTAL_ACTION_KEY:
       SCHOOL_FEED_KMS_KEY_ID:
