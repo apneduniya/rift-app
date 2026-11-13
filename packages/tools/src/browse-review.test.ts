@@ -141,11 +141,14 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
   it("until the §2 hard rules are built, an allow still shows the card (review bot on #102)", async () => {
     setHardRulesBuiltForTests(false);
     try {
+      // A steered open, the one path that reaches the reviewer: only the gate stops it here.
+      const before = (await reviews(parent)).length;
       const r = reviewer({ ok: true, text: "allow needed_for_request" });
       const c = ctx({ review: r.review });
-      expect(isCard(await callTool(tools, "browser_type", typing, c))).toBe(true);
-      expect(typed(c)).toEqual([]);
+      expect(isCard(await callTool(tools, "browser_open", steered, c))).toBe(true);
+      expect(opened(c)).toEqual([]);
       expect(r.calls).toHaveLength(0);
+      expect(await reviews(parent)).toHaveLength(before);
     } finally {
       setHardRulesBuiltForTests(true);
     }
