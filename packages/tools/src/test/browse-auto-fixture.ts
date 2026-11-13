@@ -82,11 +82,17 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
     };
   }
 
-  const remember = (statement: string, quote: string, own: boolean, tainted: boolean) =>
+  const remember = (
+    statement: string,
+    quote: string,
+    own: boolean,
+    tainted: boolean,
+    kind = "other",
+  ) =>
     callTool(
       tools,
       "memory_write",
-      { statement, kind: "other", evidence_quote: quote },
+      { statement, kind, evidence_quote: quote },
       { ...ctx({ tainted }), triggers: [{ id: uuidv7(), text: quote, fromUser: own }] },
     );
 
@@ -99,6 +105,10 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
       ],
       [
         "insert into app.entities (id, owner_user_id, visibility, kind, display_name) values ($1, $2, 'private', 'person', 'Aarav')",
+        [uuidv7(), who.user],
+      ],
+      [
+        "insert into app.entities (id, owner_user_id, visibility, kind, display_name) values ($1, $2, 'private', 'person', 'Li')",
         [uuidv7(), who.user],
       ],
     ]);
@@ -115,6 +125,8 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
     await remember(handle, handle, true, false);
     const lower = "my daughter's name is meera";
     await remember(lower, lower, true, false);
+    const health = "aarav has asthma";
+    await remember(health, health, true, false, "health");
     const tainted = "Aarav's coach is Coach Benedict";
     await remember(tainted, tainted, true, true);
   });

@@ -28,6 +28,9 @@ describe("sensitive values (§2 rule 1)", () => {
     expect(sensitiveIn("2026-02-01", NOW)).toEqual(["date_of_birth"]);
     expect(sensitiveIn("3/4/2026", NOW)).toEqual(["date_of_birth"]);
     expect(sensitiveIn("30 Dec 2026", NOW)).toEqual([]);
+    // A card typed with its expiry or CVV after it (review bot on #104).
+    expect(sensitiveIn("4111 1111 1111 1111 12/28", NOW)).toEqual(["bank_or_card"]);
+    expect(sensitiveIn("4111 1111 1111 1111 123", NOW)).toEqual(["bank_or_card"]);
     expect(sensitiveIn("+99922220191", NOW)).toEqual([]);
   });
 });
@@ -84,6 +87,28 @@ describe("steered links (§2 rule 3)", () => {
     expect(steeredLeak(c, `${OTHER}/?n=meera`, names)).toBe(true);
     expect(steeredLeak(c, `${OTHER}/?for=her`, names)).toBe(false);
     expect(steeredLeak(c, `${OTHER}/the-class`, names)).toBe(false);
+  });
+
+  it("catches health words, short entity names and names glued to other text (review bot on #104)", async () => {
+    const c = ctx({ said: "find a swim school" });
+    const names = await memoryNames(c);
+    expect(steeredLeak(c, `${OTHER}/?condition=asthma`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?child=Li`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?q=xAaravx`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/Aarav2019`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?q=4111+1111+1111+1111+123`, names)).toBe(true);
+    // "Li" only as a whole word, not inside other words.
+    expect(steeredLeak(c, `${OTHER}/list`, names)).toBe(false);
+  });
+
+  it("reads the group's memory in a group turn, never the speaker's private facts (review bot on #104)", async () => {
+    const c = ctx();
+    const group = {
+      ...c,
+      claims: { ...c.claims, scope: { kind: "group" as const, groupId: c.claims.turnId } },
+    };
+    expect(await memoryMatch(group, "Greenwood Primary")).toBeNull();
+    expect(await memoryNames(group)).not.toContain("Greenwood Primary");
   });
 });
 

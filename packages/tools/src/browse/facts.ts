@@ -31,8 +31,27 @@ const FULL_DATE = new RegExp(
 /** Singapore NRIC/FIN, India PAN, US SSN, Aadhaar (12 digits in fours). */
 const ID_NUMBER =
   /\b(?:[STFGM]\d{7}[A-Z]|[A-Z]{5}\d{4}[A-Z]|\d{3}-\d{2}-\d{4}|(?<!\d[ -]?)\d{4}[ -]\d{4}[ -]\d{4}(?![ -]?\d))\b/gi;
-/** 13 to 19 digits, spaces or dashes between groups. */
-const CARD = /\b\d(?:[ -]?\d){12,18}\b/g;
+/** A run of 13 or more digits, spaces or dashes between groups; cards are found inside it. */
+const CARD = /\b\d(?:[ -]?\d){12,30}\b/g;
+
+/**
+ * Card numbers inside a run of digit groups: every run of whole groups of 13–19 digits that
+ * passes Luhn, so a card typed with its expiry or CVV after it ("4111 1111 1111 1111 12/28",
+ * "… 1111 123") is still found (review bot on #104). An unbroken run is tried as is.
+ */
+function cardsIn(run: string): string[] {
+  const groups = run.split(/[ -]/).filter(Boolean);
+  const found = new Set<string>();
+  for (let i = 0; i < groups.length; i++) {
+    let digits = "";
+    for (let j = i; j < groups.length; j++) {
+      digits += groups[j];
+      if (digits.length > 19) break;
+      if (digits.length >= 13 && luhn(digits)) found.add(digits);
+    }
+  }
+  return [...found];
+}
 
 /**
  * Sensitive classes a value shows on its own, conservatively: a card number that passes Luhn, an
@@ -50,10 +69,8 @@ export function sensitiveIn(text: string, now: Date): SensitiveClass[] {
  */
 export function sensitiveValues(text: string, now: Date): { cls: SensitiveClass; key: string }[] {
   const out: { cls: SensitiveClass; key: string }[] = [];
-  for (const m of text.matchAll(CARD)) {
-    const digits = m[0].replace(/\D/g, "");
-    if (luhn(digits)) out.push({ cls: "bank_or_card", key: digits });
-  }
+  for (const m of text.matchAll(CARD))
+    for (const digits of cardsIn(m[0])) out.push({ cls: "bank_or_card", key: digits });
   for (const m of text.matchAll(ID_NUMBER))
     out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
   for (const m of text.matchAll(FULL_DATE))
@@ -118,29 +135,35 @@ export async function memoryMatch(
   const v = value.trim();
   if (v.length < 3) return null;
   const f = schema.memoryFacts;
-  const rows = await withUser(ctx.db, ctx.claims.userId, (tx) =>
-    tx
-      .select({
-        statement: f.statement,
-        kind: f.kind,
-        sensitive: f.sensitiveClass,
-        status: f.status,
-        trust: schema.sourceRefs.trust,
-        tainted: sql<boolean>`exists (
+  // The turn's own scope: in a group, the group's memory, never the speaker's private facts
+  // (ADR-0008; review bot on #104).
+  const rows = await withUser(
+    ctx.db,
+    ctx.claims.userId,
+    (tx) =>
+      tx
+        .select({
+          statement: f.statement,
+          kind: f.kind,
+          sensitive: f.sensitiveClass,
+          status: f.status,
+          trust: schema.sourceRefs.trust,
+          tainted: sql<boolean>`exists (
           select 1 from app.memory_fact_sources fs join app.source_refs sr on sr.id = fs.source_id
           where fs.fact_id = ${f.id} and sr.tainted_turn) or ${schema.sourceRefs.taintedTurn}`,
-      })
-      .from(f)
-      .innerJoin(schema.sourceRefs, eq(schema.sourceRefs.id, f.primarySourceId))
-      .where(
-        and(
-          sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`,
-          // `%`, `_` and `\` are escaped, not dropped, so the value is matched as written.
-          sql`${f.statement} ilike ${`%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`,
-        ),
-      )
-      .orderBy(f.id)
-      .limit(MATCH_LIMIT),
+        })
+        .from(f)
+        .innerJoin(schema.sourceRefs, eq(schema.sourceRefs.id, f.primarySourceId))
+        .where(
+          and(
+            sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`,
+            // `%`, `_` and `\` are escaped, not dropped, so the value is matched as written.
+            sql`${f.statement} ilike ${`%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`,
+          ),
+        )
+        .orderBy(f.id)
+        .limit(MATCH_LIMIT),
+    ctx.claims.scope,
   );
   // Too many facts hold it to read them all: never call that trusted (review bot on #104).
   const capped = rows.length === MATCH_LIMIT;
@@ -170,6 +193,13 @@ const NAMED =
   /\b(?:name|username|nickname|handle|called|named|email|id)\s+(?:is\s+|was\s+|:\s*)?([^\s,;!?"'“”]+(?:\.[^\s,;!?"'“”]+)*)/giu;
 /** Identifier-shaped words: letters with a digit, `_` or `@` ("nisha_k", "kid2019"). */
 const IDENTIFIER = /[\p{L}\p{N}._@-]*\p{L}[\p{L}\p{N}._@-]*/gu;
+/** Everyday words in sensitive facts that are no family value on their own. */
+const COMMON = new Set(
+  (
+    "address lives live living home house with from that this have has had been their there " +
+    "about also into only very some more most password passcode code otp near road street"
+  ).split(" "),
+);
 /** Capitalised words that start a sentence, not names ("Her username…", "The coach…"). */
 const NOT_NAMES = new Set(
   (
@@ -178,26 +208,49 @@ const NOT_NAMES = new Set(
   ).split(" "),
 );
 
+/** A sensitive fact's content words, lowercase included ("asthma", "orchard"). */
+const contentOf = (statement: string): string[] =>
+  statement
+    .split(/[^\p{L}\p{N}_@.-]+/u)
+    .map((w) => w.replace(/['’]s$/u, "").replace(/[.]+$/u, ""))
+    .filter(
+      (w) => w.length >= 4 && !NOT_NAMES.has(w.toLowerCase()) && !COMMON.has(w.toLowerCase()),
+    );
+
 /**
  * Values memory knows that a steered link must not carry (§2 rule 3): entity names, plus the
  * names and long numbers in the person's facts. Facts matter most: `memory_write` saves facts,
  * not entities (review bot on #104).
  */
 export async function memoryNames(ctx: ToolContext): Promise<string[]> {
-  const [entities, facts] = await withUser(ctx.db, ctx.claims.userId, (tx) =>
-    // Every eligible row: a cap with no order would drop names at random and fail open (review
-    // bot on #104). These are short strings, one person's memory.
-    Promise.all([
-      tx.select({ name: schema.entities.displayName }).from(schema.entities),
-      tx
-        .select({ statement: schema.memoryFacts.statement })
-        .from(schema.memoryFacts)
-        .where(
-          sql`${schema.memoryFacts.status} in ('proposed','inferred','confirmed','quarantined')`,
-        ),
-    ]),
+  const [entities, facts, sensitive] = await withUser(
+    ctx.db,
+    ctx.claims.userId,
+    (tx) =>
+      // Every eligible row: a cap with no order would drop names at random and fail open (review
+      // bot on #104). These are short strings, one person's memory.
+      Promise.all([
+        tx.select({ name: schema.entities.displayName }).from(schema.entities),
+        tx
+          .select({ statement: schema.memoryFacts.statement })
+          .from(schema.memoryFacts)
+          .where(
+            sql`${schema.memoryFacts.status} in ('proposed','inferred','confirmed','quarantined')`,
+          ),
+        tx
+          .select({ statement: schema.memoryFacts.statement })
+          .from(schema.memoryFacts)
+          .where(
+            sql`${schema.memoryFacts.status} in ('proposed','inferred','confirmed','quarantined')
+            and (${schema.memoryFacts.kind} = 'health' or ${schema.memoryFacts.sensitiveClass} is not null)`,
+          ),
+      ]),
+    // The turn's own scope (ADR-0008; review bot on #104).
+    ctx.claims.scope,
   );
-  const names = new Set(entities.map((r) => r.name.trim()));
+  // Entity names count whatever their length ("Li"); guesses from fact text need 3 characters.
+  const entityNames = entities.map((r) => r.name.trim()).filter(Boolean);
+  const names = new Set<string>();
   for (const { statement } of facts) {
     for (const m of statement.matchAll(PROPER)) {
       // The whole run ("Greenwood Primary") and each word of it ("Greenwood"), never a
@@ -215,7 +268,18 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
     for (const m of statement.matchAll(IDENTIFIER))
       if (/[\d_@]/u.test(m[0]) && !/^\d/u.test(m[0])) names.add(m[0].replace(/[.]+$/u, ""));
   }
-  return [...names].filter((n) => n.length >= 3 && !NOT_NAMES.has(n.toLowerCase()));
+  // Sensitive facts (health, a sensitive class, an address or a secret): their content words too,
+  // lowercase included ("asthma", "orchard"), since nothing else would recognise them in a link.
+  for (const { statement } of sensitive) for (const w of contentOf(statement)) names.add(w);
+  for (const { statement } of facts)
+    if (ADDRESS.test(statement) || SECRET.test(statement))
+      for (const w of contentOf(statement)) names.add(w);
+  return [
+    ...new Set([
+      ...entityNames,
+      ...[...names].filter((n) => n.length >= 3 && !NOT_NAMES.has(n.toLowerCase())),
+    ]),
+  ];
 }
 
 /**
@@ -241,12 +305,20 @@ function linkTexts(url: string): string[] {
  * §2 rule 3: a steered link's full text, decoded, carries a memory name or a sensitive value that
  * isn't word for word in the person's message this turn.
  */
+/**
+ * A memory value in a steered link. Values of 4 or more characters count anywhere, even glued to
+ * other letters or digits (`xAaravx`, `/Aarav2019`): a false match only costs a card (review bot
+ * on #104). Shorter ones only as whole words, or "Li" would match half the web.
+ */
+const inLink = (text: string, value: string): boolean =>
+  value.length >= 4 ? text.toLowerCase().includes(value.toLowerCase()) : hasWhole(text, value);
+
 export function steeredLeak(ctx: ToolContext, url: string, names: readonly string[]): boolean {
   const said = ownWords(ctx).join("\n");
   const saidKeys = new Set(sensitiveValues(said, ctx.now).map((v) => v.key));
   return linkTexts(url).some(
     (text) =>
-      names.some((n) => hasWhole(text, n) && !hasWhole(said, n)) ||
+      names.some((n) => inLink(text, n) && !hasWhole(said, n)) ||
       // Each value on its own: a value the person said this turn excuses only that value.
       sensitiveValues(text, ctx.now).some((v) => !saidKeys.has(v.key)),
   );
