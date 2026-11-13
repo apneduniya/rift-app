@@ -85,8 +85,13 @@ export interface BoatBoxProviderOptions extends BoatApiOptions {
 const UP: readonly SandboxState[] = ["ready", "idle", "running"];
 const STARTING: readonly SandboxState[] = ["init", "provisioning", "provisioned", "cloning"];
 const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
-/** The template's root-owned helper that moves the token into the agent's EnvironmentFile. */
-const HAS_TOKEN = "test -f /etc/rift/box.env";
+/**
+ * The token is in place and the agent runs on it. The file alone isn't enough: the helper writes it
+ * before restarting the agent, so a helper that failed or timed out after the write leaves a token
+ * and no agent, and a retry must run the helper again (review bot on #111). `rift-box` is
+ * `Type=simple` with `Restart=always`, so it is `active` as soon as it has started.
+ */
+const HAS_TOKEN = "test -f /etc/rift/box.env && systemctl is-active --quiet rift-box.service";
 const TOKEN_LOCK = "/tmp/rift-token.lock";
 /**
  * The token helper for one staging file, run under one lock in the box: with `ifMissing`, a token
@@ -412,7 +417,7 @@ export class BoatBoxProvider implements BoxProvider {
       throw new BoxUnavailable("provider", "could not install the box agent token");
   }
 
-  /** Whether the agent's token file is in place (`test -f`, as `user`: /etc/rift is 0755). */
+  /** Whether the agent's token is in place and the agent runs (as `user`: /etc/rift is 0755). */
   private async hasToken(id: string): Promise<boolean> {
     const result = await this.retryStarting(() => this.api.command(id, HAS_TOKEN, 30));
     if (result.timedOut || result.exitCode === null)

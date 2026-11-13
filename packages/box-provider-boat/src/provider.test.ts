@@ -55,6 +55,8 @@ function provider(
 }
 const typed = (state: string, type: string) => ({ ok: true, sandbox: { id: ID, state, type } });
 /** Each token install stages its own file (review bot on #111). */
+/** The provider's "token in place and agent running" check. */
+const HAS_TOKEN = "test -f /etc/rift/box.env && systemctl is-active --quiet rift-box.service";
 const TOKEN_FILE = expect.stringMatching(/^\/tmp\/rift-box-token-[0-9a-f]{12}\.env$/);
 
 describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
@@ -178,6 +180,32 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(staged).not.toContain(other.path);
   });
 
+  it("fails a create whose token helper wrote the file but left the agent down, so a retry runs it again (review bot on #111)", async () => {
+    // The helper writes /etc/rift/box.env, then its restart fails or times out. The check after
+    // the failure asks for a running agent too, so it fails and the create fails with it: no
+    // externalId is saved, and the next try runs the helper again.
+    const { p, calls } = provider({
+      "POST /sandboxes": [[202, sandbox("ready")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, MISSING],
+        [200, MISSING],
+        [200, MISSING],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    await expect(p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).rejects.toMatchObject({
+      name: "BoxUnavailable",
+      reason: "provider",
+    });
+    const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
+    expect(cmds.at(1)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
+    expect(cmds.at(3)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
+    // Inside the lock too: a file without a running agent doesn't count, so the helper runs.
+    expect(JSON.stringify(cmds.at(2))).toContain(`${HAS_TOKEN} && rm -f`);
+  });
+
   it("never runs the household check or installer on another template, such as a browser VM", async () => {
     const h = { boxId: "b", externalId: ID };
     const { p, calls } = provider(
@@ -285,12 +313,12 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         command: `flock -s /tmp/rift-install-units.lock sh -c '${SYSTEM_CHECK}'`,
         timeoutSeconds: 60,
       },
-      { command: "test -f /etc/rift/box.env", timeoutSeconds: 30 },
+      { command: HAS_TOKEN, timeoutSeconds: 30 },
       {
         // Checked again inside the box, under the token lock and with this call's own file: a
         // second waker neither reinstalls nor restarts, nor removes the other's file.
         command: expect.stringMatching(
-          /^flock \/tmp\/rift-token\.lock sh -c 'test -f \/etc\/rift\/box\.env && rm -f (\/tmp\/rift-box-token-[0-9a-f]{12}\.env) \|\| sudo \/opt\/rift\/bin\/rift-install-token \1'$/,
+          /^flock \/tmp\/rift-token\.lock sh -c 'test -f \/etc\/rift\/box\.env && systemctl is-active --quiet rift-box\.service && rm -f (\/tmp\/rift-box-token-[0-9a-f]{12}\.env) \|\| sudo \/opt\/rift\/bin\/rift-install-token \1'$/,
         ),
         timeoutSeconds: 60,
       },
