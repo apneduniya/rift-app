@@ -105,9 +105,14 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
     who.chat = (await say("book Aarav's swim trial at splashy.example"))?.conversationId ?? "";
     await say("also try lookalike.example", true);
     await say("or ask at Lookalike Swim");
+    // Hosts only from whole words: not a link's path, an email address or trailing punctuation.
+    await say("see https://splashy.example/r/evil.example or write to coach@lookalike.example");
+    await say("or book at splashy.example.");
     const fact = "Aarav's school is Greenwood Primary";
     await remember(fact, fact, true, false);
     await remember("Aarav likes the Dolphins swim squad", "squads came up", false, false);
+    const handle = "Her username is nisha_k";
+    await remember(handle, handle, true, false);
     const tainted = "Aarav's coach is Coach Benedict";
     await remember(tainted, tainted, true, true);
   });

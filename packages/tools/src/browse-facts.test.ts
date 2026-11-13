@@ -39,6 +39,8 @@ describe("memory values (§2 rule 2)", () => {
     expect(await memoryMatch(c, "Coach Benedict")).toMatchObject({ trusted: false });
     expect(await memoryMatch(c, "Greenwood Prim")).toBeNull(); // not a whole value
     expect(await memoryMatch(c, "Splashy")).toBeNull();
+    // `_` is matched as written, not dropped from the pattern (review bot on #104).
+    expect(await memoryMatch(c, "nisha_k")).toMatchObject({ trusted: true });
   });
 });
 
@@ -52,6 +54,21 @@ describe("steered links (§2 rule 3)", () => {
     expect(steeredLeak(c, `${OTHER}/?q=4111%201111%201111%201111`, names)).toBe(true);
     expect(steeredLeak(c, `${OTHER}/classes`, names)).toBe(false);
     expect(steeredLeak(ctx({ said: "classes for Aarav" }), `${OTHER}/?c=Aarav`, names)).toBe(false);
+  });
+
+  it("checks each value, reads names from facts, and isn't fooled by a stray % (review bot on #104)", async () => {
+    const c = ctx({ said: "find a swim school" });
+    const names = await memoryNames(c);
+    // A name saved only as a fact, never as an entity.
+    expect(names).toContain("Greenwood Primary");
+    expect(steeredLeak(c, `${OTHER}/?school=Greenwood%20Primary`, names)).toBe(true);
+    // One malformed escape doesn't switch off decoding for the rest of the link.
+    expect(steeredLeak(c, `${OTHER}/?x=%&n=Greenwood%20Primary`, names)).toBe(true);
+    // A birth date the person said excuses that date only, not another one.
+    const born = ctx({ said: "Aarav was born 3/4/2019" });
+    expect(steeredLeak(born, `${OTHER}/?dob=3/4/2019`, names)).toBe(false);
+    expect(steeredLeak(born, `${OTHER}/?dob=12/9/2017`, names)).toBe(true);
+    expect(steeredLeak(born, `${OTHER}/?q=4111%201111%201111%201111`, names)).toBe(true);
   });
 });
 

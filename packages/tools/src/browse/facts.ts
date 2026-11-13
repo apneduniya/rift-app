@@ -30,7 +30,7 @@ const FULL_DATE = new RegExp(
 );
 /** Singapore NRIC/FIN, India PAN, US SSN, Aadhaar (12 digits in fours). */
 const ID_NUMBER =
-  /\b(?:[STFGM]\d{7}[A-Z]|[A-Z]{5}\d{4}[A-Z]|\d{3}-\d{2}-\d{4}|(?<!\d[ -]?)\d{4}[ -]\d{4}[ -]\d{4}(?![ -]?\d))\b/i;
+  /\b(?:[STFGM]\d{7}[A-Z]|[A-Z]{5}\d{4}[A-Z]|\d{3}-\d{2}-\d{4}|(?<!\d[ -]?)\d{4}[ -]\d{4}[ -]\d{4}(?![ -]?\d))\b/gi;
 /** 13 to 19 digits, spaces or dashes between groups. */
 const CARD = /\b\d(?:[ -]?\d){12,18}\b/g;
 
@@ -40,14 +40,28 @@ const CARD = /\b\d(?:[ -]?\d){12,18}\b/g;
  * from memory (`memoryMatch`), not guessed from text.
  */
 export function sensitiveIn(text: string, now: Date): SensitiveClass[] {
-  const found = new Set<SensitiveClass>();
-  for (const m of text.matchAll(CARD)) if (luhn(m[0].replace(/\D/g, ""))) found.add("bank_or_card");
-  if (ID_NUMBER.test(text)) found.add("id_number");
+  return [...new Set(sensitiveValues(text, now).map((v) => v.cls))];
+}
+
+/**
+ * Each sensitive value in `text`, with a key that ignores how it was written (a card or ID
+ * number's digits and letters only, a date lowercased with single spaces), so a link's value can
+ * be compared with the person's own words value by value (§2 rule 3; review bot on #104).
+ */
+export function sensitiveValues(text: string, now: Date): { cls: SensitiveClass; key: string }[] {
+  const out: { cls: SensitiveClass; key: string }[] = [];
+  for (const m of text.matchAll(CARD)) {
+    const digits = m[0].replace(/\D/g, "");
+    if (luhn(digits)) out.push({ cls: "bank_or_card", key: digits });
+  }
+  for (const m of text.matchAll(ID_NUMBER))
+    out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
   for (const m of text.matchAll(FULL_DATE)) {
     const year = Number(m[1] ?? m[2] ?? m[3] ?? m[4]);
-    if (year < now.getUTCFullYear()) found.add("date_of_birth");
+    if (year < now.getUTCFullYear())
+      out.push({ cls: "date_of_birth", key: m[0].toLowerCase().replace(/\s+/g, " ") });
   }
-  return [...found];
+  return out;
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -69,6 +83,8 @@ const SECRET = /\b(password|passcode|pin|otp)\b/i;
  * directly (`user_direct`), and has no source from a tainted turn. `classes`: rule 1 classes
  * those facts carry, else `private`.
  */
+const MATCH_LIMIT = 200;
+
 export async function memoryMatch(
   ctx: ToolContext,
   value: string,
@@ -93,11 +109,15 @@ export async function memoryMatch(
       .where(
         and(
           sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`,
-          sql`${f.statement} ilike ${`%${v.replace(/[%_\\]/g, "")}%`}`,
+          // `%`, `_` and `\` are escaped, not dropped, so the value is matched as written.
+          sql`${f.statement} ilike ${`%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`,
         ),
       )
-      .limit(50),
+      .orderBy(f.id)
+      .limit(MATCH_LIMIT),
   );
+  // Too many facts hold it to read them all: never call that trusted (review bot on #104).
+  const capped = rows.length === MATCH_LIMIT;
   const held = rows.filter((r) => hasWhole(r.statement, v));
   if (held.length === 0) return null;
   const classes = new Set<string>();
@@ -108,17 +128,61 @@ export async function memoryMatch(
     if (SECRET.test(r.statement)) classes.add("password_or_code");
   }
   return {
-    trusted: held.every((r) => r.status === "confirmed" && r.trust === "user_direct" && !r.tainted),
+    trusted:
+      !capped &&
+      held.every((r) => r.status === "confirmed" && r.trust === "user_direct" && !r.tainted),
     classes: classes.size ? [...classes] : ["private"],
   };
 }
 
-/** Names memory knows (people, schools, places): what a steered link must not carry (§2 rule 3). */
+/** Runs of capitalised words in a fact ("Greenwood Primary", "Aarav"), without a trailing 's. */
+const PROPER = /\p{Lu}[\p{L}\p{N}'’-]*(?:\s+\p{Lu}[\p{L}\p{N}'’-]*)*/gu;
+/** Long numbers in a fact (a phone, an account number). */
+const LONG_NUMBER = /\d(?:[ -]?\d){5,}/g;
+
+/**
+ * Values memory knows that a steered link must not carry (§2 rule 3): entity names, plus the
+ * names and long numbers in the person's facts. Facts matter most: `memory_write` saves facts,
+ * not entities (review bot on #104).
+ */
 export async function memoryNames(ctx: ToolContext): Promise<string[]> {
-  const rows = await withUser(ctx.db, ctx.claims.userId, (tx) =>
-    tx.select({ name: schema.entities.displayName }).from(schema.entities).limit(500),
+  const [entities, facts] = await withUser(ctx.db, ctx.claims.userId, (tx) =>
+    Promise.all([
+      tx.select({ name: schema.entities.displayName }).from(schema.entities).limit(500),
+      tx
+        .select({ statement: schema.memoryFacts.statement })
+        .from(schema.memoryFacts)
+        .where(
+          sql`${schema.memoryFacts.status} in ('proposed','inferred','confirmed','quarantined')`,
+        )
+        .limit(2000),
+    ]),
   );
-  return rows.map((r) => r.name.trim()).filter((n) => n.length >= 3);
+  const names = new Set(entities.map((r) => r.name.trim()));
+  for (const { statement } of facts) {
+    for (const m of statement.matchAll(PROPER)) names.add(m[0].replace(/['’]s$/u, "").trim());
+    for (const m of statement.matchAll(LONG_NUMBER)) names.add(m[0]);
+  }
+  return [...names].filter((n) => n.length >= 3);
+}
+
+/**
+ * A link as written and decoded. Each run of `%XX` escapes is decoded on its own (a malformed
+ * run falls back to byte by byte), so one stray `%` can't switch decoding off for the whole link
+ * (review bot on #104).
+ */
+function linkTexts(url: string): string[] {
+  const spaced = url.replace(/\+/g, " ");
+  const decoded = spaced.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run.replace(/%([0-9a-f]{2})/gi, (_, h: string) =>
+        String.fromCharCode(parseInt(h, 16)),
+      );
+    }
+  });
+  return [url, decoded];
 }
 
 /**
@@ -126,15 +190,14 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
  * isn't word for word in the person's message this turn.
  */
 export function steeredLeak(ctx: ToolContext, url: string, names: readonly string[]): boolean {
-  let text = url;
-  try {
-    text = decodeURIComponent(url.replace(/\+/g, " "));
-  } catch {
-    // Malformed escapes: check the text as written.
-  }
   const said = ownWords(ctx).join("\n");
-  const leaks = names.some((n) => hasWhole(text, n) && !hasWhole(said, n));
-  return leaks || sensitiveIn(text, ctx.now).length > sensitiveIn(said, ctx.now).length;
+  const saidKeys = new Set(sensitiveValues(said, ctx.now).map((v) => v.key));
+  return linkTexts(url).some(
+    (text) =>
+      names.some((n) => hasWhole(text, n) && !hasWhole(said, n)) ||
+      // Each value on its own: a value the person said this turn excuses only that value.
+      sensitiveValues(text, ctx.now).some((v) => !saidKeys.has(v.key)),
+  );
 }
 
 const hostOf = (raw: string): string | null => {
@@ -147,9 +210,17 @@ const hostOf = (raw: string): string | null => {
   }
 };
 
-/** A link or a bare domain (`splashy.sg`): a dot-separated name ending in letters. */
-const SITE =
-  /(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?=[/:?#\s]|$)/gi;
+/**
+ * The host of one whole word of a message that is a link or a bare domain (`splashy.sg`), after
+ * trimming surrounding punctuation. Never a piece of a word, an email address, or a host named
+ * only inside a link's path (review bot on #104).
+ */
+function siteOf(word: string): string | null {
+  const w = word.replace(/^[(<"'“‘[]+/u, "").replace(/[)>"'”’\].,;:!?]+$/u, "");
+  if (w.includes("@") || !/^(?:https?:\/\/)?[^/?#\s]+\.[^/?#\s]+/i.test(w)) return null;
+  const host = hostOf(w);
+  return host && /\.(?:[a-z]{2,24}|xn--[a-z0-9-]+)$/.test(host) ? host : null;
+}
 
 /** Sites §5 grants add ("Always for this site"); not built yet. */
 export async function grantedSites(_ctx: ToolContext): Promise<string[]> {
@@ -181,8 +252,8 @@ export async function taskSites(ctx: ToolContext): Promise<Set<string>> {
       ),
   );
   for (const r of rows)
-    for (const hit of (r.text ?? "").matchAll(SITE)) {
-      const host = hostOf(hit[0]);
+    for (const word of (r.text ?? "").split(/\s+/)) {
+      const host = siteOf(word);
       if (host) sites.add(host);
     }
   return sites;
