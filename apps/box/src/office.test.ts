@@ -45,6 +45,17 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(await docxToText(await docx(body))).toBe("Left | a | b | Right");
   });
 
+  it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
+    const body = `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr><w:r><w:t>Fees</w:t><w:tab/><w:t><![CDATA[£40 & up]]></w:t></w:r></w:p>`;
+    expect(await docxToText(await docx(body))).toBe("Fees\t£40 & up");
+  });
+
+  it("reads a document stored as UTF-16 (review bot on #116)", async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-16"?><w:document ${W}><w:body>${p("Café")}</w:body></w:document>`;
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, "utf16le")]);
+    expect(await docxToText(await zipOf({ "word/document.xml": utf16 }))).toBe("Café");
+  });
+
   it("reads a document whose namespace has another prefix (review bot on #116)", async () => {
     const xml = `<x:document xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><x:body><x:p><x:r><x:t>Hello</x:t></x:r></x:p></x:body></x:document>`;
     expect(await docxToText(await zipOf({ "word/document.xml": xml }))).toBe("Hello");
@@ -123,11 +134,40 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
       "## S\n2026-12-15,2026-12-15,5%,2026-12-15 09:00,46371",
     );
     expect(kindOf("h:mm AM/PM")).toBe("time");
+    expect(kindOf("[h]:mm:ss")).toBe("time");
     expect(kindOf("mm:ss")).toBe("time");
     expect(kindOf("[$-409]dd mmm yyyy;@")).toBe("date");
     expect(kindOf('"$"#,##0.00')).toBe("number");
     expect(kindOf("0.0%")).toBe("percent");
     expect(kindOf("General")).toBe("number");
+  });
+
+  it("keeps seconds and elapsed hours in times (review bot on #116)", async () => {
+    const styles = `<styleSheet ${S}><numFmts count="1"><numFmt numFmtId="164" formatCode="h:mm:ss"/></numFmts><cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="45"/><xf numFmtId="46"/><xf numFmtId="164"/><xf numFmtId="20"/></cellXfs></styleSheet>`;
+    // 90 s as mm:ss; 25 h as [h]:mm:ss; 09:00:30 with and without seconds.
+    const row = `<row r="1"><c r="A1" s="1"><v>0.00104166666666667</v></c><c r="B1" s="2"><v>1.0416666666666667</v></c><c r="C1" s="3"><v>0.375347222222222</v></c><c r="D1" s="4"><v>0.375347222222222</v></c></row>`;
+    expect(await xlsxToText(await book(row, { "xl/styles.xml": styles }))).toBe(
+      "## S\n01:30,25:00:00,09:00:30,09:00",
+    );
+  });
+
+  it("finds sheets from relative or absolute relationship targets, and refuses a workbook with none (review bot on #116)", async () => {
+    for (const target of [
+      "./worksheets/sheet1.xml",
+      "../xl/worksheets/sheet1.xml",
+      "/xl/worksheets/sheet1.xml",
+    ]) {
+      const xlsx = await zipOf({
+        "xl/workbook.xml": `<workbook ${S} ${R}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+        "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="${target}"/></Relationships>`,
+        "xl/worksheets/sheet1.xml": `<worksheet ${S}><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`,
+      });
+      expect(await xlsxToText(xlsx)).toBe("## S\n7");
+    }
+    const none = await zipOf({
+      "xl/workbook.xml": `<workbook ${S} ${R}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    });
+    await expect(xlsxToText(none)).rejects.toThrow("no sheets found");
   });
 
   it("reads a workbook whose namespace has another prefix (review bot on #116)", async () => {

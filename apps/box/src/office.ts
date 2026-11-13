@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { SaxesParser } from "saxes";
 import yauzl from "yauzl";
 
@@ -21,6 +22,16 @@ const MAX_COLUMN = 16_383;
 
 export class OfficeError extends Error {
   override name = "OfficeError";
+}
+
+/**
+ * A part's XML as text. OOXML parts may be UTF-16 (with a byte-order mark); read as UTF-8 they
+ * would fail as broken XML and the upload would be refused (review bot on #116).
+ */
+function xmlText(data: Buffer): string {
+  if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder("utf-16le").decode(data);
+  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder("utf-16be").decode(data);
+  return new TextDecoder("utf-8").decode(data);
 }
 
 /** The parts of the zip we need, inflated, after checking the whole zip against the limits. */
@@ -56,7 +67,7 @@ async function readParts(
           stream.on("data", (c: Buffer) => chunks.push(c));
           stream.on("error", () => reject(new OfficeError("broken zip entry")));
           stream.on("end", () => {
-            parts.set(entry.fileName, Buffer.concat(chunks).toString("utf8"));
+            parts.set(entry.fileName, xmlText(Buffer.concat(chunks)));
             zip.readEntry();
           });
         });
@@ -93,7 +104,11 @@ function parse(
       on.open?.(t.local, attrs);
     });
   if (on.close) p.on("closetag", (t) => on.close?.(t.local));
-  if (on.text) p.on("text", (t) => on.text?.(t));
+  if (on.text) {
+    p.on("text", (t) => on.text?.(t));
+    // `<t><![CDATA[…]]></t>` is text too.
+    p.on("cdata", (t) => on.text?.(t));
+  }
   try {
     p.write(xml).close();
   } catch (error) {
@@ -119,6 +134,7 @@ export async function docxToText(data: Buffer): Promise<string> {
   const lines: string[] = [];
   let line = "";
   let inText = false;
+  let runs = 0;
   /** Open table rows, innermost last; each holds its cells' text so far. */
   const rows: string[][] = [];
   const addToCell = (text: string) => {
@@ -131,13 +147,16 @@ export async function docxToText(data: Buffer): Promise<string> {
   parse(xml, {
     open: (name) => {
       if (name === "t") inText = true;
-      else if (name === "tab") line += "\t";
+      else if (name === "r") runs += 1;
+      // A tab inside a run; `<w:tabs><w:tab/>` in paragraph properties are tab stops, not text.
+      else if (name === "tab" && runs > 0) line += "\t";
       else if (name === "br" || name === "cr") line += "\n";
       else if (name === "tr") rows.push([]);
       else if (name === "tc") rows.at(-1)?.push("");
     },
     close: (name) => {
       if (name === "t") inText = false;
+      else if (name === "r") runs -= 1;
       else if (name === "p") {
         if (!addToCell(line)) lines.push(line);
         line = "";
@@ -159,6 +178,16 @@ export async function docxToText(data: Buffer): Promise<string> {
   );
 }
 
+/**
+ * A workbook relationship's target as a part name: relative to `xl/` ("worksheets/sheet1.xml",
+ * "./worksheets/…", "../xl/worksheets/…") or absolute ("/xl/worksheets/…"), normalised so it
+ * matches the zip's names (review bot on #116).
+ */
+const partPath = (target: string): string =>
+  target.startsWith("/")
+    ? posix.normalize(target.slice(1))
+    : posix.normalize(posix.join("xl", target));
+
 /** "B3" → 1 (the zero-based column); `null` when the reference has no column letters. */
 const column = (ref: string): number | null => {
   const letters = /^[A-Z]+/.exec(ref)?.[0];
@@ -175,55 +204,101 @@ const column = (ref: string): number | null => {
 /** A spreadsheet cell as CSV: quoted when it holds a comma, quote or line break. */
 const csv = (v: string): string => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-/** Excel's built-in number formats that are dates or times, and those that are percentages. */
-const BUILTIN_DATES = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
-const BUILTIN_PERCENT = new Set([9, 10]);
+/** Excel's built-in number formats that change how a number reads (ECMA-376 §18.8.30). */
+const BUILTIN_CODES: Readonly<Record<number, string>> = {
+  9: "0%",
+  10: "0.00%",
+  14: "mm-dd-yy",
+  15: "d-mmm-yy",
+  16: "d-mmm",
+  17: "mmm-yy",
+  18: "h:mm AM/PM",
+  19: "h:mm:ss AM/PM",
+  20: "h:mm",
+  21: "h:mm:ss",
+  22: "m/d/yy h:mm",
+  45: "mm:ss",
+  46: "[h]:mm:ss",
+  47: "mm:ss.0",
+};
 
-/** How a style shows a number: as a date (with or without a time), a time, a percentage, or as is. */
-type Shown = "date" | "datetime" | "time" | "percent" | "number";
+/** How a style shows a number. */
+export interface Shown {
+  kind: "date" | "datetime" | "time" | "percent" | "number";
+  /** A time with seconds (`h:mm:ss`, `mm:ss`). */
+  seconds: boolean;
+  /** A time with hours; without, minutes and seconds (`mm:ss`). */
+  hours: boolean;
+  /** Elapsed time (`[h]:mm`): total hours, not the time of day. */
+  elapsed: boolean;
+}
 
-/** A number format code's kind, from its tokens outside quotes, escapes and [colour] brackets. */
-export function kindOf(code: string): Shown {
-  const bare = (code.split(";")[0] ?? "")
+const NUMBER: Shown = { kind: "number", seconds: false, hours: false, elapsed: false };
+
+/** A number format code read from its tokens outside quotes, escapes and [colour] brackets. */
+export function formatOf(code: string): Shown {
+  const first = code.split(";")[0] ?? "";
+  const elapsed = /\[(h+|m+|s+)\]/i.test(first);
+  const bare = first
+    .replace(/\[(h+|m+|s+)\]/gi, (t) => t.slice(1, -1))
     .replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "")
     .toLowerCase()
     .replace(/am\/pm|a\/p/g, "h");
-  if (bare.includes("%")) return "percent";
-  const date = /[dy]/.test(bare) || /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/[hs]+:?m+/g, ""));
+  if (bare.includes("%")) return { ...NUMBER, kind: "percent" };
+  const date =
+    /[dy]/.test(bare) || /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/[hs]+:?m+|m+:s+/g, ""));
   const time = /h|s/.test(bare);
-  if (date && time) return "datetime";
-  if (date) return "date";
-  if (time) return "time";
-  return "number";
+  const shape = { seconds: bare.includes("s"), hours: bare.includes("h"), elapsed };
+  if (date && time) return { kind: "datetime", ...shape };
+  if (date) return { ...NUMBER, kind: "date" };
+  if (time) return { kind: "time", ...shape };
+  return NUMBER;
 }
 
-function builtinKind(id: number): Shown {
-  if (BUILTIN_PERCENT.has(id)) return "percent";
-  if (!BUILTIN_DATES.has(id)) return "number";
-  if (id === 22) return "datetime";
-  if (id >= 18 && id <= 21) return "time";
-  if (id >= 45) return "time";
-  return "date";
+/** The kind alone, for tests and callers that only need that. */
+export const kindOf = (code: string): Shown["kind"] => formatOf(code).kind;
+
+const builtinFormat = (id: number): Shown => {
+  const code = BUILTIN_CODES[id];
+  return code ? formatOf(code) : NUMBER;
+};
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** A time of `seconds`, shaped as the format has it: `09:00`, `09:00:30`, `01:30`, `25:00:00`. */
+function clock(seconds: number, f: Shown): string {
+  const s = seconds % 60;
+  const m = Math.floor(seconds / 60) % 60;
+  const h = Math.floor(seconds / 3600);
+  if (!f.hours) {
+    // `mm:ss` counts minutes past the hour, `[mm]:ss` all of them.
+    const mins = f.elapsed ? Math.floor(seconds / 60) : m;
+    return `${two(mins)}:${two(s)}`;
+  }
+  return `${two(h)}:${two(m)}${f.seconds ? `:${two(s)}` : ""}`;
 }
 
 /**
  * A stored number as the sheet shows it: dates as ISO dates (Excel keeps them as day counts, so a
- * fee due 15 Dec 2026 is stored as 46371; review bot on #116), percentages with their sign. Other
+ * fee due 15 Dec 2026 is stored as 46371; review bot on #116), times with their seconds when the
+ * format has them, elapsed times (`[h]:mm`) as total hours, percentages with their sign. Other
  * formats (currency, decimals) stay as the stored number.
  */
-function shown(value: string, kind: Shown, from1904: boolean): string {
+function shown(value: string, f: Shown, from1904: boolean): string {
   const n = Number(value);
-  if (kind === "number" || value === "" || !Number.isFinite(n)) return value;
-  if (kind === "percent") return `${Number((n * 100).toPrecision(12))}%`;
+  if (f.kind === "number" || value === "" || !Number.isFinite(n)) return value;
+  if (f.kind === "percent") return `${Number((n * 100).toPrecision(12))}%`;
+  const total = Math.round(n * 86_400);
+  if (f.kind === "time")
+    return clock(f.elapsed ? Math.abs(total) : ((total % 86_400) + 86_400) % 86_400, f);
   // Day 0 is 1899-12-30 in the 1900 system (which counts a 29 Feb 1900 that never was), 1904-01-01
   // in the 1904 one.
   const epoch = from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
-  const at = new Date(epoch + Math.round(n * 86_400) * 1000);
+  const at = new Date(epoch + total * 1000);
   if (Number.isNaN(at.getTime())) return value;
-  const iso = at.toISOString();
-  if (kind === "date") return iso.slice(0, 10);
-  if (kind === "time") return iso.slice(11, 16);
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  const day = at.toISOString().slice(0, 10);
+  if (f.kind === "date") return day;
+  return `${day} ${clock(((total % 86_400) + 86_400) % 86_400, { ...f, hours: true })}`;
 }
 
 /**
@@ -249,7 +324,7 @@ export async function xlsxToText(data: Buffer): Promise<string> {
   parse(parts.get("xl/_rels/workbook.xml.rels") ?? "<Relationships/>", {
     open: (name, a) => {
       if (name === "Relationship" && a["Id"] && a["Target"])
-        targets.set(a["Id"], `xl/${a["Target"].replace(/^\/?xl\//, "")}`);
+        targets.set(a["Id"], partPath(a["Target"]));
     },
   });
   const sheets: Array<{ name: string; path: string }> = [];
@@ -272,11 +347,11 @@ export async function xlsxToText(data: Buffer): Promise<string> {
   parse(parts.get("xl/styles.xml") ?? "<styleSheet/>", {
     open: (name, a) => {
       if (name === "numFmt" && a["numFmtId"] && a["formatCode"] !== undefined)
-        formats.set(Number(a["numFmtId"]), kindOf(a["formatCode"]));
+        formats.set(Number(a["numFmtId"]), formatOf(a["formatCode"]));
       else if (name === "cellXfs") inXfs = true;
       else if (name === "xf" && inXfs) {
         const id = Number(a["numFmtId"] ?? 0);
-        styles.push(formats.get(id) ?? builtinKind(id));
+        styles.push(formats.get(id) ?? builtinFormat(id));
       }
     },
     close: (name) => {
@@ -303,6 +378,10 @@ export async function xlsxToText(data: Buffer): Promise<string> {
       if (inT && si !== null) si += t;
     },
   });
+
+  // A workbook whose sheets can't be found is refused, not turned into an empty text file that
+  // Otie would read as "the file is empty".
+  if (!sheets.some((sh) => parts.has(sh.path))) throw new OfficeError("no sheets found");
 
   const out: string[] = [];
   let size = 0;
@@ -337,7 +416,7 @@ export async function xlsxToText(data: Buffer): Promise<string> {
           const col = column(a["r"] ?? "") ?? next;
           if (col > MAX_COLUMN) throw new OfficeError("cell reference out of range");
           next = col + 1;
-          const style = styles[Number(a["s"] ?? 0)] ?? "number";
+          const style = styles[Number(a["s"] ?? 0)] ?? NUMBER;
           cell = { col, type: a["t"] ?? "n", style, value: "" };
         } else if ((name === "v" || name === "t") && cell) reading = true;
       },
