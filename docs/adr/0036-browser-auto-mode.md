@@ -157,6 +157,7 @@ The toolhost side of follow-up 1, behind `BROWSER_AUTO=1` (default off: with it 
   - The audit event records `attempts` (Adarsh, 2026-11-13).
 - `callTool` asks the reviewer only for an interactive person's (never a child's) `tainted_typing` or `tainted_url` ask on a browser step tool, and only when the toolhost has a reviewer (`BROWSER_AUTO`).
 - **Fail-safe until the §2 rules exist:** `hardRuleBlocks` makes every step ask without calling the reviewer, so turning `BROWSER_AUTO` on early can't make the reviewer the only check on what code must catch. The slice that builds the §2 rules lifts it. Lifted by #105: `hardRuleBlocks` now returns the real rules' result (below).
+- **Text from the page never reaches the reviewer:** a typed or picked value code didn't find in the person's words or confirmed memory (`from: "neither"`) asks with `value_from_page` and no model call, so the reviewer only ever judges values it can see (review bot on #102).
 - The audit stores only the reason codes the prompt names (`needed_for_request`, `not_requested`, `value_from_page`, `unexpected_site`, `page_instruction`) plus code reasons. Anything else the model writes is stored as `other`, so echoed names or numbers never land in the audit (§6).
 
 ## As built: hard rules and task sites (2026-11-13)
@@ -175,7 +176,7 @@ Follow-up 2, first part, still behind `BROWSER_AUTO`. With it unset, nothing cha
   - A reviewer `ask` counts as a flag in the toolhost's per-turn state (`TurnState.browsing`). After two flags, every governed step in that turn asks (§2 rule 4).
   - Every review and every hard-rule card is a `browser.review` audit event, now with `task_site`.
   - An auto mode card never offers a standing grant.
-  - `browser_select` gained a card.
+  - `browser_select` gained a card. A pick's option counts as the person's when it is, exactly, whole words of their message this turn. Otherwise it is the page's (`neither`), and it asks with `value_from_page` and no model call, as typing does. Confirmed memory values are still reviewed.
 - **Clicks and element names** (second part):
   - In auto mode, `browser_click` reads its element's own frame origin and accessible name first. The runner's `origin` step now returns the name too, cut to 80 characters, and `click` refuses (`changed`) on any other origin.
   - After a tainted read, every click joins the turn's run. Clicks on sites that aren't task sites count together across every origin and frame, and the 5th and every later one goes to the reviewer. Task-site clicks count apart, and the 15th and later go to the reviewer.

@@ -34,9 +34,14 @@ describe("browser auto mode in callTool", () => {
     expect(r.prompts[0]).toContain("The site is a task site the person named: no");
   });
 
-  it("a pick on a site that isn't a task site is reviewed; its ask shows a card", async () => {
+  it("a pick off a task site is reviewed if the person said it; a page's option asks at once", async () => {
     const r = fakeReviewer(flag);
-    expect(isCard(await pick(ctx({ review: r.review, origin: OTHER }), "2 children"))).toBe(true);
+    const said = ctx({ review: r.review, origin: OTHER, said: "2 children, saturday" });
+    expect(isCard(await pick(said, "2 children"))).toBe(true); // the reviewer's ask
+    expect(r.prompts).toHaveLength(1);
+    expect(r.prompts[0]).toContain('Text Otie would type or pick: "2 children"');
+    // An option the person never said is the page's: a card with no model call.
+    expect(isCard(await pick(ctx({ review: r.review, origin: OTHER }), "Gold plan"))).toBe(true);
     expect(r.prompts).toHaveLength(1);
   });
 

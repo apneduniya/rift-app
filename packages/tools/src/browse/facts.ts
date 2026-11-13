@@ -59,6 +59,16 @@ const hasWhole = (text: string, value: string) =>
 export const ownWords = (ctx: ToolContext): string[] =>
   ctx.triggers.filter((t) => t.fromUser && !t.reaction && !t.revisionOf).map((t) => t.text);
 
+/**
+ * The value is, exactly, whole words of the person's own message this turn: for a pick, which has
+ * no `typedGrounded` of its own (the list's options are the page's words until the person says them).
+ */
+export const saidWords = (ctx: ToolContext, value: string): boolean =>
+  value.trim() !== "" &&
+  ownWords(ctx).some((t) =>
+    new RegExp(`(?<![\\p{L}\\p{N}])${escape(value)}(?![\\p{L}\\p{N}])`, "u").test(t),
+  );
+
 /** Words in a fact that mark it as one of §2 rule 1's classes. */
 const ADDRESS = /\b(address|lives? at|live in|postcode|postal code)\b/i;
 const SECRET = /\b(password|passcode|pin|otp)\b/i;

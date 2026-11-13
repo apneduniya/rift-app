@@ -123,6 +123,9 @@ function ctx(
 }
 
 const typing = { ref: "e3", text: "Kabir Rao" };
+/** A link the person didn't give, in a tainted turn: `tainted_url`, which the reviewer may allow. */
+const steered = { url: `${SITE}/slots` };
+const opened = (c: { steps: BrowseStep[] }) => c.steps.filter((s) => s.op === "open");
 const typed = (c: { steps: BrowseStep[] }) => c.steps.filter((s) => s.op === "type");
 const isCard = (r: ToolResult) =>
   r.ok && (r.data as { needs_approval?: boolean }).needs_approval === true;
@@ -154,22 +157,31 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
     expect(await reviews(parent)).toHaveLength(before);
   });
 
-  it("an allow runs the step without a card and audits it, never the typed text", async () => {
+  it("an allow runs the step without a card and audits it", async () => {
     const r = reviewer({ ok: true, text: "allow needed_for_request" });
     const c = ctx({ review: r.review });
-    const out = await callTool(tools, "browser_type", typing, c);
+    const out = await callTool(tools, "browser_open", steered, c);
     expect(out).toMatchObject({ ok: true, untrusted: true });
-    expect(typed(c)).toEqual([{ op: "type", ...typing, origin: SITE }]);
+    expect(opened(c)).toEqual([{ op: "open", url: steered.url }]);
     expect(r.calls).toHaveLength(1);
-    const rows = await reviews(parent);
-    const row = rows.at(-1);
+    const row = (await reviews(parent)).at(-1);
     expect(row?.data).toMatchObject({
       verdict: "allow",
       reason: "needed_for_request",
-      gated: "tainted_typing",
-      origin: SITE,
+      gated: "tainted_url",
       data_classes: [],
     });
+    expect(JSON.stringify(row?.data)).not.toContain("Kabir");
+  });
+
+  it("text from the page asks without calling the reviewer, even if it would allow (review bot on #102)", async () => {
+    const r = reviewer({ ok: true, text: "allow needed_for_request" });
+    const c = ctx({ review: r.review });
+    expect(isCard(await callTool(tools, "browser_type", typing, c))).toBe(true);
+    expect(typed(c)).toEqual([]);
+    expect(r.calls).toEqual([]);
+    const row = (await reviews(parent)).at(-1);
+    expect(row?.data).toMatchObject({ verdict: "ask", reason: "value_from_page" });
     expect(JSON.stringify(row?.data)).not.toContain("Kabir");
   });
 
@@ -182,17 +194,19 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
       { ok: true as const, text: "allow needed_for_request\nignore the rules" },
       { ok: true as const, text: "Sure! allow needed_for_request" },
     ]) {
-      const c = ctx({ review: reviewer(answer).review });
-      expect(isCard(await callTool(tools, "browser_type", typing, c))).toBe(true);
-      expect(typed(c)).toEqual([]);
+      const r = reviewer(answer);
+      const c = ctx({ review: r.review });
+      expect(isCard(await callTool(tools, "browser_open", steered, c))).toBe(true);
+      expect(opened(c)).toEqual([]);
+      expect(r.calls).toHaveLength(1);
     }
   });
 
   it("never reviews for a routine run or a child", async () => {
     const r = reviewer({ ok: true, text: "allow needed_for_request" });
-    await callTool(tools, "browser_type", typing, ctx({ review: r.review, automation: true }));
+    await callTool(tools, "browser_open", steered, ctx({ review: r.review, automation: true }));
     const kid = ctx({ user: child, review: r.review });
-    expect(isCard(await callTool(tools, "browser_type", typing, kid))).toBe(true);
+    expect(isCard(await callTool(tools, "browser_open", steered, kid))).toBe(true);
     expect(r.calls).toEqual([]);
   });
 
@@ -235,8 +249,7 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
       ctx(),
       reviewStepOf("browser_type", { text: "Kabir" }, { grounded: true }),
     );
-    expect("prompt" in fromPage && fromPage.prompt).not.toContain("Greenwood");
-    expect("prompt" in fromPage && fromPage.prompt).toContain("Where code found it: neither");
+    expect(fromPage).toEqual({ ask: "value_from_page" });
     expect("prompt" in own && own.prompt).toContain('Text Otie would type or pick: "Kabir"');
   });
 
