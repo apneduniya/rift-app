@@ -42,7 +42,10 @@ export const MAX_NAME = 80;
 /** The toolhost's own wait for the box (§4: a timeout means ask). */
 export const REVIEW_TIMEOUT_MS = 8_000;
 
-export type ReviewAnswer = { ok: true; text: string } | { ok: false; code: string };
+/** `attempts`: calls the box made for it (the client retries once after a fast transient failure). */
+export type ReviewAnswer = ({ ok: true; text: string } | { ok: false; code: string }) & {
+  attempts?: number;
+};
 /** Runs the fixed prompt on the person's plan in their box. Never throws (a failure is a code). */
 export type StepReviewer = (system: string, prompt: string) => Promise<ReviewAnswer>;
 
@@ -212,7 +215,7 @@ function audit(
   ctx: ToolContext,
   call: AutoCall,
   step: ReviewStep,
-  data: { gated: string; verdict: string; reason: string; latency_ms: number },
+  data: { gated: string; verdict: string; reason: string; latency_ms: number; attempts: number },
 ): Promise<boolean> {
   const origin = step.origin && URL.canParse(step.origin) ? new URL(step.origin).origin : null;
   return withUser(ctx.db, ctx.claims.userId, (tx) =>
@@ -276,6 +279,7 @@ export async function browserAuto(
       verdict: "ask",
       reason: blocked,
       latency_ms: 0,
+      attempts: 0,
     });
     return "card";
   }
@@ -300,6 +304,7 @@ export async function browserAuto(
     verdict,
     reason,
     latency_ms: "ask" in input ? 0 : Date.now() - started,
+    attempts: "ask" in input ? 0 : (answer.attempts ?? 1),
   });
   return stored && verdict === "allow" ? "run" : "card";
 }
