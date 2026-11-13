@@ -73,6 +73,22 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember("Her friend is Ann", "Her friend is Ann", true, false);
     expect(await memoryMatch(c, "Ann")).toEqual({ trusted: true, classes: ["private"] });
   });
+
+  it("reads 'lives in' as a home address, and lowercase names in who-is-who facts (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    const home = "Aarav lives in 12 Orchard Road";
+    await crowded.remember(home, home, true, false);
+    expect(await memoryMatch(c, "12 Orchard Road")).toMatchObject({ classes: ["home_address"] });
+    const son = "kabir is my son";
+    await crowded.remember(son, son, true, false, "relationship");
+    const names = await memoryNames(c);
+    expect(names).toContain("kabir");
+    // Its everyday words aren't names.
+    expect(names).not.toContain("son");
+    expect(
+      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?child=kabir`, names),
+    ).toBe(true);
+  });
 });
 
 describe("steered links (§2 rule 3)", () => {
@@ -133,6 +149,9 @@ describe("steered links (§2 rule 3)", () => {
       "cc_4111111111111111",
       "00004111111111111111",
       "41111111111111111228",
+      // RuPay, and a card padded past 24 digits after one separator.
+      "6070001234567899",
+      "4111111111111111.1234567890",
       "dob2010-01-05",
       "idS1234567Dx",
     ])

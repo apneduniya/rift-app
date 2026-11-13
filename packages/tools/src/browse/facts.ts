@@ -61,8 +61,12 @@ const LINK_DIGITS = /\d(?:[ ._+-]?\d)*/g;
 /** A card plus a few extra digits (padding, an expiry run on); longer runs are ids, not cards. */
 const SHORT_RUN = 24;
 
-/** Card networks' leading digits (Visa, Mastercard, Amex, Discover, JCB, Diners, UnionPay…). */
-const CARD_PREFIX = /^(?:4|5[1-5]|2[2-7]|3[47]|3[0689]|35|6(?:011|5|4[4-9]|2))/;
+/**
+ * Card networks' leading digits: Visa 4; Mastercard 51–55 and 22–27; Maestro 50 and 56–58; Amex,
+ * Diners and JCB in 3; Discover, UnionPay, RuPay (60, 65, 81, 82, 508), Maestro 63 and 67 in 6; and
+ * RuPay's 8 ranges (review bot on #104: RuPay is common in India).
+ */
+const CARD_PREFIX = /^(?:4|5[0-8]|2[2-7]|3[0-9]|6|8[12])/;
 
 /**
  * Card numbers in a link's digit run of at most 24 digits: windows of 13–19 digits anchored at the
@@ -87,9 +91,19 @@ function linkCards(digits: string): string[] {
 function linkValues(text: string, now: Date): { cls: SensitiveClass; key: string }[] {
   const out: { cls: SensitiveClass; key: string }[] = [];
   for (const m of text.matchAll(LINK_DIGITS)) {
-    const digits = m[0].replace(/\D/g, "");
-    if (digits.length >= 13)
-      for (const card of linkCards(digits)) out.push({ cls: "bank_or_card", key: card });
+    // Each stretch of whole groups, so padding after one separator can't hide a card by making
+    // the run too long (`4111…1111.1234567890`; review bot on #104). The cap applies per stretch.
+    const groups = m[0].split(/[ ._+-]/).filter(Boolean);
+    const seen = new Set<string>();
+    for (let i = 0; i < groups.length; i++)
+      for (let j = i, digits = ""; j < groups.length; j++) {
+        digits += groups[j];
+        if (digits.length > SHORT_RUN) break;
+        if (digits.length >= 13 && !seen.has(digits)) {
+          seen.add(digits);
+          for (const card of linkCards(digits)) out.push({ cls: "bank_or_card", key: card });
+        }
+      }
   }
   for (const m of text.matchAll(LINK_ID))
     out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
@@ -168,7 +182,7 @@ export const ownWords = (ctx: ToolContext): string[] =>
   ctx.triggers.filter((t) => t.fromUser && !t.reaction && !t.revisionOf).map((t) => t.text);
 
 /** Words in a fact that mark it as one of §2 rule 1's classes. */
-const ADDRESS = /\b(address|lives? at|live in|postcode|postal code)\b/i;
+const ADDRESS = /\b(address|lives? (?:at|in)|stays? (?:at|in)|postcode|postal code)\b/i;
 const SECRET = /\b(password|passcode|pin|otp)\b/i;
 
 /**
@@ -258,7 +272,12 @@ const IDENTIFIER = /[\p{L}\p{N}._@-]*\p{L}[\p{L}\p{N}._@-]*/gu;
 const COMMON = new Set(
   (
     "address lives live living home house with from that this have has had been their there " +
-    "about also into only very some more most password passcode code otp near road street"
+    "about also into only very some more most password passcode code otp near road street " +
+    // Relationship and identity facts' everyday words (they name people, these don't).
+    "son daughter mother father wife husband partner brother sister friend friends cousin aunt " +
+    "uncle grandma grandpa grandmother grandfather child children kids baby family parent " +
+    "parents teacher coach school class works work goes studies plays likes loves years month " +
+    "months older younger eldest youngest best name called email phone number username"
   ).split(" "),
 );
 /** Capitalised words that start a sentence, not names ("Her username…", "The coach…"). */
@@ -293,7 +312,7 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       Promise.all([
         tx.select({ name: schema.entities.displayName }).from(schema.entities),
         tx
-          .select({ statement: schema.memoryFacts.statement })
+          .select({ statement: schema.memoryFacts.statement, kind: schema.memoryFacts.kind })
           .from(schema.memoryFacts)
           .where(
             sql`${schema.memoryFacts.status} in ('proposed','inferred','confirmed','quarantined')`,
@@ -337,8 +356,15 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   // Sensitive facts (health, a sensitive class, an address or a secret): their content words too,
   // lowercase included ("asthma", "orchard"), since nothing else would recognise them in a link.
   for (const { statement } of sensitive) for (const w of contentOf(statement)) names.add(w);
-  for (const { statement } of facts)
-    if (ADDRESS.test(statement) || SECRET.test(statement))
+  // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
+  // capitalisation or "name is" pattern sees (review bot on #104).
+  for (const { statement, kind } of facts)
+    if (
+      ADDRESS.test(statement) ||
+      SECRET.test(statement) ||
+      kind === "relationship" ||
+      kind === "identity"
+    )
       for (const w of contentOf(statement)) names.add(w);
   return [
     ...new Set([
