@@ -225,6 +225,14 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const sent = JSON.stringify(calls.map((c) => c.body));
     expect(sent).not.toContain("rift-install-units");
     expect(sent).not.toContain("/etc/systemd/system/rift-box.service");
+    // Its token check is the file alone: it runs rift-browser, not rift-box, so waiting for
+    // rift-box would add 40 s and a runner restart to every wake (review bot on #111).
+    const checks = calls
+      .filter((c) => c.path.endsWith("/commands"))
+      .map((c) => (c.body as { command: string }).command);
+    expect(checks.length).toBeGreaterThan(0);
+    expect(checks.every((c) => !c.includes("rift-box.service"))).toBe(true);
+    expect(checks).toContain("test -f /etc/rift/box.env");
   });
 
   it("re-creates a lost box under a fresh idempotency key", async () => {

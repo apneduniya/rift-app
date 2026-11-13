@@ -91,8 +91,11 @@ const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
  * and no agent, and a retry must run the helper again (review bot on #111). On an ordinary resume
  * the agent may still be starting (it waits for the firewall and the network, and `RestartSec`
  * after a crash), so the check waits up to 20 s for `active` before saying no; otherwise every such
- * wake would restart the agent and log a false `box_token_reinstalled`.
+ * wake would restart the agent and log a false `box_token_reinstalled`. Household boxes only: other
+ * templates, such as the browser VMs, run another unit, so they keep the file check (`HAS_TOKEN_FILE`;
+ * review bot on #111).
  */
+const HAS_TOKEN_FILE = "test -f /etc/rift/box.env";
 const HAS_TOKEN =
   'test -f /etc/rift/box.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box.service; do sleep 1; done"';
 const TOKEN_LOCK = "/tmp/rift-token.lock";
@@ -103,8 +106,8 @@ const TOKEN_LOCK = "/tmp/rift-token.lock";
  * first one's sign-in), and each has its own file, so neither removes the other's (review bot on
  * #111).
  */
-const tokenCommand = (file: string, ifMissing: boolean): string =>
-  `flock ${TOKEN_LOCK} sh -c '${ifMissing ? `${HAS_TOKEN} && rm -f ${file} || ` : ""}sudo /opt/rift/bin/rift-install-token ${file}'`;
+const tokenCommand = (file: string, ifMissing: boolean, check: string): string =>
+  `flock ${TOKEN_LOCK} sh -c '${ifMissing ? `${check} && rm -f ${file} || ` : ""}sudo /opt/rift/bin/rift-install-token ${file}'`;
 /** The template's system files a restore can lose (OT-056), all readable by `user`. */
 const SYSTEM_FILES = [
   "/etc/systemd/system/rift-box.service",
@@ -414,15 +417,20 @@ export class BoatBoxProvider implements BoxProvider {
     const file = `/tmp/rift-box-token-${randomBytes(6).toString("hex")}.env`;
     await this.retryStarting(() => this.api.writeFile(id, file, `BOX_AGENT_TOKEN=${token}\n`));
     const result = await this.retryStarting(() =>
-      this.api.command(id, tokenCommand(file, ifMissing), 60),
+      this.api.command(id, tokenCommand(file, ifMissing, this.tokenCheck), 60),
     );
     if (result.exitCode !== 0 || result.timedOut)
       throw new BoxUnavailable("provider", "could not install the box agent token");
   }
 
+  /** The household box checks its agent runs too; other templates only the token file. */
+  private get tokenCheck(): string {
+    return this.opts.householdSystem ? HAS_TOKEN : HAS_TOKEN_FILE;
+  }
+
   /** Whether the agent's token is in place and the agent runs (as `user`: /etc/rift is 0755). */
   private async hasToken(id: string): Promise<boolean> {
-    const result = await this.retryStarting(() => this.api.command(id, HAS_TOKEN, 30));
+    const result = await this.retryStarting(() => this.api.command(id, this.tokenCheck, 30));
     if (result.timedOut || result.exitCode === null)
       throw new BoxUnavailable("provider", "could not check the box agent token");
     return result.exitCode === 0;
