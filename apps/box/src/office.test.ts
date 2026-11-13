@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import yazl from "yazl";
-import { docxToText, OfficeError, xlsxToText } from "./office.js";
+import { docxToText, kindOf, OfficeError, xlsxToText } from "./office.js";
 
 /** A zip of these parts, built the way Word and Excel write theirs. */
 function zipOf(parts: Record<string, string | Buffer>): Promise<Buffer> {
@@ -39,6 +39,17 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     );
   });
 
+  it("keeps the outer row of a table inside a table cell (review bot on #116)", async () => {
+    const inner = `<w:tbl><w:tr><w:tc>${p("a")}</w:tc><w:tc>${p("b")}</w:tc></w:tr></w:tbl>`;
+    const body = `<w:tbl><w:tr><w:tc>${p("Left")}</w:tc><w:tc>${inner}</w:tc><w:tc>${p("Right")}</w:tc></w:tr></w:tbl>`;
+    expect(await docxToText(await docx(body))).toBe("Left | a | b | Right");
+  });
+
+  it("reads a document whose namespace has another prefix (review bot on #116)", async () => {
+    const xml = `<x:document xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><x:body><x:p><x:r><x:t>Hello</x:t></x:r></x:p></x:body></x:document>`;
+    expect(await docxToText(await zipOf({ "word/document.xml": xml }))).toBe("Hello");
+  });
+
   it("refuses what isn't a Word document, a broken one, and a zip bomb", async () => {
     await expect(docxToText(Buffer.from("PK not really"))).rejects.toBeInstanceOf(OfficeError);
     await expect(docxToText(await zipOf({ "other.xml": "<a/>" }))).rejects.toThrow(
@@ -55,6 +66,15 @@ describe("Word documents to text (ADR-0037 §8)", () => {
 const S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
 const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 
+/** A one-sheet workbook around this sheet data, with any other parts. */
+const book = (sheet: string, extra: Record<string, string> = {}) =>
+  zipOf({
+    "xl/workbook.xml": `<workbook ${S} ${R}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/worksheets/sheet1.xml": `<worksheet ${S}><sheetData>${sheet}</sheetData></worksheet>`,
+    ...extra,
+  });
+
 describe("Excel workbooks to text (ADR-0037 §8)", () => {
   it("writes each sheet as CSV under its name, from shared, inline, number and boolean cells", async () => {
     const xlsx = await zipOf({
@@ -67,6 +87,57 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(await xlsxToText(xlsx)).toBe(
       '## Fees\nTerm,Amount\n"Term 1, 2026",,420.5\nPaid,TRUE\n\n## Notes\n"say ""hi"""',
     );
+  });
+
+  it("refuses a cell past Excel's last column instead of growing a row to it (review bot on #116)", async () => {
+    const huge = await book(`<row r="1"><c r="ZZZZZZZ1"><v>1</v></c></row>`);
+    await expect(xlsxToText(huge)).rejects.toThrow("out of range");
+    expect(await xlsxToText(await book(`<row r="1"><c r="XFD1"><v>1</v></c></row>`))).toMatch(
+      /,1$/,
+    );
+  });
+
+  it("caps the text as it builds it: long repeated cells can't run the box out of memory (review bot on #116)", async () => {
+    const long = "x".repeat(30_000);
+    const cells = Array.from({ length: 100 }, () => `<c t="s"><v>0</v></c>`).join("");
+    const rows = Array.from({ length: 200 }, (_, i) => `<row r="${i + 1}">${cells}</row>`).join("");
+    const text = await xlsxToText(
+      await book(rows, { "xl/sharedStrings.xml": `<sst ${S}><si><t>${long}</t></si></sst>` }),
+    );
+    expect(text.length).toBeLessThan(600_000);
+    expect(text).toMatch(/cut here: the file is longer than Otie reads at once\]$/);
+  });
+
+  it("puts a cell without a reference after the one before it (review bot on #116)", async () => {
+    expect(
+      await xlsxToText(
+        await book(`<row><c><v>10</v></c><c><v>20</v></c><c r="D1"><v>40</v></c></row>`),
+      ),
+    ).toBe("## S\n10,20,,40");
+  });
+
+  it("shows dates and percentages as the sheet does, not as stored numbers (review bot on #116)", async () => {
+    const styles = `<styleSheet ${S}><numFmts count="1"><numFmt numFmtId="164" formatCode="d-mmm-yyyy"/></numFmts><cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="9"/><xf numFmtId="22"/></cellXfs></styleSheet>`;
+    const row = `<row r="1"><c r="A1" s="1"><v>46371</v></c><c r="B1" s="2"><v>46371</v></c><c r="C1" s="3"><v>0.05</v></c><c r="D1" s="4"><v>46371.375</v></c><c r="E1"><v>46371</v></c></row>`;
+    expect(await xlsxToText(await book(row, { "xl/styles.xml": styles }))).toBe(
+      "## S\n2026-12-15,2026-12-15,5%,2026-12-15 09:00,46371",
+    );
+    expect(kindOf("h:mm AM/PM")).toBe("time");
+    expect(kindOf("mm:ss")).toBe("time");
+    expect(kindOf("[$-409]dd mmm yyyy;@")).toBe("date");
+    expect(kindOf('"$"#,##0.00')).toBe("number");
+    expect(kindOf("0.0%")).toBe("percent");
+    expect(kindOf("General")).toBe("number");
+  });
+
+  it("reads a workbook whose namespace has another prefix (review bot on #116)", async () => {
+    const x = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+    const xlsx = await zipOf({
+      "xl/workbook.xml": `<x:workbook ${x} ${R}><x:sheets><x:sheet name="S" sheetId="1" r:id="rId1"/></x:sheets></x:workbook>`,
+      "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+      "xl/worksheets/sheet1.xml": `<x:worksheet ${x}><x:sheetData><x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t>Hi</x:t></x:is></x:c></x:row></x:sheetData></x:worksheet>`,
+    });
+    expect(await xlsxToText(xlsx)).toBe("## S\nHi");
   });
 
   it("refuses what isn't a workbook", async () => {
