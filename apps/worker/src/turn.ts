@@ -107,6 +107,8 @@ export interface OpenedTurn {
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
+  /** Documents in this turn's messages (PDF, text, converted Word/Excel), likewise. */
+  documents?: string[];
   /** The MCP tools this turn may use (default: the v1 set). A profile scan has one. */
   allowedTools?: readonly string[];
   /**
@@ -189,6 +191,16 @@ function mediaOf(raw: unknown, sentAt: Date, now = Date.now()): Pick<PromptMessa
       };
     }),
   };
+}
+
+/** Documents this turn's messages carry, relative to the turn folder (Codex reads their text). */
+export function documentsOf(messages: ReadonlyArray<{ media: unknown; sentAt: Date }>): string[] {
+  return messages.flatMap(
+    (x) =>
+      mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
+        a.kind === "document" && a.state === "saved" && a.path ? [a.path] : [],
+      ) ?? [],
+  );
 }
 
 /** Still being handed to the box: turns wait for it rather than answer without it. */
@@ -385,6 +397,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
     });
     // A photo or PDF may carry anyone's words (a circular, a screenshot), so it taints the turn.
     const images = imagesOf(pending);
+    const documents = documentsOf(pending);
     const files = pending.some((p) =>
       mediaOf(p.media, p.sentAt).media?.some((a) => a.state === "saved" && a.kind !== "audio"),
     );
@@ -414,6 +427,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       awaitsReply,
       ...(answering ? { answering } : {}),
       ...(images.length > 0 ? { images } : {}),
+      ...(documents.length > 0 ? { documents } : {}),
     };
   });
 }
@@ -526,6 +540,12 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       // Claude opens photos with its Read tool from the prompt's path; Codex takes image input.
       ...(turn.provider === "codex" && turn.images?.length
         ? { images: turn.images.map((p) => join(target.endpoint.workspaceRoot, folder, p)) }
+        : {}),
+      // Codex can't open files: the box adds the documents' text to its prompt (ADR-0014 gap).
+      ...(turn.provider === "codex" && turn.documents?.length
+        ? {
+            documents: turn.documents.map((p) => join(target.endpoint.workspaceRoot, folder, p)),
+          }
         : {}),
     });
     const outcome = (await silent(userId, turn, first))

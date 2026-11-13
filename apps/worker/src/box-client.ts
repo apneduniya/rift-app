@@ -20,6 +20,8 @@ export interface BoxTurnRequest {
   model?: string;
   /** Codex only: absolute paths of photos inside `cwd`, passed as image input. */
   images?: string[];
+  /** Codex only: absolute paths of documents inside `cwd`; the box adds their text, fenced. */
+  documents?: string[];
 }
 
 /** What the worker keeps from a turn's event stream: never the content, only the outcome. */
