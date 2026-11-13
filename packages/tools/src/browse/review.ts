@@ -35,7 +35,10 @@ export const MAX_NAME = 80;
 /** The toolhost's own wait for the box (§4: a timeout means ask). */
 export const REVIEW_TIMEOUT_MS = 8_000;
 
-export type ReviewAnswer = { ok: true; text: string } | { ok: false; code: string };
+/** `attempts`: calls the box made for it (the client retries once after a fast transient failure). */
+export type ReviewAnswer = ({ ok: true; text: string } | { ok: false; code: string }) & {
+  attempts?: number;
+};
 /** Runs the fixed prompt on the person's plan in their box. Never throws (a failure is a code). */
 export type StepReviewer = (system: string, prompt: string) => Promise<ReviewAnswer>;
 
@@ -182,6 +185,7 @@ export async function reviewAllows(
         verdict,
         reason,
         latency_ms: "ask" in input ? 0 : Date.now() - started,
+        attempts: "ask" in input ? 0 : (answer.attempts ?? 1),
         origin,
         data_classes: step.typed?.dataClasses ?? [],
         version: REVIEWER_VERSION,
