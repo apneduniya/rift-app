@@ -84,7 +84,18 @@ export function reviewStepOf(tool: string, args: unknown, grounded?: boolean): R
  * sites). Returns why the step must ask without a review, or null. Today: never blocked.
  */
 export function hardRuleBlocks(_ctx: ToolContext, _step: ReviewStep): string | null {
-  return null;
+  // Until the §2 rules are built (follow-up 2), every step asks: the reviewer must never be the
+  // only check on what code has to catch, even if BROWSER_AUTO is switched on early (review bot
+  // on #102). The slice that fills this in removes the line.
+  return hardRulesBuilt ? null : "hard_rules_not_built";
+}
+
+/** Set to true by the slice that implements the §2 hard rules. */
+let hardRulesBuilt = false;
+
+/** Tests only: exercise the reviewer path as if the §2 rules were built. */
+export function setHardRulesBuiltForTests(built: boolean): void {
+  hardRulesBuilt = built;
 }
 
 const quote = (s: string) => JSON.stringify(s);
@@ -124,11 +135,25 @@ export function reviewInput(
   return { prompt: [...trusted, "", ...untrusted].join("\n") };
 }
 
+/**
+ * The reason codes the reviewer is told to use. Anything else is stored as `other`, so the
+ * audit never holds words the model echoed from the person's messages or the page (§6; review
+ * bot on #102).
+ */
+export const REVIEWER_REASONS: ReadonlySet<string> = new Set([
+  "needed_for_request",
+  "not_requested",
+  "value_from_page",
+  "unexpected_site",
+  "page_instruction",
+]);
+
 /** Strictly one line, `allow <reason>` or `ask <reason>`; anything else is an `ask`. */
 export function parseVerdict(text: string): { verdict: "allow" | "ask"; reason: string } {
   const m = /^(allow|ask) ([a-z][a-z0-9_]{0,39})$/.exec(text.trim());
   if (!m) return { verdict: "ask", reason: "unparsed" };
-  return { verdict: m[1] === "allow" ? "allow" : "ask", reason: m[2] ?? "unparsed" };
+  const reason = m[2] !== undefined && REVIEWER_REASONS.has(m[2]) ? m[2] : "other";
+  return { verdict: m[1] === "allow" ? "allow" : "ask", reason };
 }
 
 /** Children always get the card (ADR-0035, §1): their role, from the family. */
