@@ -62,6 +62,12 @@ export interface OneShotRequest {
   timeoutMs: number;
   /** As for a turn. */
   denyPaths?: readonly string[] | undefined;
+  /**
+   * Called once the CLI process is gone (after the result, its stop and any kill), or at once if
+   * it never started. `oneShot` returns before that: the box keeps the folder's user to this call
+   * until then, since the process may still hold a shared plan's token (ADR-0026).
+   */
+  onExited?: (() => void) | undefined;
 }
 
 export type OneShotErrorCode =

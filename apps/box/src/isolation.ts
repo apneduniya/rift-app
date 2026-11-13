@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, mkdirSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProcessRuntime } from "@rift/agent-driver";
 
@@ -51,6 +52,50 @@ export interface Isolation {
   inboxSaved?(absolute: string): Promise<void>;
   /** Mode for inbox folders and files the agent writes: readable by the folder's group. */
   readonly inboxModes: { dir: number; file: number };
+  /**
+   * A fresh, empty folder for one review (ADR-0036) that the CLI can't write, so nothing the agent
+   * wrote (a CLAUDE.md, an AGENTS.md) is read. The CLI still runs as `folder`'s user. `done`
+   * removes it.
+   */
+  reviewFolder(folder: string): Promise<{ dir: string; done: () => Promise<void> }>;
+}
+
+/** A fresh, empty review folder with `mode`. */
+async function emptyFolder(parent: string, mode: number): Promise<string> {
+  const dir = await mkdtemp(join(parent, "rift-review-"));
+  await chmod(dir, mode);
+  return dir;
+}
+
+/**
+ * The first of `dir` and its parents that someone other than this process's user may write, or
+ * null: writable by others, or by a group that isn't the user's own (a user-private group, as on
+ * Ubuntu, is the user alone). Claude Code reads CLAUDE.md from every parent of its working folder,
+ * and Codex AGENTS.md up to the project root, so a review folder must sit where nobody else can
+ * plant one (review bot on #101): never under /tmp.
+ */
+export async function writableAncestor(
+  dir: string,
+  opts: { ownGid?: number; trustedUpTo?: string } = {},
+): Promise<string | null> {
+  const ownGid = opts.ownGid ?? process.getgid?.() ?? -1;
+  // Tests stop at a folder they made themselves: a checkout may sit under /tmp (local CI).
+  const stop = resolve(opts.trustedUpTo ?? "/");
+  for (let d = resolve(dir); ; d = dirname(d)) {
+    const s = await stat(d);
+    if ((s.mode & 0o002) !== 0 || ((s.mode & 0o020) !== 0 && s.gid !== ownGid)) return d;
+    if (d === stop || d === dirname(d)) return null;
+  }
+}
+
+/**
+ * Isolation off: review folders' default root, in the agent user's own state folder
+ * (`$XDG_STATE_HOME/rift-review`, else `~/.local/state/rift-review`), outside the workspace,
+ * where a turn could plant a CLAUDE.md the review would read from a parent.
+ */
+export function defaultReviewRoot(env: NodeJS.ProcessEnv = process.env): string {
+  const state = env["XDG_STATE_HOME"] || join(homedir(), ".local", "state");
+  return join(state, "rift-review");
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -80,8 +125,24 @@ export function scopeOf(
   return { kind: kind as (typeof SCOPES)[number], id };
 }
 
-/** Isolation off: everything runs as the agent's user, folders are created 0700 as before. */
-export function isolationOff(root: string): Isolation {
+/**
+ * Where review folders go with separate users: made by the helper's `prepare`, the agent's, 0711,
+ * every parent root-owned and writable by root only. The helper takes `--cwd` only inside it.
+ */
+export const REVIEW_ROOT = "/var/lib/rift-review";
+
+/**
+ * Isolation off (development only; production refuses it): everything runs as the agent's user,
+ * folders are created 0700 as before. Review folders go in `review.root` (default
+ * {@link defaultReviewRoot}, 0700), never inside the workspace, and are refused if anyone else can
+ * write it or a parent (up to `review.trustedUpTo`, a test seam).
+ */
+export function isolationOff(
+  root: string,
+  review: { root?: string; trustedUpTo?: string } = {},
+): Isolation {
+  const reviewRoot = resolve(review.root ?? defaultReviewRoot());
+  const workspace = resolve(root);
   return {
     mode: "off",
     prepare: async () => undefined,
@@ -94,6 +155,20 @@ export function isolationOff(root: string): Isolation {
     planStatus: async () => "own",
     removeMember: async () => undefined,
     inboxModes: { dir: 0o700, file: 0o600 },
+    // One user for everything here: no write bit, so the CLI can't write it either.
+    reviewFolder: async () => {
+      const rel = relative(workspace, reviewRoot);
+      if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)))
+        throw new Error("isolation: review folders never go inside the workspace");
+      await mkdir(reviewRoot, { recursive: true, mode: 0o700 });
+      const open = await writableAncestor(
+        reviewRoot,
+        review.trustedUpTo ? { trustedUpTo: review.trustedUpTo } : {},
+      );
+      if (open) throw new Error("isolation: the review folder's parents must be yours alone");
+      const dir = await emptyFolder(reviewRoot, 0o555);
+      return { dir, done: () => rm(dir, { recursive: true, force: true }) };
+    },
   };
 }
 
@@ -107,6 +182,8 @@ export interface UserIsolationOptions {
   spawn?: ProcessRuntime["spawn"];
   sudo?: string;
   helper?: string;
+  /** Where review folders go (test seam); the helper accepts them only in REVIEW_ROOT. */
+  reviewRoot?: string;
 }
 
 /** Per-member Unix users through the root helper (the Boat template and the Docker image). */
@@ -127,6 +204,8 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
   const spawnFn = opts.spawn ?? ((command, args, options) => spawn(command, [...args], options));
   // Each user and folder is set up once per agent process (a box start is a fresh process).
   const done = new Map<string, Promise<void>>();
+  // Open review folders → the turn folder whose user runs the review.
+  const reviews = new Map<string, string>();
   const once = (key: string, args: string[]): Promise<void> => {
     let p = done.get(key);
     if (!p) {
@@ -162,7 +241,9 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
           const cli = basename(command);
           if (cli !== "claude" && cli !== "codex") throw new Error("isolation: unknown CLI");
           const cwd = options.cwd === undefined ? undefined : String(options.cwd);
-          const scope = cwd === undefined ? null : scopeOf(root, cwd);
+          // A review runs as its folder's user, in the empty review folder (`--cwd`).
+          const review = cwd === undefined ? undefined : reviews.get(cwd);
+          const scope = cwd === undefined ? null : scopeOf(root, review ?? cwd);
           if (cwd !== undefined && !scope)
             throw new Error("isolation: a CLI runs in a member's or group's folder only");
           // The turn's own argument files (Claude's settings and MCP config): handed to the turn
@@ -178,6 +259,7 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
               scope?.kind ?? "none",
               scope?.id ?? "-",
               ...(grant ? ["--grant", grant] : []),
+              ...(review && cwd ? ["--cwd", cwd] : []),
               "--",
               cli,
               ...args,
@@ -201,6 +283,19 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
       for (const key of [`a:${id}`, `members:${id}`]) done.delete(key);
     },
     inboxModes: { dir: 0o750, file: 0o640 },
+    // The agent owns it (0755): the folder's user can enter it, never write it.
+    reviewFolder: async (folder) => {
+      if (!scopeOf(root, folder)) throw new Error("isolation: not a member's or group's folder");
+      const dir = await emptyFolder(opts.reviewRoot ?? REVIEW_ROOT, 0o755);
+      reviews.set(dir, folder);
+      return {
+        dir,
+        done: async () => {
+          reviews.delete(dir);
+          await rm(dir, { recursive: true, force: true });
+        },
+      };
+    },
   };
 }
 
