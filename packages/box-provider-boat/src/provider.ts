@@ -210,7 +210,16 @@ export class BoatBoxProvider implements BoxProvider {
     // A template built before a system file existed (OT-059's managed settings) gets it here, not
     // only on its first wake. One `test` when the template has everything.
     const repaired = (await this.repairSystem(sandbox.id)) ? { systemRepaired: true as const } : {};
-    await this.installToken(sandbox.id, spec.agentToken);
+    // Two processes can create the same new box at once, such as the AI step's warm-up and Connect
+    // on different portal instances (OT-110): Boat's idempotency key gives both one sandbox. As on
+    // a resume, the token goes in only if it's missing, so the second neither fails on the first's
+    // /tmp file nor restarts the agent under a sign-in already started (review bot on #111).
+    if (!(await this.hasToken(sandbox.id)))
+      try {
+        await this.installToken(sandbox.id, spec.agentToken, INSTALL_TOKEN_IF_MISSING);
+      } catch (error) {
+        if (!(await this.hasToken(sandbox.id))) throw error;
+      }
     return { externalId: sandbox.id, ...sizeOf(up), ...repaired };
   }
 

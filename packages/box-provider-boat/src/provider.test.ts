@@ -67,7 +67,12 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         [409, { ok: false, code: "sandbox_starting" }],
         [200, { ok: true }],
       ],
-      [`POST /sandboxes/${ID}/commands`]: [[200, { ok: true, exitCode: 0, timedOut: false }]],
+      // System files there; no token yet on a new box; the install runs.
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, MISSING],
+        [200, DONE],
+      ],
     });
     const box = {
       boxId: "01a12c9a-3c49-7125-be96-9a19350e3001",
@@ -102,10 +107,11 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       "POST /sandboxes": [[202, sandbox("provisioning")]],
       [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
       // The template predates Claude Code's managed settings: the check fails, the installer runs,
-      // then the token goes in.
+      // then the token goes in (missing, then installed).
       [`POST /sandboxes/${ID}/commands`]: [
         [200, MISSING],
         [200, DONE],
+        [200, MISSING],
         [200, DONE],
       ],
       [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
@@ -119,6 +125,36 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       "/tmp/rift-install-units.sh",
       "/tmp/rift-box-token.env",
     ]);
+  });
+
+  it("a second create of the same new box leaves the first one's token alone (warm-up and Connect, review bot on #111)", async () => {
+    const box = { boxId: "b", agentToken: TOKEN, size: "small" as const };
+    // The other process already installed it: no file, no helper, no agent restart.
+    const there = provider({
+      "POST /sandboxes": [[202, sandbox("ready")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, DONE],
+      ],
+    });
+    expect(await there.p.create(box)).toEqual({ externalId: ID });
+    expect(there.calls.some((c) => c.path.endsWith("/files"))).toBe(false);
+    // Both raced past the check: ours fails on the other's /tmp file, but the token is there.
+    const raced = provider({
+      "POST /sandboxes": [[202, sandbox("ready")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+      [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
+        [200, MISSING],
+        [200, MISSING],
+        [200, DONE],
+      ],
+      [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+    });
+    expect(await raced.p.create(box)).toEqual({ externalId: ID });
+    const helper = raced.calls.filter((c) => c.path.endsWith("/commands")).at(2);
+    expect(JSON.stringify(helper?.body)).toContain("test -f /etc/rift/box.env &&");
   });
 
   it("never runs the household check or installer on another template, such as a browser VM", async () => {
