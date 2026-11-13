@@ -136,6 +136,11 @@ describe("boxReviewer's one retry", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("a 200 reply that isn't JSON is a bad answer (review bot on #103)", async () => {
+    const { review } = setup(async () => new Response("<html>", { status: 200 }));
+    expect(await review("s", "p")).toMatchObject({ ok: false, code: "bad_answer", attempts: 1 });
+  });
+
   it("busy, then allow: allowed on the second call", async () => {
     const { review, sent } = setup(replies(busy, allow));
     expect(await review("s", "p")).toEqual({

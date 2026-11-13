@@ -89,7 +89,7 @@ export function boxReviewer(o: BoxReviewerOptions): (claims: TurnClaims) => Step
           await r.body?.cancel();
           return { ok: false, code: `http_${r.status}` };
         }
-        const body = Answer.safeParse(await r.json());
+        const body = Answer.safeParse(await r.json().catch(() => null));
         return body.success ? body.data : { ok: false, code: "bad_answer" };
       };
       const first = await attempt();
