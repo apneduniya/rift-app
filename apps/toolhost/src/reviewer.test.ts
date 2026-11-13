@@ -41,7 +41,7 @@ beforeAll(async () => {
   ]);
 });
 
-function setup(reply: () => Promise<Response>, timeoutMs?: number) {
+function setup(reply: () => Promise<Response>, timeoutMs?: number, retryMinMs?: number) {
   const sent: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] =
     [];
   const asked: string[] = [];
@@ -62,6 +62,7 @@ function setup(reply: () => Promise<Response>, timeoutMs?: number) {
       return reply();
     },
     ...(timeoutMs ? { timeoutMs } : {}),
+    ...(retryMinMs ? { retryMinMs } : {}),
   })(claims);
   return { review, sent, asked };
 }
@@ -71,28 +72,107 @@ describe("boxReviewer", () => {
     const { review, sent, asked } = setup(async () =>
       Response.json({ ok: true, text: "allow needed_for_request" }),
     );
-    expect(await review("Sys.", "Step.")).toEqual({ ok: true, text: "allow needed_for_request" });
+    expect(await review("Sys.", "Step.")).toEqual({
+      ok: true,
+      text: "allow needed_for_request",
+      attempts: 1,
+    });
     expect(asked).toEqual(["claude"]);
     expect(sent[0]?.url).toBe("http://box.test/review");
     expect(sent[0]?.headers["authorization"]).toBe(`Bearer ${ENDPOINT.token}`);
-    expect(sent[0]?.body).toEqual({
+    expect(sent[0]?.body).toMatchObject({
       provider: "claude",
       account: OWNER,
       cwd: `/w/members/${claims.userId}`,
       system: "Sys.",
       prompt: "Step.",
-      timeoutMs: 7_000,
     });
+    // A second under what's left of the toolhost's 8 s.
+    expect(sent[0]?.body["timeoutMs"]).toBeGreaterThan(6_000);
+    expect(sent[0]?.body["timeoutMs"]).toBeLessThanOrEqual(7_000);
   });
 
   it("turns a box error, a bad answer or a slow box into a code", async () => {
     const down = setup(async () => new Response("nope", { status: 502 }));
-    expect(await down.review("s", "p")).toEqual({ ok: false, code: "http_502" });
+    expect(await down.review("s", "p")).toEqual({ ok: false, code: "http_502", attempts: 1 });
     const odd = setup(async () => Response.json({ verdict: "allow" }));
-    expect(await odd.review("s", "p")).toEqual({ ok: false, code: "bad_answer" });
+    expect(await odd.review("s", "p")).toEqual({ ok: false, code: "bad_answer", attempts: 1 });
     const box = setup(async () => Response.json({ ok: false, code: "auth_required" }));
-    expect(await box.review("s", "p")).toEqual({ ok: false, code: "auth_required" });
+    expect(await box.review("s", "p")).toEqual({ ok: false, code: "auth_required", attempts: 1 });
     const slow = setup(() => new Promise<Response>(() => undefined), 50);
-    expect(await slow.review("s", "p")).toEqual({ ok: false, code: "timeout" });
+    expect(await slow.review("s", "p")).toMatchObject({ ok: false, code: "timeout" });
+  });
+});
+
+/** Replies in turn; the last one repeats. */
+const replies = (...rs: Array<() => Promise<Response>>) => {
+  let i = 0;
+  return () => (rs[Math.min(i++, rs.length - 1)] as () => Promise<Response>)();
+};
+const json = (body: unknown) => async () => Response.json(body);
+/** `busy` after 150 ms; and a box that never answers. */
+const slowBusy = () =>
+  new Promise<Response>((r) =>
+    setTimeout(() => r(Response.json({ ok: false, code: "busy" })), 150),
+  );
+const hang = () => new Promise<Response>(() => undefined);
+/** No connection to the box (what `fetch` throws). */
+const down = async (): Promise<Response> => {
+  throw new TypeError("fetch failed");
+};
+
+describe("boxReviewer's one retry", () => {
+  const busy = json({ ok: false, code: "busy" });
+  const allow = json({ ok: true, text: "allow needed_for_request" });
+
+  it("busy, then allow: allowed on the second call", async () => {
+    const { review, sent } = setup(replies(busy, allow));
+    expect(await review("s", "p")).toEqual({
+      ok: true,
+      text: "allow needed_for_request",
+      attempts: 2,
+    });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("a failed start, then a timeout: asks", async () => {
+    const { review } = setup(
+      replies(json({ ok: false, code: "spawn_failed" }), json({ ok: false, code: "timeout" })),
+    );
+    expect(await review("s", "p")).toEqual({ ok: false, code: "timeout", attempts: 2 });
+  });
+
+  it("a box it can't reach is tried once more", async () => {
+    const { review, sent } = setup(replies(down, allow));
+    expect(await review("s", "p")).toMatchObject({ ok: true, attempts: 2 });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("never retries a timeout, a sign-in, plan or refusal problem, a bad answer or a 4xx", async () => {
+    for (const first of [
+      json({ ok: false, code: "timeout" }),
+      json({ ok: false, code: "auth_required" }),
+      json({ ok: false, code: "usage_limit" }),
+      json({ ok: false, code: "unavailable" }),
+      json({ ok: false, code: "failed" }),
+      json({ verdict: "allow" }),
+      async () => new Response("bad", { status: 400 }),
+      async () => new Response("no", { status: 404 }),
+    ]) {
+      const { review, sent } = setup(replies(first, allow));
+      expect(await review("s", "p")).toMatchObject({ ok: false, attempts: 1 });
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  it("no retry without enough budget left, and the whole thing stays within it", async () => {
+    const late = setup(slowBusy, 400, 300); // 250 ms left after the first: under the 300 needed
+    expect(await late.review("s", "p")).toEqual({ ok: false, code: "busy", attempts: 1 });
+    expect(late.sent).toHaveLength(1);
+    const bounded = setup(replies(busy, hang), 300, 100);
+    const started = Date.now();
+    expect(await bounded.review("s", "p")).toEqual({ ok: false, code: "timeout", attempts: 2 });
+    expect(Date.now() - started).toBeLessThan(450);
+    expect(bounded.sent[1]?.body["timeoutMs"]).toBe(1_500); // never under the box's minimum
   });
 });
