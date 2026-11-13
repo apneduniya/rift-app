@@ -65,7 +65,7 @@ Adarsh confirmed speech-to-text for voice notes:
 **Models.**
 - **Claude Code** reads images and PDFs with its own Read tool. Inside the turn's working folder this needs no permission (Claude Code permissions docs: read-only tools are allowed in the working directory). Checked with a real CLI run on a relative `inbox/…jpg` path. Other members' folders stay denied (ADR-0016 §1a).
 - **Codex** gets photos as `localImage` input on `turn/start`. The box agent only accepts paths inside the turn's folder.
-- **Gap:** Codex has no way to read files here (its shell is off), so a PDF or a text document is just a path for Codex turns. The box handing their text to Codex inside the untrusted fence closes it (follow-up to OT-108).
+- **Codex reads documents through the box (2026-11-13):** Codex runs without a shell, so it can't open files. For a Codex turn, the worker passes the turn's saved documents (`documentsOf`) and the box adds their text to the prompt: each under its inbox path, inside `<untrusted source="document">`. PDFs go through `pdftotext` (first 50 pages); text and the box's Word/Excel text are read as UTF-8; 60,000 characters a document and 150,000 a turn, cut with a note. The file never leaves the box and nothing is stored. Claude turns are unchanged: Claude opens the files itself.
 
 **Measured** on an M2 Mac with synthetic notes (macOS `say`; no real audio), CPU only, 4 threads, `small`:
 - A 64 s note took 25.6 s, about 0.4× real time.
