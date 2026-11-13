@@ -94,6 +94,10 @@ if ! idle; then
   echo "agent busy, update postponed" >&2
   exit 6
 fi
+# Idle: stop it at once, so nothing new is admitted while the units are rewritten (another process
+# waking the same box may already have been handed it; review bot on #115). A caller refused now
+# gets a closed port, which it already retries as unhealthy, instead of a turn killed mid-way.
+systemctl stop rift-box.service || true
 bash "$cur/deploy/boat/install-units.sh" "$@" || rollback "$@"
 restart || rollback "$@"
 echo "box agent now $want"

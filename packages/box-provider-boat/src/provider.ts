@@ -273,23 +273,31 @@ export class BoatBoxProvider implements BoxProvider {
     // A stop is "snapshot, then archive": a resume with a type waits until it is `archived`.
     if (type) await this.waitArchived(box.externalId);
     // Only a resume of our own may update the agent: when another process already woke the box
-    // (409), someone may be using it (review bot on #115).
+    // (409), someone may be using it (review bot on #115). A fallback resume of ours (a refused
+    // size, or after the stop finished) still counts; only its own 409 doesn't.
     let resumedHere = true;
+    const resumeOnce = async (t?: MachineType): Promise<void> => {
+      try {
+        await this.api.resume(box.externalId, this.ttl, t);
+      } catch (error) {
+        if (!(error instanceof BoatApiError && error.status === 409)) throw unavailable(error);
+        resumedHere = false;
+      }
+    };
     try {
       await this.api.resume(box.externalId, this.ttl, type);
     } catch (error) {
-      resumedHere = false;
       const code = error instanceof BoatApiError ? error.code : undefined;
       if (type && code && TYPE_REFUSED.includes(code))
         // Refused for the type alone, nothing changed: resume at the size it already has.
-        await this.guard(() => this.api.resume(box.externalId, this.ttl), [409]);
+        await resumeOnce();
       // Any other 409: already running or resuming (another process woke it), or still stopping
       // in a way Boat would not take back: then wait for the stop to finish and resume once.
       else if (!(error instanceof BoatApiError && error.status === 409)) throw unavailable(error);
       else if (await this.stillStopping(box.externalId)) {
         await this.waitArchived(box.externalId);
-        await this.guard(() => this.api.resume(box.externalId, this.ttl, type), [409]);
-      }
+        await resumeOnce(type);
+      } else resumedHere = false;
     }
     const up = sizeOf(await this.waitUp(box.externalId));
     // Before the token: the token's helper restarts the agent, which needs its unit (OT-056).

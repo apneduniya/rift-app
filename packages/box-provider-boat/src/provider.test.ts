@@ -538,6 +538,26 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         { agentBundle: bundle, egressHosts: ["tools.example.test"] },
       );
 
+    // A resume refused for its size, then `second` for the fallback resume at the size it has.
+    const resumed = (second: [number, unknown]) =>
+      provider(
+        {
+          [`GET /sandboxes/${ID}`]: [
+            [200, typed("archived", "default")],
+            [200, typed("ready", "default")],
+          ],
+          [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "type_too_small" }], second],
+          // System files there; agent older; install ok; token there.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, MISSING],
+            [200, DONE],
+            [200, DONE],
+          ],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle },
+      );
     it("leaves an agent already at this version alone: one check, nothing sent", async () => {
       // System files there, agent current, token there.
       const { p, calls } = wake([[200, DONE]]);
@@ -600,6 +620,18 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
       expect(calls.some((c) => c.path.endsWith("/files"))).toBe(false);
       expect(commandsRun(calls).some((c) => c.includes("/opt/rift/box/VERSION"))).toBe(false);
+    });
+
+    it("still updates after its own fallback resume: a refused size isn't another process (review bot on #115)", async () => {
+      const spec = { boxId: "b", agentToken: TOKEN, size: "small" as const };
+      const ours = resumed([202, { ok: true }]);
+      expect(await ours.p.start(h, spec)).toMatchObject({ agentUpdated: { to: VERSION } });
+      // The fallback itself got a 409: someone else woke it, so it's left alone.
+      const theirs = resumed([409, { ok: false, code: "already_running" }]);
+      expect(await theirs.p.start(h, spec)).not.toHaveProperty("agentUpdated");
+      expect(commandsRun(theirs.calls).some((c) => c.includes("/opt/rift/box/VERSION"))).toBe(
+        false,
+      );
     });
 
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {
