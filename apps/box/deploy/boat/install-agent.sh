@@ -48,6 +48,28 @@ listening() {
 }
 restart() { if [ -f /etc/rift/box.env ]; then systemctl restart rift-box.service && listening; fi; }
 
+# Never restart the agent under work (review bot on #115): wait until its /metrics shows no turn,
+# transcription or sign-in in flight, for up to a minute. Still busy: give up, put the previous
+# agent's files back and exit 6; the next wake tries again. An agent that doesn't answer is idle.
+idle() {
+  [ -f /etc/rift/box.env ] || return 0
+  local token
+  token=$(sed -n 's/^BOX_AGENT_TOKEN=//p' /etc/rift/box.env)
+  for _ in $(seq 1 30); do
+    if T="$token" /opt/rift/node/bin/node -e '
+      fetch("http://127.0.0.1:4900/metrics", { headers: { authorization: "Bearer " + process.env.T } })
+        .then((r) => (r.ok ? r.json() : {}))
+        .then((j) => {
+          const b = j.busy || {};
+          process.exit((b.turns || 0) + (b.transcriptions || 0) + (b.signIns || 0) > 0 ? 1 : 0);
+        })
+        .catch(() => process.exit(0));
+    '; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
 rollback() {
   echo "update failed, putting the previous agent back" >&2
   if [ -d "$prev" ]; then
@@ -62,6 +84,13 @@ rollback() {
 rm -rf "$prev"
 if [ -d "$cur" ]; then mv "$cur" "$prev"; fi
 mv "$new" "$cur"
+if ! idle; then
+  # Busy for a minute: leave the running agent and its files as they were.
+  rm -rf "$cur"
+  mv "$prev" "$cur"
+  echo "agent busy, update postponed" >&2
+  exit 6
+fi
 bash "$cur/deploy/boat/install-units.sh" "$@" || rollback "$@"
 restart || rollback "$@"
 echo "box agent now $want"

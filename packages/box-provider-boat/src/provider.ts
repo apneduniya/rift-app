@@ -272,9 +272,13 @@ export class BoatBoxProvider implements BoxProvider {
     const type = this.typeFor(spec.size);
     // A stop is "snapshot, then archive": a resume with a type waits until it is `archived`.
     if (type) await this.waitArchived(box.externalId);
+    // Only a resume of our own may update the agent: when another process already woke the box
+    // (409), someone may be using it (review bot on #115).
+    let resumedHere = true;
     try {
       await this.api.resume(box.externalId, this.ttl, type);
     } catch (error) {
+      resumedHere = false;
       const code = error instanceof BoatApiError ? error.code : undefined;
       if (type && code && TYPE_REFUSED.includes(code))
         // Refused for the type alone, nothing changed: resume at the size it already has.
@@ -292,8 +296,8 @@ export class BoatBoxProvider implements BoxProvider {
     const repaired = (await this.repairSystem(box.externalId))
       ? { systemRepaired: true as const }
       : {};
-    // Before anyone is handed the box, so the agent restart never lands under a turn (ADR-0037).
-    const agent = await this.updateAgent(box.externalId);
+    // Before anyone is handed the box (ADR-0037); the installer also waits for the agent to be idle.
+    const agent = resumedHere ? await this.updateAgent(box.externalId) : {};
     if (await this.hasToken(box.externalId)) return { ...up, ...repaired, ...agent };
     try {
       // Checked again inside the box, just before the helper: a second process waking the same

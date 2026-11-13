@@ -79,6 +79,14 @@ elif [ "$SKIP_BUILD" = 0 ]; then
   [ "$WA_DRIVER" = sim ] && sim=--sim
   deploy/staging/build-images.sh "$OTIE_TAG" $sim
 fi
+# The box agent bundle this release mounts (ADR-0037). Missing (a registry deploy, which ships no
+# bundle yet, or a rollback to a tag built before bundles): household boxes keep their agent. Said
+# here, not only in the services' logs, so nobody thinks the agents were updated.
+bundle="${OTIE_BUNDLE_DIR:-/opt/otie/box-agent}/$OTIE_TAG.tgz"
+if [ ! -f "$bundle" ]; then
+  echo "deploy: WARNING no box agent bundle at $bundle: household boxes keep their current agent" >&2
+  [ -d "$bundle" ] && rmdir "$bundle" 2>/dev/null || true
+fi
 
 # 4. Migrations: Postgres first, then the one-shot job through the alarm wrapper.
 # Once: the `db` network from before its fixed subnet (pg_hba.conf names PgBouncer's address) can

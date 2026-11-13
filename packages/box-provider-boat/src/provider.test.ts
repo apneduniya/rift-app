@@ -588,6 +588,20 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       });
     });
 
+    it("leaves a box another process already woke alone: it may be mid-turn (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "already_running" }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle },
+      );
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+      expect(calls.some((c) => c.path.endsWith("/files"))).toBe(false);
+      expect(commandsRun(calls).some((c) => c.includes("/opt/rift/box/VERSION"))).toBe(false);
+    });
+
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {
       const none = provider({
         [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],

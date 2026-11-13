@@ -29,6 +29,8 @@ out=$(mktemp -d)
 docker build --quiet -f apps/box/deploy/bundle.Dockerfile --output "type=local,dest=$out" \
   ${extra[@]+"${extra[@]}"} . >/dev/null
 mkdir -p "$BUNDLE_DIR"
+# A compose up before this build may have left a folder at the mount path: replace it.
+rm -rf "${BUNDLE_DIR:?}/$TAG.tgz"
 install -m 644 "$out/box-agent.tgz" "$BUNDLE_DIR/$TAG.tgz"
 rm -rf "$out"
 echo "build: box agent $(sha256sum "$BUNDLE_DIR/$TAG.tgz" | cut -c1-12)" >&2
