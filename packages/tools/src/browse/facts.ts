@@ -25,14 +25,18 @@ const luhn = (digits: string): boolean => {
 const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
 /** Day, month and year (any common order); only a date before now reads as a birth date. */
 const FULL_DATE = new RegExp(
-  `\\b(?:\\d{1,2}[/.-]\\d{1,2}[/.-](\\d{4})|(\\d{4})-\\d{1,2}-\\d{1,2}|\\d{1,2}\\s+(?:${MONTHS})[a-z]*\\.?,?\\s+(\\d{4})|(?:${MONTHS})[a-z]*\\.?\\s+\\d{1,2},?\\s+(\\d{4}))\\b`,
+  `\\b(?:\\d{1,2}[/.-]\\d{1,2}[/.-](\\d{4})|(\\d{4})[/.-]\\d{1,2}[/.-]\\d{1,2}|\\d{1,2}\\s+(?:${MONTHS})[a-z]*\\.?,?\\s+(\\d{4})|(?:${MONTHS})[a-z]*\\.?\\s+\\d{1,2},?\\s+(\\d{4}))\\b`,
   "gi",
 );
 /** Singapore NRIC/FIN, India PAN, US SSN, Aadhaar (12 digits in fours). */
 const ID_NUMBER =
   /\b(?:[STFGM]\d{7}[A-Z]|[A-Z]{5}\d{4}[A-Z]|\d{3}-\d{2}-\d{4}|(?<!\d[ -]?)\d{4}[ -]\d{4}[ -]\d{4}(?![ -]?\d))\b/gi;
-/** A run of 13 or more digits, spaces or dashes between groups; cards are found inside it. */
-const CARD = /\b\d(?:[ -]?\d){12,30}\b/g;
+/**
+ * A run of 13 or more digits, spaces or dashes between groups; cards are found inside it. No upper
+ * bound: a card typed after another long number is in the same run, and `cardsIn` caps each window
+ * at 19 digits (review bot on #104).
+ */
+const CARD = /\b\d(?:[ -]?\d){12,}\b/g;
 
 /**
  * Card numbers inside a run of digit groups: every run of whole groups of 13–19 digits that
@@ -163,7 +167,8 @@ function readings(raw: string): number[] {
     const [a, b, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
     return [...at(y, b, a), ...at(y, a, b)];
   }
-  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+  // Year first, with any of the separators (review bot on #104: 2019/03/14).
+  m = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(raw);
   if (m) return at(Number(m[1]), Number(m[2]), Number(m[3]));
   m = /^(\d{1,2})\s+([a-z]+)\.?,?\s+(\d{4})$/i.exec(raw);
   if (m) return at(Number(m[3]), month(m[2] ?? ""), Number(m[1]));
@@ -263,9 +268,13 @@ export async function memoryMatch(
 const PROPER = /\p{Lu}[\p{L}\p{N}'’-]*(?:\s+\p{Lu}[\p{L}\p{N}'’-]*)*/gu;
 /** Long numbers in a fact (a phone, an account number). */
 const LONG_NUMBER = /\d(?:[ -]?\d){5,}/g;
-/** A value named in a fact even in lowercase: "my son's name is aarav", "username is nisha_k". */
+/**
+ * A value named in a fact even in lowercase: "my son's name is aarav", "username is nisha_k",
+ * "school is greenwood primary" (review bot on #104). Not "goes to" or "class": those name
+ * activities ("goes to swimming"), which would make every swim link ask.
+ */
 const NAMED =
-  /\b(?:name|username|nickname|handle|called|named|email|id)\s+(?:is\s+|was\s+|:\s*)?([^\s,;!?"'“”]+(?:\.[^\s,;!?"'“”]+)*)/giu;
+  /\b(?:name|username|nickname|handle|called|named|email|id|school|academy|attends|studies\s+at)\s+(?:is\s+|was\s+|at\s+|:\s*)?(?:the\s+)?([^\s,;!?"'“”]+(?:\.[^\s,;!?"'“”]+)*)/giu;
 /** Identifier-shaped words: letters with a digit, `_` or `@` ("nisha_k", "kid2019"). */
 const IDENTIFIER = /[\p{L}\p{N}._@-]*\p{L}[\p{L}\p{N}._@-]*/gu;
 /** Everyday words in sensitive facts that are no family value on their own. */
@@ -289,12 +298,12 @@ const NOT_NAMES = new Set(
 );
 
 /** A sensitive fact's content words, lowercase included ("asthma", "orchard"). */
-const contentOf = (statement: string): string[] =>
+const contentOf = (statement: string, min = 4): string[] =>
   statement
     .split(/[^\p{L}\p{N}_@.-]+/u)
     .map((w) => w.replace(/['’]s$/u, "").replace(/[.]+$/u, ""))
     .filter(
-      (w) => w.length >= 4 && !NOT_NAMES.has(w.toLowerCase()) && !COMMON.has(w.toLowerCase()),
+      (w) => w.length >= min && !NOT_NAMES.has(w.toLowerCase()) && !COMMON.has(w.toLowerCase()),
     );
 
 /**
@@ -355,7 +364,9 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   }
   // Sensitive facts (health, a sensitive class, an address or a secret): their content words too,
   // lowercase included ("asthma", "orchard"), since nothing else would recognise them in a link.
-  for (const { statement } of sensitive) for (const w of contentOf(statement)) names.add(w);
+  // Three letters count here: a diagnosis like "hiv" is short (review bot on #104); `inLink`
+  // matches values under four characters as whole words only.
+  for (const { statement } of sensitive) for (const w of contentOf(statement, 3)) names.add(w);
   // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
   // capitalisation or "name is" pattern sees (review bot on #104).
   for (const { statement, kind } of facts)

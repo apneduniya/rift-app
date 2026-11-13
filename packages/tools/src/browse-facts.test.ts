@@ -35,6 +35,10 @@ describe("sensitive values (§2 rule 1)", () => {
     expect(sensitiveIn("4111 1111 1111 1111 12/28", NOW)).toEqual(["bank_or_card"]);
     expect(sensitiveIn("4111 1111 1111 1111 123", NOW)).toEqual(["bank_or_card"]);
     expect(sensitiveIn("+99922220191", NOW)).toEqual([]);
+    // A card after another long number, and year-first dates with / or . (review bot on #104).
+    expect(sensitiveIn("1234 5678 9012 3456 4111 1111 1111 1111", NOW)).toEqual(["bank_or_card"]);
+    expect(sensitiveIn("2019/03/14", NOW)).toEqual(["date_of_birth"]);
+    expect(sensitiveIn("2019.03.14", NOW)).toEqual(["date_of_birth"]);
   });
 });
 
@@ -85,6 +89,17 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(names).toContain("kabir");
     // Its everyday words aren't names.
     expect(names).not.toContain("son");
+    // A short diagnosis, and a school named in lowercase (review bot on #104).
+    await crowded.remember("kabir has hiv", "kabir has hiv", true, false, "health");
+    const school = "my son's school is greenwood primary";
+    await crowded.remember(school, school, true, false, "schedule");
+    const more = await memoryNames(c);
+    expect(more).toContain("hiv");
+    expect(more).toContain("greenwood");
+    const asked = crowded.ctx({ said: "find a swim school" });
+    expect(steeredLeak(asked, `${OTHER}/?diagnosis=hiv`, more)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/?school=greenwood`, more)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/?q=archive`, more)).toBe(false);
     expect(
       steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?child=kabir`, names),
     ).toBe(true);
