@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import { MEMBER_COLOURS } from "@rift/db";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
@@ -52,10 +53,14 @@ export async function startPlan(provider: unknown): Promise<StartResult> {
   return startPlanSignIn(userId, Provider.parse(provider));
 }
 
-/** Starts the person's box in the background when the AI step opens (OT-110). */
+/**
+ * Starts the person's box in the background when the AI step opens (OT-110). The start runs in
+ * `after`, once this action has answered: the App Router runs a page's Server Actions one at a time,
+ * so an awaited box start would hold up a Continue tap behind it (review bot on #111).
+ */
 export async function warmPlan(): Promise<void> {
   const userId = await userAt("ai");
-  await warmPlanBox(userId);
+  after(() => warmPlanBox(userId));
 }
 
 export async function submitPlanCode(code: unknown): Promise<{ ok: boolean }> {

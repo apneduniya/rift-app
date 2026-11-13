@@ -107,7 +107,7 @@ async function Ai({
           : undefined
       }
     >
-      {!fakePlan && notConnected.length > 0 && <WarmBox />}
+      {!fakePlan && connected.length === 0 && !familyPlan && <WarmBox />}
       <FilmHead
         title="Bring your AI plan"
         sub="Otie works on your own plan: your chats, your scheduled jobs and its tools, such as images and search. Connect Claude or ChatGPT, or both."
