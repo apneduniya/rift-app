@@ -125,6 +125,10 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
     await remember(handle, handle, true, false);
     const lower = "my daughter's name is meera";
     await remember(lower, lower, true, false);
+    const phoneFact = "My phone is +65 8123 4567";
+    await remember(phoneFact, phoneFact, true, false);
+    const accent = "Her cousin is Élodie";
+    await remember(accent, accent, true, false);
     const health = "aarav has asthma";
     await remember(health, health, true, false, "health");
     const tainted = "Aarav's coach is Coach Benedict";

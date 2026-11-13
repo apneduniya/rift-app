@@ -101,6 +101,25 @@ describe("steered links (§2 rule 3)", () => {
     expect(steeredLeak(c, `${OTHER}/list`, names)).toBe(false);
   });
 
+  it("finds values glued, padded or run on, numbers however written, and UTF-8 next to a bad escape (review bot on #104)", async () => {
+    const c = ctx({ said: "find a swim school" });
+    const names = await memoryNames(c);
+    for (const q of [
+      "x4111111111111111x",
+      "cc_4111111111111111",
+      "00004111111111111111",
+      "41111111111111111228",
+      "dob2010-01-05",
+      "idS1234567Dx",
+    ])
+      expect(steeredLeak(c, `${OTHER}/?q=${q}`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?phone=6581234567`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?p=81234567`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?n=%FF%C3%89lodie`, names)).toBe(true);
+    // A long tracking id is only checked at its ends, so it doesn't ask by chance.
+    expect(steeredLeak(c, `${OTHER}/?t=93847562018374650192837465019283`, names)).toBe(false);
+  });
+
   it("reads the group's memory in a group turn, never the speaker's private facts (review bot on #104)", async () => {
     const c = ctx();
     const group = {

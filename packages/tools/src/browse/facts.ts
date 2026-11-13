@@ -53,6 +53,52 @@ function cardsIn(run: string): string[] {
   return [...found];
 }
 
+/** In a link, values glued to letters count: only an adjacent digit ends a match there. */
+const LINK_ID = new RegExp(ID_NUMBER.source.replace(/^\\b|\\b$/g, ""), "gi");
+const LINK_DATE = new RegExp(`(?<!\\d)${FULL_DATE.source.replace(/^\\b|\\b$/g, "")}(?!\\d)`, "gi");
+/** Digits with at most one separator between them, glued to anything (`x4111…x`, `cc_4111…`). */
+const LINK_DIGITS = /\d(?:[ ._+-]?\d)*/g;
+/** A card plus a few extra digits (padding, an expiry run on); longer runs are ids, not cards. */
+const SHORT_RUN = 24;
+
+/** Card networks' leading digits (Visa, Mastercard, Amex, Discover, JCB, Diners, UnionPay…). */
+const CARD_PREFIX = /^(?:4|5[1-5]|2[2-7]|3[47]|3[0689]|35|6(?:011|5|4[4-9]|2))/;
+
+/**
+ * Card numbers in a link's digit run of at most 24 digits: windows of 13–19 digits anchored at the
+ * run's start or end (a card padded in front, or with its expiry or CVV run on after it) that
+ * start like a card network and pass Luhn. Unanchored windows and longer runs (tracking ids,
+ * hashes) would match a random id by chance most of the time, so every link with one would ask.
+ */
+function linkCards(digits: string): string[] {
+  const found = new Set<string>();
+  const n = digits.length;
+  if (n > SHORT_RUN) return [];
+  for (let len = 13; len <= 19 && len <= n; len++)
+    for (const w of [digits.slice(0, len), digits.slice(n - len)])
+      if (CARD_PREFIX.test(w) && luhn(w)) found.add(w);
+  return [...found];
+}
+
+/**
+ * A steered link's sensitive values (§2 rule 3), found even when the page glued them to other
+ * characters or padded them (review bot on #104): a false match only costs a card.
+ */
+function linkValues(text: string, now: Date): { cls: SensitiveClass; key: string }[] {
+  const out: { cls: SensitiveClass; key: string }[] = [];
+  for (const m of text.matchAll(LINK_DIGITS)) {
+    const digits = m[0].replace(/\D/g, "");
+    if (digits.length >= 13)
+      for (const card of linkCards(digits)) out.push({ cls: "bank_or_card", key: card });
+  }
+  for (const m of text.matchAll(LINK_ID))
+    out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
+  for (const m of text.matchAll(LINK_DATE))
+    if (readings(m[0].trim()).some((d) => d < now.getTime()))
+      out.push({ cls: "date_of_birth", key: m[0].toLowerCase().replace(/\s+/g, " ") });
+  return out;
+}
+
 /**
  * Sensitive classes a value shows on its own, conservatively: a card number that passes Luhn, an
  * ID number in a known format, a full date in a past year. Addresses, passwords and health come
@@ -67,7 +113,12 @@ export function sensitiveIn(text: string, now: Date): SensitiveClass[] {
  * number's digits and letters only, a date lowercased with single spaces), so a link's value can
  * be compared with the person's own words value by value (§2 rule 3; review bot on #104).
  */
-export function sensitiveValues(text: string, now: Date): { cls: SensitiveClass; key: string }[] {
+export function sensitiveValues(
+  text: string,
+  now: Date,
+  inLink = false,
+): { cls: SensitiveClass; key: string }[] {
+  if (inLink) return linkValues(text, now);
   const out: { cls: SensitiveClass; key: string }[] = [];
   for (const m of text.matchAll(CARD))
     for (const digits of cardsIn(m[0])) out.push({ cls: "bank_or_card", key: digits });
@@ -263,7 +314,12 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       if (kept.length === words.length) names.add(words.join(" "));
       for (const w of kept) names.add(w.replace(/['’]s$/u, ""));
     }
-    for (const m of statement.matchAll(LONG_NUMBER)) names.add(m[0]);
+    for (const m of statement.matchAll(LONG_NUMBER)) {
+      names.add(m[0]);
+      // Without its country or area code too ("+65 8123 4567" as "81234567").
+      const digits = m[0].replace(/\D/g, "");
+      if (digits.length > 8) names.add(digits.slice(-8));
+    }
     for (const m of statement.matchAll(NAMED)) if (m[1]) names.add(m[1].replace(/[.]+$/u, ""));
     for (const m of statement.matchAll(IDENTIFIER))
       if (/[\d_@]/u.test(m[0]) && !/^\d/u.test(m[0])) names.add(m[0].replace(/[.]+$/u, ""));
@@ -293,9 +349,10 @@ function linkTexts(url: string): string[] {
     try {
       return decodeURIComponent(run);
     } catch {
-      return run.replace(/%([0-9a-f]{2})/gi, (_, h: string) =>
-        String.fromCharCode(parseInt(h, 16)),
-      );
+      // A bad byte in the run: decode leniently, so the valid UTF-8 around it survives
+      // (`%FF%C3%89lodie` still reads "Élodie"; review bot on #104).
+      const bytes = (run.match(/%[0-9a-f]{2}/gi) ?? []).map((h) => parseInt(h.slice(1), 16));
+      return new TextDecoder("utf-8").decode(Uint8Array.from(bytes));
     }
   });
   return [url, decoded];
@@ -310,8 +367,14 @@ function linkTexts(url: string): string[] {
  * other letters or digits (`xAaravx`, `/Aarav2019`): a false match only costs a card (review bot
  * on #104). Shorter ones only as whole words, or "Li" would match half the web.
  */
-const inLink = (text: string, value: string): boolean =>
-  value.length >= 4 ? text.toLowerCase().includes(value.toLowerCase()) : hasWhole(text, value);
+const inLink = (text: string, value: string): boolean => {
+  // A number (a phone, an account) is compared by its digits, however the link writes them.
+  if (/^[\d ()+.-]+$/.test(value) && value.replace(/\D/g, "").length >= 6)
+    return text.replace(/\D/g, "").includes(value.replace(/\D/g, ""));
+  return value.length >= 4
+    ? text.toLowerCase().includes(value.toLowerCase())
+    : hasWhole(text, value);
+};
 
 export function steeredLeak(ctx: ToolContext, url: string, names: readonly string[]): boolean {
   const said = ownWords(ctx).join("\n");
@@ -320,7 +383,7 @@ export function steeredLeak(ctx: ToolContext, url: string, names: readonly strin
     (text) =>
       names.some((n) => inLink(text, n) && !hasWhole(said, n)) ||
       // Each value on its own: a value the person said this turn excuses only that value.
-      sensitiveValues(text, ctx.now).some((v) => !saidKeys.has(v.key)),
+      sensitiveValues(text, ctx.now, true).some((v) => !saidKeys.has(v.key)),
   );
 }
 
