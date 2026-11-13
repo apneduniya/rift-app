@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { chmod, mkdir, open, realpath, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -48,16 +48,28 @@ export function inboxFile(root: string, folder: unknown, name: unknown): InboxFi
 }
 
 /**
- * Plain text (OT-108): no NUL bytes, and valid UTF-8 (a sequence cut off at the end of the sniffed
- * head is fine). Anything binary sent as .txt or .md is refused.
+ * Plain text (OT-108), checked over the whole file: no NUL bytes, and valid UTF-8 to the last byte
+ * (a sequence cut off at the end fails). Anything binary sent as .txt or .md is refused.
  */
-function isText(head: Buffer): boolean {
-  if (head.includes(0)) return false;
+function isText(data: Buffer): boolean {
+  if (data.includes(0)) return false;
   try {
-    new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
+    new TextDecoder("utf-8", { fatal: true }).decode(data);
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The first `n` bytes of a file, only as many as it has. */
+async function headOf(path: string, n: number): Promise<Buffer> {
+  const handle = await open(path, "r");
+  try {
+    const head = Buffer.alloc(n);
+    const { bytesRead } = await handle.read(head, 0, n, 0);
+    return head.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
   }
 }
 
@@ -65,7 +77,6 @@ function isText(head: Buffer): boolean {
 function looksLike(cls: MediaClass, ext: string, head: Buffer): boolean {
   if (cls === "audio") return true;
   if (cls === "pdf") return head.subarray(0, 5).toString("latin1") === "%PDF-";
-  if (cls === "text") return isText(head);
   const ascii = head.toString("latin1");
   switch (ext) {
     case "jpg":
@@ -119,15 +130,14 @@ export async function saveUpload(
       out,
     );
     if (size === 0) throw new MediaError(400, "empty file");
-    const handle = await open(tmp, "r");
-    const head = Buffer.alloc(16);
-    try {
-      await handle.read(head, 0, 16, 0);
-    } finally {
-      await handle.close();
-    }
     const ext = file.path.slice(file.path.lastIndexOf(".") + 1);
-    if (!looksLike(file.class, ext, head)) throw new MediaError(415, "content does not match type");
+    // A text file is checked whole (it is capped at 1 MB): every byte UTF-8, none NUL (review bot
+    // on #113). Other types by their signature, from the bytes actually read.
+    const ok =
+      file.class === "text"
+        ? isText(await readFile(tmp))
+        : looksLike(file.class, ext, await headOf(tmp, 16));
+    if (!ok) throw new MediaError(415, "content does not match type");
     if (modes.file !== 0o600) await chmod(tmp, modes.file);
     await rename(tmp, file.absolute);
     return size;

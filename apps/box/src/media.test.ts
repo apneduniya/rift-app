@@ -102,6 +102,10 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(at, `${MSG}-6.csv`, Buffer.from([0x61, 0xff, 0xfe, 0x62]))).status).toBe(
       415,
     );
+    // Short notes count, and the whole file is checked, not only its start (review bot on #113).
+    expect((await upload(at, `${MSG}-7.txt`, "Buy milk\n")).status).toBe(200);
+    const late = Buffer.concat([Buffer.from("# A plain start, then\n"), Buffer.from([0, 0, 0xff])]);
+    expect((await upload(at, `${MSG}-8.md`, late)).status).toBe(415);
   });
 
   it("caps sizes per type and checks the content matches", async () => {
@@ -111,7 +115,7 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(`members/${MEMBER}`, `${MSG}-3.png`, "")).status).toBe(400);
     // Nothing half-written is left behind.
     const inbox = readdirSync(join(root, "members", MEMBER, "inbox"));
-    expect(inbox.toSorted()).toEqual([`${MSG}-4.md`, `${MSG}.jpg`].toSorted());
+    expect(inbox.toSorted()).toEqual([`${MSG}-4.md`, `${MSG}-7.txt`, `${MSG}.jpg`].toSorted());
   });
 
   it("transcribes a stored voice note, streaming keep-alives until the result", async () => {

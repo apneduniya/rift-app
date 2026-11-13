@@ -64,6 +64,9 @@ describe("attachments in the prompt", () => {
     const md = { kind: "document", state: "saved" as const, path: "inbox/m3.md" };
     expect(prompt([msg({ text: "", media: [md] })])).toContain("User: [document: inbox/m3.md] ");
     // A type Otie can't open says so, with only a safe extension from the sender's file name.
+    // A supported file in a message that wasn't for Otie stays a plain marker (review bot on #113).
+    const unaddressed = { kind: "document", fileName: "fees.pdf", mimeType: "application/pdf" };
+    expect(prompt([msg({ text: "", media: [unaddressed] })])).toContain("User: [document] ");
     const docx = { kind: "document", fileName: "Plan v2.DOCX" };
     expect(prompt([msg({ text: "", media: [docx] })])).toContain(
       "User: [document (.docx): a file type you can't open, not opened] ",

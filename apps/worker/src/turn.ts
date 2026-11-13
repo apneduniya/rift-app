@@ -185,6 +185,7 @@ function mediaOf(raw: unknown, sentAt: Date, now = Date.now()): Pick<PromptMessa
         ...(typeof r.seconds === "number" ? { seconds: r.seconds } : {}),
         ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
         ...(typeof r.fileName === "string" ? { fileName: r.fileName } : {}),
+        ...(typeof r.mimeType === "string" ? { mimeType: r.mimeType } : {}),
       };
     }),
   };

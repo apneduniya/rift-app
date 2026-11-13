@@ -1,4 +1,4 @@
-import { clock } from "@rift/core";
+import { checkMedia, clock } from "@rift/core";
 import { fenceUntrusted } from "./fence.js";
 
 /**
@@ -26,6 +26,8 @@ export interface PromptMessage {
     reason?: string;
     /** The sender's file name; only a short safe ending of it is ever shown (OT-108). */
     fileName?: string;
+    /** The type the sender's app reported, to tell a type Otie can't open from one it didn't. */
+    mimeType?: string;
   }>;
   /** The earlier message this one quotes (a WhatsApp reply), when Otie has it. */
   quote?: PromptQuote | "missing";
@@ -174,7 +176,15 @@ function attachment(a: NonNullable<PromptMessage["media"]>[number]): string {
     return `[${name}: ${a.reason === "too_long" ? "over 10 minutes" : "too big"}, not opened]`;
   if (a.state === "failed" || a.state === "pending")
     return `[${name}: couldn't open it, not opened]`;
-  if (a.kind === "document" && !a.state && a.fileName !== undefined) {
+  // Unopened because Otie can't read the type, not because the message wasn't for Otie: the same
+  // check the gateway makes (review bot on #113). A PDF or .md in an unaddressed message stays
+  // a plain [document].
+  if (
+    a.kind === "document" &&
+    !a.state &&
+    a.fileName !== undefined &&
+    !checkMedia({ kind: a.kind, mimeType: a.mimeType ?? "", fileName: a.fileName }).ok
+  ) {
     // Only a short letters-and-digits ending from the sender's name, never the name itself.
     const ext = /\.([a-z0-9]{1,8})$/i.exec(a.fileName)?.[1]?.toLowerCase();
     return `[${name}${ext ? ` (.${ext})` : ""}: a file type you can't open, not opened]`;
