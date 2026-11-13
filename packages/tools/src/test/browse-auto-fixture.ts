@@ -113,6 +113,8 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
     await remember("Aarav likes the Dolphins swim squad", "squads came up", false, false);
     const handle = "Her username is nisha_k";
     await remember(handle, handle, true, false);
+    const lower = "my daughter's name is meera";
+    await remember(lower, lower, true, false);
     const tainted = "Aarav's coach is Coach Benedict";
     await remember(tainted, tainted, true, true);
   });

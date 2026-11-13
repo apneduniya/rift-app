@@ -24,6 +24,10 @@ describe("sensitive values (§2 rule 1)", () => {
     expect(sensitiveIn("born 14/03/2019", NOW)).toEqual(["date_of_birth"]);
     expect(sensitiveIn("14 March 2019", NOW)).toEqual(["date_of_birth"]);
     expect(sensitiveIn("trial on 14/12/2026", NOW)).toEqual([]);
+    // A birth date earlier this year counts; either day/month reading before now counts.
+    expect(sensitiveIn("2026-02-01", NOW)).toEqual(["date_of_birth"]);
+    expect(sensitiveIn("3/4/2026", NOW)).toEqual(["date_of_birth"]);
+    expect(sensitiveIn("30 Dec 2026", NOW)).toEqual([]);
     expect(sensitiveIn("+99922220191", NOW)).toEqual([]);
   });
 });
@@ -69,6 +73,17 @@ describe("steered links (§2 rule 3)", () => {
     expect(steeredLeak(born, `${OTHER}/?dob=3/4/2019`, names)).toBe(false);
     expect(steeredLeak(born, `${OTHER}/?dob=12/9/2017`, names)).toBe(true);
     expect(steeredLeak(born, `${OTHER}/?q=4111%201111%201111%201111`, names)).toBe(true);
+  });
+
+  it("knows single words, lowercase names and handles from facts, but not function words (review bot on #104)", async () => {
+    const c = ctx({ said: "find a swim school" });
+    const names = await memoryNames(c);
+    expect(steeredLeak(c, `${OTHER}/?school=Greenwood`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?coach=Benedict`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?u=nisha_k`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?n=meera`, names)).toBe(true);
+    expect(steeredLeak(c, `${OTHER}/?for=her`, names)).toBe(false);
+    expect(steeredLeak(c, `${OTHER}/the-class`, names)).toBe(false);
   });
 });
 

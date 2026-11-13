@@ -23,7 +23,7 @@ const luhn = (digits: string): boolean => {
 };
 
 const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
-/** Day, month and year (any common order); only a past year reads as a birth date. */
+/** Day, month and year (any common order); only a date before now reads as a birth date. */
 const FULL_DATE = new RegExp(
   `\\b(?:\\d{1,2}[/.-]\\d{1,2}[/.-](\\d{4})|(\\d{4})-\\d{1,2}-\\d{1,2}|\\d{1,2}\\s+(?:${MONTHS})[a-z]*\\.?,?\\s+(\\d{4})|(?:${MONTHS})[a-z]*\\.?\\s+\\d{1,2},?\\s+(\\d{4}))\\b`,
   "gi",
@@ -56,12 +56,38 @@ export function sensitiveValues(text: string, now: Date): { cls: SensitiveClass;
   }
   for (const m of text.matchAll(ID_NUMBER))
     out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
-  for (const m of text.matchAll(FULL_DATE)) {
-    const year = Number(m[1] ?? m[2] ?? m[3] ?? m[4]);
-    if (year < now.getUTCFullYear())
+  for (const m of text.matchAll(FULL_DATE))
+    if (readings(m[0]).some((d) => d < now.getTime()))
       out.push({ cls: "date_of_birth", key: m[0].toLowerCase().replace(/\s+/g, " ") });
-  }
   return out;
+}
+
+/**
+ * Every valid calendar reading of a full date, as UTC ms: both day/month orders for `3/4/2026`.
+ * A date counts as past when any reading is before now, so a birth date earlier this year counts
+ * and a booking date later this year doesn't (review bot on #104).
+ */
+/** UTC ms for a real calendar day, or nothing (30 Feb is not a date). */
+const at = (y: number, mo: number, d: number): number[] => {
+  const t = Date.UTC(y, mo - 1, d);
+  const v = new Date(t);
+  return v.getUTCMonth() === mo - 1 && v.getUTCDate() === d ? [t] : [];
+};
+const month = (w: string) => MONTHS.split("|").indexOf(w.slice(0, 3).toLowerCase()) + 1;
+
+function readings(raw: string): number[] {
+  let m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(raw);
+  if (m) {
+    const [a, b, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    return [...at(y, b, a), ...at(y, a, b)];
+  }
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+  if (m) return at(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = /^(\d{1,2})\s+([a-z]+)\.?,?\s+(\d{4})$/i.exec(raw);
+  if (m) return at(Number(m[3]), month(m[2] ?? ""), Number(m[1]));
+  m = /^([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/i.exec(raw);
+  if (m) return at(Number(m[3]), month(m[1] ?? ""), Number(m[2]));
+  return [];
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -139,6 +165,18 @@ export async function memoryMatch(
 const PROPER = /\p{Lu}[\p{L}\p{N}'’-]*(?:\s+\p{Lu}[\p{L}\p{N}'’-]*)*/gu;
 /** Long numbers in a fact (a phone, an account number). */
 const LONG_NUMBER = /\d(?:[ -]?\d){5,}/g;
+/** A value named in a fact even in lowercase: "my son's name is aarav", "username is nisha_k". */
+const NAMED =
+  /\b(?:name|username|nickname|handle|called|named|email|id)\s+(?:is\s+|was\s+|:\s*)?([^\s,;!?"'“”]+(?:\.[^\s,;!?"'“”]+)*)/giu;
+/** Identifier-shaped words: letters with a digit, `_` or `@` ("nisha_k", "kid2019"). */
+const IDENTIFIER = /[\p{L}\p{N}._@-]*\p{L}[\p{L}\p{N}._@-]*/gu;
+/** Capitalised words that start a sentence, not names ("Her username…", "The coach…"). */
+const NOT_NAMES = new Set(
+  (
+    "a an and are as at by for from he her hers him his i in is it its me my of on or our ours " +
+    "she that the their them they this to was we were with you your"
+  ).split(" "),
+);
 
 /**
  * Values memory knows that a steered link must not carry (§2 rule 3): entity names, plus the
@@ -147,23 +185,37 @@ const LONG_NUMBER = /\d(?:[ -]?\d){5,}/g;
  */
 export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   const [entities, facts] = await withUser(ctx.db, ctx.claims.userId, (tx) =>
+    // Every eligible row: a cap with no order would drop names at random and fail open (review
+    // bot on #104). These are short strings, one person's memory.
     Promise.all([
-      tx.select({ name: schema.entities.displayName }).from(schema.entities).limit(500),
+      tx.select({ name: schema.entities.displayName }).from(schema.entities),
       tx
         .select({ statement: schema.memoryFacts.statement })
         .from(schema.memoryFacts)
         .where(
           sql`${schema.memoryFacts.status} in ('proposed','inferred','confirmed','quarantined')`,
-        )
-        .limit(2000),
+        ),
     ]),
   );
   const names = new Set(entities.map((r) => r.name.trim()));
   for (const { statement } of facts) {
-    for (const m of statement.matchAll(PROPER)) names.add(m[0].replace(/['’]s$/u, "").trim());
+    for (const m of statement.matchAll(PROPER)) {
+      // The whole run ("Greenwood Primary") and each word of it ("Greenwood"), never a
+      // sentence's function word ("Her", "The").
+      const words = m[0]
+        .replace(/['’]s$/u, "")
+        .trim()
+        .split(/\s+/);
+      const kept = words.filter((w) => !NOT_NAMES.has(w.replace(/['’]s$/u, "").toLowerCase()));
+      if (kept.length === words.length) names.add(words.join(" "));
+      for (const w of kept) names.add(w.replace(/['’]s$/u, ""));
+    }
     for (const m of statement.matchAll(LONG_NUMBER)) names.add(m[0]);
+    for (const m of statement.matchAll(NAMED)) if (m[1]) names.add(m[1].replace(/[.]+$/u, ""));
+    for (const m of statement.matchAll(IDENTIFIER))
+      if (/[\d_@]/u.test(m[0]) && !/^\d/u.test(m[0])) names.add(m[0].replace(/[.]+$/u, ""));
   }
-  return [...names].filter((n) => n.length >= 3);
+  return [...names].filter((n) => n.length >= 3 && !NOT_NAMES.has(n.toLowerCase()));
 }
 
 /**
