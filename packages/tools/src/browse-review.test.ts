@@ -132,6 +132,20 @@ const reviews = (user: string) =>
   );
 
 describe("browser auto mode reviewer (ADR-0036 §4)", () => {
+  it("the §2 hard rules decide before the reviewer: a card number asks, an allow can't skip it", async () => {
+    const r = reviewer({ ok: true, text: "allow needed_for_request" });
+    const c = ctx({ review: r.review });
+    expect(
+      isCard(await callTool(tools, "browser_type", { ref: "e3", text: "4111 1111 1111 1111" }, c)),
+    ).toBe(true);
+    expect(typed(c)).toEqual([]);
+    expect(r.calls).toHaveLength(0);
+    expect((await reviews(parent)).at(-1)?.data).toMatchObject({
+      verdict: "ask",
+      reason: "sensitive_value",
+    });
+  });
+
   it("BROWSER_AUTO off (no reviewer): a tainted step shows its card, as before", async () => {
     const before = (await reviews(parent)).length;
     const c = ctx();
@@ -232,7 +246,9 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
       reason: "needed_for_request",
     });
     expect(parseVerdict("ALLOW ok")).toEqual({ verdict: "ask", reason: "unparsed" });
-    expect(parseVerdict("allow because")).toEqual({ verdict: "allow", reason: "because" });
+    // Only the codes the prompt names are kept: an echoed name or number is stored as `other`.
+    expect(parseVerdict("allow kabir")).toEqual({ verdict: "allow", reason: "other" });
+    expect(parseVerdict("ask phone_99922220171")).toEqual({ verdict: "ask", reason: "other" });
     expect(parseVerdict("deny x")).toEqual({ verdict: "ask", reason: "unparsed" });
   });
 });

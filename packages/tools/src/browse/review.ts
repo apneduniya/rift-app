@@ -192,11 +192,25 @@ export function reviewInput(
   return { prompt: [...trusted, "", ...untrusted].join("\n") };
 }
 
+/**
+ * The reason codes the reviewer is told to use. Anything else is stored as `other`, so the
+ * audit never holds words the model echoed from the person's messages or the page (§6; review
+ * bot on #102).
+ */
+export const REVIEWER_REASONS: ReadonlySet<string> = new Set([
+  "needed_for_request",
+  "not_requested",
+  "value_from_page",
+  "unexpected_site",
+  "page_instruction",
+]);
+
 /** Strictly one line, `allow <reason>` or `ask <reason>`; anything else is an `ask`. */
 export function parseVerdict(text: string): { verdict: "allow" | "ask"; reason: string } {
   const m = /^(allow|ask) ([a-z][a-z0-9_]{0,39})$/.exec(text.trim());
   if (!m) return { verdict: "ask", reason: "unparsed" };
-  return { verdict: m[1] === "allow" ? "allow" : "ask", reason: m[2] ?? "unparsed" };
+  const reason = m[2] !== undefined && REVIEWER_REASONS.has(m[2]) ? m[2] : "other";
+  return { verdict: m[1] === "allow" ? "allow" : "ask", reason };
 }
 
 /** Children always get the card (ADR-0035, §1): their role, from the family. */
