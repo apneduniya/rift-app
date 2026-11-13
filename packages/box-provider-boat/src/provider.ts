@@ -131,6 +131,15 @@ const UNITS_FILE = "/tmp/rift-install-units.sh";
 const UNITS_LOCK = "/tmp/rift-install-units.lock";
 const AGENT_FILE = "/tmp/rift-box-agent.tgz";
 const AGENT_SCRIPT = "/tmp/rift-install-agent.sh";
+/**
+ * Present while a process is updating the box's agent (ADR-0037), from its version check to the end
+ * of its install. A process whose resume got Boat's 409 waits while it is fresh, so it isn't handed
+ * an agent about to be stopped (review bot on #115). Older than 240 s it's stale (a process that
+ * died mid-update) and ignored.
+ */
+const AGENT_UPDATING = "/tmp/rift-agent-updating";
+/** The installer leaves this when there was no token to start the new agent on; see `promoteAgent`. */
+const AGENT_PENDING = "/opt/rift/box/VERSION.pending";
 const AGENT_VERSION = "/opt/rift/box/VERSION";
 /** The files API takes 5 MiB at most; base64 grows the bytes by a third. */
 const AGENT_CHUNK = 3 * 1024 * 1024;
@@ -257,6 +266,8 @@ export class BoatBoxProvider implements BoxProvider {
       } catch (error) {
         if (!(await this.hasToken(sandbox.id))) throw error;
       }
+    // The agent now runs on its token, so the update counts (ADR-0037 §4).
+    if ("agentUpdated" in agent) await this.promoteAgent(sandbox.id);
     return { externalId: sandbox.id, ...sizeOf(up), ...repaired, ...agent };
   }
 
@@ -305,8 +316,13 @@ export class BoatBoxProvider implements BoxProvider {
       ? { systemRepaired: true as const }
       : {};
     // Before anyone is handed the box (ADR-0037); the installer also waits for the agent to be idle.
+    // Someone else's wake: wait out an update they're running, never start one.
     const agent = resumedHere ? await this.updateAgent(box.externalId) : {};
-    if (await this.hasToken(box.externalId)) return { ...up, ...repaired, ...agent };
+    if (!resumedHere) await this.awaitOthersUpdate(box.externalId);
+    if (await this.hasToken(box.externalId)) {
+      if ("agentUpdated" in agent) await this.promoteAgent(box.externalId);
+      return { ...up, ...repaired, ...agent };
+    }
     try {
       // Checked again inside the box, just before the helper: a second process waking the same
       // box then neither reinstalls nor restarts the agent under the first one's turn.
@@ -316,6 +332,7 @@ export class BoatBoxProvider implements BoxProvider {
       // ours wrote, so ours failed, but the token is there.
       if (!(await this.hasToken(box.externalId))) throw error;
     }
+    if ("agentUpdated" in agent) await this.promoteAgent(box.externalId);
     return { ...up, ...repaired, ...agent, tokenReinstalled: true };
   }
 
@@ -369,8 +386,13 @@ export class BoatBoxProvider implements BoxProvider {
     const same = `test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${to}`;
     let step = "check";
     try {
+      // Different: mark the update as under way before anything else, for other wakers.
       const check = await this.retryStarting(() =>
-        this.api.command(id, `flock -s ${UNITS_LOCK} sh -c '${same}'`, 60),
+        this.api.command(
+          id,
+          `flock -s ${UNITS_LOCK} sh -c '${same} || { touch ${AGENT_UPDATING}; exit 1; }'`,
+          60,
+        ),
       );
       if (check.exitCode === 0 && !check.timedOut) return {};
       step = "upload";
@@ -387,13 +409,42 @@ export class BoatBoxProvider implements BoxProvider {
       step = "install";
       const hosts = (this.opts.egressHosts ?? []).join(" ");
       const install = `cat ${parts.join(" ")} > ${AGENT_FILE} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${AGENT_FILE} ${to} ${hosts}`;
-      const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }'`;
+      const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }; rc=$?; rm -f ${AGENT_UPDATING}; exit $rc'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
       return { agentUpdateFailed: { to, step } };
     } catch {
       return { agentUpdateFailed: { to, step } };
     }
+  }
+
+  /**
+   * After a wake whose resume got Boat's 409: if another process is updating the agent, wait (up
+   * to two minutes) for it to finish before this box is handed out, so a turn never lands while
+   * the installer has the agent stopped (review bot on #115). Also waits up to 10 s while the
+   * version differs, for the other process to get as far as marking its update. Never fails.
+   */
+  private async awaitOthersUpdate(id: string): Promise<void> {
+    const bundle = this.opts.agentBundle;
+    if (!bundle || !this.opts.householdSystem || !/^[0-9a-f]{64}$/.test(bundle.version)) return;
+    const same = `test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${bundle.version}`;
+    const fresh = `[ -f ${AGENT_UPDATING} ] && [ $(( $(date +%s) - $(stat -c %Y ${AGENT_UPDATING}) )) -lt 240 ]`;
+    const wait = `i=0; while [ $i -lt 120 ] && ! ${same} && { ${fresh} || [ $i -lt 10 ]; }; do sleep 1; i=$((i+1)); done; flock -s ${UNITS_LOCK} true`;
+    await this.retryStarting(() => this.api.command(id, `sh -c '${wait}'`, 150)).catch(() => {});
+  }
+
+  /**
+   * Once the token step has the new agent running, record its version: the installer couldn't
+   * prove an agent it couldn't start (no token yet), so it left VERSION.pending (ADR-0037 §4).
+   */
+  private async promoteAgent(id: string): Promise<void> {
+    await this.retryStarting(() =>
+      this.api.command(
+        id,
+        `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || sudo mv ${AGENT_PENDING} ${AGENT_VERSION}'`,
+        60,
+      ),
+    ).catch(() => {});
   }
 
   async stop(box: BoxHandle): Promise<void> {

@@ -36,7 +36,11 @@ if [ ! -f "$new/dist/main.js" ] || [ ! -f "$new/deploy/boat/install-units.sh" ];
   echo "bundle has no agent" >&2
   exit 4
 fi
-echo "$want" > "$new/VERSION"
+# VERSION is written only once the new agent is proven (it listens after its restart), never here:
+# an install cut short, or one with no token to start the agent on, must be retried on the next
+# wake, not skipped as current (review bot on #115). Without a token it leaves VERSION.pending,
+# which the provider promotes once the token helper's restart has the agent running.
+rm -f "$new/VERSION" "$new/VERSION.pending"
 chown -R root:root "$new"
 chmod -R u+rwX,go+rX,go-w "$new"
 
@@ -60,7 +64,10 @@ idle() {
   token=$(sed -n 's/^BOX_AGENT_TOKEN=//p' /etc/rift/box.env)
   for _ in $(seq 1 30); do
     if T="$token" /opt/rift/node/bin/node -e '
-      fetch("http://127.0.0.1:4900/metrics", { headers: { authorization: "Bearer " + process.env.T } })
+      fetch("http://127.0.0.1:4900/metrics", {
+        headers: { authorization: "Bearer " + process.env.T },
+        signal: AbortSignal.timeout(5000),
+      })
         .then((r) => (r.ok ? r.json() : {}))
         .then((j) => {
           const b = j.busy || {};
@@ -84,6 +91,12 @@ rollback() {
   exit 5
 }
 
+# A previous install that was never proven (no VERSION) isn't a good agent to fall back on: put
+# the last proven one back first, so box.prev stays something that worked.
+if [ -d "$cur" ] && [ ! -f "$cur/VERSION" ] && [ -f "$cur/VERSION.pending" ] && [ -d "$prev" ]; then
+  rm -rf "$cur"
+  mv "$prev" "$cur"
+fi
 rm -rf "$prev"
 if [ -d "$cur" ]; then mv "$cur" "$prev"; fi
 mv "$new" "$cur"
@@ -99,6 +112,12 @@ fi
 # gets a closed port, which it already retries as unhealthy, instead of a turn killed mid-way.
 systemctl stop rift-box.service || true
 bash "$cur/deploy/boat/install-units.sh" "$@" || rollback "$@"
-restart || rollback "$@"
-echo "box agent now $want"
+if [ -f /etc/rift/box.env ]; then
+  restart || rollback "$@"
+  echo "$want" > "$cur/VERSION"
+  echo "box agent now $want"
+else
+  echo "$want" > "$cur/VERSION.pending"
+  echo "box agent $want installed, starts with its token"
+fi
 `;
