@@ -15,7 +15,9 @@ export type UntrustedSource =
   /** A card Otie raised in a tainted turn: its details may quote a page or mail (OT-062). */
   | "approval card"
   /** Messages from a group in a parent's own WhatsApp, read through a linked device (ADR-0030). */
-  | "whatsapp chat";
+  | "whatsapp chat"
+  /** A fragment a web page chose (an origin, a steered link, a label), for the reviewer (ADR-0036). */
+  | "web page";
 
 // Spaces and invisible characters a model reads past (zero-width, soft hyphen, BOM), and the
 // escapes JSON writes for whitespace and control characters (`\n`, `\t`, `\u0001`), since tool

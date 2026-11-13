@@ -11,6 +11,7 @@ import {
 import type { z } from "zod";
 import { recordAuto } from "./actions.js";
 import { requestApproval } from "./approvals.js";
+import { reviewAllows } from "./browse/review.js";
 import { fail, type ToolContext, type ToolResult } from "./context.js";
 import { actionHash, decisionContext } from "./policy-context.js";
 import { loadStandingGrants, useStandingGrant } from "./standing-grants.js";
@@ -269,14 +270,23 @@ export async function callTool(
   const hash = actionHash(name, args);
   const standing = tool.standingGrants ?? [];
   const grants = await loadStandingGrants(ctx, descriptor.capability, standing);
-  const decision = decide(descriptor, args, {
-    ...decisionContext(ctx, hash, grants),
-    ...tool.facts?.(args, ctx),
-  });
+  const facts = tool.facts?.(args, ctx);
+  const decision = decide(descriptor, args, { ...decisionContext(ctx, hash, grants), ...facts });
   if (decision.outcome === "deny") return notAllowed(decision.reason);
-  if (decision.outcome === "ask" && opts.onAsk === "refuse")
+  // Browser auto mode (ADR-0036 §4): the reviewer may let a gated browser step run without its
+  // card. Only with BROWSER_AUTO (`ctx.reviewer`); anything but its `allow` keeps the card.
+  const reviewed =
+    decision.outcome === "ask" &&
+    (await reviewAllows(ctx, {
+      tool: name,
+      args,
+      reason: decision.reason,
+      hash,
+      ...(facts?.typedGrounded !== undefined ? { grounded: facts.typedGrounded } : {}),
+    }));
+  if (decision.outcome === "ask" && !reviewed && opts.onAsk === "refuse")
     return fail("This needs the user's OK in their chat with Otie.");
-  if (decision.outcome === "ask" && tool.card)
+  if (decision.outcome === "ask" && !reviewed && tool.card)
     return requestApproval(ctx, {
       tool: name,
       capability: descriptor.capability,
@@ -286,7 +296,7 @@ export async function callTool(
       offer: decision.offer.filter((k) => standing.includes(k)),
       quotesOutside: hasUntrustedOutput(tool, args),
     });
-  if (decision.outcome === "ask" || decision.outcome === "draft") {
+  if ((decision.outcome === "ask" && !reviewed) || decision.outcome === "draft") {
     return fail(
       `This needs the user's OK first (${decision.reason}). Ask them in plain words before trying again.`,
     );
