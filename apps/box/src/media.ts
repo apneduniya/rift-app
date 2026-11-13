@@ -201,8 +201,16 @@ export async function convertOffice(
   try {
     const data = await readFile(file.absolute);
     const text = ext === "xlsx" ? await xlsxToText(data) : await docxToText(data);
-    await writeFile(`${file.absolute}.md`, `${text}\n`, { mode: modes.file, flag: "wx" });
-    if (modes.file !== 0o600) await chmod(`${file.absolute}.md`, modes.file);
+    // Through a temporary file, as `saveUpload` does: a second upload of the same message
+    // replaces the text, and a turn never sees half of it (review bot on #116).
+    const tmp = `${file.absolute}.md.upload-${randomBytes(8).toString("hex")}`;
+    try {
+      await writeFile(tmp, `${text}\n`, { mode: 0o600, flag: "wx" });
+      if (modes.file !== 0o600) await chmod(tmp, modes.file);
+      await rename(tmp, `${file.absolute}.md`);
+    } finally {
+      await rm(tmp, { force: true });
+    }
     return `${file.path}.md`;
   } catch (error) {
     await rm(file.absolute, { force: true });

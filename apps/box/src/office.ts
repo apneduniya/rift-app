@@ -375,7 +375,8 @@ export async function xlsxToText(data: Buffer): Promise<string> {
       }
     },
     text: (t) => {
-      if (inT && si !== null) si += t;
+      // Capped like a cell's text: one shared string can be up to 30 MB (review bot on #116).
+      if (inT && si !== null && si.length <= MAX_OUTPUT_CHARS) si += t;
     },
   });
 
@@ -438,6 +439,11 @@ export async function xlsxToText(data: Buffer): Promise<string> {
           cell = null;
         } else if (name === "row" && row) {
           rows += 1;
+          // Once the text is full, rows are skipped before they are built (review bot on #116).
+          if (full) {
+            row = null;
+            return;
+          }
           if (rows <= MAX_ROWS_PER_SHEET && row.some((v) => v !== "")) {
             // Built cell by cell and stopped once it can't fit, never joined whole first.
             let line = "";

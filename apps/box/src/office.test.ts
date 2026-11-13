@@ -119,6 +119,21 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(text).toMatch(/cut here: the file is longer than Otie reads at once\]$/);
   });
 
+  it("stops building rows once the text is full: one huge shared string can't stall the box (review bot on #116)", async () => {
+    const huge = "y".repeat(3_000_000);
+    const rows = Array.from(
+      { length: 5_000 },
+      (_, i) => `<row r="${i + 1}"><c t="s"><v>0</v></c></row>`,
+    ).join("");
+    const started = Date.now();
+    const text = await xlsxToText(
+      await book(rows, { "xl/sharedStrings.xml": `<sst ${S}><si><t>${huge}</t></si></sst>` }),
+    );
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(text.length).toBeLessThan(600_000);
+    expect(text).toMatch(/cut here/);
+  });
+
   it("puts a cell without a reference after the one before it (review bot on #116)", async () => {
     expect(
       await xlsxToText(

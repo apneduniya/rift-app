@@ -164,6 +164,12 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect(await r.json()).toMatchObject({ path: `inbox/${MSG}-9.docx.md` });
     const inbox = join(root, "members", MEMBER, "inbox");
     expect(readFileSync(join(inbox, `${MSG}-9.docx.md`), "utf8")).toBe("Demo day: 14 Nov\n");
+    // The same message again (a re-delivery) replaces the text instead of losing both files
+    // (review bot on #116).
+    const again = await upload(`members/${MEMBER}`, `${MSG}-9.docx`, Buffer.concat(chunks));
+    expect(again.status).toBe(200);
+    expect(readFileSync(join(inbox, `${MSG}-9.docx.md`), "utf8")).toBe("Demo day: 14 Nov\n");
+    expect(readdirSync(inbox).filter((n) => n.includes(".upload-"))).toEqual([]);
     // A zip that isn't a Word document: refused, and nothing of it is left behind.
     const fake = new yazl.ZipFile();
     fake.addBuffer(Buffer.from("x"), "other.txt");
