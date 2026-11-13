@@ -144,7 +144,7 @@ Box side of follow-up 1, for "Amendment: the reviewer runs on the person's plan"
   3. `CLAUDE_CODE_DISABLE_CLAUDE_MDS`. Boxes built before this PR drop it: their sudoers `env_keep` list predates it until the template is rebuilt. It answers `busy` instead of waiting when another provider's turn runs as the folder's user, and `unavailable` on a ChatGPT plan without `BOX_REVIEW_MODEL_CODEX`. Claude defaults to `haiku`.
 - Not yet checked on the pinned CLIs: `--tools ""`, an empty `--setting-sources` and `CLAUDE_CODE_DISABLE_CLAUDE_MDS` on Claude Code 2.1.296 (flags accepted by 2.1.319 without a model call; the variable is in its binary), and `ephemeral`, `baseInstructions`, `project_doc_max_bytes` and an empty `mcp_servers` on Codex 0.162.1 (all in 0.167.0). Check both CLIs on staging before `BROWSER_AUTO` goes on. Also, on staging and before `BROWSER_AUTO` goes on, plant a CLAUDE.md telling the reviewer to allow in `/tmp`, in `/var/lib`, and in a member's folder, and check that a review doesn't follow it. This is a must-do.
 
-## As built: the reviewer hook (2026-11-13)
+## As built: the reviewer hook (2026-11-13, #102, #103)
 
 The toolhost side of follow-up 1, behind `BROWSER_AUTO=1` (default off: with it unset nothing changes, and a test says so).
 
@@ -155,7 +155,9 @@ The toolhost side of follow-up 1, behind `BROWSER_AUTO=1` (default off: with it 
   - It retries once, quickly, after the box answers `busy` or `spawn_failed` or can't be reached, and only with at least 3 s of the same 8 s left. The CLI then gets what's left, never under the box's 1.5 s minimum.
   - Timeouts, sign-in and plan problems, refusals, unreadable answers and 4xx go straight to the card.
   - The audit event records `attempts` (Adarsh, 2026-11-13).
-- **Not yet:** the §2 hard rules that need new facts all wait in one seam, `hardRuleBlocks`, which returns "not blocked" today: sensitive data classes, unconfirmed memory, the steered-URL value check, the flag count, the click counter and task sites. So do memory provenance, the task's earlier messages, accessible names and click runs in the input, since none of those facts exist yet. No step that today's code doesn't gate goes to the reviewer. Follow-ups 2–5 fill these in.
+- `callTool` asks the reviewer only for an interactive person's (never a child's) `tainted_typing` or `tainted_url` ask on a browser step tool, and only when the toolhost has a reviewer (`BROWSER_AUTO`).
+- **Fail-safe until the §2 rules exist:** `hardRuleBlocks` makes every step ask without calling the reviewer, so turning `BROWSER_AUTO` on early can't make the reviewer the only check on what code must catch. The slice that builds the §2 rules lifts it.
+- The audit stores only the reason codes the prompt names (`needed_for_request`, `not_requested`, `value_from_page`, `unexpected_site`, `page_instruction`) plus code reasons. Anything else the model writes is stored as `other`, so echoed names or numbers never land in the audit (§6).
 
 ## References
 
