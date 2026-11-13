@@ -61,6 +61,17 @@ describe("attachments in the prompt", () => {
     );
     const pdf = { kind: "document", state: "saved" as const, path: "inbox/m2.pdf" };
     expect(prompt([msg({ text: "", media: [pdf] })])).toContain("User: [document: inbox/m2.pdf] ");
+    const md = { kind: "document", state: "saved" as const, path: "inbox/m3.md" };
+    expect(prompt([msg({ text: "", media: [md] })])).toContain("User: [document: inbox/m3.md] ");
+    // A type Otie can't open says so, with only a safe extension from the sender's file name.
+    const docx = { kind: "document", fileName: "Plan v2.DOCX" };
+    expect(prompt([msg({ text: "", media: [docx] })])).toContain(
+      "User: [document (.docx): a file type you can't open, not opened] ",
+    );
+    const odd = { kind: "document", fileName: "x.<b>evil</b>" };
+    expect(prompt([msg({ text: "", media: [odd] })])).toContain(
+      "User: [document: a file type you can't open, not opened] ",
+    );
   });
 
   it("says when an attachment wasn't opened, and why", () => {

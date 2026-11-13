@@ -93,6 +93,17 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(`members/${other}`, `${MSG}.jpg`, JPEG)).status).toBe(400);
   });
 
+  it("stores a text document only if it is UTF-8 text (OT-108)", async () => {
+    const at = `members/${MEMBER}`;
+    expect((await upload(at, `${MSG}-4.md`, "# Plan\n\nDemo day: 14 Nov ✓\n")).status).toBe(200);
+    expect(
+      (await upload(at, `${MSG}-5.txt`, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]))).status,
+    ).toBe(415);
+    expect((await upload(at, `${MSG}-6.csv`, Buffer.from([0x61, 0xff, 0xfe, 0x62]))).status).toBe(
+      415,
+    );
+  });
+
   it("caps sizes per type and checks the content matches", async () => {
     const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0xff);
     expect((await upload(`members/${MEMBER}`, `${MSG}-1.jpg`, big)).status).toBe(413);
@@ -100,7 +111,7 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(`members/${MEMBER}`, `${MSG}-3.png`, "")).status).toBe(400);
     // Nothing half-written is left behind.
     const inbox = readdirSync(join(root, "members", MEMBER, "inbox"));
-    expect(inbox).toEqual([`${MSG}.jpg`]);
+    expect(inbox.toSorted()).toEqual([`${MSG}-4.md`, `${MSG}.jpg`].toSorted());
   });
 
   it("transcribes a stored voice note, streaming keep-alives until the result", async () => {

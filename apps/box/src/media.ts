@@ -47,10 +47,25 @@ export function inboxFile(root: string, folder: unknown, name: unknown): InboxFi
   return { absolute: join(root, scope, id, "inbox", name), path: `inbox/${name}`, class: cls };
 }
 
+/**
+ * Plain text (OT-108): no NUL bytes, and valid UTF-8 (a sequence cut off at the end of the sniffed
+ * head is fine). Anything binary sent as .txt or .md is refused.
+ */
+function isText(head: Buffer): boolean {
+  if (head.includes(0)) return false;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** File signatures for what the model opens; audio is decoded by ffmpeg, which checks it. */
 function looksLike(cls: MediaClass, ext: string, head: Buffer): boolean {
   if (cls === "audio") return true;
   if (cls === "pdf") return head.subarray(0, 5).toString("latin1") === "%PDF-";
+  if (cls === "text") return isText(head);
   const ascii = head.toString("latin1");
   switch (ext) {
     case "jpg":

@@ -5,13 +5,15 @@
  */
 
 /** What Otie opens. Video and stickers are only shown as markers. */
-export type MediaClass = "audio" | "image" | "pdf";
+export type MediaClass = "audio" | "image" | "pdf" | "text";
 
 export const MEDIA_LIMITS = {
   /** Voice notes and audio files: 10 minutes and 16 MB (WhatsApp's own audio cap is 16 MB). */
   audio: { maxBytes: 16 * 1024 * 1024, maxSeconds: 10 * 60 },
   image: { maxBytes: 10 * 1024 * 1024 },
   pdf: { maxBytes: 20 * 1024 * 1024, maxPages: 50 },
+  /** Plain-text documents (.txt, .md, .csv; OT-108): 1 MB is a long document. */
+  text: { maxBytes: 1024 * 1024 },
 } as const;
 
 /** Upload cap for any one file (the largest class). */
@@ -34,7 +36,32 @@ const EXTENSIONS: Readonly<Record<string, readonly [MediaClass, string]>> = {
   "image/webp": ["image", "webp"],
   "image/gif": ["image", "gif"],
   "application/pdf": ["pdf", "pdf"],
+  "text/plain": ["text", "txt"],
+  "text/markdown": ["text", "md"],
+  "text/x-markdown": ["text", "md"],
+  "text/csv": ["text", "csv"],
 };
+
+/**
+ * Phones often send a text document as a generic type. Only then, a `.md`, `.markdown`, `.txt` or
+ * `.csv` name makes it text (OT-108). The stored name still takes Rift's own extension, and the box
+ * checks the bytes are UTF-8 text before anything opens it.
+ */
+const GENERIC = new Set(["application/octet-stream", "binary/octet-stream", ""]);
+const TEXT_NAME: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\.(md|markdown)$/i, "md"],
+  [/\.txt$/i, "txt"],
+  [/\.csv$/i, "csv"],
+];
+
+function typeOf(m: MediaFacts): readonly [MediaClass, string] | undefined {
+  const mime = baseMime(m.mimeType);
+  const known = EXTENSIONS[mime];
+  if (known) return known;
+  if (m.kind !== "document" || !GENERIC.has(mime) || !m.fileName) return undefined;
+  const name = TEXT_NAME.find(([re]) => re.test(m.fileName ?? ""));
+  return name ? ["text", name[1]] : undefined;
+}
 
 /** Extension → class, for the box agent's checks on names it is given. */
 export const MEDIA_EXTENSIONS: ReadonlyMap<string, MediaClass> = new Map(
@@ -57,6 +84,8 @@ export interface MediaFacts {
   bytes?: number | undefined;
   seconds?: number | undefined;
   pages?: number | undefined;
+  /** The sender's file name: only its ending is ever read, to spot a text document (OT-108). */
+  fileName?: string | undefined;
 }
 
 /**
@@ -65,7 +94,7 @@ export interface MediaFacts {
  */
 export function checkMedia(m: MediaFacts): MediaVerdict {
   if (m.kind === "video" || m.kind === "sticker") return { ok: false, reason: "unsupported" };
-  const entry = EXTENSIONS[baseMime(m.mimeType)];
+  const entry = typeOf(m);
   if (!entry) return { ok: false, reason: "unsupported" };
   const [cls, ext] = entry;
   const limits = MEDIA_LIMITS[cls];

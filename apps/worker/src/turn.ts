@@ -184,6 +184,7 @@ function mediaOf(raw: unknown, sentAt: Date, now = Date.now()): Pick<PromptMessa
         ...(typeof r.path === "string" && /^inbox\/[\w.-]+$/.test(r.path) ? { path: r.path } : {}),
         ...(typeof r.seconds === "number" ? { seconds: r.seconds } : {}),
         ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+        ...(typeof r.fileName === "string" ? { fileName: r.fileName } : {}),
       };
     }),
   };
