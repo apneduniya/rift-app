@@ -41,7 +41,12 @@ beforeAll(async () => {
   ]);
 });
 
-function setup(reply: () => Promise<Response>, timeoutMs?: number, retryMinMs?: number) {
+function setup(
+  reply: () => Promise<Response>,
+  timeoutMs?: number,
+  retryMinMs?: number,
+  noPlan = false,
+) {
   const sent: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] =
     [];
   const asked: string[] = [];
@@ -50,7 +55,7 @@ function setup(reply: () => Promise<Response>, timeoutMs?: number, retryMinMs?: 
     boxes: {
       forTurn: async (_user, provider) => {
         asked.push(provider);
-        return { endpoint: ENDPOINT, account: OWNER };
+        return noPlan ? null : { endpoint: ENDPOINT, account: OWNER };
       },
     },
     fetch: async (url, init) => {
@@ -124,6 +129,12 @@ const down = async (): Promise<Response> => {
 describe("boxReviewer's one retry", () => {
   const busy = json({ ok: false, code: "busy" });
   const allow = json({ ok: true, text: "allow needed_for_request" });
+
+  it("no plan for the turn: asks, and records that no box call was made (review bot on #103)", async () => {
+    const { review, sent } = setup(replies(allow), undefined, undefined, true);
+    expect(await review("s", "p")).toEqual({ ok: false, code: "no_plan", attempts: 0 });
+    expect(sent).toHaveLength(0);
+  });
 
   it("busy, then allow: allowed on the second call", async () => {
     const { review, sent } = setup(replies(busy, allow));

@@ -57,9 +57,10 @@ export function boxReviewer(o: BoxReviewerOptions): (claims: TurnClaims) => Step
           .where(eq(schema.turns.id, claims.turnId)),
       );
       const provider = turn?.provider;
-      if (provider !== "claude" && provider !== "codex") return { ok: false, code: "no_turn" };
+      if (provider !== "claude" && provider !== "codex")
+        return { ok: false, code: "no_turn", attempts };
       const target = await o.boxes.forTurn(claims.userId, provider);
-      if (!target) return { ok: false, code: "no_plan" };
+      if (!target) return { ok: false, code: "no_plan", attempts };
       const folder =
         claims.scope.kind === "group"
           ? join("groups", claims.scope.groupId)
