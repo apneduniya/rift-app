@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import yazl from "yazl";
 import { createBoxAgent } from "./server.js";
 import type { TranscribeResult } from "./transcriber.js";
 
@@ -147,6 +148,34 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(at, `${MSG}-5.txt`, binary)).status).toBe(415);
   });
 
+  it("turns a Word upload into text next to it and points Otie at that; refuses a fake one (ADR-0037 §8)", async () => {
+    const zip = new yazl.ZipFile();
+    zip.addBuffer(
+      Buffer.from(
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Demo day: 14 Nov</w:t></w:r></w:p></w:body></w:document>',
+      ),
+      "word/document.xml",
+    );
+    zip.end();
+    const chunks: Buffer[] = [];
+    for await (const c of zip.outputStream) chunks.push(c as Buffer);
+    const r = await upload(`members/${MEMBER}`, `${MSG}-9.docx`, Buffer.concat(chunks));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ path: `inbox/${MSG}-9.docx.md` });
+    const inbox = join(root, "members", MEMBER, "inbox");
+    expect(readFileSync(join(inbox, `${MSG}-9.docx.md`), "utf8")).toBe("Demo day: 14 Nov\n");
+    // A zip that isn't a Word document: refused, and nothing of it is left behind.
+    const fake = new yazl.ZipFile();
+    fake.addBuffer(Buffer.from("x"), "other.txt");
+    fake.end();
+    const parts: Buffer[] = [];
+    for await (const c of fake.outputStream) parts.push(c as Buffer);
+    expect((await upload(`members/${MEMBER}`, `${MSG}.docx`, Buffer.concat(parts))).status).toBe(
+      415,
+    );
+    expect(readdirSync(inbox).filter((n) => n.startsWith(`${MSG}.docx`))).toEqual([]);
+  });
+
   it("caps sizes per type and checks the content matches", async () => {
     const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0xff);
     expect((await upload(`members/${MEMBER}`, `${MSG}-1.jpg`, big)).status).toBe(413);
@@ -154,7 +183,9 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(`members/${MEMBER}`, `${MSG}-3.png`, "")).status).toBe(400);
     // Nothing half-written is left behind.
     const inbox = readdirSync(join(root, "members", MEMBER, "inbox"));
-    expect(inbox.toSorted()).toEqual([`${MSG}-4.md`, `${MSG}-7.txt`, `${MSG}.jpg`].toSorted());
+    expect(inbox.toSorted()).toEqual(
+      [`${MSG}-4.md`, `${MSG}-7.txt`, `${MSG}-9.docx`, `${MSG}-9.docx.md`, `${MSG}.jpg`].toSorted(),
+    );
   });
 
   it("transcribes a stored voice note, streaming keep-alives until the result", async () => {

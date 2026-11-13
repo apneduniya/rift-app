@@ -5,7 +5,7 @@
  */
 
 /** What Otie opens. Video and stickers are only shown as markers. */
-export type MediaClass = "audio" | "image" | "pdf" | "text";
+export type MediaClass = "audio" | "image" | "pdf" | "text" | "office";
 
 export const MEDIA_LIMITS = {
   /** Voice notes and audio files: 10 minutes and 16 MB (WhatsApp's own audio cap is 16 MB). */
@@ -14,6 +14,8 @@ export const MEDIA_LIMITS = {
   pdf: { maxBytes: 20 * 1024 * 1024, maxPages: 50 },
   /** Plain-text documents (.txt, .md, .csv; OT-108): 1 MB is a long document. */
   text: { maxBytes: 1024 * 1024 },
+  /** Word and Excel files (.docx, .xlsx), turned into text inside the box (ADR-0037 §8). */
+  office: { maxBytes: 10 * 1024 * 1024 },
 } as const;
 
 /** Upload cap for any one file (the largest class). */
@@ -40,6 +42,8 @@ const EXTENSIONS: Readonly<Record<string, readonly [MediaClass, string]>> = {
   "text/markdown": ["text", "md"],
   "text/x-markdown": ["text", "md"],
   "text/csv": ["text", "csv"],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ["office", "docx"],
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ["office", "xlsx"],
 };
 
 /**
@@ -48,10 +52,12 @@ const EXTENSIONS: Readonly<Record<string, readonly [MediaClass, string]>> = {
  * checks the bytes are UTF-8 text before anything opens it.
  */
 const GENERIC = new Set(["application/octet-stream", "binary/octet-stream", ""]);
-const TEXT_NAME: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\.(md|markdown)$/i, "md"],
-  [/\.txt$/i, "txt"],
-  [/\.csv$/i, "csv"],
+const BY_NAME: ReadonlyArray<readonly [RegExp, MediaClass, string]> = [
+  [/\.(md|markdown)$/i, "text", "md"],
+  [/\.txt$/i, "text", "txt"],
+  [/\.csv$/i, "text", "csv"],
+  [/\.docx$/i, "office", "docx"],
+  [/\.xlsx$/i, "office", "xlsx"],
 ];
 
 function typeOf(m: MediaFacts): readonly [MediaClass, string] | undefined {
@@ -61,8 +67,8 @@ function typeOf(m: MediaFacts): readonly [MediaClass, string] | undefined {
   const known = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
   if (known) return known;
   if (m.kind !== "document" || !GENERIC.has(mime) || !m.fileName) return undefined;
-  const name = TEXT_NAME.find(([re]) => re.test(m.fileName ?? ""));
-  return name ? ["text", name[1]] : undefined;
+  const name = BY_NAME.find(([re]) => re.test(m.fileName ?? ""));
+  return name ? [name[1], name[2]] : undefined;
 }
 
 /** Extension → class, for the box agent's checks on names it is given. */
@@ -86,7 +92,7 @@ export interface MediaFacts {
   bytes?: number | undefined;
   seconds?: number | undefined;
   pages?: number | undefined;
-  /** The sender's file name: only its ending is ever read, to spot a text document (OT-108). */
+  /** The sender's file name: only its ending is ever read, to spot a text or Office document (OT-108). */
   fileName?: string | undefined;
 }
 

@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver, OneShotResult } from "@rift/agent-driver";
 import { z } from "zod";
 import { type Isolation, isolationOff } from "./isolation.js";
-import { inboxFile, MediaError, saveUpload } from "./media.js";
+import { convertOffice, inboxFile, MediaError, saveUpload } from "./media.js";
 import type { MemoryWatch } from "./metrics.js";
 import type { TranscribeResult, Transcriber } from "./transcriber.js";
 
@@ -250,8 +250,11 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       const folder = dirname(dirname(file.absolute));
       await isolation.folder(folder);
       const bytes = await saveUpload(req, root, file, isolation.inboxModes);
+      // Word and Excel: Otie reads the text the box makes from them (ADR-0037 §8).
+      const path =
+        file.class === "office" ? await convertOffice(file, isolation.inboxModes) : file.path;
       await isolation.inboxSaved?.(folder);
-      return json(res, 200, { path: file.path, bytes });
+      return json(res, 200, { path, bytes });
     }
     const body = (await readJson(req)) as Record<string, unknown>;
 
