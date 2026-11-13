@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { chmod, mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -48,17 +48,52 @@ export function inboxFile(root: string, folder: unknown, name: unknown): InboxFi
 }
 
 /**
- * Plain text (OT-108), checked over the whole file: no NUL bytes, and valid UTF-8 to the last byte
- * (a sequence cut off at the end fails). Anything binary sent as .txt or .md is refused.
+ * Whether decoded text holds a control character no text file has: anything below a space except
+ * tab, line feed, carriage return and form feed; DEL; the C1 range.
  */
-function isText(data: Buffer): boolean {
-  if (data.includes(0)) return false;
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(data);
-    return true;
-  } catch {
-    return false;
+function hasControl(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (
+      (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0c && c !== 0x0d) ||
+      (c >= 0x7f && c <= 0x9f)
+    )
+      return true;
   }
+  return false;
+}
+
+/** `bytes` decoded strictly, or null when they aren't valid in `encoding`. */
+function decodeStrict(encoding: string, bytes: Buffer): string | null {
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Plain text (OT-108) as UTF-8, checked over the whole file. Files in other encodings are text too:
+ * Notepad's UTF-16 (with its byte-order mark) and Excel's Windows "CSV" (Windows-1252) would
+ * otherwise be refused, and a resend fails the same way (review bot on #113). Those are decoded and
+ * stored as UTF-8, so the agent's file tool reads them like any other. `null` when the file isn't
+ * text: a NUL, UTF-16 that doesn't decode, or a decoded UTF-16 or Windows-1252 file with control
+ * characters (binary data read as text).
+ */
+export function textAsUtf8(data: Buffer): Buffer | null {
+  let text: string | null;
+  if (data[0] === 0xff && data[1] === 0xfe) text = decodeStrict("utf-16le", data);
+  else if (data[0] === 0xfe && data[1] === 0xff) text = decodeStrict("utf-16be", data);
+  else if (data.includes(0)) return null;
+  else {
+    text = decodeStrict("utf-8", data);
+    // Valid UTF-8 with no NUL is stored as sent, as before. Only a failed decode is read as
+    // Windows-1252, which maps every byte but five to a character, so it must also have no controls.
+    if (text !== null) return data;
+    text = decodeStrict("windows-1252", data);
+  }
+  if (text === null || hasControl(text)) return null;
+  return Buffer.from(text, "utf8");
 }
 
 /** The first `n` bytes of a file, only as many as it has. */
@@ -131,13 +166,15 @@ export async function saveUpload(
     );
     if (size === 0) throw new MediaError(400, "empty file");
     const ext = file.path.slice(file.path.lastIndexOf(".") + 1);
-    // A text file is checked whole (it is capped at 1 MB): every byte UTF-8, none NUL (review bot
-    // on #113). Other types by their signature, from the bytes actually read.
-    const ok =
-      file.class === "text"
-        ? isText(await readFile(tmp))
-        : looksLike(file.class, ext, await headOf(tmp, 16));
-    if (!ok) throw new MediaError(415, "content does not match type");
+    // A text file is checked whole (it is capped at 1 MB) and stored as UTF-8 (review bot on #113).
+    // Other types by their signature, from the bytes actually read.
+    if (file.class === "text") {
+      const data = await readFile(tmp);
+      const text = textAsUtf8(data);
+      if (!text) throw new MediaError(415, "content does not match type");
+      if (text !== data) await writeFile(tmp, text);
+    } else if (!looksLike(file.class, ext, await headOf(tmp, 16)))
+      throw new MediaError(415, "content does not match type");
     if (modes.file !== 0o600) await chmod(tmp, modes.file);
     await rename(tmp, file.absolute);
     return size;
