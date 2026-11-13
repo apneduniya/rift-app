@@ -15,6 +15,7 @@ import type { BrowseClient, BrowseOutcome } from "./browse/client.js";
 import {
   MAX_URL,
   parseVerdict,
+  setHardRulesBuiltForTests,
   type ReviewAnswer,
   reviewInput,
   reviewStepOf,
@@ -62,6 +63,8 @@ async function person(name: string, phone: string): Promise<string> {
 }
 
 beforeAll(async () => {
+  // The rest of this suite exercises the reviewer itself, as if the §2 rules were built.
+  setHardRulesBuiltForTests(true);
   parent = await person("Meera", "+99922220171");
   child = await person("Kabir", "+99922220172");
   const household = await withUser(db, parent, (tx) => ensureMyHousehold(tx));
@@ -132,6 +135,19 @@ const reviews = (user: string) =>
   );
 
 describe("browser auto mode reviewer (ADR-0036 §4)", () => {
+  it("until the §2 hard rules are built, an allow still shows the card (review bot on #102)", async () => {
+    setHardRulesBuiltForTests(false);
+    try {
+      const r = reviewer({ ok: true, text: "allow needed_for_request" });
+      const c = ctx({ review: r.review });
+      expect(isCard(await callTool(tools, "browser_type", typing, c))).toBe(true);
+      expect(typed(c)).toEqual([]);
+      expect(r.calls).toHaveLength(0);
+    } finally {
+      setHardRulesBuiltForTests(true);
+    }
+  });
+
   it("BROWSER_AUTO off (no reviewer): a tainted step shows its card, as before", async () => {
     const before = (await reviews(parent)).length;
     const c = ctx();
@@ -226,7 +242,9 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
       reason: "needed_for_request",
     });
     expect(parseVerdict("ALLOW ok")).toEqual({ verdict: "ask", reason: "unparsed" });
-    expect(parseVerdict("allow because")).toEqual({ verdict: "allow", reason: "because" });
+    // Only the codes the prompt names are kept: an echoed name or number is stored as `other`.
+    expect(parseVerdict("allow kabir")).toEqual({ verdict: "allow", reason: "other" });
+    expect(parseVerdict("ask phone_99922220171")).toEqual({ verdict: "ask", reason: "other" });
     expect(parseVerdict("deny x")).toEqual({ verdict: "ask", reason: "unparsed" });
   });
 });
