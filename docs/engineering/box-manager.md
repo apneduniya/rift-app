@@ -93,6 +93,8 @@ Previous template: **`otie-box-v3`** (2026-10-18; 2.15 GB; built on `small`; box
 
 Existing boxes keep their old image. To move a household to a new template, run the re-fork step from ADR-0016 §6a (not built yet).
 
+**The box agent updates in place (ADR-0037).** Each deploy builds the agent bundle once (`apps/box/deploy/bundle.Dockerfile`, deterministic: two builds of one commit have the same SHA-256) into `/opt/otie/box-agent/<tag>.tgz`. The worker and gateway mount it as `BOX_AGENT_BUNDLE`. On every create and wake, the provider compares `/opt/rift/box/VERSION` with the bundle's hash. If they differ, it uploads the bundle in 3 MiB parts and runs `install-agent.sh` as root under the units lock: hash check, swap (the old one kept as `/opt/rift/box.prev`), `install-units.sh` from the new bundle, restart, and rollback on failure. This happens before the box is handed out, so never under a turn. Logs: `box_agent_updated`, or `box_agent_update_failed` (`to`, `step`). On failure the box runs its previous agent. CLIs and the OS still need a template (or the re-fork).
+
 ### Template renewal before launch (Adarsh, 2026-10-22)
 
 Recorded from the recommendation after live run 3 (2026-10-21), which Adarsh accepted: switch dev to the new template now, and build the move for existing households before launch. Docs only; nothing about the infrastructure changes here.
