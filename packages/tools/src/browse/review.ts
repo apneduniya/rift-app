@@ -6,6 +6,7 @@ import {
   memoryMatch,
   memoryNames,
   onTaskSite,
+  saidWords,
   sensitiveIn,
   steeredLeak,
   taskSites,
@@ -165,6 +166,9 @@ export function reviewInput(
 ): { prompt: string } | { ask: string } {
   if (step.steeredUrl !== undefined && step.steeredUrl.length > MAX_URL)
     return { ask: "url_too_long" };
+  // Text code didn't find in the person's words or confirmed memory is the page's (#41): code
+  // knows that, so it asks without asking a model to notice (review bot on #102).
+  if (step.typed?.from === "neither") return { ask: "value_from_page" };
   const said = ctx.triggers.filter((t) => t.fromUser && !t.reaction && !t.revisionOf);
   const trusted = [
     "Trusted (the person's own words, and facts computed by code):",
@@ -173,10 +177,9 @@ export function reviewInput(
     `Tool: ${step.tool}`,
   ];
   if (step.typed) {
-    // The exact text only when code found it in the person's words or confirmed memory (§4).
-    const shown = step.typed.from !== "neither";
+    // Only text code found in the person's words or confirmed memory gets this far (§4).
     trusted.push(
-      `Text Otie would type or pick: ${shown ? quote(step.typed.text) : "(not shown: not found in the person's words or memory)"}`,
+      `Text Otie would type or pick: ${quote(step.typed.text)}`,
       `Where code found it: ${step.typed.from}`,
       `Data classes: ${step.typed.dataClasses.join(", ") || "none known"}`,
     );
@@ -274,11 +277,13 @@ export async function browserAuto(
   if (await isChild(ctx).catch(() => true)) return null;
   const a = (call.args ?? {}) as { text?: string; option?: string; origin?: string };
   const value = a.text ?? a.option;
+  // A pick has no `typedGrounded`: its option counts as the person's when they said it this turn.
+  const grounded = call.grounded ?? (value !== undefined && saidWords(ctx, value));
   const facts: ValueFacts = {
-    ...(call.grounded !== undefined ? { grounded: call.grounded } : {}),
+    grounded,
     ...(value !== undefined
       ? {
-          memory: call.grounded ? null : await memoryMatch(ctx, value),
+          memory: grounded ? null : await memoryMatch(ctx, value),
           sensitive: sensitiveIn(value, ctx.now),
         }
       : {}),
