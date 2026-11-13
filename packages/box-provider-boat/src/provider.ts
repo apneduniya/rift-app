@@ -266,9 +266,9 @@ export class BoatBoxProvider implements BoxProvider {
       } catch (error) {
         if (!(await this.hasToken(sandbox.id))) throw error;
       }
-    // The agent now runs on its token, so the update counts (ADR-0037 §4).
-    if ("agentUpdated" in agent) await this.promoteAgent(sandbox.id);
-    return { externalId: sandbox.id, ...sizeOf(up), ...repaired, ...agent };
+    // The agent now runs on its token: the update counts once it listens (ADR-0037 §4).
+    const settled = await this.settleAgent(sandbox.id, agent);
+    return { externalId: sandbox.id, ...sizeOf(up), ...repaired, ...settled };
   }
 
   /**
@@ -319,10 +319,8 @@ export class BoatBoxProvider implements BoxProvider {
     // Someone else's wake: wait out an update they're running, never start one.
     const agent = resumedHere ? await this.updateAgent(box.externalId) : {};
     if (!resumedHere) await this.awaitOthersUpdate(box.externalId);
-    if (await this.hasToken(box.externalId)) {
-      if ("agentUpdated" in agent) await this.promoteAgent(box.externalId);
-      return { ...up, ...repaired, ...agent };
-    }
+    if (await this.hasToken(box.externalId))
+      return { ...up, ...repaired, ...(await this.settleAgent(box.externalId, agent)) };
     try {
       // Checked again inside the box, just before the helper: a second process waking the same
       // box then neither reinstalls nor restarts the agent under the first one's turn.
@@ -332,8 +330,8 @@ export class BoatBoxProvider implements BoxProvider {
       // ours wrote, so ours failed, but the token is there.
       if (!(await this.hasToken(box.externalId))) throw error;
     }
-    if ("agentUpdated" in agent) await this.promoteAgent(box.externalId);
-    return { ...up, ...repaired, ...agent, tokenReinstalled: true };
+    const settled = await this.settleAgent(box.externalId, agent);
+    return { ...up, ...repaired, ...settled, tokenReinstalled: true };
   }
 
   /**
@@ -412,10 +410,18 @@ export class BoatBoxProvider implements BoxProvider {
       const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }; rc=$?; rm -f ${AGENT_UPDATING}; exit $rc'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
+      if (result.timedOut) await this.clearUpdating(id);
       return { agentUpdateFailed: { to, step } };
     } catch {
+      // A failed upload never reached the install command that removes the mark: remove it here,
+      // so another waker doesn't wait two minutes for an update that isn't running (review bot).
+      if (step !== "check") await this.clearUpdating(id);
       return { agentUpdateFailed: { to, step } };
     }
+  }
+
+  private async clearUpdating(id: string): Promise<void> {
+    await this.api.command(id, `rm -f ${AGENT_UPDATING}`, 30).catch(() => {});
   }
 
   /**
@@ -434,17 +440,37 @@ export class BoatBoxProvider implements BoxProvider {
   }
 
   /**
-   * Once the token step has the new agent running, record its version: the installer couldn't
-   * prove an agent it couldn't start (no token yet), so it left VERSION.pending (ADR-0037 §4).
+   * Once the token step has started the new agent, the installer's `--promote` checks it listens
+   * and records its version, or puts the previous agent back (ADR-0037 §4). The installer couldn't
+   * prove an agent it had no token to start, so it left VERSION.pending; `is-active` alone passes
+   * for a crash-looping agent (review bot on #115). Returns false when the agent was rolled back.
    */
-  private async promoteAgent(id: string): Promise<void> {
-    await this.retryStarting(() =>
-      this.api.command(
-        id,
-        `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || sudo mv ${AGENT_PENDING} ${AGENT_VERSION}'`,
-        60,
-      ),
-    ).catch(() => {});
+  private async promoteAgent(id: string): Promise<boolean> {
+    try {
+      await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
+      const hosts = (this.opts.egressHosts ?? []).join(" ");
+      const result = await this.retryStarting(() =>
+        this.api.command(
+          id,
+          `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || sudo bash ${AGENT_SCRIPT} --promote${hosts ? ` ${hosts}` : ""}'`,
+          90,
+        ),
+      );
+      return result.exitCode === 0 && !result.timedOut;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The agent result once the token step is done: a failed promotion is a failed update. */
+  private async settleAgent<T extends object>(
+    id: string,
+    agent: T,
+  ): Promise<T | { agentUpdateFailed: { to: string; step: string } }> {
+    if (!("agentUpdated" in agent)) return agent;
+    if (await this.promoteAgent(id)) return agent;
+    const to = (agent as { agentUpdated: { to: string } }).agentUpdated.to;
+    return { agentUpdateFailed: { to, step: "start" } };
   }
 
   async stop(box: BoxHandle): Promise<void> {

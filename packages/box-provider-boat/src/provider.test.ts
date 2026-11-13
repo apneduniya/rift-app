@@ -585,6 +585,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         "/tmp/rift-box-agent.tgz.part1",
         "/tmp/rift-box-agent.tgz.part2",
         "/tmp/rift-install-agent.sh",
+        // Again for `--promote`, once the token step is done.
+        "/tmp/rift-install-agent.sh",
       ]);
       expect((files[0] as unknown as { encoding: string }).encoding).toBe("base64");
       const joined = Buffer.concat(
@@ -620,10 +622,64 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       });
       const run = commandsRun(calls);
       expect(run.at(-1)).toBe(
-        "flock /tmp/rift-install-units.lock sh -c 'test ! -f /opt/rift/box/VERSION.pending || sudo mv /opt/rift/box/VERSION.pending /opt/rift/box/VERSION'",
+        "flock /tmp/rift-install-units.lock sh -c 'test ! -f /opt/rift/box/VERSION.pending || sudo bash /tmp/rift-install-agent.sh --promote'",
       );
       // After the token helper, never before it.
       expect(run.findIndex((c) => c.includes("rift-install-token"))).toBeLessThan(run.length - 1);
+    });
+
+    it("reports a new box's update as failed when its agent never listens, so it isn't promoted (review bot on #115)", async () => {
+      const { p } = provider(
+        {
+          "POST /sandboxes": [[202, sandbox("ready")]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+          // As above, but `--promote` finds no agent listening, rolls back and exits 5.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, MISSING],
+            [200, DONE],
+            [200, MISSING],
+            [200, DONE],
+            [200, { ok: true, exitCode: 5, timedOut: false }],
+          ],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle },
+      );
+      expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toMatchObject({
+        agentUpdateFailed: { to: VERSION, step: "start" },
+      });
+    });
+
+    it("removes its update mark when the upload fails, so other wakers don't wait for nothing (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, MISSING],
+            [200, DONE],
+          ],
+          [`PUT /sandboxes/${ID}/files`]: [[500, { ok: false, code: "internal" }]],
+        },
+        { agentBundle: bundle },
+      );
+      expect(
+        await p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN }),
+      ).toMatchObject({
+        agentUpdateFailed: { to: VERSION, step: "upload" },
+      });
+      expect(commandsRun(calls)).toContain("rm -f /tmp/rift-agent-updating");
+    });
+
+    it("never moves a file until the agent is idle and stopped, and marks a new tree unproven (review bot on #115)", () => {
+      const sh = INSTALL_AGENT_SH;
+      const stop = sh.indexOf("systemctl stop rift-box.service");
+      expect(sh.indexOf("if ! idle; then")).toBeLessThan(stop);
+      expect(stop).toBeLessThan(sh.indexOf('mv "$new" "$cur"'));
+      expect(sh.indexOf('touch "$new/.unproven"')).toBeLessThan(sh.indexOf('mv "$new" "$cur"'));
+      expect(sh).toContain('[ -f "$cur/.unproven" ] && [ -d "$prev" ]');
     });
 
     it("writes VERSION only after the new agent is proven, and only VERSION.pending without a token", () => {

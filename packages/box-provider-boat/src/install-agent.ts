@@ -6,43 +6,23 @@ export const INSTALL_AGENT_SH = `#!/usr/bin/env bash
 # under the same lock as install-units.sh, so a box gets agent fixes without a new template.
 #
 #   install-agent.sh <bundle.tgz> <sha256 of the bundle> [egress hosts…]
+#   install-agent.sh --promote [egress hosts…]
 #
 # Refuses a bundle whose hash isn't the one asked for. Swaps /opt/rift/box for the new bundle (the
 # old one stays as /opt/rift/box.prev), runs the new bundle's install-units.sh (isolation helper,
 # sudoers rule, units), restarts the agent when it has its token, and checks it listens again. On
 # any failure it puts the previous agent back and exits non-zero; the provider then carries on with
 # the old agent. Never touches /home/user (members' sign-ins and folders).
+#
+# A new tree carries \`.unproven\` until its agent has listened. VERSION is written only then, so an
+# install cut short at any point is retried on the next wake, and an unproven tree is never kept
+# as box.prev (review bot on #115). With no token yet (a create, or a resume that lost it), the
+# install leaves VERSION.pending; once the token helper has started the agent, \`--promote\` checks
+# it listens and writes VERSION, or puts the previous agent back.
 set -euo pipefail
-bundle="\${1:?usage: install-agent.sh <bundle.tgz> <sha256> [hosts…]}"
-want="\${2:?usage: install-agent.sh <bundle.tgz> <sha256> [hosts…]}"
-shift 2
-[[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "bad hash" >&2; exit 2; }
-got=$(sha256sum "$bundle" | cut -d' ' -f1)
-if [ "$got" != "$want" ]; then
-  rm -f "$bundle"
-  echo "bundle hash mismatch" >&2
-  exit 3
-fi
-
 cur=/opt/rift/box
 new=/opt/rift/box.new
 prev=/opt/rift/box.prev
-rm -rf "$new"
-mkdir -p "$new"
-tar -xzf "$bundle" -C "$new"
-rm -f "$bundle"
-if [ ! -f "$new/dist/main.js" ] || [ ! -f "$new/deploy/boat/install-units.sh" ]; then
-  rm -rf "$new"
-  echo "bundle has no agent" >&2
-  exit 4
-fi
-# VERSION is written only once the new agent is proven (it listens after its restart), never here:
-# an install cut short, or one with no token to start the agent on, must be retried on the next
-# wake, not skipped as current (review bot on #115). Without a token it leaves VERSION.pending,
-# which the provider promotes once the token helper's restart has the agent running.
-rm -f "$new/VERSION" "$new/VERSION.pending"
-chown -R root:root "$new"
-chmod -R u+rwX,go+rX,go-w "$new"
 
 # The agent answers on 127.0.0.1:4900 once it's up (its routes need the token; a listening port
 # is enough to know it started).
@@ -55,9 +35,57 @@ listening() {
 }
 restart() { if [ -f /etc/rift/box.env ]; then systemctl restart rift-box.service && listening; fi; }
 
+# Puts the previous agent back with its own units, restarts it, and exits 5.
+rollback() {
+  echo "update failed, putting the previous agent back" >&2
+  if [ -d "$prev" ]; then
+    rm -rf "$cur"
+    mv "$prev" "$cur"
+    bash "$cur/deploy/boat/install-units.sh" "$@" || true
+    restart || true
+  fi
+  exit 5
+}
+
+if [ "\${1:-}" = "--promote" ]; then
+  shift
+  [ -f "$cur/VERSION.pending" ] || exit 0
+  # The token helper has started the new agent; it counts once it listens, as on any update.
+  listening || rollback "$@"
+  mv "$cur/VERSION.pending" "$cur/VERSION"
+  rm -f "$cur/.unproven"
+  echo "box agent now $(cat "$cur/VERSION")"
+  exit 0
+fi
+
+bundle="\${1:?usage: install-agent.sh <bundle.tgz> <sha256> [hosts…]}"
+want="\${2:?usage: install-agent.sh <bundle.tgz> <sha256> [hosts…]}"
+shift 2
+[[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "bad hash" >&2; exit 2; }
+got=$(sha256sum "$bundle" | cut -d' ' -f1)
+if [ "$got" != "$want" ]; then
+  rm -f "$bundle"
+  echo "bundle hash mismatch" >&2
+  exit 3
+fi
+
+rm -rf "$new"
+mkdir -p "$new"
+tar -xzf "$bundle" -C "$new"
+rm -f "$bundle"
+if [ ! -f "$new/dist/main.js" ] || [ ! -f "$new/deploy/boat/install-units.sh" ]; then
+  rm -rf "$new"
+  echo "bundle has no agent" >&2
+  exit 4
+fi
+rm -f "$new/VERSION" "$new/VERSION.pending"
+touch "$new/.unproven"
+chown -R root:root "$new"
+chmod -R u+rwX,go+rX,go-w "$new"
+
 # Never restart the agent under work (review bot on #115): wait until its /metrics shows no turn,
-# transcription or sign-in in flight, for up to a minute. Still busy: give up, put the previous
-# agent's files back and exit 6; the next wake tries again. An agent that doesn't answer is idle.
+# transcription or sign-in in flight, for up to a minute. Still busy: give up and exit 6, with
+# nothing moved; the next wake tries again. An agent that doesn't answer is idle.
 idle() {
   [ -f /etc/rift/box.env ] || return 0
   local token
@@ -80,41 +108,29 @@ idle() {
   return 1
 }
 
-rollback() {
-  echo "update failed, putting the previous agent back" >&2
-  if [ -d "$prev" ]; then
-    rm -rf "$cur"
-    mv "$prev" "$cur"
-    bash "$cur/deploy/boat/install-units.sh" "$@" || true
-    restart || true
-  fi
-  exit 5
-}
+if ! idle; then
+  rm -rf "$new"
+  echo "agent busy, update postponed" >&2
+  exit 6
+fi
+# Idle: stop it at once, before anything moves, so nothing new is admitted while the files and
+# units change. A caller refused now gets a closed port instead of a turn killed mid-way.
+systemctl stop rift-box.service || true
 
-# A previous install that was never proven (no VERSION) isn't a good agent to fall back on: put
-# the last proven one back first, so box.prev stays something that worked.
-if [ -d "$cur" ] && [ ! -f "$cur/VERSION" ] && [ -f "$cur/VERSION.pending" ] && [ -d "$prev" ]; then
+# A tree that was never proven (an install cut short, or a promotion that never came) isn't an
+# agent to fall back on: put the last proven one back first, so box.prev stays one that worked.
+if [ -d "$cur" ] && [ -f "$cur/.unproven" ] && [ -d "$prev" ]; then
   rm -rf "$cur"
   mv "$prev" "$cur"
 fi
 rm -rf "$prev"
 if [ -d "$cur" ]; then mv "$cur" "$prev"; fi
 mv "$new" "$cur"
-if ! idle; then
-  # Busy for a minute: leave the running agent and its files as they were.
-  rm -rf "$cur"
-  mv "$prev" "$cur"
-  echo "agent busy, update postponed" >&2
-  exit 6
-fi
-# Idle: stop it at once, so nothing new is admitted while the units are rewritten (another process
-# waking the same box may already have been handed it; review bot on #115). A caller refused now
-# gets a closed port, which it already retries as unhealthy, instead of a turn killed mid-way.
-systemctl stop rift-box.service || true
 bash "$cur/deploy/boat/install-units.sh" "$@" || rollback "$@"
 if [ -f /etc/rift/box.env ]; then
   restart || rollback "$@"
   echo "$want" > "$cur/VERSION"
+  rm -f "$cur/.unproven"
   echo "box agent now $want"
 else
   echo "$want" > "$cur/VERSION.pending"
