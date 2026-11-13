@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   type BoxAccess,
   type BoxClass,
@@ -85,9 +86,17 @@ const UP: readonly SandboxState[] = ["ready", "idle", "running"];
 const STARTING: readonly SandboxState[] = ["init", "provisioning", "provisioned", "cloning"];
 const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
 /** The template's root-owned helper that moves the token into the agent's EnvironmentFile. */
-const INSTALL_TOKEN = "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env";
 const HAS_TOKEN = "test -f /etc/rift/box.env";
-const INSTALL_TOKEN_IF_MISSING = `${HAS_TOKEN} && rm -f /tmp/rift-box-token.env || ${INSTALL_TOKEN}`;
+const TOKEN_LOCK = "/tmp/rift-token.lock";
+/**
+ * The token helper for one staging file, run under one lock in the box: with `ifMissing`, a token
+ * already there is left alone and the file removed. Two processes creating or waking the same box
+ * then can't both pass the check and both restart the agent (the second restart would kill the
+ * first one's sign-in), and each has its own file, so neither removes the other's (review bot on
+ * #111).
+ */
+const tokenCommand = (file: string, ifMissing: boolean): string =>
+  `flock ${TOKEN_LOCK} sh -c '${ifMissing ? `${HAS_TOKEN} && rm -f ${file} || ` : ""}sudo /opt/rift/bin/rift-install-token ${file}'`;
 /** The template's system files a restore can lose (OT-056), all readable by `user`. */
 const SYSTEM_FILES = [
   "/etc/systemd/system/rift-box.service",
@@ -216,7 +225,7 @@ export class BoatBoxProvider implements BoxProvider {
     // /tmp file nor restarts the agent under a sign-in already started (review bot on #111).
     if (!(await this.hasToken(sandbox.id)))
       try {
-        await this.installToken(sandbox.id, spec.agentToken, INSTALL_TOKEN_IF_MISSING);
+        await this.installToken(sandbox.id, spec.agentToken, true);
       } catch (error) {
         if (!(await this.hasToken(sandbox.id))) throw error;
       }
@@ -259,7 +268,7 @@ export class BoatBoxProvider implements BoxProvider {
     try {
       // Checked again inside the box, just before the helper: a second process waking the same
       // box then neither reinstalls nor restarts the agent under the first one's turn.
-      await this.installToken(box.externalId, spec.agentToken, INSTALL_TOKEN_IF_MISSING);
+      await this.installToken(box.externalId, spec.agentToken, true);
     } catch (error) {
       // Another process waking the same box installed it first: its helper removed the /tmp file
       // ours wrote, so ours failed, but the token is there.
@@ -393,11 +402,12 @@ export class BoatBoxProvider implements BoxProvider {
    * /home/user), moved by a root-owned helper into /etc/rift/box.env (0600 root), which the
    * agent's systemd unit reads. The command text holds no secret.
    */
-  private async installToken(id: string, token: string, command = INSTALL_TOKEN): Promise<void> {
-    await this.retryStarting(() =>
-      this.api.writeFile(id, "/tmp/rift-box-token.env", `BOX_AGENT_TOKEN=${token}\n`),
+  private async installToken(id: string, token: string, ifMissing = false): Promise<void> {
+    const file = `/tmp/rift-box-token-${randomBytes(6).toString("hex")}.env`;
+    await this.retryStarting(() => this.api.writeFile(id, file, `BOX_AGENT_TOKEN=${token}\n`));
+    const result = await this.retryStarting(() =>
+      this.api.command(id, tokenCommand(file, ifMissing), 60),
     );
-    const result = await this.retryStarting(() => this.api.command(id, command, 60));
     if (result.exitCode !== 0 || result.timedOut)
       throw new BoxUnavailable("provider", "could not install the box agent token");
   }
