@@ -1,6 +1,6 @@
 # ADR-0037: Update the box agent in place on wake, so fixes reach every household's box
 
-- **Status:** Proposed (2026-11-13). Needs Adarsh's approval before it's built.
+- **Status:** Accepted (Adarsh, 2026-11-13: "okay", with the condition that file support is native, not a workaround; see Decision §8).
 - **Date:** 2026-11-13
 - **Deciders:** Adarsh
 - **Notion record:** to be logged (box agent updates)
@@ -52,6 +52,7 @@ Option B. Option A is still needed later for CLI and OS updates; this ADR doesn'
 4. **Never under a turn.** The update runs only in `create` and `start`, before the box manager hands the box to anyone. A box already running isn't updated until it next stops and wakes; the warm window makes that minutes to hours. The same lock as `repairSystem` stops two wakers from updating at once.
 5. **Fails safe.** If the update fails, the provider logs `box_agent_update_failed` (box id, from and to versions, step) and the wake goes on with the old agent. Callers already handle an old agent: `/review` answers 404, which means a card, and a text upload the old agent refuses is shown as "couldn't open it".
 6. **Recorded.** `app.boxes.agent_version` (a new nullable column) is set after a successful update or create, for ops visibility. The provider never trusts it over the box's own `VERSION` file.
+8. **Files stay native (Adarsh, 2026-11-13).** Every document Otie reads is the real file in the family's box inbox, checked by the box and opened with the agent's own file tool, as photos and PDFs are. Document text is never pasted into the message or stored in Postgres (Option C is rejected). Formats the CLIs can't read directly (`.docx`, `.xlsx`) are converted to text **by the box agent**, inside the box, when the upload arrives. The text is saved next to the original (`<id>.docx` → `<id>.docx.md`) and the prompt points Otie at it. The converters ship in the agent bundle, so this update delivers them.
 7. **CLIs, the OS and Boat's image are out of scope.** They wait for the re-fork (Option A), whose sign-in question stays open.
 
 ## Consequences
