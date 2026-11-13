@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,6 +101,52 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(`members/${other}`, `${MSG}.jpg`, JPEG)).status).toBe(400);
   });
 
+  it("stores a text document only if it is UTF-8 text (OT-108)", async () => {
+    const at = `members/${MEMBER}`;
+    expect((await upload(at, `${MSG}-4.md`, "# Plan\n\nDemo day: 14 Nov ✓\n")).status).toBe(200);
+    expect(
+      (await upload(at, `${MSG}-5.txt`, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]))).status,
+    ).toBe(415);
+    expect((await upload(at, `${MSG}-6.csv`, Buffer.from([0x61, 0xff, 0x01, 0x02]))).status).toBe(
+      415,
+    );
+    // Short notes count, and the whole file is checked, not only its start (review bot on #113).
+    expect((await upload(at, `${MSG}-7.txt`, "Buy milk\n")).status).toBe(200);
+    const late = Buffer.concat([Buffer.from("# A plain start, then\n"), Buffer.from([0, 0, 0xff])]);
+    expect((await upload(at, `${MSG}-8.md`, late)).status).toBe(415);
+  });
+
+  it("stores Windows-1252 and UTF-16 text as UTF-8, so a resend isn't refused again (review bot on #113)", async () => {
+    // Its own member, so the inbox check in the next test sees only its own files.
+    const member = "01a12c9a-3c49-7125-be96-9a19350e0011";
+    const at = `members/${member}`;
+    const inbox = join(root, "members", member, "inbox");
+    // Excel's Windows "CSV": é, £ and an en dash in Windows-1252.
+    const excel = Buffer.from([
+      ...Buffer.from("name,fee\nCaf"),
+      0xe9,
+      ...Buffer.from(","),
+      0xa3,
+      ...Buffer.from("40 "),
+      0x96,
+      ...Buffer.from(" term\n"),
+    ]);
+    expect((await upload(at, `${MSG}-1.csv`, excel)).status).toBe(200);
+    expect(readFileSync(join(inbox, `${MSG}-1.csv`), "utf8")).toBe("name,fee\nCafé,£40 – term\n");
+    // Notepad's UTF-16 with its byte-order mark, both byte orders.
+    const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("Sports day ✓\n", "utf16le")]);
+    expect((await upload(at, `${MSG}-2.txt`, le)).status).toBe(200);
+    expect(readFileSync(join(inbox, `${MSG}-2.txt`), "utf8")).toBe("Sports day ✓\n");
+    const be = Buffer.from(le).swap16();
+    expect((await upload(at, `${MSG}-3.txt`, be)).status).toBe(200);
+    expect(readFileSync(join(inbox, `${MSG}-3.txt`), "utf8")).toBe("Sports day ✓\n");
+    // UTF-8 is kept byte for byte; binary with a UTF-16 mark is still refused.
+    expect((await upload(at, `${MSG}-4.md`, "Fee: £40\n")).status).toBe(200);
+    expect(readFileSync(join(inbox, `${MSG}-4.md`))).toEqual(Buffer.from("Fee: £40\n"));
+    const binary = Buffer.from([0xff, 0xfe, 0x01, 0x00, 0x02, 0x00]);
+    expect((await upload(at, `${MSG}-5.txt`, binary)).status).toBe(415);
+  });
+
   it("caps sizes per type and checks the content matches", async () => {
     const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0xff);
     expect((await upload(`members/${MEMBER}`, `${MSG}-1.jpg`, big)).status).toBe(413);
@@ -100,7 +154,7 @@ describe("box agent media (ADR-0014 as built)", () => {
     expect((await upload(`members/${MEMBER}`, `${MSG}-3.png`, "")).status).toBe(400);
     // Nothing half-written is left behind.
     const inbox = readdirSync(join(root, "members", MEMBER, "inbox"));
-    expect(inbox).toEqual([`${MSG}.jpg`]);
+    expect(inbox.toSorted()).toEqual([`${MSG}-4.md`, `${MSG}-7.txt`, `${MSG}.jpg`].toSorted());
   });
 
   it("transcribes a stored voice note, streaming keep-alives until the result", async () => {
