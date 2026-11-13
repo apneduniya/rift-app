@@ -56,7 +56,9 @@ const TEXT_NAME: ReadonlyArray<readonly [RegExp, string]> = [
 
 function typeOf(m: MediaFacts): readonly [MediaClass, string] | undefined {
   const mime = baseMime(m.mimeType);
-  const known = EXTENSIONS[mime];
+  // Own keys only: a sender-chosen type like "constructor" or "__proto__" must not find an
+  // inherited property (review bot on #113).
+  const known = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
   if (known) return known;
   if (m.kind !== "document" || !GENERIC.has(mime) || !m.fileName) return undefined;
   const name = TEXT_NAME.find(([re]) => re.test(m.fileName ?? ""));

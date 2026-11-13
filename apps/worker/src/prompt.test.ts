@@ -71,6 +71,9 @@ describe("attachments in the prompt", () => {
     expect(prompt([msg({ text: "", media: [docx] })])).toContain(
       "User: [document (.docx): a file type you can't open, not opened] ",
     );
+    // A crafted type in someone's group message never breaks the prompt (review bot on #113).
+    const crafted = { kind: "document", fileName: "a.md", mimeType: "constructor" };
+    expect(() => prompt([msg({ text: "", media: [crafted] })])).not.toThrow();
     const odd = { kind: "document", fileName: "x.<b>evil</b>" };
     expect(prompt([msg({ text: "", media: [odd] })])).toContain(
       "User: [document: a file type you can't open, not opened] ",

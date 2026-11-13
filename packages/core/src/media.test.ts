@@ -64,6 +64,14 @@ describe("media limits (ADR-0014)", () => {
     ).toEqual({ ok: false, reason: "unsupported" });
   });
 
+  it("never matches an inherited property for a sender-chosen type (review bot on #113)", () => {
+    for (const mimeType of ["constructor", "toString", "__proto__", "hasOwnProperty"])
+      expect(checkMedia({ kind: "document", mimeType, fileName: "x.docx" })).toEqual({
+        ok: false,
+        reason: "unsupported",
+      });
+  });
+
   it("leaves video, stickers and unknown types as markers", () => {
     for (const m of [
       { kind: "video", mimeType: "video/mp4" },
