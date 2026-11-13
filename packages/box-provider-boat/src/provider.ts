@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   type BoxAccess,
   type BoxClass,
@@ -84,10 +85,29 @@ export interface BoatBoxProviderOptions extends BoatApiOptions {
 const UP: readonly SandboxState[] = ["ready", "idle", "running"];
 const STARTING: readonly SandboxState[] = ["init", "provisioning", "provisioned", "cloning"];
 const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
-/** The template's root-owned helper that moves the token into the agent's EnvironmentFile. */
-const INSTALL_TOKEN = "sudo /opt/rift/bin/rift-install-token /tmp/rift-box-token.env";
-const HAS_TOKEN = "test -f /etc/rift/box.env";
-const INSTALL_TOKEN_IF_MISSING = `${HAS_TOKEN} && rm -f /tmp/rift-box-token.env || ${INSTALL_TOKEN}`;
+/**
+ * The token is in place and the agent runs on it. The file alone isn't enough: the helper writes it
+ * before restarting the agent, so a helper that failed or timed out after the write leaves a token
+ * and no agent, and a retry must run the helper again (review bot on #111). On an ordinary resume
+ * the agent may still be starting (it waits for the firewall and the network, and `RestartSec`
+ * after a crash), so the check waits up to 20 s for `active` before saying no; otherwise every such
+ * wake would restart the agent and log a false `box_token_reinstalled`. Household boxes only: other
+ * templates, such as the browser VMs, run another unit, so they keep the file check (`HAS_TOKEN_FILE`;
+ * review bot on #111).
+ */
+const HAS_TOKEN_FILE = "test -f /etc/rift/box.env";
+const HAS_TOKEN =
+  'test -f /etc/rift/box.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box.service; do sleep 1; done"';
+const TOKEN_LOCK = "/tmp/rift-token.lock";
+/**
+ * The token helper for one staging file, run under one lock in the box: with `ifMissing`, a token
+ * already there is left alone and the file removed. Two processes creating or waking the same box
+ * then can't both pass the check and both restart the agent (the second restart would kill the
+ * first one's sign-in), and each has its own file, so neither removes the other's (review bot on
+ * #111).
+ */
+const tokenCommand = (file: string, ifMissing: boolean, check: string): string =>
+  `flock ${TOKEN_LOCK} sh -c '${ifMissing ? `${check} && rm -f ${file} || ` : ""}sudo /opt/rift/bin/rift-install-token ${file}'`;
 /** The template's system files a restore can lose (OT-056), all readable by `user`. */
 const SYSTEM_FILES = [
   "/etc/systemd/system/rift-box.service",
@@ -210,7 +230,16 @@ export class BoatBoxProvider implements BoxProvider {
     // A template built before a system file existed (OT-059's managed settings) gets it here, not
     // only on its first wake. One `test` when the template has everything.
     const repaired = (await this.repairSystem(sandbox.id)) ? { systemRepaired: true as const } : {};
-    await this.installToken(sandbox.id, spec.agentToken);
+    // Two processes can create the same new box at once, such as the AI step's warm-up and Connect
+    // on different portal instances (OT-110): Boat's idempotency key gives both one sandbox. As on
+    // a resume, the token goes in only if it's missing, so the second neither fails on the first's
+    // /tmp file nor restarts the agent under a sign-in already started (review bot on #111).
+    if (!(await this.hasToken(sandbox.id)))
+      try {
+        await this.installToken(sandbox.id, spec.agentToken, true);
+      } catch (error) {
+        if (!(await this.hasToken(sandbox.id))) throw error;
+      }
     return { externalId: sandbox.id, ...sizeOf(up), ...repaired };
   }
 
@@ -250,7 +279,7 @@ export class BoatBoxProvider implements BoxProvider {
     try {
       // Checked again inside the box, just before the helper: a second process waking the same
       // box then neither reinstalls nor restarts the agent under the first one's turn.
-      await this.installToken(box.externalId, spec.agentToken, INSTALL_TOKEN_IF_MISSING);
+      await this.installToken(box.externalId, spec.agentToken, true);
     } catch (error) {
       // Another process waking the same box installed it first: its helper removed the /tmp file
       // ours wrote, so ours failed, but the token is there.
@@ -384,18 +413,24 @@ export class BoatBoxProvider implements BoxProvider {
    * /home/user), moved by a root-owned helper into /etc/rift/box.env (0600 root), which the
    * agent's systemd unit reads. The command text holds no secret.
    */
-  private async installToken(id: string, token: string, command = INSTALL_TOKEN): Promise<void> {
-    await this.retryStarting(() =>
-      this.api.writeFile(id, "/tmp/rift-box-token.env", `BOX_AGENT_TOKEN=${token}\n`),
+  private async installToken(id: string, token: string, ifMissing = false): Promise<void> {
+    const file = `/tmp/rift-box-token-${randomBytes(6).toString("hex")}.env`;
+    await this.retryStarting(() => this.api.writeFile(id, file, `BOX_AGENT_TOKEN=${token}\n`));
+    const result = await this.retryStarting(() =>
+      this.api.command(id, tokenCommand(file, ifMissing, this.tokenCheck), 60),
     );
-    const result = await this.retryStarting(() => this.api.command(id, command, 60));
     if (result.exitCode !== 0 || result.timedOut)
       throw new BoxUnavailable("provider", "could not install the box agent token");
   }
 
-  /** Whether the agent's token file is in place (`test -f`, as `user`: /etc/rift is 0755). */
+  /** The household box checks its agent runs too; other templates only the token file. */
+  private get tokenCheck(): string {
+    return this.opts.householdSystem ? HAS_TOKEN : HAS_TOKEN_FILE;
+  }
+
+  /** Whether the agent's token is in place and the agent runs (as `user`: /etc/rift is 0755). */
   private async hasToken(id: string): Promise<boolean> {
-    const result = await this.retryStarting(() => this.api.command(id, HAS_TOKEN, 30));
+    const result = await this.retryStarting(() => this.api.command(id, this.tokenCheck, 30));
     if (result.timedOut || result.exitCode === null)
       throw new BoxUnavailable("provider", "could not check the box agent token");
     return result.exitCode === 0;
