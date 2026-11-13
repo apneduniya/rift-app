@@ -56,7 +56,8 @@ function provider(
 const typed = (state: string, type: string) => ({ ok: true, sandbox: { id: ID, state, type } });
 /** Each token install stages its own file (review bot on #111). */
 /** The provider's "token in place and agent running" check. */
-const HAS_TOKEN = "test -f /etc/rift/box.env && systemctl is-active --quiet rift-box.service";
+const HAS_TOKEN =
+  'test -f /etc/rift/box.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box.service; do sleep 1; done"';
 const TOKEN_FILE = expect.stringMatching(/^\/tmp\/rift-box-token-[0-9a-f]{12}\.env$/);
 
 describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
@@ -203,7 +204,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(cmds.at(1)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
     expect(cmds.at(3)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
     // Inside the lock too: a file without a running agent doesn't count, so the helper runs.
-    expect(JSON.stringify(cmds.at(2))).toContain(`${HAS_TOKEN} && rm -f`);
+    expect((cmds.at(2) as { command: string }).command).toContain(`${HAS_TOKEN} && rm -f`);
   });
 
   it("never runs the household check or installer on another template, such as a browser VM", async () => {
@@ -318,7 +319,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         // Checked again inside the box, under the token lock and with this call's own file: a
         // second waker neither reinstalls nor restarts, nor removes the other's file.
         command: expect.stringMatching(
-          /^flock \/tmp\/rift-token\.lock sh -c 'test -f \/etc\/rift\/box\.env && systemctl is-active --quiet rift-box\.service && rm -f (\/tmp\/rift-box-token-[0-9a-f]{12}\.env) \|\| sudo \/opt\/rift\/bin\/rift-install-token \1'$/,
+          /^flock \/tmp\/rift-token\.lock sh -c 'test -f \/etc\/rift\/box\.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box\.service; do sleep 1; done" && rm -f (\/tmp\/rift-box-token-[0-9a-f]{12}\.env) \|\| sudo \/opt\/rift\/bin\/rift-install-token \1'$/,
         ),
         timeoutSeconds: 60,
       },

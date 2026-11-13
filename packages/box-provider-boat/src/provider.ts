@@ -88,10 +88,13 @@ const STOPPED: readonly SandboxState[] = ["archiving", "archived"];
 /**
  * The token is in place and the agent runs on it. The file alone isn't enough: the helper writes it
  * before restarting the agent, so a helper that failed or timed out after the write leaves a token
- * and no agent, and a retry must run the helper again (review bot on #111). `rift-box` is
- * `Type=simple` with `Restart=always`, so it is `active` as soon as it has started.
+ * and no agent, and a retry must run the helper again (review bot on #111). On an ordinary resume
+ * the agent may still be starting (it waits for the firewall and the network, and `RestartSec`
+ * after a crash), so the check waits up to 20 s for `active` before saying no; otherwise every such
+ * wake would restart the agent and log a false `box_token_reinstalled`.
  */
-const HAS_TOKEN = "test -f /etc/rift/box.env && systemctl is-active --quiet rift-box.service";
+const HAS_TOKEN =
+  'test -f /etc/rift/box.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box.service; do sleep 1; done"';
 const TOKEN_LOCK = "/tmp/rift-token.lock";
 /**
  * The token helper for one staging file, run under one lock in the box: with `ifMissing`, a token
