@@ -1136,6 +1136,36 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
     });
 
+    it("rolls back a new bundle whose token start fails, instead of leaving the box down (review bot on #115)", async () => {
+      const failed = { ok: true, exitCode: 1, timedOut: false };
+      const { p, calls } = provider(
+        {
+          "POST /sandboxes": [[202, sandbox("ready")]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+          // System files there; agent older; install ok (pending); no token; the helper's restart
+          // fails; still no token; `--promote` finds it not listening and rolls back (5); the
+          // previous agent runs on the token.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, MISSING],
+            [200, DONE],
+            [200, MISSING],
+            [200, failed],
+            [200, MISSING],
+            [200, { ok: true, exitCode: 5, timedOut: false }],
+            [200, DONE],
+          ],
+          PENDING: [[200, DONE]],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle },
+      );
+      expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toMatchObject({
+        agentUpdateFailed: { to: VERSION, step: "start" },
+      });
+      expect(commandsRun(calls).some((c) => c.includes("--promote"))).toBe(true);
+    });
+
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {
       const none = provider({
         [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],

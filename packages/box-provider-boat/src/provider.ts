@@ -292,14 +292,20 @@ export class BoatBoxProvider implements BoxProvider {
     // Unless this call updated it: a failed upload of ours says nothing about another creator's
     // update (review bot on #115).
     if (!("agentUpdated" in agent)) await this.awaitOthersUpdate(sandbox.id);
+    let rolledBack = false;
     if (!(await this.hasToken(sandbox.id)))
       try {
         await this.installToken(sandbox.id, spec.agentToken, true);
       } catch (error) {
-        if (!(await this.hasToken(sandbox.id))) throw error;
+        if (await this.hasToken(sandbox.id)) {
+          // Another creator installed it first.
+        } else if (await this.rollBackPending(sandbox.id)) rolledBack = true;
+        else throw error;
       }
     // The agent now runs on its token: the update counts once it listens (ADR-0037 §4).
-    const settled = await this.settleAgent(sandbox.id, agent);
+    const settled = rolledBack
+      ? { agentUpdateFailed: { to: this.opts.agentBundle?.version ?? "pending", step: "start" } }
+      : await this.settleAgent(sandbox.id, agent);
     return { externalId: sandbox.id, ...sizeOf(up), ...repaired, ...settled };
   }
 
@@ -353,6 +359,7 @@ export class BoatBoxProvider implements BoxProvider {
     if (!resumedHere) await this.awaitOthersUpdate(box.externalId);
     if (await this.hasToken(box.externalId))
       return { ...up, ...repaired, ...(await this.settleAgent(box.externalId, agent)) };
+    let rolledBack = false;
     try {
       // Checked again inside the box, just before the helper: a second process waking the same
       // box then neither reinstalls nor restarts the agent under the first one's turn.
@@ -360,9 +367,14 @@ export class BoatBoxProvider implements BoxProvider {
     } catch (error) {
       // Another process waking the same box installed it first: its helper removed the /tmp file
       // ours wrote, so ours failed, but the token is there.
-      if (!(await this.hasToken(box.externalId))) throw error;
+      if (await this.hasToken(box.externalId)) {
+        // Fine.
+      } else if (await this.rollBackPending(box.externalId)) rolledBack = true;
+      else throw error;
     }
-    const settled = await this.settleAgent(box.externalId, agent);
+    const settled = rolledBack
+      ? { agentUpdateFailed: { to: this.opts.agentBundle?.version ?? "pending", step: "start" } }
+      : await this.settleAgent(box.externalId, agent);
     return { ...up, ...repaired, ...settled, tokenReinstalled: true };
   }
 
@@ -588,6 +600,23 @@ export class BoatBoxProvider implements BoxProvider {
     if (!settled || settled.exitCode !== 0 || settled.timedOut)
       throw new BoxUnavailable("provider", "could not settle the box agent update");
     return false;
+  }
+
+  /**
+   * The token step failed and the agent isn't running. If that agent is a pending install (a new
+   * bundle that never started), `--promote` finds it not listening and puts the previous agent
+   * back; then the old agent may well run on the token. Without this, `VERSION.pending` would
+   * count as current on every later wake and the box would stay down (review bot on #115).
+   * True when the previous agent now runs.
+   */
+  private async rollBackPending(id: string): Promise<boolean> {
+    if (!this.opts.householdSystem) return false;
+    const pending = await this.retryStarting(() =>
+      this.api.command(id, `test -f ${AGENT_PENDING}`, 30),
+    ).catch(() => null);
+    if (!pending || pending.exitCode !== 0 || pending.timedOut) return false;
+    await this.promoteAgent(id).catch(() => false);
+    return this.hasToken(id);
   }
 
   /**
