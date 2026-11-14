@@ -322,8 +322,11 @@ export async function memoryMatch(
  * my son with asthma", "asthma" is not a name and must keep its class (review bot on #104).
  */
 function nameWords(statement: string): string[] {
+  // Only the subject ("Dev is my son…", "Maya Rao's school…") and what follows "name is": a
+  // capitalised word elsewhere can be a diagnosis or a medicine ("… with ADHD"; review bot).
   const out: string[] = [];
-  for (const m of statement.matchAll(PROPER)) out.push(...m[0].replace(/['’]s$/u, "").split(/\s+/));
+  const lead = /^\s*(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*)/u.exec(statement);
+  if (lead?.[1]) out.push(...lead[1].replace(/['’]s$/u, "").split(/\s+/));
   const subject = /^\s*([\p{L}][\p{L}'’-]*?)(?:['’]s)?\s+(?:is|was|are|has|goes|likes)\b/iu.exec(
     statement,
   );
@@ -370,6 +373,16 @@ async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
         const l = w.toLowerCase();
         if (!/\d/.test(l) && !NOT_NAMES.has(l) && !COMMON.has(l)) people.add(l);
       }
+  // Never a word a sensitive fact holds other than as its subject: a diagnosis or an address part
+  // keeps its class even when a who-is-who fact mentions it (review bot on #104).
+  for (const r of facts) {
+    if (factClasses(r).length === 0) continue;
+    const subjectWords = new Set(nameWords(r.statement).map((w) => w.toLowerCase()));
+    for (const w of contentOf(r.statement, 2)) {
+      const l = w.toLowerCase();
+      if (!subjectWords.has(l)) people.delete(l);
+    }
+  }
   return people;
 }
 
@@ -559,7 +572,15 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   }
   // And short numbers in ID facts ("roll number is 42"), whole words in a link (review bot).
   for (const { statement } of facts)
-    if (ID_WORDS.test(statement) || MONEY.test(statement))
+    // Any fact rule 1 classes by its wording (ID, money, a secret, an address, a birth date):
+    // its short numbers ("passcode is 42") stay out of links too (review bot on #104).
+    if (
+      ID_WORDS.test(statement) ||
+      MONEY.test(statement) ||
+      SECRET.test(statement) ||
+      ADDRESS.test(statement) ||
+      BIRTH.test(statement)
+    )
       for (const m of statement.matchAll(/\b\d{1,2}\b/g)) short.add(m[0]);
   // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
   // capitalisation or "name is" pattern sees (review bot on #104).

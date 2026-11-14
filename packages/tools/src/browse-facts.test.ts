@@ -233,6 +233,20 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember(eczema, eczema, true, false, "health");
     expect(await memoryMatch(c, "eczema")).toMatchObject({ classes: ["health"] });
     expect(await memoryMatch(c, "Dev")).toMatchObject({ classes: ["private"] });
+    // A capitalised diagnosis in a who-is-who fact isn't a name either (review bot on #104).
+    const adhd = "Kiran is my son with ADHD";
+    await crowded.remember(adhd, adhd, true, false, "relationship");
+    const adhdHealth = "Kiran has ADHD";
+    await crowded.remember(adhdHealth, adhdHealth, true, false, "health");
+    expect(await memoryMatch(c, "ADHD")).toMatchObject({ classes: ["health"] });
+    expect(await memoryMatch(c, "Kiran")).toMatchObject({ classes: ["private"] });
+    // A short secret saved without a class can't ride out in a link.
+    const code = "My passcode is 42";
+    await crowded.remember(code, code, true, false);
+    const withCode = await memoryNames(c);
+    expect(
+      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?code=42`, withCode),
+    ).toBe(true);
   });
 });
 
