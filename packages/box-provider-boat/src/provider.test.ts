@@ -222,6 +222,31 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(wait).toBeLessThan(run.indexOf(HAS_TOKEN));
   });
 
+  it("a create whose own update failed still waits out another creator's (review bot on #115)", async () => {
+    const VERSION = "a".repeat(64);
+    const { p, calls } = provider(
+      {
+        "POST /sandboxes": [[202, sandbox("ready")]],
+        [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+        // System files there; agent older; (our upload fails) our mark cleared; the wait; token.
+        [`POST /sandboxes/${ID}/commands`]: [
+          [200, DONE],
+          [200, MISSING],
+          [200, DONE],
+          [200, DONE],
+          [200, DONE],
+        ],
+        [`PUT /sandboxes/${ID}/files`]: [[500, { ok: false, code: "internal" }]],
+      },
+      { agentBundle: { data: Buffer.alloc(16, 1), version: VERSION } },
+    );
+    expect(await p.create({ boxId: "b", agentToken: TOKEN, size: "small" })).toMatchObject({
+      agentUpdateFailed: { step: "upload" },
+    });
+    expect(commandsRun(calls).some((c) => c.startsWith("sh -c 'i=0"))).toBe(true);
+    expect(INSTALL_AGENT_SH).toContain('if ! tar -xzf "$bundle" -C "$new"; then');
+  });
+
   it("fails a create whose token helper wrote the file but left the agent down, so a retry runs it again (review bot on #111)", async () => {
     // The helper writes /etc/rift/box.env, then its restart fails or times out. The check after
     // the failure asks for a running agent too, so it fails and the create fails with it: no

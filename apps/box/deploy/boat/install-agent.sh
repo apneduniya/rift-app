@@ -116,7 +116,13 @@ fi
 
 rm -rf "$new"
 mkdir -p "$new"
-tar -xzf "$bundle" -C "$new"
+# A failed unpack (a full disk) leaves nothing behind for the next wake to trip on (review bot).
+if ! tar -xzf "$bundle" -C "$new"; then
+  rm -rf "$new"
+  rm -f "$bundle"
+  echo "bundle unpack failed" >&2
+  exit 4
+fi
 rm -f "$bundle"
 if [ ! -f "$new/dist/main.js" ] || [ ! -f "$new/deploy/boat/install-units.sh" ]; then
   rm -rf "$new"

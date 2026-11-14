@@ -289,8 +289,9 @@ export class BoatBoxProvider implements BoxProvider {
     // Two creators of one box (OT-110, or a lost box's replacement): one without a bundle (the
     // portal) must wait out the other's update before its token step restarts the agent mid-swap
     // and hands out a box the installer then restarts again (review bot on #115).
-    if (!("agentUpdated" in agent) && !("agentUpdateFailed" in agent))
-      await this.awaitOthersUpdate(sandbox.id);
+    // Unless this call updated it: a failed upload of ours says nothing about another creator's
+    // update (review bot on #115).
+    if (!("agentUpdated" in agent)) await this.awaitOthersUpdate(sandbox.id);
     if (!(await this.hasToken(sandbox.id)))
       try {
         await this.installToken(sandbox.id, spec.agentToken, true);
