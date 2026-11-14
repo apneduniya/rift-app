@@ -146,6 +146,8 @@ const UNITS_SCRIPT = `${ROOT_SCRIPTS}/install-units.sh`;
  * died mid-update) and ignored.
  */
 const AGENT_UPDATING = "/tmp/rift-agent-updating";
+/** The install command's exit when another updater had already installed this version. */
+const ALREADY_CURRENT = 10;
 /**
  * True while any process's update mark is fresh (under 4 minutes old). Each updater has its own
  * mark, `${AGENT_UPDATING}.<random>`, so one updater's failure never clears another's (review bot
@@ -483,9 +485,11 @@ export class BoatBoxProvider implements BoxProvider {
       const recover = `sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}`;
       // Another updater got there first: this call's parts and staged script are removed, not left
       // in /tmp (review bot on #115).
-      const run = `flock ${UNITS_LOCK} sh -c '${same} && rm -f ${parts.join(" ")} ${staged.tmp} || { ${install.trim()}; } || { rc=$?; ${recover}; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`;
+      const run = `flock ${UNITS_LOCK} sh -c 'if ${same}; then rm -f ${parts.join(" ")} ${staged.tmp} ${mark}; exit ${ALREADY_CURRENT}; fi; { ${install.trim()}; } || { rc=$?; ${recover}; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
+      // Another updater installed it first: nothing of ours to report (review bot on #115).
+      if (result.exitCode === ALREADY_CURRENT && !result.timedOut) return {};
     } catch {
       // A failed upload never reached the install command that removes the mark: remove it here,
       // so another waker doesn't wait two minutes for an update that isn't running (review bot).

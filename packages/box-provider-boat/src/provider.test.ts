@@ -706,7 +706,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       expect(joined.equals(bundle.data)).toBe(true);
       expect(commandsRun(calls)[2]).toBe(
-        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 ${staged} || { ${stage(staged, "agent")} && cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /var/lib/rift-scripts/install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`,
+        `flock /tmp/rift-install-units.lock sh -c 'if { test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; }; then rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 ${staged} ${mark}; exit 10; fi; { ${stage(staged, "agent")} && cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /var/lib/rift-scripts/install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`,
       );
     });
 
@@ -821,6 +821,16 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       expect(sh.match(/> "\$[a-z]+\/VERSION"/g)).toHaveLength(1);
       expect(sh).toContain('echo "$want" > "$cur/VERSION.pending"');
       expect(sh).toContain("AbortSignal.timeout(5000)");
+    });
+
+    it("reports nothing when another updater installed first (exit 10), not an update of its own (review bot on #115)", async () => {
+      const { p } = wake([
+        [200, DONE],
+        [200, MISSING],
+        [200, { ok: true, exitCode: 10, timedOut: false }],
+        [200, DONE],
+      ]);
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
     });
 
     it("never fails the wake: a failed install is reported and the box keeps its agent", async () => {
