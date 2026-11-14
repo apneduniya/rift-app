@@ -8,7 +8,7 @@ export const MEDIA_REPLIES = {
     "That voice note is longer than 10 minutes, too long for me in one go. Could you split it into shorter ones?",
   unclear: "Sorry, I couldn't make out that voice note. Could you send it again, or type it?",
   tooBig:
-    "That file is too big for me to open. Photos can be up to 10 MB, and PDFs up to 20 MB and 50 pages. Could you send a smaller one?",
+    "That file is too big for me to open. Photos, Word and Excel files can be up to 10 MB, text files up to 1 MB, and PDFs up to 20 MB and 50 pages. Could you send a smaller one?",
   failed: "Sorry, I couldn't open that file. Could you send it again?",
   /** A Word or Excel file the box couldn't read: sending it again won't help (review bot on #116). */
   unreadable:
