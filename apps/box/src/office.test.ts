@@ -107,6 +107,25 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(await docxToText(await docx(body))).toBe("Fees\nDue 14 Nov");
     const table = `<w:tbl><w:tr><w:tc>${p("Kept")}</w:tc></w:tr><w:tr><w:trPr><w:del w:id="1"/></w:trPr><w:tc>${p("Gone")}</w:tc></w:tr></w:tbl>`;
     expect(await docxToText(await docx(table))).toBe("Kept");
+    const cells = `<w:tbl><w:tr><w:tc>${p("Fee")}</w:tc><w:tc><w:tcPr><w:cellDel w:id="2"/></w:tcPr>${p("£30")}</w:tc><w:tc>${p("£40")}</w:tc></w:tr></w:tbl>`;
+    expect(await docxToText(await docx(cells))).toBe("Fee | £40");
+  });
+
+  it("reads workbook parts wherever its relationships put them, and a workbook at the root (review bot on #116)", async () => {
+    const outside = await zipOf({
+      "xl/workbook.xml": `<workbook ${S} ${R}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="../sharedStrings.xml"/></Relationships>`,
+      "sharedStrings.xml": `<sst ${S}><si><t>Fee</t></si></sst>`,
+      "xl/worksheets/sheet1.xml": `<worksheet ${S}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
+    });
+    expect(await xlsxToText(outside)).toBe("## S\nFee");
+    const root = await zipOf({
+      "_rels/.rels": `<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="workbook.xml"/></Relationships>`,
+      "workbook.xml": `<workbook ${S} ${R}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      "_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="sheet1.xml"/></Relationships>`,
+      "sheet1.xml": `<worksheet ${S}><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`,
+    });
+    expect(await xlsxToText(root)).toBe("## S\n7");
   });
 
   it("finds the main part through the package's relationships (review bot on #116)", async () => {

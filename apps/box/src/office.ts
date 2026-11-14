@@ -184,6 +184,8 @@ export async function docxToText(data: Buffer): Promise<string> {
   /** Inside a row's properties, and the rows Track Changes deleted. */
   let inRowProps = false;
   const deletedRows = new WeakSet<string[][]>();
+  let inCellProps = false;
+  const deletedCells = new WeakSet<string[]>();
   const addToCell = (text: string) => {
     const cells = rows.at(-1);
     if (!cells) return false;
@@ -198,6 +200,12 @@ export async function docxToText(data: Buffer): Promise<string> {
       if (name === "Fallback" || name === "moveFrom") fallback += 1;
       else if (fallback > 0) return;
       else if (name === "trPr") inRowProps = true;
+      else if (name === "tcPr") inCellProps = true;
+      // A cell deleted with Track Changes: its text is left out when the row is built.
+      else if (name === "cellDel" && inCellProps && opened.at(-1)) {
+        const cell = rows.at(-1)?.at(-1);
+        if (cell) deletedCells.add(cell);
+      }
       // A row deleted with Track Changes: dropped when it closes.
       else if (name === "del" && inRowProps && opened.at(-1)) deletedRows.add(rows.at(-1) ?? []);
       else if (name === "t") inText = true;
@@ -220,6 +228,7 @@ export async function docxToText(data: Buffer): Promise<string> {
       }
       if (fallback > 0) return;
       if (name === "trPr") inRowProps = false;
+      else if (name === "tcPr") inCellProps = false;
       else if (name === "t") inText = false;
       else if (name === "r") runs -= 1;
       else if (name === "p") {
@@ -233,7 +242,10 @@ export async function docxToText(data: Buffer): Promise<string> {
           truncated = true;
           return;
         }
-        const row = cells.map((paras) => paras.join(" ").trim()).join(" | ");
+        const row = cells
+          .filter((paras) => !deletedCells.has(paras))
+          .map((paras) => paras.join(" ").trim())
+          .join(" | ");
         taken += cells.length * 3;
         if (!addToCell(row)) lines.push(row);
       }
@@ -470,18 +482,16 @@ export async function xlsxToText(data: Buffer): Promise<string> {
   // relationships, never by fixed names alone.
   const main = await mainPart(data, "xl/workbook.xml");
   const dir = posix.dirname(main);
-  const relsPath = `${dir}/_rels/${posix.basename(main)}.rels`;
-  const parts = await readParts(
-    data,
-    (n) => n === main || n === relsPath || (n.startsWith(`${dir}/`) && n.endsWith(".xml")),
-  );
-  const workbook = parts.get(main);
+  // `posix.join`: a workbook at the zip's root has `dir` "." (review bot on #116).
+  const relsPath = posix.join(dir, "_rels", `${posix.basename(main)}.rels`);
+  const first = await readParts(data, (n) => n === main || n === relsPath);
+  const workbook = first.get(main);
   if (workbook === undefined) throw new OfficeError("not an Excel workbook");
 
   const targets = new Map<string, string>();
-  let sharedPath = `${dir}/sharedStrings.xml`;
-  let stylesPath = `${dir}/styles.xml`;
-  parse(parts.get(relsPath) ?? "<Relationships/>", {
+  let sharedPath = posix.join(dir, "sharedStrings.xml");
+  let stylesPath = posix.join(dir, "styles.xml");
+  parse(first.get(relsPath) ?? "<Relationships/>", {
     open: (name, a) => {
       if (name !== "Relationship" || !a["Id"] || !a["Target"]) return;
       const path = partPath(a["Target"], dir);
@@ -490,6 +500,10 @@ export async function xlsxToText(data: Buffer): Promise<string> {
       else if (a["Type"]?.endsWith("/styles")) stylesPath = path;
     },
   });
+  // Exactly the parts the relationships name, wherever they are: a sharedStrings at
+  // `../sharedStrings.xml` is read, not silently blank (review bot on #116).
+  const wanted = new Set([...targets.values(), sharedPath, stylesPath]);
+  const parts = await readParts(data, (n) => wanted.has(n));
   const sheets: Array<{ name: string; path: string }> = [];
   let from1904 = false;
   parse(workbook, {
