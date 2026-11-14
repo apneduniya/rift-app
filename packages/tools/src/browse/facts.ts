@@ -189,6 +189,23 @@ export const ownWords = (ctx: ToolContext): string[] =>
 /** Words in a fact that mark it as one of §2 rule 1's classes. */
 const ADDRESS = /\b(address|lives? (?:at|in)|stays? (?:at|in)|postcode|postal code)\b/i;
 const SECRET = /\b(password|passcode|pin|otp)\b/i;
+/**
+ * A fact that holds an ID of some kind: a school or student ID, admission or roll number, passport,
+ * NRIC/FIN, Aadhaar, PAN. Formats vary too much to recognise the value itself, so the fact's wording
+ * gives the class (review bot on #104; ADR-0036 §2.1: a school ID always asks).
+ */
+const ID_WORDS = /\b(?:id|passport|nric|fin|aadhaar|pan|student|admission|roll|registration)\b/i;
+
+/** Rule 1's classes a fact carries, from its kind, sensitive class and wording. */
+function factClasses(r: { statement: string; kind: string; sensitive: string | null }): string[] {
+  const out: string[] = [];
+  if (r.kind === "health" || r.sensitive === "health") out.push("health");
+  if (r.sensitive === "money") out.push("bank_or_card");
+  if (ADDRESS.test(r.statement)) out.push("home_address");
+  if (SECRET.test(r.statement)) out.push("password_or_code");
+  if (ID_WORDS.test(r.statement)) out.push("id_number");
+  return out;
+}
 
 /**
  * Where a typed value sits in the person's memory (§2 rule 2, §4): `null` when no fact holds it
@@ -248,20 +265,57 @@ export async function memoryMatch(
   // (review bot on #104).
   const capped = rows.length === MATCH_LIMIT;
   const held = rows.filter((r) => hasWhole(r.statement, v));
-  if (held.length === 0) return capped ? { trusted: false, classes: ["private"] } : null;
   const classes = new Set<string>();
-  for (const r of held) {
-    if (r.kind === "health" || r.sensitive === "health") classes.add("health");
-    if (r.sensitive === "money") classes.add("bank_or_card");
-    if (ADDRESS.test(r.statement)) classes.add("home_address");
-    if (SECRET.test(r.statement)) classes.add("password_or_code");
+  for (const r of held) for (const c of factClasses(r)) classes.add(c);
+  // The other direction: a typed value longer than a sensitive fact, such as the remembered
+  // address plus a postcode, holds the fact's details though no fact holds the value (review bot
+  // on #104). Never trusted: memory doesn't hold the whole value.
+  const within = await containedClasses(ctx, v);
+  for (const c of within) classes.add(c);
+  if (held.length === 0) {
+    if (within.length) return { trusted: false, classes: [...classes] };
+    return capped ? { trusted: false, classes: ["private"] } : null;
   }
   return {
     trusted:
       !capped &&
+      within.length === 0 &&
       held.every((r) => r.status === "confirmed" && r.trust === "user_direct" && !r.tainted),
     classes: classes.size ? [...classes] : ["private"],
   };
+}
+
+/**
+ * Rule 1's classes of the sensitive facts (health, a sensitive class, an address, a secret or an
+ * ID) whose details `value` contains: a content word of the fact, not a person's name (those are
+ * in many facts and say nothing sensitive on their own). One person's memory, read whole.
+ */
+async function containedClasses(ctx: ToolContext, value: string): Promise<string[]> {
+  const f = schema.memoryFacts;
+  const [facts, entities] = await withUser(
+    ctx.db,
+    ctx.claims.userId,
+    (tx) =>
+      Promise.all([
+        tx
+          .select({ statement: f.statement, kind: f.kind, sensitive: f.sensitiveClass })
+          .from(f)
+          .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
+        tx.select({ name: schema.entities.displayName }).from(schema.entities),
+      ]),
+    ctx.claims.scope,
+  );
+  const people = new Set(
+    entities.flatMap((e) => e.name.toLowerCase().split(/\s+/)).filter(Boolean),
+  );
+  const out = new Set<string>();
+  for (const r of facts) {
+    const cls = factClasses(r);
+    if (cls.length === 0) continue;
+    const words = contentOf(r.statement, 3).filter((w) => !people.has(w.toLowerCase()));
+    if (words.some((w) => hasWhole(value, w))) for (const c of cls) out.add(c);
+  }
+  return [...out];
 }
 
 /** Runs of capitalised words in a fact ("Greenwood Primary", "Aarav"), without a trailing 's. */

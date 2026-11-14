@@ -83,6 +83,18 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const home = "Aarav lives in 12 Orchard Road";
     await crowded.remember(home, home, true, false);
     expect(await memoryMatch(c, "12 Orchard Road")).toMatchObject({ classes: ["home_address"] });
+    // A typed value longer than the fact still carries its class, and is never trusted
+    // (review bot on #104).
+    expect(await memoryMatch(c, "12 Orchard Road, Singapore 238841")).toEqual({
+      trusted: false,
+      classes: ["home_address"],
+    });
+    // An ID in a format nothing recognises gets its class from the fact's wording.
+    const id = "Aarav's school ID is SCH-1234";
+    await crowded.remember(id, id, true, false);
+    expect(await memoryMatch(c, "SCH-1234")).toMatchObject({ classes: ["id_number"] });
+    // A person's name alone isn't a sensitive fact's detail.
+    expect((await memoryMatch(c, "Aarav Kumar"))?.classes ?? []).not.toContain("home_address");
     const son = "kabir is my son";
     await crowded.remember(son, son, true, false, "relationship");
     const names = await memoryNames(c);
