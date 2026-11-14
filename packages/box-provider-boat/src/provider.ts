@@ -428,7 +428,10 @@ export class BoatBoxProvider implements BoxProvider {
       const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }; rc=$?; rm -f ${AGENT_UPDATING}; exit $rc'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
-      if (result.timedOut) await this.clearUpdating(id);
+      // Timed out: the installer may still be running, or have stopped the agent part-way. Never
+      // just clear the mark: wait for the lock (out the installer), recover a half-done update,
+      // then clear it, so the wake goes on with a whole agent (review bot on #115).
+      if (result.timedOut) await this.recoverAfterTimeout(id);
       return { agentUpdateFailed: { to, step } };
     } catch {
       // A failed upload never reached the install command that removes the mark: remove it here,
@@ -436,6 +439,21 @@ export class BoatBoxProvider implements BoxProvider {
       if (step !== "check") await this.clearUpdating(id);
       return { agentUpdateFailed: { to, step } };
     }
+  }
+
+  private async recoverAfterTimeout(id: string): Promise<void> {
+    const hosts = (this.opts.egressHosts ?? []).join(" ");
+    await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH))
+      .then(() =>
+        this.retryStarting(() =>
+          this.api.command(
+            id,
+            `flock ${UNITS_LOCK} sh -c 'sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}; rm -f ${AGENT_UPDATING}'`,
+            180,
+          ),
+        ),
+      )
+      .catch(() => {});
   }
 
   private async clearUpdating(id: string): Promise<void> {
@@ -454,9 +472,12 @@ export class BoatBoxProvider implements BoxProvider {
     // Without a bundle (the portal), there's no version to compare: wait on the mark alone. It
     // must still wait, or its token step could restart the agent mid-swap (review bot on #115).
     const bundle = this.opts.agentBundle;
+    // A fresh mark always means wait, whatever version this process has (during a deploy the
+    // updater can be on a newer bundle; review bot on #115). The version only decides the 10 s
+    // grace for an updater that hasn't marked yet.
     const pending =
       bundle && /^[0-9a-f]{64}$/.test(bundle.version)
-        ? `! test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${bundle.version} && { ${fresh} || [ $i -lt 10 ]; }`
+        ? `{ ${fresh} || { ! test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${bundle.version} && [ $i -lt 10 ]; }; }`
         : fresh;
     const wait = `i=0; while [ $i -lt 120 ] && ${pending}; do sleep 1; i=$((i+1)); done; flock -s ${UNITS_LOCK} true`;
     await this.retryStarting(() => this.api.command(id, `sh -c '${wait}'`, 150)).catch(() => {});
@@ -501,10 +522,13 @@ export class BoatBoxProvider implements BoxProvider {
     id: string,
     agent: T,
   ): Promise<T | { agentUpdateFailed: { to: string; step: string } }> {
-    const bundle = this.opts.agentBundle;
-    if (!bundle || !this.opts.householdSystem) return agent;
+    // Any household wake, bundle or not: `--promote` is the provider's own code, and a portal wake
+    // that starts a pending agent must prove it too (review bot on #115).
+    if (!this.opts.householdSystem) return agent;
     if (await this.promoteAgent(id)) return agent;
-    return { agentUpdateFailed: { to: bundle.version, step: "start" } };
+    return {
+      agentUpdateFailed: { to: this.opts.agentBundle?.version ?? "pending", step: "start" },
+    };
   }
 
   async stop(box: BoxHandle): Promise<void> {

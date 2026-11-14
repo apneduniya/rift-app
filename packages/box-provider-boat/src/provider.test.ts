@@ -19,7 +19,13 @@ function fakeBoat(routes: Record<string, Array<[number, unknown]>>) {
       headers: new Headers(init?.headers),
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
-    const queue = routes[`${method} ${path}`];
+    // The "is an agent install pending?" check every household wake ends with (ADR-0037) has its
+    // own answers, "PENDING", defaulting to none, so command sequences don't have to script it.
+    const command = (init?.body ? (JSON.parse(String(init.body)) as { command?: string }) : {})
+      .command;
+    const key =
+      command === "test -f /opt/rift/box/VERSION.pending" ? "PENDING" : `${method} ${path}`;
+    const queue = routes[key] ?? (key === "PENDING" ? [[200, MISSING]] : undefined);
     const [status, body] = (queue && queue.length > 1 ? queue.shift() : queue?.[0]) ?? [
       404,
       { ok: false, code: "not_found" },
@@ -35,6 +41,7 @@ const TOKEN = "t".repeat(43);
 const DONE = { ok: true, exitCode: 0, timedOut: false };
 const MISSING = { ok: true, exitCode: 1, timedOut: false };
 /** The one command a resume runs to see the template's system files are all there (OT-056). */
+const PENDING_CHECK = "test -f /opt/rift/box/VERSION.pending";
 const SYSTEM_FILES_CHECK =
   "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/claude-code/managed-settings.json && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
 /** The agent's tree is whole, unless an update is under way (an interrupted one is recovered). */
@@ -301,6 +308,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       `GET /sandboxes/${ID}`,
       `POST /sandboxes/${ID}/commands`, // the system files are there (OT-056)
       `POST /sandboxes/${ID}/commands`, // the token is there: nothing to install
+      `POST /sandboxes/${ID}/commands`, // no agent install pending (ADR-0037)
       `PATCH /sandboxes/${ID}`,
       `POST /sandboxes/${ID}/stop`,
       `DELETE /sandboxes/${ID}`,
@@ -342,6 +350,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         ),
         timeoutSeconds: 60,
       },
+      // No agent install is pending (ADR-0037).
+      { command: PENDING_CHECK, timeoutSeconds: 30 },
     ]);
     // The token travels only in a file body, never in a command line.
     expect(calls.find((c) => c.path.endsWith("/files"))?.body).toEqual({
@@ -651,7 +661,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
           "POST /sandboxes": [[202, sandbox("ready")]],
           [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
           // System files there; agent older; install ok (no token: VERSION.pending); no token;
-          // helper ok; VERSION.pending there; then the promotion.
+          // helper ok; then the promotion. VERSION.pending is there.
           [`POST /sandboxes/${ID}/commands`]: [
             [200, DONE],
             [200, MISSING],
@@ -659,8 +669,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
             [200, MISSING],
             [200, DONE],
             [200, DONE],
-            [200, DONE],
           ],
+          PENDING: [[200, DONE]],
           [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
         },
         { agentBundle: bundle },
@@ -688,9 +698,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
             [200, DONE],
             [200, MISSING],
             [200, DONE],
-            [200, DONE],
             [200, { ok: true, exitCode: 5, timedOut: false }],
           ],
+          PENDING: [[200, DONE]],
           [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
         },
         { agentBundle: bundle },
@@ -813,9 +823,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
             [200, DONE],
             [200, DONE],
             [200, DONE],
-            [200, DONE],
             [200, { ok: true, exitCode: 5, timedOut: false }],
           ],
+          PENDING: [[200, DONE]],
           [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
         },
         { agentBundle: bundle },
@@ -833,6 +843,55 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       expect(restore).toBeGreaterThan(0);
       expect(restore).toBeLessThan(sh.indexOf('rm -rf "$prev"\nif [ -d "$cur" ]'));
+    });
+
+    it("recovers after an install that timed out instead of only clearing the mark (review bot on #115)", async () => {
+      const { p, calls } = wake([
+        [200, DONE],
+        [200, MISSING],
+        [200, { ok: true, exitCode: null, timedOut: true }],
+        [200, DONE],
+        [200, DONE],
+      ]);
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toMatchObject({
+        agentUpdateFailed: { to: VERSION, step: "install" },
+      });
+      const run = commandsRun(calls);
+      expect(run).toContain(
+        "flock /tmp/rift-install-units.lock sh -c 'sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; rm -f /tmp/rift-agent-updating'",
+      );
+      expect(run).not.toContain("rm -f /tmp/rift-agent-updating");
+    });
+
+    it("proves a pending install on a wake with no bundle, such as the portal's (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          PENDING: [[200, DONE]],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        {},
+      );
+      await p.start(h, { boxId: "b", agentToken: TOKEN });
+      expect(commandsRun(calls).at(-1)).toContain("--promote");
+    });
+
+    it("waits on a fresh update mark whatever its own version, during a deploy (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "already_running" }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+        },
+        { agentBundle: bundle },
+      );
+      await p.start(h, { boxId: "b", agentToken: TOKEN });
+      const wait = commandsRun(calls).find((c) => c.startsWith("sh -c 'i=0"));
+      // The mark comes first and alone; the version only decides the 10 s grace.
+      expect(wait).toMatch(/while \[ \$i -lt 120 \] && \{ \[ -f \/tmp\/rift-agent-updating \]/);
+      expect(wait).toContain(
+        `|| { ! test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} && [ $i -lt 10 ]; }`,
+      );
     });
 
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {
@@ -1002,6 +1061,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       `GET /sandboxes/${ID}`,
       `POST /sandboxes/${ID}/commands`, // the system files check (OT-056)
       `POST /sandboxes/${ID}/commands`, // the token check (OT-055)
+      `POST /sandboxes/${ID}/commands`, // no agent install pending (ADR-0037)
     ]);
     expect(calls[2]?.body).toEqual({ ttlSeconds: 1800, type: "large" });
   });
@@ -1058,7 +1118,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const h = { boxId: "b", externalId: ID };
     expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ size: "small" });
     // No state read before the resume: "a resume during `stopping` takes back the same machine".
-    expect(calls.map((c) => c.method)).toEqual(["POST", "GET", "POST", "POST"]); // resume, up, system files, token
+    // resume, up, system files, token, nothing pending
+    expect(calls.map((c) => c.method)).toEqual(["POST", "GET", "POST", "POST", "POST"]);
   });
 
   it("waits for the archive and resumes again when Boat turns a resume of a stopping box away", async () => {
