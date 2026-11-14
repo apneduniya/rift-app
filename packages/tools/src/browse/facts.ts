@@ -300,12 +300,20 @@ export async function memoryMatch(
   };
 }
 
-/** The words of the people memory knows by name (entities), lowercase. */
+/**
+ * The words of the people memory knows by name, lowercase: `person` entities only. A place or a
+ * school entity named "12 Orchard Road" is exactly the kind of value that must keep its class
+ * (review bot on #104).
+ */
 async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
   const entities = await withUser(
     ctx.db,
     ctx.claims.userId,
-    (tx) => tx.select({ name: schema.entities.displayName }).from(schema.entities),
+    (tx) =>
+      tx
+        .select({ name: schema.entities.displayName })
+        .from(schema.entities)
+        .where(eq(schema.entities.kind, "person")),
     ctx.claims.scope,
   );
   return new Set(entities.flatMap((e) => e.name.toLowerCase().split(/\s+/)).filter(Boolean));
@@ -362,7 +370,9 @@ async function containedClasses(ctx: ToolContext, value: string): Promise<string
   for (const r of facts) {
     const cls = factClasses(r);
     if (cls.length === 0) continue;
-    const words = contentOf(r.statement, 3).filter((w) => !people.has(w.toLowerCase()));
+    // Two-letter words too ("TB (treated)"); `hasWhole` keeps them to whole words, and a
+    // sentence's small words are never content (review bot on #104).
+    const words = contentOf(r.statement, 2).filter((w) => !people.has(w.toLowerCase()));
     if (words.some((w) => hasWhole(value, w))) for (const c of cls) out.add(c);
   }
   return [...out];

@@ -129,6 +129,16 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(tbCtx, `${OTHER}/?q=tbsp`, withTb)).toBe(false);
     // A child's name alone takes no class from the sensitive facts that name them.
     expect(await memoryMatch(c, "Aarav")).toMatchObject({ classes: ["private"] });
+    // A short health term inside a longer value keeps its class (review bot on #104).
+    expect(await memoryMatch(c, "TB (treated)")).toEqual({ trusted: false, classes: ["health"] });
+    // A place entity named like the address isn't "a name alone".
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.entities (id, owner_user_id, visibility, kind, display_name) values (gen_random_uuid(), $1, 'private', 'place', '12 Orchard Road')",
+        [crowded.who.user],
+      ],
+    ]);
+    expect(await memoryMatch(c, "12 Orchard Road")).toMatchObject({ classes: ["home_address"] });
     expect(more).toContain("greenwood");
     const asked = crowded.ctx({ said: "find a swim school" });
     expect(steeredLeak(asked, `${OTHER}/?diagnosis=hiv`, more)).toBe(true);
