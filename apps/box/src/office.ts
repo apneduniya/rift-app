@@ -138,11 +138,12 @@ const cut = (text: string): string =>
  * A Word document's body as text: paragraphs on their own lines, table cells joined with " | " and
  * one row per line, tabs and line breaks kept. A table inside a cell keeps the outer row (rows are a
  * stack; review bot on #116). Headers, footers, comments and tracked deletions are left out
- * (`delText` is never read).
+ * (`delText` is never read, nor rows deleted or text moved away with Track Changes).
  */
 export async function docxToText(data: Buffer): Promise<string> {
-  const parts = await readParts(data, (n) => n === "word/document.xml");
-  const xml = parts.get("word/document.xml");
+  const main = await mainPart(data, "word/document.xml");
+  const parts = await readParts(data, (n) => n === main);
+  const xml = parts.get(main);
   if (xml === undefined) throw new OfficeError("not a Word document");
   const lines: string[] = [];
   let line = "";
@@ -180,6 +181,9 @@ export async function docxToText(data: Buffer): Promise<string> {
    * whole nest again (quadratic in the depth; review bot on #116).
    */
   const opened: boolean[] = [];
+  /** Inside a row's properties, and the rows Track Changes deleted. */
+  let inRowProps = false;
+  const deletedRows = new WeakSet<string[][]>();
   const addToCell = (text: string) => {
     const cells = rows.at(-1);
     if (!cells) return false;
@@ -189,8 +193,13 @@ export async function docxToText(data: Buffer): Promise<string> {
   };
   parse(xml, {
     open: (name) => {
-      if (name === "Fallback") fallback += 1;
+      // A text box's fallback copy, and text Track Changes moved away (`moveFrom`; it also
+      // appears where it was moved to): skipped (review bot on #116).
+      if (name === "Fallback" || name === "moveFrom") fallback += 1;
       else if (fallback > 0) return;
+      else if (name === "trPr") inRowProps = true;
+      // A row deleted with Track Changes: dropped when it closes.
+      else if (name === "del" && inRowProps && opened.at(-1)) deletedRows.add(rows.at(-1) ?? []);
       else if (name === "t") inText = true;
       else if (name === "r") runs += 1;
       // A tab inside a run; `<w:tabs><w:tab/>` in paragraph properties are tab stops, not text.
@@ -205,18 +214,20 @@ export async function docxToText(data: Buffer): Promise<string> {
     close: (name) => {
       // The fallback copy's closes are skipped as its opens are, before `runs` or `inText` change:
       // otherwise its `</w:r>`s pull `runs` below zero and every later tab is lost (review bot).
-      if (name === "Fallback") {
+      if (name === "Fallback" || name === "moveFrom") {
         fallback -= 1;
         return;
       }
       if (fallback > 0) return;
-      if (name === "t") inText = false;
+      if (name === "trPr") inRowProps = false;
+      else if (name === "t") inText = false;
       else if (name === "r") runs -= 1;
       else if (name === "p") {
         if (!addToCell(line)) lines.push(line);
         line = "";
       } else if (name === "tr" && opened.pop()) {
         const cells = rows.pop() ?? [];
+        if (deletedRows.has(cells)) return;
         // Separators count against the cap too; past it, the row is dropped, not assembled.
         if (taken > MAX_OUTPUT_CHARS) {
           truncated = true;
@@ -243,14 +254,32 @@ export async function docxToText(data: Buffer): Promise<string> {
 }
 
 /**
+ * The package's main part, as `_rels/.rels` names it (its `officeDocument` relationship), or
+ * `fallback`: some writers name it `word/document2.xml` and the like (review bot on #116).
+ */
+async function mainPart(data: Buffer, fallback: string): Promise<string> {
+  const rels = (await readParts(data, (n) => n === "_rels/.rels")).get("_rels/.rels");
+  const found: string[] = [];
+  if (rels !== undefined)
+    parse(rels, {
+      open: (name, a) => {
+        if (name === "Relationship" && a["Type"]?.endsWith("/officeDocument") && a["Target"])
+          found.push(posix.normalize(a["Target"].replace(/^\//, "")));
+      },
+    });
+  const main = found[0];
+  return main && !main.startsWith("..") ? main : fallback;
+}
+
+/**
  * A workbook relationship's target as a part name: relative to `xl/` ("worksheets/sheet1.xml",
  * "./worksheets/…", "../xl/worksheets/…") or absolute ("/xl/worksheets/…"), normalised so it
  * matches the zip's names (review bot on #116).
  */
-const partPath = (target: string): string =>
+const partPath = (target: string, dir = "xl"): string =>
   target.startsWith("/")
     ? posix.normalize(target.slice(1))
-    : posix.normalize(posix.join("xl", target));
+    : posix.normalize(posix.join(dir, target));
 
 /** "B3" → 1 (the zero-based column); `null` when the reference has no column letters. */
 const column = (ref: string): number | null => {
@@ -367,7 +396,7 @@ export function formatOf(code: string): Shown {
   // month: dot-separated times are common outside English (review bot on #116).
   const date =
     /[dy]/.test(bare) ||
-    /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/h+[^a-z0-9]?m+|m+[^a-z0-9]?s+/g, ""));
+    /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/h+[^a-z0-9]*m+|m+[^a-z0-9]*s+/g, ""));
   const time = /h|s/.test(bare);
   const shape = { seconds: bare.includes("s"), hours: bare.includes("h"), elapsed };
   if (date && time) return { kind: "datetime", ...shape };
@@ -437,23 +466,28 @@ function shown(value: string, f: Shown, from1904: boolean): string {
  * can't grow it without limit (review bot on #116); long sheets are cut and say so.
  */
 export async function xlsxToText(data: Buffer): Promise<string> {
+  // The workbook part and its folder, as the package names them; its parts are found through its
+  // relationships, never by fixed names alone.
+  const main = await mainPart(data, "xl/workbook.xml");
+  const dir = posix.dirname(main);
+  const relsPath = `${dir}/_rels/${posix.basename(main)}.rels`;
   const parts = await readParts(
     data,
-    (n) =>
-      n === "xl/workbook.xml" ||
-      n === "xl/_rels/workbook.xml.rels" ||
-      n === "xl/sharedStrings.xml" ||
-      n === "xl/styles.xml" ||
-      /^xl\/worksheets\/[^/]+\.xml$/.test(n),
+    (n) => n === main || n === relsPath || (n.startsWith(`${dir}/`) && n.endsWith(".xml")),
   );
-  const workbook = parts.get("xl/workbook.xml");
+  const workbook = parts.get(main);
   if (workbook === undefined) throw new OfficeError("not an Excel workbook");
 
   const targets = new Map<string, string>();
-  parse(parts.get("xl/_rels/workbook.xml.rels") ?? "<Relationships/>", {
+  let sharedPath = `${dir}/sharedStrings.xml`;
+  let stylesPath = `${dir}/styles.xml`;
+  parse(parts.get(relsPath) ?? "<Relationships/>", {
     open: (name, a) => {
-      if (name === "Relationship" && a["Id"] && a["Target"])
-        targets.set(a["Id"], partPath(a["Target"]));
+      if (name !== "Relationship" || !a["Id"] || !a["Target"]) return;
+      const path = partPath(a["Target"], dir);
+      targets.set(a["Id"], path);
+      if (a["Type"]?.endsWith("/sharedStrings")) sharedPath = path;
+      else if (a["Type"]?.endsWith("/styles")) stylesPath = path;
     },
   });
   const sheets: Array<{ name: string; path: string }> = [];
@@ -473,7 +507,7 @@ export async function xlsxToText(data: Buffer): Promise<string> {
   const formats = new Map<number, Shown>();
   const styles: Shown[] = [];
   let inXfs = false;
-  parse(parts.get("xl/styles.xml") ?? "<styleSheet/>", {
+  parse(parts.get(stylesPath) ?? "<styleSheet/>", {
     open: (name, a) => {
       if (name === "numFmt" && a["numFmtId"] && a["formatCode"] !== undefined)
         formats.set(Number(a["numFmtId"]), formatOf(a["formatCode"]));
@@ -493,7 +527,7 @@ export async function xlsxToText(data: Buffer): Promise<string> {
   let inT = false;
   /** Inside a phonetic guide (`rPh`): its reading isn't the cell's text (review bot on #116). */
   let phonetic = 0;
-  parse(parts.get("xl/sharedStrings.xml") ?? "<sst/>", {
+  parse(parts.get(sharedPath) ?? "<sst/>", {
     open: (name) => {
       if (name === "si") si = "";
       else if (name === "rPh") phonetic += 1;

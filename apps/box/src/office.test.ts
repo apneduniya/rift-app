@@ -101,6 +101,22 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     );
   });
 
+  it("skips text moved away and rows deleted with Track Changes (review bot on #116)", async () => {
+    const moved = `<w:moveFrom><w:r><w:t>Due 14 Nov</w:t></w:r></w:moveFrom>`;
+    const body = `<w:p>${moved}</w:p>${p("Fees")}<w:p><w:moveTo><w:r><w:t>Due 14 Nov</w:t></w:r></w:moveTo></w:p>`;
+    expect(await docxToText(await docx(body))).toBe("Fees\nDue 14 Nov");
+    const table = `<w:tbl><w:tr><w:tc>${p("Kept")}</w:tc></w:tr><w:tr><w:trPr><w:del w:id="1"/></w:trPr><w:tc>${p("Gone")}</w:tc></w:tr></w:tbl>`;
+    expect(await docxToText(await docx(table))).toBe("Kept");
+  });
+
+  it("finds the main part through the package's relationships (review bot on #116)", async () => {
+    const rels = `<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document2.xml"/></Relationships>`;
+    const xml = `<w:document ${W}><w:body>${p("Renamed")}</w:body></w:document>`;
+    expect(await docxToText(await zipOf({ "_rels/.rels": rels, "word/document2.xml": xml }))).toBe(
+      "Renamed",
+    );
+  });
+
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
     const body = `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr><w:r><w:t>Fees</w:t><w:tab/><w:t><![CDATA[£40 & up]]></w:t></w:r></w:p>`;
     expect(await docxToText(await docx(body))).toBe("Fees\t£40 & up");
@@ -249,6 +265,7 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     // Dot-separated times are times, not dates; a real date with a month still is.
     expect(kindOf("hh.mm")).toBe("time");
     expect(kindOf("hh.mm.ss")).toBe("time");
+    expect(kindOf("hh : mm")).toBe("time");
     expect(kindOf("dd.mm.yyyy")).toBe("date");
     expect(kindOf("dd.mm.yyyy hh.mm")).toBe("datetime");
     // A crafted, very long code is just a number: never scanned (review bot on #116).
