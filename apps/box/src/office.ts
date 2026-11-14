@@ -17,6 +17,8 @@ const MAX_TOTAL_BYTES = 60 * 1024 * 1024;
 /** The text Otie gets: a long spreadsheet is cut, and says so. */
 const MAX_OUTPUT_CHARS = 500_000;
 const MAX_ROWS_PER_SHEET = 5_000;
+/** Word tables nested deeper than this are read as text of the enclosing cell. */
+const MAX_TABLE_DEPTH = 8;
 /** Excel's last column, XFD (zero-based); a reference past it is a broken or hostile file. */
 const MAX_COLUMN = 16_383;
 
@@ -150,6 +152,12 @@ export async function docxToText(data: Buffer): Promise<string> {
    * row ends (never rebuilt per paragraph: that was quadratic; review bot on #116).
    */
   const rows: string[][][] = [];
+  /**
+   * For each open `tr`, whether it is a row of its own. Tables nested deeper than
+   * MAX_TABLE_DEPTH are flattened into the enclosing cell, so each closing row can't copy the
+   * whole nest again (quadratic in the depth; review bot on #116).
+   */
+  const opened: boolean[] = [];
   const addToCell = (text: string) => {
     const cells = rows.at(-1);
     if (!cells) return false;
@@ -164,8 +172,11 @@ export async function docxToText(data: Buffer): Promise<string> {
       // A tab inside a run; `<w:tabs><w:tab/>` in paragraph properties are tab stops, not text.
       else if (name === "tab" && runs > 0) take("\t");
       else if (name === "br" || name === "cr") take("\n");
-      else if (name === "tr") rows.push([]);
-      else if (name === "tc") rows.at(-1)?.push([]);
+      else if (name === "tr") {
+        const own = rows.length < MAX_TABLE_DEPTH;
+        opened.push(own);
+        if (own) rows.push([]);
+      } else if (name === "tc" && opened.at(-1)) rows.at(-1)?.push([]);
     },
     close: (name) => {
       if (name === "t") inText = false;
@@ -173,9 +184,12 @@ export async function docxToText(data: Buffer): Promise<string> {
       else if (name === "p") {
         if (!addToCell(line)) lines.push(line);
         line = "";
-      } else if (name === "tr") {
+      } else if (name === "tr" && opened.pop()) {
         const cells = rows.pop() ?? [];
+        // Separators count against the cap too; past it, the row is dropped, not assembled.
+        if (taken > MAX_OUTPUT_CHARS) return;
         const row = cells.map((paras) => paras.join(" ").trim()).join(" | ");
+        taken += cells.length * 3;
         if (!addToCell(row)) lines.push(row);
       }
     },
@@ -266,12 +280,19 @@ export interface Shown {
   hours: boolean;
   /** Elapsed time (`[h]:mm`): total hours, not the time of day. */
   elapsed: boolean;
+  /** A time with minutes; `[s]` alone has none and shows total seconds. */
+  minutes?: boolean;
 }
+
+const MAX_FORMAT_CODE = 255;
 
 const NUMBER: Shown = { kind: "number", seconds: false, hours: false, elapsed: false };
 
 /** A number format code read from its tokens outside quotes, escapes and [colour] brackets. */
 export function formatOf(code: string): Shown {
+  // Excel's own codes are under 255 characters. A longer one is crafted, and the patterns below
+  // would backtrack over it for a long time on the box's event loop (review bot on #116).
+  if (code.length > MAX_FORMAT_CODE) return NUMBER;
   const first = code.split(";")[0] ?? "";
   const elapsed = /\[(h+|m+|s+)\]/i.test(first);
   const bare = first
@@ -282,7 +303,13 @@ export function formatOf(code: string): Shown {
   if (bare.includes("%")) return { ...NUMBER, kind: "percent" };
   // `[m]`, `[mm]` or `[s]` on their own are elapsed times, never dates (review bot on #116).
   if (elapsed && !/[dy]/.test(bare))
-    return { kind: "time", seconds: bare.includes("s"), hours: bare.includes("h"), elapsed };
+    return {
+      kind: "time",
+      seconds: bare.includes("s"),
+      hours: bare.includes("h"),
+      minutes: bare.includes("m"),
+      elapsed,
+    };
   const date =
     /[dy]/.test(bare) || /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/[hs]+:?m+|m+:s+/g, ""));
   const time = /h|s/.test(bare);
@@ -308,6 +335,9 @@ function clock(seconds: number, f: Shown): string {
   const s = seconds % 60;
   const m = Math.floor(seconds / 60) % 60;
   const h = Math.floor(seconds / 3600);
+  // `[s]` alone shows total seconds, `[m]` alone total minutes (review bot on #116).
+  if (f.elapsed && !f.hours && f.minutes === false) return String(seconds);
+  if (f.elapsed && !f.hours && !f.seconds) return String(Math.floor(seconds / 60));
   if (!f.hours) {
     // `mm:ss` counts minutes past the hour, `[mm]:ss` all of them.
     const mins = f.elapsed ? Math.floor(seconds / 60) : m;
@@ -400,13 +430,17 @@ export async function xlsxToText(data: Buffer): Promise<string> {
   const shared: string[] = [];
   let si: string | null = null;
   let inT = false;
+  /** Inside a phonetic guide (`rPh`): its reading isn't the cell's text (review bot on #116). */
+  let phonetic = 0;
   parse(parts.get("xl/sharedStrings.xml") ?? "<sst/>", {
     open: (name) => {
       if (name === "si") si = "";
-      else if (name === "t") inT = true;
+      else if (name === "rPh") phonetic += 1;
+      else if (name === "t" && phonetic === 0) inT = true;
     },
     close: (name) => {
       if (name === "t") inT = false;
+      else if (name === "rPh") phonetic -= 1;
       else if (name === "si") {
         shared.push(si ?? "");
         si = null;
@@ -462,10 +496,12 @@ export async function xlsxToText(data: Buffer): Promise<string> {
           next = col + 1;
           const style = styles[Number(a["s"] ?? 0)] ?? NUMBER;
           cell = { col, type: a["t"] ?? "n", style, value: "" };
-        } else if ((name === "v" || name === "t") && cell) reading = true;
+        } else if (name === "rPh") phonetic += 1;
+        else if ((name === "v" || name === "t") && cell && phonetic === 0) reading = true;
       },
       close: (name) => {
         if (name === "v" || name === "t") reading = false;
+        else if (name === "rPh") phonetic -= 1;
         else if (name === "c" && row && cell) {
           const v =
             cell.type === "s"

@@ -56,6 +56,22 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(text.startsWith("a a a")).toBe(true);
   });
 
+  it("flattens deeply nested tables instead of rebuilding them at every level (review bot on #116)", async () => {
+    const depth = 3_000;
+    const open = "<w:tbl><w:tr><w:tc>".repeat(depth);
+    const close = "</w:tc><w:tc>x</w:tc></w:tr></w:tbl>".repeat(depth);
+    const started = Date.now();
+    const text = await docxToText(await docx(`${open}${p("deep")}${close}`));
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(text).toContain("deep");
+    expect(text.length).toBeLessThan(100_000);
+    // Shallow nesting reads as before.
+    const inner = `<w:tbl><w:tr><w:tc>${p("a")}</w:tc></w:tr></w:tbl>`;
+    expect(await docxToText(await docx(`<w:tbl><w:tr><w:tc>${inner}</w:tc></w:tr></w:tbl>`))).toBe(
+      "a",
+    );
+  });
+
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
     const body = `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr><w:r><w:t>Fees</w:t><w:tab/><w:t><![CDATA[£40 & up]]></w:t></w:r></w:p>`;
     expect(await docxToText(await docx(body))).toBe("Fees\t£40 & up");
@@ -173,6 +189,9 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(kindOf("h:mm AM/PM")).toBe("time");
     expect(kindOf("[h]:mm:ss")).toBe("time");
     expect(kindOf("[mm]")).toBe("time");
+    // A crafted, very long code is just a number: never scanned (review bot on #116).
+    expect(kindOf("m".repeat(300_000))).toBe("number");
+    expect(kindOf(`[${"h".repeat(300_000)}`)).toBe("number");
     expect(kindOf("mm:ss")).toBe("time");
     expect(kindOf("[$-409]dd mmm yyyy;@")).toBe("date");
     expect(kindOf('"$"#,##0.00')).toBe("number");
@@ -187,6 +206,17 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(await xlsxToText(await book(row, { "xl/styles.xml": styles }))).toBe(
       "## S\n01:30,25:00:00,09:00:30,09:00",
     );
+  });
+
+  it("shows [s] and [m] alone as total seconds and minutes, and skips phonetic guides (review bot on #116)", async () => {
+    const styles = `<styleSheet ${S}><numFmts count="2"><numFmt numFmtId="164" formatCode="[s]"/><numFmt numFmtId="165" formatCode="[m]"/></numFmts><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`;
+    const strings = `<sst ${S}><si><t>東京</t><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si></sst>`;
+    const row = `<row r="1"><c r="A1" s="1"><v>0.00104166666666667</v></c><c r="B1" s="2"><v>0.5</v></c><c r="C1" t="s"><v>0</v></c><c r="D1" t="inlineStr"><is><t>大阪</t><rPh><t>オオサカ</t></rPh></is></c></row>`;
+    expect(
+      await xlsxToText(
+        await book(row, { "xl/styles.xml": styles, "xl/sharedStrings.xml": strings }),
+      ),
+    ).toBe("## S\n90,720,東京,大阪");
   });
 
   it("shows East Asian built-in date and time formats as dates and times (review bot on #116)", async () => {
