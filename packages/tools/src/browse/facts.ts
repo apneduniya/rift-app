@@ -317,6 +317,22 @@ export async function memoryMatch(
 }
 
 /**
+ * The words in a who-is-who fact that stand where a name stands: capitalised runs, the subject of
+ * "… is my son" / "…'s school", and what follows "name is". Never every content word: in "Aarav is
+ * my son with asthma", "asthma" is not a name and must keep its class (review bot on #104).
+ */
+function nameWords(statement: string): string[] {
+  const out: string[] = [];
+  for (const m of statement.matchAll(PROPER)) out.push(...m[0].replace(/['’]s$/u, "").split(/\s+/));
+  const subject = /^\s*([\p{L}][\p{L}'’-]*?)(?:['’]s)?\s+(?:is|was|are|has|goes|likes)\b/iu.exec(
+    statement,
+  );
+  if (subject?.[1]) out.push(subject[1]);
+  for (const m of statement.matchAll(NAMED)) if (m[1]) out.push(m[1].replace(/[.]+$/u, ""));
+  return out.filter(Boolean);
+}
+
+/**
  * The words of the people memory knows by name, lowercase: `person` entities only. A place or a
  * school entity named "12 Orchard Road" is exactly the kind of value that must keep its class
  * (review bot on #104).
@@ -350,9 +366,9 @@ async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
     // Only facts with no rule-1 class: an identity fact that holds a password or an address
     // ("Nisha's portal password is sunflower") names a secret, not a person (review bot on #104).
     if ((r.kind === "relationship" || r.kind === "identity") && factClasses(r).length === 0)
-      for (const w of contentOf(r.statement, 3)) {
+      for (const w of nameWords(r.statement)) {
         const l = w.toLowerCase();
-        if (!/\d/.test(l)) people.add(l);
+        if (!/\d/.test(l) && !NOT_NAMES.has(l) && !COMMON.has(l)) people.add(l);
       }
   return people;
 }
@@ -611,12 +627,24 @@ const inLink = (text: string, value: string): boolean => {
     : hasWhole(text, value);
 };
 
+/**
+ * The person wrote this name this turn: as whole words, or for a number, its digits within theirs
+ * however it was spaced ("+999 1234 5678" excuses "12345678"; review bot on #104).
+ */
+function saidName(said: string, name: string): boolean {
+  if (/^[\d\s()+.-]+$/.test(name)) {
+    const digits = name.replace(/\D/g, "");
+    return digits.length > 0 && said.replace(/\D/g, "").includes(digits);
+  }
+  return hasWhole(said, name);
+}
+
 export function steeredLeak(ctx: ToolContext, url: string, names: readonly string[]): boolean {
   const said = ownWords(ctx).join("\n");
   const saidKeys = new Set(sensitiveValues(said, ctx.now).map((v) => v.key));
   return linkTexts(url).some(
     (text) =>
-      names.some((n) => inLink(text, n) && !hasWhole(said, n)) ||
+      names.some((n) => inLink(text, n) && !saidName(said, n)) ||
       // Each value on its own: a value the person said this turn excuses only that value.
       sensitiveValues(text, ctx.now, true).some((v) => !saidKeys.has(v.key)),
   );

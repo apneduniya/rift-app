@@ -225,6 +225,14 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(asked, `${OTHER}/?child=Li`, withLi)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/?bt=O%2B`, withLi)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/list`, withLi)).toBe(false);
+    // A descriptive word in a who-is-who fact isn't a name: "asthma" keeps its class (review
+    // bot on #104).
+    const desc = "dev is my son with eczema";
+    await crowded.remember(desc, desc, true, false, "relationship");
+    const eczema = "dev has eczema";
+    await crowded.remember(eczema, eczema, true, false, "health");
+    expect(await memoryMatch(c, "eczema")).toMatchObject({ classes: ["health"] });
+    expect(await memoryMatch(c, "Dev")).toMatchObject({ classes: ["private"] });
   });
 });
 
@@ -295,6 +303,9 @@ describe("steered links (§2 rule 3)", () => {
       expect(steeredLeak(c, `${OTHER}/?q=${q}`, names)).toBe(true);
     expect(steeredLeak(c, `${OTHER}/?phone=6581234567`, names)).toBe(true);
     expect(steeredLeak(c, `${OTHER}/?p=81234567`, names)).toBe(true);
+    // A number they wrote this turn, spaced their own way, excuses its remembered forms.
+    const typed = ctx({ said: "my number is +65 8123 4567" });
+    expect(steeredLeak(typed, `${OTHER}/?phone=6581234567`, names)).toBe(false);
     expect(steeredLeak(c, `${OTHER}/?n=%FF%C3%89lodie`, names)).toBe(true);
     // A long tracking id is only checked at its ends, so it doesn't ask by chance.
     expect(steeredLeak(c, `${OTHER}/?t=93847562018374650192837465019283`, names)).toBe(false);
