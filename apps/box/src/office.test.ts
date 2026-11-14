@@ -120,6 +120,10 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     // A huge deleted row never uses up the budget the live text needs (review bot on #116).
     const deletedBig = `<w:tbl><w:tr><w:trPr><w:del w:id="3"/></w:trPr><w:tc>${p("x".repeat(600_000))}</w:tc></w:tr></w:tbl>${p("Due 15 Dec")}`;
     expect(await docxToText(await docx(deletedBig))).toBe("Due 15 Dec");
+    // A deleted equation's text is left out too; the inserted one stays (review bot on #116).
+    const m = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+    const math = `<w:p><w:del w:id="4"><m:r ${m}><m:t>£30</m:t></m:r></w:del><w:ins w:id="5"><m:r ${m}><m:t>£40</m:t></m:r></w:ins></w:p>`;
+    expect(await docxToText(await docx(math))).toBe("£40");
   });
 
   it("reads workbook parts wherever its relationships put them, and a workbook at the root (review bot on #116)", async () => {

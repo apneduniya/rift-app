@@ -157,6 +157,8 @@ export async function docxToText(data: Buffer): Promise<string> {
    * so the fallback copy is skipped (review bot on #116).
    */
   let fallback = 0;
+  /** Inside a tracked deletion of runs. */
+  let deleted = 0;
   /**
    * Characters taken so far. Text stops being added once it passes the cap, while parsing, so a
    * small file of many tiny paragraphs can't make the box build gigabytes (review bot on #116).
@@ -165,7 +167,7 @@ export async function docxToText(data: Buffer): Promise<string> {
   /** Set when anything was left out, so the text says it was cut whatever its final length. */
   let truncated = false;
   const take = (text: string) => {
-    if (fallback > 0) return;
+    if (fallback > 0 || deleted > 0) return;
     // Text of a row or cell Track Changes deleted is never kept, so it never uses the budget
     // either: it can't push the live text past the cap (review bot on #116).
     if (rows.some((r) => deletedRows.has(r))) return;
@@ -213,6 +215,9 @@ export async function docxToText(data: Buffer): Promise<string> {
       if (name === "Fallback" || name === "moveFrom") fallback += 1;
       else if (fallback > 0) return;
       else if (name === "trPr") inRowProps = true;
+      // A deletion of runs (`w:del` outside row properties): its text, in `delText` or in an
+      // equation's `m:t` or a drawing's `a:t`, is left out (review bot on #116).
+      else if (name === "del" && !inRowProps) deleted += 1;
       else if (name === "tcPr") inCellProps = true;
       // A cell deleted with Track Changes: its text is left out when the row is built.
       else if (name === "cellDel" && inCellProps && opened.at(-1)) {
@@ -240,7 +245,8 @@ export async function docxToText(data: Buffer): Promise<string> {
         return;
       }
       if (fallback > 0) return;
-      if (name === "trPr") inRowProps = false;
+      if (name === "del" && deleted > 0 && !inRowProps) deleted -= 1;
+      else if (name === "trPr") inRowProps = false;
       else if (name === "tcPr") inCellProps = false;
       else if (name === "t") inText = false;
       else if (name === "r") runs -= 1;
