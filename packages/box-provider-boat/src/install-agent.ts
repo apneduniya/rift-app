@@ -117,6 +117,9 @@ fi
 # units change. A caller refused now gets a closed port instead of a turn killed mid-way.
 systemctl stop rift-box.service || true
 
+# A swap cut short between its two moves leaves box.prev and no box: put it back first, so the
+# next steps never delete the only agent there is (review bot on #115).
+if [ ! -d "$cur" ] && [ -d "$prev" ]; then mv "$prev" "$cur"; fi
 # A tree that was never proven (an install cut short, or a promotion that never came) isn't an
 # agent to fall back on: put the last proven one back first, so box.prev stays one that worked.
 if [ -d "$cur" ] && [ -f "$cur/.unproven" ] && [ -d "$prev" ]; then

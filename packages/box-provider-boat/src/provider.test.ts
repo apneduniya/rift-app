@@ -539,7 +539,17 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
 
     // A resume refused for its size, then `second` for the fallback resume at the size it has.
-    const resumed = (second: [number, unknown]) =>
+    const resumed = (
+      second: [number, unknown],
+      // System files there; agent older; install ok; token there; nothing pending.
+      commands: Array<[number, unknown]> = [
+        [200, DONE],
+        [200, MISSING],
+        [200, DONE],
+        [200, DONE],
+        [200, MISSING],
+      ],
+    ) =>
       provider(
         {
           [`GET /sandboxes/${ID}`]: [
@@ -547,45 +557,47 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
             [200, typed("ready", "default")],
           ],
           [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "type_too_small" }], second],
-          // System files there; agent older; install ok; token there.
-          [`POST /sandboxes/${ID}/commands`]: [
-            [200, DONE],
-            [200, MISSING],
-            [200, DONE],
-            [200, DONE],
-          ],
+          [`POST /sandboxes/${ID}/commands`]: commands,
           [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
         },
         { agentBundle: bundle },
       );
     it("leaves an agent already at this version alone: one check, nothing sent", async () => {
-      // System files there, agent current, token there.
-      const { p, calls } = wake([[200, DONE]]);
+      // System files there, agent current, token there, nothing pending.
+      const { p, calls } = wake([
+        [200, DONE],
+        [200, DONE],
+        [200, DONE],
+        [200, MISSING],
+      ]);
       expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
       expect(calls.some((c) => c.path.endsWith("/files"))).toBe(false);
       expect(commandsRun(calls)[1]).toBe(
-        `flock -s /tmp/rift-install-units.lock sh -c 'test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || { touch /tmp/rift-agent-updating; exit 1; }'`,
+        `flock -s /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { touch /tmp/rift-agent-updating; exit 1; }'`,
       );
     });
 
     it("sends an older agent the bundle in parts and the hash-checked installer, under the lock", async () => {
-      // System files there; agent older; install ok; token there.
+      // System files there; agent older; install ok; token there; nothing pending.
       const { p, calls } = wake([
         [200, DONE],
         [200, MISSING],
         [200, DONE],
         [200, DONE],
+        [200, MISSING],
       ]);
       expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
         agentUpdated: { to: VERSION },
       });
       const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body as never);
-      expect(files.map((f: { path: string }) => f.path)).toEqual([
-        "/tmp/rift-box-agent.tgz.part0",
-        "/tmp/rift-box-agent.tgz.part1",
-        "/tmp/rift-box-agent.tgz.part2",
-        "/tmp/rift-install-agent.sh",
-        // Again for `--promote`, once the token step is done.
+      // This call's own part paths, so two creators can't take each other's (review bot on #115).
+      const paths = files.map((f: { path: string }) => f.path);
+      const tgz = /^(\/tmp\/rift-box-agent-[0-9a-f]{12}\.tgz)\.part0$/.exec(paths[0] ?? "")?.[1];
+      expect(tgz).toBeDefined();
+      expect(paths).toEqual([
+        `${tgz}.part0`,
+        `${tgz}.part1`,
+        `${tgz}.part2`,
         "/tmp/rift-install-agent.sh",
       ]);
       expect((files[0] as unknown as { encoding: string }).encoding).toBe("base64");
@@ -594,7 +606,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       expect(joined.equals(bundle.data)).toBe(true);
       expect(commandsRun(calls)[2]).toBe(
-        `flock /tmp/rift-install-units.lock sh -c 'test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || { cat /tmp/rift-box-agent.tgz.part0 /tmp/rift-box-agent.tgz.part1 /tmp/rift-box-agent.tgz.part2 > /tmp/rift-box-agent.tgz && rm -f /tmp/rift-box-agent.tgz.part0 /tmp/rift-box-agent.tgz.part1 /tmp/rift-box-agent.tgz.part2 && sudo bash /tmp/rift-install-agent.sh /tmp/rift-box-agent.tgz ${VERSION} tools.example.test; }; rc=$?; rm -f /tmp/rift-agent-updating; exit $rc'`,
+        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /tmp/rift-install-agent.sh ${tgz} ${VERSION} tools.example.test; }; rc=$?; rm -f /tmp/rift-agent-updating; exit $rc'`,
       );
     });
 
@@ -604,12 +616,13 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
           "POST /sandboxes": [[202, sandbox("ready")]],
           [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
           // System files there; agent older; install ok (no token: VERSION.pending); no token;
-          // helper ok; then the promotion.
+          // helper ok; VERSION.pending there; then the promotion.
           [`POST /sandboxes/${ID}/commands`]: [
             [200, DONE],
             [200, MISSING],
             [200, DONE],
             [200, MISSING],
+            [200, DONE],
             [200, DONE],
             [200, DONE],
           ],
@@ -640,6 +653,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
             [200, DONE],
             [200, MISSING],
             [200, DONE],
+            [200, DONE],
             [200, { ok: true, exitCode: 5, timedOut: false }],
           ],
           [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
@@ -656,10 +670,14 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         {
           [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
           [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          // System files there; agent older; (upload fails) the mark removed; token there;
+          // nothing pending.
           [`POST /sandboxes/${ID}/commands`]: [
             [200, DONE],
             [200, MISSING],
             [200, DONE],
+            [200, DONE],
+            [200, MISSING],
           ],
           [`PUT /sandboxes/${ID}/files`]: [[500, { ok: false, code: "internal" }]],
         },
@@ -697,6 +715,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         [200, MISSING],
         [200, { ok: true, exitCode: 5, timedOut: false }],
         [200, DONE],
+        [200, MISSING],
       ]);
       expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
         agentUpdateFailed: { to: VERSION, step: "install" },
@@ -708,6 +727,13 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         {
           [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "already_running" }]],
           [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          // System files there; the wait; token there; nothing pending.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, DONE],
+            [200, DONE],
+            [200, MISSING],
+          ],
           [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
         },
         { agentBundle: bundle },
@@ -729,9 +755,49 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       const ours = resumed([202, { ok: true }]);
       expect(await ours.p.start(h, spec)).toMatchObject({ agentUpdated: { to: VERSION } });
       // The fallback itself got a 409: someone else woke it, so it's left alone.
-      const theirs = resumed([409, { ok: false, code: "already_running" }]);
+      const theirs = resumed(
+        [409, { ok: false, code: "already_running" }],
+        [
+          [200, DONE],
+          [200, DONE],
+          [200, DONE],
+          [200, MISSING],
+        ],
+      );
       expect(await theirs.p.start(h, spec)).not.toHaveProperty("agentUpdated");
       expect(commandsRun(theirs.calls).some((c) => c.includes("rift-install-agent"))).toBe(false);
+    });
+
+    it("promotes or rolls back an install another process left pending, even on a wake it didn't resume (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "already_running" }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          // System files there; the wait; token there; VERSION.pending there; promotion fails.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, DONE],
+            [200, DONE],
+            [200, DONE],
+            [200, { ok: true, exitCode: 5, timedOut: false }],
+          ],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle },
+      );
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
+        agentUpdateFailed: { to: VERSION, step: "start" },
+      });
+      expect(commandsRun(calls).at(-1)).toContain("--promote");
+    });
+
+    it("puts box.prev back when a swap was cut off between its two moves (review bot on #115)", () => {
+      const sh = INSTALL_AGENT_SH;
+      const restore = sh.indexOf(
+        'if [ ! -d "$cur" ] && [ -d "$prev" ]; then mv "$prev" "$cur"; fi',
+      );
+      expect(restore).toBeGreaterThan(0);
+      expect(restore).toBeLessThan(sh.indexOf('rm -rf "$prev"\nif [ -d "$cur" ]'));
     });
 
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {

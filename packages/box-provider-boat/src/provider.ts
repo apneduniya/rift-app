@@ -258,7 +258,8 @@ export class BoatBoxProvider implements BoxProvider {
     // /tmp file nor restarts the agent under a sign-in already started (review bot on #111).
     // After the agent update: on a new box the installer can't restart an agent with no token, so
     // the token helper's restart starts the new one (ADR-0037 §4). A second creator finds the
-    // version already current under the units lock and leaves it alone.
+    // version current, or installed and pending its token, under the units lock and leaves it
+    // alone.
     const agent = await this.updateAgent(sandbox.id);
     if (!(await this.hasToken(sandbox.id)))
       try {
@@ -381,7 +382,9 @@ export class BoatBoxProvider implements BoxProvider {
     if (!bundle || !this.opts.householdSystem) return {};
     const to = bundle.version;
     if (!/^[0-9a-f]{64}$/.test(to)) return { agentUpdateFailed: { to, step: "version" } };
-    const same = `test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${to}`;
+    // Current, or installed and waiting for its token (another creator's install: running it
+    // again would restart the agent that creator just started; review bot on #115).
+    const same = `{ test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${to} || test "$(cat ${AGENT_PENDING} 2>/dev/null)" = ${to}; }`;
     let step = "check";
     try {
       // Different: mark the update as under way before anything else, for other wakers.
@@ -394,9 +397,12 @@ export class BoatBoxProvider implements BoxProvider {
       );
       if (check.exitCode === 0 && !check.timedOut) return {};
       step = "upload";
+      // This call's own paths: two creators upload at once, and one's `rm` mustn't take the
+      // other's parts (review bot on #115).
+      const tgz = `${AGENT_FILE.replace(/\.tgz$/, "")}-${randomBytes(6).toString("hex")}.tgz`;
       const parts: string[] = [];
       for (let i = 0; i * AGENT_CHUNK < bundle.data.length; i++) {
-        const part = `${AGENT_FILE}.part${i}`;
+        const part = `${tgz}.part${i}`;
         const chunk = bundle.data.subarray(i * AGENT_CHUNK, (i + 1) * AGENT_CHUNK);
         await this.retryStarting(() =>
           this.api.writeFile(id, part, chunk.toString("base64"), "base64"),
@@ -406,7 +412,7 @@ export class BoatBoxProvider implements BoxProvider {
       await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
       step = "install";
       const hosts = (this.opts.egressHosts ?? []).join(" ");
-      const install = `cat ${parts.join(" ")} > ${AGENT_FILE} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${AGENT_FILE} ${to} ${hosts}`;
+      const install = `cat ${parts.join(" ")} > ${tgz} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${tgz} ${to} ${hosts}`;
       const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }; rc=$?; rm -f ${AGENT_UPDATING}; exit $rc'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
@@ -446,6 +452,12 @@ export class BoatBoxProvider implements BoxProvider {
    * for a crash-looping agent (review bot on #115). Returns false when the agent was rolled back.
    */
   private async promoteAgent(id: string): Promise<boolean> {
+    // Nothing pending (almost every wake): one `test`, no upload. A check that can't run claims
+    // nothing either way.
+    const pending = await this.retryStarting(() =>
+      this.api.command(id, `test -f ${AGENT_PENDING}`, 30),
+    ).catch(() => null);
+    if (!pending || pending.exitCode !== 0 || pending.timedOut) return true;
     try {
       await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
       const hosts = (this.opts.egressHosts ?? []).join(" ");
@@ -462,15 +474,20 @@ export class BoatBoxProvider implements BoxProvider {
     }
   }
 
-  /** The agent result once the token step is done: a failed promotion is a failed update. */
+  /**
+   * The agent result once the token step is done. `--promote` runs on every household wake, not
+   * only after our own install: a process that died after a tokenless install leaves
+   * VERSION.pending, and the next waker's token helper starts that unproven agent (review bot on
+   * #115). It's one `test` when nothing is pending. A rollback is a failed update.
+   */
   private async settleAgent<T extends object>(
     id: string,
     agent: T,
   ): Promise<T | { agentUpdateFailed: { to: string; step: string } }> {
-    if (!("agentUpdated" in agent)) return agent;
+    const bundle = this.opts.agentBundle;
+    if (!bundle || !this.opts.householdSystem) return agent;
     if (await this.promoteAgent(id)) return agent;
-    const to = (agent as { agentUpdated: { to: string } }).agentUpdated.to;
-    return { agentUpdateFailed: { to, step: "start" } };
+    return { agentUpdateFailed: { to: bundle.version, step: "start" } };
   }
 
   async stop(box: BoxHandle): Promise<void> {
