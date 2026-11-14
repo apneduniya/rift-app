@@ -142,8 +142,13 @@ export async function docxToText(data: Buffer): Promise<string> {
    * small file of many tiny paragraphs can't make the box build gigabytes (review bot on #116).
    */
   let taken = 0;
+  /** Set when anything was left out, so the text says it was cut whatever its final length. */
+  let truncated = false;
   const take = (text: string) => {
-    if (taken > MAX_OUTPUT_CHARS) return;
+    if (taken > MAX_OUTPUT_CHARS) {
+      truncated = true;
+      return;
+    }
     line += text;
     taken += text.length;
   };
@@ -187,7 +192,10 @@ export async function docxToText(data: Buffer): Promise<string> {
       } else if (name === "tr" && opened.pop()) {
         const cells = rows.pop() ?? [];
         // Separators count against the cap too; past it, the row is dropped, not assembled.
-        if (taken > MAX_OUTPUT_CHARS) return;
+        if (taken > MAX_OUTPUT_CHARS) {
+          truncated = true;
+          return;
+        }
         const row = cells.map((paras) => paras.join(" ").trim()).join(" | ");
         taken += cells.length * 3;
         if (!addToCell(row)) lines.push(row);
@@ -198,12 +206,14 @@ export async function docxToText(data: Buffer): Promise<string> {
     },
   });
   if (line) lines.push(line);
-  return cut(
+  const text = cut(
     lines
       .join("\n")
       .replace(/\n{3,}/g, "\n\n")
       .trim(),
   );
+  // Text left out while parsing (review bot on #116): say so, even when what's left is short.
+  return truncated && !text.endsWith(CUT_NOTE) ? `${text}\n\n${CUT_NOTE}`.trim() : text;
 }
 
 /**
@@ -293,11 +303,13 @@ export function formatOf(code: string): Shown {
   // Excel's own codes are under 255 characters. A longer one is crafted, and the patterns below
   // would backtrack over it for a long time on the box's event loop (review bot on #116).
   if (code.length > MAX_FORMAT_CODE) return NUMBER;
-  const first = code.split(";")[0] ?? "";
+  // Quoted and escaped literals go first: `0 "[m]"` is a number with a label, not a time
+  // (review bot on #116).
+  const first = (code.split(";")[0] ?? "").replace(/"[^"]*"|\\./g, "");
   const elapsed = /\[(h+|m+|s+)\]/i.test(first);
   const bare = first
     .replace(/\[(h+|m+|s+)\]/gi, (t) => t.slice(1, -1))
-    .replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "")
+    .replace(/\[[^\]]*\]/g, "")
     .toLowerCase()
     .replace(/am\/pm|a\/p/g, "h");
   if (bare.includes("%")) return { ...NUMBER, kind: "percent" };
@@ -358,7 +370,10 @@ function shown(value: string, f: Shown, from1904: boolean): string {
   if (f.kind === "percent") return `${Number((n * 100).toPrecision(12))}%`;
   const total = Math.round(n * 86_400);
   if (f.kind === "time")
-    return clock(f.elapsed ? Math.abs(total) : ((total % 86_400) + 86_400) % 86_400, f);
+    // An elapsed time keeps its sign: an amount of time owed reads as owed (review bot on #116).
+    return f.elapsed
+      ? `${total < 0 ? "-" : ""}${clock(Math.abs(total), f)}`
+      : clock(((total % 86_400) + 86_400) % 86_400, f);
   // Day 0 is 1899-12-30 in the 1900 system (which counts a 29 Feb 1900 that never was), 1904-01-01
   // in the 1904 one.
   const epoch = from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);

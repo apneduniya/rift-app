@@ -72,6 +72,14 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     );
   });
 
+  it("says it was cut when a table row past the cap is left out (review bot on #116)", async () => {
+    const long = p("x".repeat(400_000));
+    const row = `<w:tr><w:tc>${p("y".repeat(150_000))}</w:tc></w:tr>`;
+    const text = await docxToText(await docx(`${long}<w:tbl>${row}</w:tbl>`));
+    expect(text.length).toBeLessThan(500_000);
+    expect(text).toMatch(/cut here: the file is longer than Otie reads at once\]$/);
+  });
+
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
     const body = `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr><w:r><w:t>Fees</w:t><w:tab/><w:t><![CDATA[£40 & up]]></w:t></w:r></w:p>`;
     expect(await docxToText(await docx(body))).toBe("Fees\t£40 & up");
@@ -189,6 +197,8 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(kindOf("h:mm AM/PM")).toBe("time");
     expect(kindOf("[h]:mm:ss")).toBe("time");
     expect(kindOf("[mm]")).toBe("time");
+    // A unit label in quotes is a number's label, not a time (review bot on #116).
+    expect(kindOf('0 "[m]"')).toBe("number");
     // A crafted, very long code is just a number: never scanned (review bot on #116).
     expect(kindOf("m".repeat(300_000))).toBe("number");
     expect(kindOf(`[${"h".repeat(300_000)}`)).toBe("number");
@@ -217,6 +227,13 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
         await book(row, { "xl/styles.xml": styles, "xl/sharedStrings.xml": strings }),
       ),
     ).toBe("## S\n90,720,東京,大阪");
+    // A negative elapsed time keeps its sign.
+    const neg = `<styleSheet ${S}><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="46"/></cellXfs></styleSheet>`;
+    expect(
+      await xlsxToText(
+        await book(`<row r="1"><c r="A1" s="1"><v>-0.5</v></c></row>`, { "xl/styles.xml": neg }),
+      ),
+    ).toBe("## S\n-12:00:00");
   });
 
   it("shows East Asian built-in date and time formats as dates and times (review bot on #116)", async () => {
