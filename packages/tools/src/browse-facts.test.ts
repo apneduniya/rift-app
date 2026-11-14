@@ -216,6 +216,15 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const asked = crowded.ctx({ said: "find a swim school" });
     expect(steeredLeak(asked, `${OTHER}/?v=123`, withCvv)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/?v=1234`, withCvv)).toBe(false);
+    // A two-letter name given as a name, and a blood group, with no entity (review bot on #104).
+    const li = "My son's name is Li";
+    await crowded.remember(li, li, true, false);
+    const blood = "My blood type is O+";
+    await crowded.remember(blood, blood, true, false, "health");
+    const withLi = await memoryNames(c);
+    expect(steeredLeak(asked, `${OTHER}/?child=Li`, withLi)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/?bt=O%2B`, withLi)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/list`, withLi)).toBe(false);
   });
 });
 

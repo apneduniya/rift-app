@@ -497,6 +497,7 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
     .flatMap((n) => n.split(/\s+/))
     .filter((w) => w.length >= 2 && !NOT_NAMES.has(w.toLowerCase()));
   const names = new Set<string>();
+  const namedShort = new Set<string>();
   for (const { statement } of facts) {
     for (const m of statement.matchAll(PROPER)) {
       // The whole run ("Greenwood Primary") and each word of it ("Greenwood"), never a
@@ -515,7 +516,14 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       const digits = m[0].replace(/\D/g, "");
       if (digits.length > 8) names.add(digits.slice(-8));
     }
-    for (const m of statement.matchAll(NAMED)) if (m[1]) names.add(m[1].replace(/[.]+$/u, ""));
+    for (const m of statement.matchAll(NAMED)) {
+      const named = m[1]?.replace(/[.]+$/u, "");
+      if (!named) continue;
+      names.add(named);
+      // A two-letter name given as a name ("my son's name is Li") is kept past the length
+      // filter, whole words only in a link (review bot on #104).
+      if (named.length === 2 && !NOT_NAMES.has(named.toLowerCase())) namedShort.add(named);
+    }
     for (const m of statement.matchAll(IDENTIFIER))
       if (/[\d_@]/u.test(m[0]) && !/^\d/u.test(m[0])) names.add(m[0].replace(/[.]+$/u, ""));
   }
@@ -526,10 +534,13 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   for (const { statement } of sensitive) for (const w of contentOf(statement, 3)) names.add(w);
   // And their two-letter words ("TB"), kept past the length filter below: `inLink` matches
   // values under four characters as whole words only (review bot on #104).
-  const short = new Set<string>();
-  for (const { statement } of sensitive)
+  const short = new Set<string>(namedShort);
+  for (const { statement } of sensitive) {
     for (const w of contentOf(statement, 2))
       if (w.length === 2 && !NOT_NAMES.has(w.toLowerCase())) short.add(w);
+    // Blood groups keep their sign ("O+", "AB-"), which word splitting drops (review bot).
+    for (const m of statement.matchAll(/\b(?:AB|A|B|O)[+-]/g)) short.add(m[0]);
+  }
   // And short numbers in ID facts ("roll number is 42"), whole words in a link (review bot).
   for (const { statement } of facts)
     if (ID_WORDS.test(statement) || MONEY.test(statement))
