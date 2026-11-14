@@ -426,7 +426,10 @@ export class BoatBoxProvider implements BoxProvider {
       step = "install";
       const hosts = (this.opts.egressHosts ?? []).join(" ");
       const install = `cat ${parts.join(" ")} > ${tgz} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${tgz} ${to} ${hosts}`;
-      const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }; rc=$?; rm -f ${AGENT_UPDATING}; exit $rc'`;
+      // A failed install recovers inside the same lock, before the mark goes: a waiter must never
+      // get the lock while the tree is half-swapped (review bot on #115).
+      const recover = `sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}`;
+      const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; } || { rc=$?; ${recover}; rm -f ${AGENT_UPDATING}; exit $rc; }; rm -f ${AGENT_UPDATING}'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
     } catch {
@@ -523,20 +526,34 @@ export class BoatBoxProvider implements BoxProvider {
       this.api.command(id, `test -f ${AGENT_PENDING}`, 30),
     ).catch(() => null);
     if (!pending || pending.exitCode !== 0 || pending.timedOut) return true;
-    try {
-      await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
-      const hosts = (this.opts.egressHosts ?? []).join(" ");
-      const result = await this.retryStarting(() =>
-        this.api.command(
-          id,
-          `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || sudo bash ${AGENT_SCRIPT} --promote${hosts ? ` ${hosts}` : ""}'`,
-          90,
+    const hosts = (this.opts.egressHosts ?? []).join(" ");
+    const result = await this.retryStarting(() =>
+      this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH),
+    )
+      .then(() =>
+        this.retryStarting(() =>
+          this.api.command(
+            id,
+            `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || sudo bash ${AGENT_SCRIPT} --promote${hosts ? ` ${hosts}` : ""}'`,
+            90,
+          ),
         ),
-      );
-      return result.exitCode === 0 && !result.timedOut;
-    } catch {
-      return false;
-    }
+      )
+      .catch(() => null);
+    if (result && !result.timedOut) return result.exitCode === 0;
+    // Timed out or lost: `--promote` may still be rolling back. Wait for the lock, then the tree
+    // must be settled (nothing pending, whole) or the wake fails rather than hand out an agent a
+    // rollback is about to restart (review bot on #115).
+    const settled = await this.retryStarting(() =>
+      this.api.command(
+        id,
+        `flock -s ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} && ${AGENT_INTACT}'`,
+        180,
+      ),
+    ).catch(() => null);
+    if (!settled || settled.exitCode !== 0 || settled.timedOut)
+      throw new BoxUnavailable("provider", "could not settle the box agent update");
+    return false;
   }
 
   /**

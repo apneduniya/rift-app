@@ -651,7 +651,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       expect(joined.equals(bundle.data)).toBe(true);
       expect(commandsRun(calls)[2]).toBe(
-        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /tmp/rift-install-agent.sh ${tgz} ${VERSION} tools.example.test; }; rc=$?; rm -f /tmp/rift-agent-updating; exit $rc'`,
+        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /tmp/rift-install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; rm -f /tmp/rift-agent-updating; exit $rc; }; rm -f /tmp/rift-agent-updating'`,
       );
     });
 
@@ -918,6 +918,37 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       const wait = commandsRun(calls).find((c) => c.startsWith("sh -c 'i=0"));
       expect(wait).toContain("done; ! { [ -f /tmp/rift-agent-updating ]");
       expect(wait?.endsWith("; } && flock -s /tmp/rift-install-units.lock true'")).toBe(true);
+    });
+
+    it("settles a --promote call that timed out before handing the box out, or fails the wake (review bot on #115)", async () => {
+      const timedOut = { ok: true, exitCode: null, timedOut: true };
+      const make = (settled: unknown) =>
+        provider(
+          {
+            [`POST /sandboxes/${ID}/resume`]: [[202, { ok: true }]],
+            [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+            // System files there; token there; promotion times out; then the settle check.
+            [`POST /sandboxes/${ID}/commands`]: [
+              [200, DONE],
+              [200, DONE],
+              [200, timedOut],
+              [200, settled],
+            ],
+            PENDING: [[200, DONE]],
+            [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+          },
+          {},
+        );
+      const settled = make(DONE);
+      expect(await settled.p.start(h, { boxId: "b", agentToken: TOKEN })).toMatchObject({
+        agentUpdateFailed: { step: "start" },
+      });
+      expect(commandsRun(settled.calls).at(-1)).toContain(
+        "test ! -f /opt/rift/box/VERSION.pending && ",
+      );
+      await expect(
+        make(MISSING).p.start(h, { boxId: "b", agentToken: TOKEN }),
+      ).rejects.toMatchObject({ name: "BoxUnavailable" });
     });
 
     it("proves a pending install on a wake with no bundle, such as the portal's (review bot on #115)", async () => {
