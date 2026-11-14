@@ -44,8 +44,13 @@ SYSTEM_FILES="/etc/systemd/system/rift-box.service /etc/systemd/system/rift-fire
   /etc/rift/userctl.conf /etc/rift/units-installed /etc/sudoers.d/rift-userctl /opt/rift/bin"
 system_backup=/opt/rift/system.prev.tgz
 save_system() {
+  # Missing files are fine (--ignore-failed-read); any other error (a full disk) must not replace
+  # a good backup with a partial one (review bot on #115).
   # shellcheck disable=SC2086
-  tar -czf "$system_backup.new" --ignore-failed-read $SYSTEM_FILES 2>/dev/null || true
+  if ! tar -czf "$system_backup.new" --ignore-failed-read $SYSTEM_FILES 2>/dev/null; then
+    rm -f "$system_backup.new"
+    return 1
+  fi
   mv "$system_backup.new" "$system_backup"
 }
 # The previous agent's units: from its own script when it has one, else from the saved copy.
@@ -158,6 +163,12 @@ if ! idle; then
 fi
 # Idle: stop it at once, before anything moves, so nothing new is admitted while the files and
 # units change. A caller refused now gets a closed port instead of a turn killed mid-way.
+# The backup first, while the agent still runs: if it can't be made, nothing has changed yet.
+if ! save_system; then
+  rm -rf "$new"
+  echo "system backup failed, update postponed" >&2
+  exit 7
+fi
 systemctl stop rift-box.service || true
 
 # A swap cut short between its two moves leaves box.prev and no box: put it back first, so the
@@ -171,7 +182,6 @@ if [ -d "$cur" ] && [ -f "$cur/.unproven" ] && [ -d "$prev" ]; then
 fi
 rm -rf "$prev"
 if [ -d "$cur" ]; then mv "$cur" "$prev"; fi
-save_system
 mv "$new" "$cur"
 bash "$cur/deploy/boat/install-units.sh" "$@" || rollback "$@"
 if [ -f /etc/rift/box.env ]; then

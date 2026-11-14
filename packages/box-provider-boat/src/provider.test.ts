@@ -384,8 +384,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       .filter((c) => c.path.endsWith("/commands"))
       .map((c) => (c.body as { command: string }).command)
       .find((c) => c.startsWith("sh -c 'i=0"));
-    expect(wait).toContain("/tmp/rift-agent-updating");
-    expect(wait).not.toContain("VERSION");
+    expect(wait).toContain("rift-agent-updating.");
+    // No version comparison without a bundle.
+    expect(wait).not.toContain("cat /opt/rift/box/VERSION");
   });
 
   it("recovers an agent update cut short after it stopped the agent, as part of the system check (review bot on #115)", () => {
@@ -617,8 +618,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       ]);
       expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
       expect(calls.some((c) => c.path.endsWith("/files"))).toBe(false);
+      // Its own update mark, so one updater's failure never clears another's (review bot on #115).
       expect(commandsRun(calls)[1]).toBe(
-        `flock -s /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { touch /tmp/rift-agent-updating; exit 1; }'`,
+        `flock -s /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { touch ${(/touch (\/tmp\/rift-agent-updating\.[0-9a-f]{12});/.exec(commandsRun(calls)[1] ?? "") ?? [])[1]}; exit 1; }'`,
       );
     });
 
@@ -638,6 +640,10 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       // This call's own part paths, so two creators can't take each other's (review bot on #115).
       const paths = files.map((f: { path: string }) => f.path);
       const tgz = /^(\/tmp\/rift-box-agent-[0-9a-f]{12}\.tgz)\.part0$/.exec(paths[0] ?? "")?.[1];
+      const mark = /touch (\/tmp\/rift-agent-updating\.[0-9a-f]{12});/.exec(
+        commandsRun(calls)[1] ?? "",
+      )?.[1];
+      expect(mark).toBeDefined();
       expect(tgz).toBeDefined();
       expect(paths).toEqual([
         `${tgz}.part0`,
@@ -651,7 +657,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       expect(joined.equals(bundle.data)).toBe(true);
       expect(commandsRun(calls)[2]).toBe(
-        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /tmp/rift-install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; rm -f /tmp/rift-agent-updating; exit $rc; }; rm -f /tmp/rift-agent-updating'`,
+        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /tmp/rift-install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`,
       );
     });
 
@@ -733,7 +739,14 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       ).toMatchObject({
         agentUpdateFailed: { to: VERSION, step: "upload" },
       });
-      expect(commandsRun(calls)).toContain("rm -f /tmp/rift-agent-updating");
+      // After waiting out any installer, and only its own mark.
+      expect(
+        commandsRun(calls).some((c) =>
+          /^flock -s \/tmp\/rift-install-units\.lock rm -f \/tmp\/rift-agent-updating\.[0-9a-f]{12}$/.test(
+            c,
+          ),
+        ),
+      ).toBe(true);
     });
 
     it("never moves a file until the agent is idle and stopped, and marks a new tree unproven (review bot on #115)", () => {
@@ -793,8 +806,10 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       // shared, so it isn't handed an agent the installer is about to stop (review bot on #115).
       const wait = run.find((c) => c.startsWith("sh -c 'i=0"));
       expect(wait).toMatch(/^sh -c 'i=0; while \[ \$i -lt 120 \]/);
-      expect(wait).toContain("-lt 240");
-      expect(wait).toMatch(/flock -s \/tmp\/rift-install-units\.lock true'$/);
+      expect(wait).toContain("-mmin -4");
+      // Then, once no update is under way, the tree must be whole (or it's recovered).
+      expect(wait).toContain('flock -s /tmp/rift-install-units.lock sh -c "{ [ -d /opt/rift/box ]');
+      expect(wait?.endsWith("|| exit 3'")).toBe(true);
     });
 
     it("still updates after its own fallback resume: a refused size isn't another process (review bot on #115)", async () => {
@@ -859,10 +874,14 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         agentUpdateFailed: { to: VERSION, step: "install" },
       });
       const run = commandsRun(calls);
-      expect(run).toContain(
-        "flock /tmp/rift-install-units.lock sh -c 'sudo bash /tmp/rift-install-agent.sh --recover tools.example.test && rm -f /tmp/rift-agent-updating'",
-      );
-      expect(run).not.toContain("rm -f /tmp/rift-agent-updating");
+      expect(
+        run.some((c) =>
+          /^flock \/tmp\/rift-install-units\.lock sh -c 'sudo bash \/tmp\/rift-install-agent\.sh --recover tools\.example\.test && rm -f \/tmp\/rift-agent-updating\.[0-9a-f]{12}'$/.test(
+            c,
+          ),
+        ),
+      ).toBe(true);
+      expect(run.some((c) => c.startsWith("rm -f /tmp/rift-agent-updating"))).toBe(false);
     });
 
     it("recovers when the install call itself fails, as for a timeout (review bot on #115)", async () => {
@@ -878,12 +897,17 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       });
       const run = commandsRun(calls);
       expect(run.some((c) => c.includes("--recover"))).toBe(true);
-      expect(run).not.toContain("rm -f /tmp/rift-agent-updating");
+      expect(run.some((c) => c.startsWith("rm -f /tmp/rift-agent-updating"))).toBe(false);
     });
 
     it("saves the system files before an update, and restores them when the old tree has no units script (review bot on #115)", () => {
       const sh = INSTALL_AGENT_SH;
-      expect(sh.indexOf('save_system\nmv "$new" "$cur"')).toBeGreaterThan(0);
+      // Before the agent is stopped: a backup that fails (a full disk) changes nothing (exit 7).
+      expect(sh.indexOf("if ! save_system; then")).toBeGreaterThan(0);
+      expect(sh.indexOf("if ! save_system; then")).toBeLessThan(
+        sh.indexOf("systemctl stop rift-box.service"),
+      );
+      expect(sh).toContain("exit 7");
       const restore = sh.slice(
         sh.indexOf("restore_units() {"),
         sh.indexOf("# Puts the previous agent back"),
@@ -916,8 +940,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       await p.start(h, { boxId: "b", agentToken: TOKEN });
       const wait = commandsRun(calls).find((c) => c.startsWith("sh -c 'i=0"));
-      expect(wait).toContain("done; ! { [ -f /tmp/rift-agent-updating ]");
-      expect(wait?.endsWith("; } && flock -s /tmp/rift-install-units.lock true'")).toBe(true);
+      expect(wait).toContain("done; if find /tmp -maxdepth 1 -name rift-agent-updating.");
+      expect(wait).toContain("then exit 1; fi; flock -s /tmp/rift-install-units.lock sh -c");
     });
 
     it("settles a --promote call that timed out before handing the box out, or fails the wake (review bot on #115)", async () => {
@@ -976,7 +1000,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       await p.start(h, { boxId: "b", agentToken: TOKEN });
       const wait = commandsRun(calls).find((c) => c.startsWith("sh -c 'i=0"));
       // The mark comes first and alone; the version only decides the 10 s grace.
-      expect(wait).toMatch(/while \[ \$i -lt 120 \] && \{ \[ -f \/tmp\/rift-agent-updating \]/);
+      expect(wait).toMatch(
+        /while \[ \$i -lt 120 \] && \{ find \/tmp -maxdepth 1 -name rift-agent-updating/,
+      );
       expect(wait).toContain(
         `|| { ! test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} && [ $i -lt 10 ]; }`,
       );
@@ -1001,6 +1027,26 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         name: "BoxUnavailable",
         reason: "provider",
       });
+    });
+
+    it("recovers a tree another updater left broken before handing out a 409 wake (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "already_running" }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          // System files there; the wait ends with a broken tree (3); the recovery; token there.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, { ok: true, exitCode: 3, timedOut: false }],
+            [200, DONE],
+            [200, DONE],
+          ],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle },
+      );
+      await p.start(h, { boxId: "b", agentToken: TOKEN });
+      expect(commandsRun(calls).some((c) => c.includes("--recover"))).toBe(true);
     });
 
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {
