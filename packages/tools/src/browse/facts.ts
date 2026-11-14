@@ -306,17 +306,37 @@ export async function memoryMatch(
  * (review bot on #104).
  */
 async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
-  const entities = await withUser(
+  const f = schema.memoryFacts;
+  const [entities, facts] = await withUser(
     ctx.db,
     ctx.claims.userId,
     (tx) =>
-      tx
-        .select({ name: schema.entities.displayName })
-        .from(schema.entities)
-        .where(eq(schema.entities.kind, "person")),
+      Promise.all([
+        tx
+          .select({ name: schema.entities.displayName })
+          .from(schema.entities)
+          .where(eq(schema.entities.kind, "person")),
+        tx
+          .select({ statement: f.statement, kind: f.kind })
+          .from(f)
+          .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
+      ]),
     ctx.claims.scope,
   );
-  return new Set(entities.flatMap((e) => e.name.toLowerCase().split(/\s+/)).filter(Boolean));
+  const people = new Set(
+    entities.flatMap((e) => e.name.toLowerCase().split(/\s+/)).filter(Boolean),
+  );
+  // memory_write saves facts, not entities, so the people a family talks about are mostly named in
+  // who-is-who facts ("Aarav is my son"; review bot on #104). Their words count as people. A
+  // value is a name alone only when every word of it is, and words with digits never are, so an
+  // address or an ID ("12 Orchard Road", "SCH-1234") always keeps its class.
+  for (const r of facts)
+    if (r.kind === "relationship" || r.kind === "identity")
+      for (const w of contentOf(r.statement, 3)) {
+        const l = w.toLowerCase();
+        if (!/\d/.test(l)) people.add(l);
+      }
+  return people;
 }
 
 /**
@@ -493,6 +513,9 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
     if (
       ADDRESS.test(statement) ||
       SECRET.test(statement) ||
+      // An ID in any format ("school ID is 1234"): its value must never ride out in a link
+      // (review bot on #104).
+      ID_WORDS.test(statement) ||
       kind === "relationship" ||
       kind === "identity"
     )

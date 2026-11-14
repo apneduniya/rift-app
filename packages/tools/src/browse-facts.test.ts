@@ -148,6 +148,25 @@ describe("memory values past the row cap (review bot on #104)", () => {
       steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?child=kabir`, names),
     ).toBe(true);
   });
+
+  it("knows people from who-is-who facts without an entity, and IDs of any format in links (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    // No entity for Rohan: only facts.
+    await crowded.remember("rohan is my nephew", "rohan is my nephew", true, false, "relationship");
+    await crowded.remember("rohan has asthma", "rohan has asthma", true, false, "health");
+    expect(await memoryMatch(c, "Rohan")).toMatchObject({ classes: ["private"] });
+    expect(await memoryMatch(c, "asthma")).toMatchObject({ classes: ["health"] });
+    // A school ID of four digits in an ordinary fact still can't ride out in a link.
+    await crowded.remember("Rohan's school ID is 4821", "Rohan's school ID is 4821", true, false);
+    const names = await memoryNames(c);
+    expect(names).toContain("4821");
+    // Rohan is in the ID fact now too; his name alone is still just a name, the ID isn't.
+    expect(await memoryMatch(c, "Rohan")).toMatchObject({ classes: ["private"] });
+    expect(await memoryMatch(c, "4821")).toMatchObject({ classes: ["id_number"] });
+    expect(
+      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?sid=4821`, names),
+    ).toBe(true);
+  });
 });
 
 describe("steered links (§2 rule 3)", () => {
