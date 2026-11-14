@@ -95,9 +95,10 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         [409, { ok: false, code: "sandbox_starting" }],
         [200, { ok: true }],
       ],
-      // System files there; no token yet on a new box; the install runs.
+      // System files there; no other creator's update; no token yet on a new box; the install runs.
       [`POST /sandboxes/${ID}/commands`]: [
         [200, DONE],
+        [200, DONE], // no other creator's update to wait out (review bot on #115)
         [200, MISSING],
         [200, DONE],
       ],
@@ -139,6 +140,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`POST /sandboxes/${ID}/commands`]: [
         [200, MISSING],
         [200, DONE],
+        [200, DONE], // no other creator's update to wait out (review bot on #115)
         [200, MISSING],
         [200, DONE],
       ],
@@ -164,6 +166,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
       [`POST /sandboxes/${ID}/commands`]: [
         [200, DONE],
+        [200, DONE], // no other creator's update to wait out (review bot on #115)
         [200, DONE],
       ],
     });
@@ -175,6 +178,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
       [`POST /sandboxes/${ID}/commands`]: [
         [200, DONE],
+        [200, DONE], // no other creator's update to wait out (review bot on #115)
         [200, MISSING],
         [200, MISSING],
         [200, DONE],
@@ -182,7 +186,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
     });
     expect(await raced.p.create(box)).toEqual({ externalId: ID });
-    const helper = raced.calls.filter((c) => c.path.endsWith("/commands")).at(2);
+    const helper = raced.calls.filter((c) => c.path.endsWith("/commands")).at(3);
     expect(JSON.stringify(helper?.body)).toContain("test -f /etc/rift/box.env &&");
     // Under the token lock, so two creators can't both pass the check and both restart the
     // agent; and each stages its own file (review bot on #111).
@@ -195,6 +199,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
       [`POST /sandboxes/${ID}/commands`]: [
         [200, DONE],
+        [200, DONE], // no other creator's update to wait out (review bot on #115)
         [200, MISSING],
         [200, DONE],
       ],
@@ -203,6 +208,18 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     await again.p.create(box);
     const other = again.calls.find((c) => c.path.endsWith("/files"))?.body as { path: string };
     expect(staged).not.toContain(other.path);
+  });
+
+  it("a create with no bundle waits out another creator's agent update before its token step (review bot on #115)", async () => {
+    const { p, calls } = provider({
+      "POST /sandboxes": [[202, sandbox("ready")]],
+      [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+    });
+    await p.create({ boxId: "b", agentToken: TOKEN, size: "small" });
+    const run = commandsRun(calls);
+    const wait = run.findIndex((c) => c.startsWith("sh -c 'i=0"));
+    expect(wait).toBeGreaterThan(0);
+    expect(wait).toBeLessThan(run.indexOf(HAS_TOKEN));
   });
 
   it("fails a create whose token helper wrote the file but left the agent down, so a retry runs it again (review bot on #111)", async () => {
@@ -214,6 +231,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
       [`POST /sandboxes/${ID}/commands`]: [
         [200, DONE],
+        [200, DONE], // no other creator's update to wait out (review bot on #115)
         [200, MISSING],
         [200, MISSING],
         [200, MISSING],
@@ -225,10 +243,10 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       reason: "provider",
     });
     const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
-    expect(cmds.at(1)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
-    expect(cmds.at(3)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
+    expect(cmds.at(2)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
+    expect(cmds.at(4)).toEqual({ command: HAS_TOKEN, timeoutSeconds: 30 });
     // Inside the lock too: a file without a running agent doesn't count, so the helper runs.
-    expect((cmds.at(2) as { command: string }).command).toContain(`${HAS_TOKEN} && rm -f`);
+    expect((cmds.at(3) as { command: string }).command).toContain(`${HAS_TOKEN} && rm -f`);
   });
 
   it("never runs the household check or installer on another template, such as a browser VM", async () => {
