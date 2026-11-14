@@ -755,12 +755,14 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     });
 
     it("never fails the wake: a failed install is reported and the box keeps its agent", async () => {
+      // System files there; agent older; install rolled back (5); the recovery under the lock
+      // (a no-op on a whole tree); token there.
       const { p } = wake([
         [200, DONE],
         [200, MISSING],
         [200, { ok: true, exitCode: 5, timedOut: false }],
         [200, DONE],
-        [200, MISSING],
+        [200, DONE],
       ]);
       expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({
         agentUpdateFailed: { to: VERSION, step: "install" },
@@ -858,7 +860,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       });
       const run = commandsRun(calls);
       expect(run).toContain(
-        "flock /tmp/rift-install-units.lock sh -c 'sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; rm -f /tmp/rift-agent-updating'",
+        "flock /tmp/rift-install-units.lock sh -c 'sudo bash /tmp/rift-install-agent.sh --recover tools.example.test && rm -f /tmp/rift-agent-updating'",
       );
       expect(run).not.toContain("rm -f /tmp/rift-agent-updating");
     });
@@ -888,6 +890,34 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       expect(restore).toContain('tar -xzf "$system_backup" -C /');
       expect(sh.slice(sh.indexOf("rollback() {"))).toContain('restore_units "$@"');
+    });
+
+    it("fails the wake when an interrupted update can't be recovered (review bot on #115)", async () => {
+      const timedOut = { ok: true, exitCode: null, timedOut: true };
+      const { p } = wake([
+        [200, DONE],
+        [200, MISSING],
+        [200, timedOut],
+        [200, timedOut],
+      ]);
+      await expect(p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+        name: "BoxUnavailable",
+        reason: "provider",
+      });
+    });
+
+    it("a 409 waker fails its wait while the other's mark is still fresh after the loop (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "already_running" }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+        },
+        { agentBundle: bundle },
+      );
+      await p.start(h, { boxId: "b", agentToken: TOKEN });
+      const wait = commandsRun(calls).find((c) => c.startsWith("sh -c 'i=0"));
+      expect(wait).toContain("done; ! { [ -f /tmp/rift-agent-updating ]");
+      expect(wait?.endsWith("; } && flock -s /tmp/rift-install-units.lock true'")).toBe(true);
     });
 
     it("proves a pending install on a wake with no bundle, such as the portal's (review bot on #115)", async () => {

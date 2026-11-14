@@ -429,35 +429,41 @@ export class BoatBoxProvider implements BoxProvider {
       const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; }; rc=$?; rm -f ${AGENT_UPDATING}; exit $rc'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
-      // Timed out: the installer may still be running, or have stopped the agent part-way. Never
-      // just clear the mark: wait for the lock (out the installer), recover a half-done update,
-      // then clear it, so the wake goes on with a whole agent (review bot on #115).
-      if (result.timedOut) await this.recoverAfterTimeout(id);
-      return { agentUpdateFailed: { to, step } };
     } catch {
       // A failed upload never reached the install command that removes the mark: remove it here,
       // so another waker doesn't wait two minutes for an update that isn't running (review bot).
-      // A failed install call is different: Boat may have started the installer, which may still
-      // hold the lock with the agent stopped. Treat it as a timeout (review bot on #115).
-      if (step === "install") await this.recoverAfterTimeout(id);
-      else if (step !== "check") await this.clearUpdating(id);
-      return { agentUpdateFailed: { to, step } };
+      if (step !== "install") {
+        if (step !== "check") await this.clearUpdating(id);
+        return { agentUpdateFailed: { to, step } };
+      }
     }
+    // The install failed, timed out or not, or its call failed (a killed installer, a full disk,
+    // a lost response): the installer may still be running, or have stopped the agent part-way.
+    // Wait for the lock (out the installer), recover a half-done update, then clear the mark;
+    // `--recover` does nothing when the tree is whole. If that can't be done, the wake fails
+    // rather than go on to a token step that could restart the agent mid-swap (review bot on #115).
+    await this.mustRecover(id);
+    return { agentUpdateFailed: { to, step } };
   }
 
-  private async recoverAfterTimeout(id: string): Promise<void> {
+  /** Recovers a possibly half-done update under the lock; fails the wake when it can't. */
+  private async mustRecover(id: string): Promise<void> {
     const hosts = (this.opts.egressHosts ?? []).join(" ");
-    await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH))
+    const result = await this.retryStarting(() =>
+      this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH),
+    )
       .then(() =>
         this.retryStarting(() =>
           this.api.command(
             id,
-            `flock ${UNITS_LOCK} sh -c 'sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}; rm -f ${AGENT_UPDATING}'`,
+            `flock ${UNITS_LOCK} sh -c 'sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""} && rm -f ${AGENT_UPDATING}'`,
             180,
           ),
         ),
       )
-      .catch(() => {});
+      .catch(() => null);
+    if (!result || result.exitCode !== 0 || result.timedOut)
+      throw new BoxUnavailable("provider", "could not recover an interrupted box agent update");
   }
 
   private async clearUpdating(id: string): Promise<void> {
@@ -483,7 +489,9 @@ export class BoatBoxProvider implements BoxProvider {
       bundle && /^[0-9a-f]{64}$/.test(bundle.version)
         ? `{ ${fresh} || { ! test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${bundle.version} && [ $i -lt 10 ]; }; }`
         : fresh;
-    const wait = `i=0; while [ $i -lt 120 ] && ${pending}; do sleep 1; i=$((i+1)); done; flock -s ${UNITS_LOCK} true`;
+    // A mark still fresh after the loop (the other process is still uploading, with no lock held)
+    // fails the command, so this falls through to the lock wait and the throw below (review bot).
+    const wait = `i=0; while [ $i -lt 120 ] && ${pending}; do sleep 1; i=$((i+1)); done; ! { ${fresh}; } && flock -s ${UNITS_LOCK} true`;
     const result = await this.retryStarting(() =>
       this.api.command(id, `sh -c '${wait}'`, 150),
     ).catch(() => null);
@@ -492,7 +500,11 @@ export class BoatBoxProvider implements BoxProvider {
     // more (an installer's whole budget), and fail the wake rather than hand out a box whose agent
     // may be stopped mid-swap (review bot on #115).
     const again = await this.retryStarting(() =>
-      this.api.command(id, `flock -s ${UNITS_LOCK} true`, 180),
+      this.api.command(
+        id,
+        `sh -c 'i=0; while [ $i -lt 120 ] && ${fresh}; do sleep 1; i=$((i+1)); done; ! { ${fresh}; } && flock -s ${UNITS_LOCK} true'`,
+        180,
+      ),
     ).catch(() => null);
     if (!again || again.exitCode !== 0 || again.timedOut)
       throw new BoxUnavailable("provider", "another process is still updating the box agent");
