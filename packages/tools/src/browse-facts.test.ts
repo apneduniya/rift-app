@@ -247,6 +247,22 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(
       steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?code=42`, withCode),
     ).toBe(true);
+    // Digits from different numbers aren't the number they said (review bot on #104).
+    expect(
+      steeredLeak(crowded.ctx({ said: "book 4pm for 2 kids" }), `${OTHER}/?code=42`, withCode),
+    ).toBe(true);
+    expect(
+      steeredLeak(crowded.ctx({ said: "the code is 42" }), `${OTHER}/?code=42`, withCode),
+    ).toBe(false);
+    // A short letter-and-digit secret, and an everyday word from a who-is-who fact.
+    const q7 = "My passcode is Q7";
+    await crowded.remember(q7, q7, true, false);
+    const likes = "Aarav likes swimming";
+    await crowded.remember(likes, likes, true, false, "relationship");
+    const more = await memoryNames(c);
+    const booking = crowded.ctx({ said: "book a class" });
+    expect(steeredLeak(booking, `${OTHER}/?code=Q7`, more)).toBe(true);
+    expect(steeredLeak(booking, `${SPLASHY}/swimming-classes`, more)).toBe(false);
   });
 });
 

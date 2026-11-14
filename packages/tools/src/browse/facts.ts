@@ -581,7 +581,11 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       ADDRESS.test(statement) ||
       BIRTH.test(statement)
     )
-      for (const m of statement.matchAll(/\b\d{1,2}\b/g)) short.add(m[0]);
+      // Short numbers, and short codes of letters and digits ("Q7").
+      for (const m of statement.matchAll(
+        /(?<![\p{L}\p{N}])(?:\d{1,2}|[\p{L}\d]{2})(?![\p{L}\p{N}])/gu,
+      ))
+        if (/\d/.test(m[0])) short.add(m[0]);
   // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
   // capitalisation or "name is" pattern sees (review bot on #104).
   for (const { statement, kind } of facts)
@@ -593,13 +597,15 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       ID_WORDS.test(statement) ||
       BIRTH.test(statement) ||
       // Bank and card facts by their wording, as `factClasses` reads them (review bot on #104).
-      MONEY.test(statement) ||
-      kind === "relationship" ||
-      kind === "identity"
+      MONEY.test(statement)
     )
-      // Three letters too: "ali is my son" (review bot on #104); `inLink` matches values under
-      // four characters as whole words only.
+      // Three letters too (review bot on #104); `inLink` matches values under four characters
+      // as whole words only.
       for (const w of contentOf(statement, 3)) names.add(w);
+    // Who-is-who facts give their names only ("ali is my son" gives "ali"), never every word:
+    // "Aarav likes swimming" must not make every swim link ask (review bot on #104).
+    else if (kind === "relationship" || kind === "identity")
+      for (const w of nameWords(statement)) if (w.length >= 3) names.add(w);
   return [
     ...new Set([
       ...entityNames,
@@ -655,7 +661,12 @@ const inLink = (text: string, value: string): boolean => {
 function saidName(said: string, name: string): boolean {
   if (/^[\d\s()+.-]+$/.test(name)) {
     const digits = name.replace(/\D/g, "");
-    return digits.length > 0 && said.replace(/\D/g, "").includes(digits);
+    if (!digits) return false;
+    // One number at a time, never the turn's digits run together ("4pm for 2 kids" isn't "42";
+    // review bot on #104). A short value must be a whole number they wrote; a long one (a phone,
+    // 6 digits or more) may sit inside one, written with its country code.
+    const numbers = [...said.matchAll(/\d(?:[\s()+.-]*\d)*/g)].map((m) => m[0].replace(/\D/g, ""));
+    return numbers.some((n) => (digits.length >= 6 ? n.includes(digits) : n === digits));
   }
   return hasWhole(said, name);
 }
