@@ -209,6 +209,13 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const bank = "My bank account number is 12345678";
     await crowded.remember(bank, bank, true, false);
     expect(await memoryMatch(c, "12345678")).toMatchObject({ classes: ["bank_or_card"] });
+    // Its short values can't ride out in a link either (review bot on #104).
+    const cvv = "my card cvv is 123";
+    await crowded.remember(cvv, cvv, true, false);
+    const withCvv = await memoryNames(c);
+    const asked = crowded.ctx({ said: "find a swim school" });
+    expect(steeredLeak(asked, `${OTHER}/?v=123`, withCvv)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/?v=1234`, withCvv)).toBe(false);
   });
 });
 

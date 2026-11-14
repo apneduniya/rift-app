@@ -532,7 +532,7 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       if (w.length === 2 && !NOT_NAMES.has(w.toLowerCase())) short.add(w);
   // And short numbers in ID facts ("roll number is 42"), whole words in a link (review bot).
   for (const { statement } of facts)
-    if (ID_WORDS.test(statement))
+    if (ID_WORDS.test(statement) || MONEY.test(statement))
       for (const m of statement.matchAll(/\b\d{1,2}\b/g)) short.add(m[0]);
   // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
   // capitalisation or "name is" pattern sees (review bot on #104).
@@ -544,6 +544,8 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       // values must never ride out in a link (review bot on #104).
       ID_WORDS.test(statement) ||
       BIRTH.test(statement) ||
+      // Bank and card facts by their wording, as `factClasses` reads them (review bot on #104).
+      MONEY.test(statement) ||
       kind === "relationship" ||
       kind === "identity"
     )
