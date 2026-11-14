@@ -112,7 +112,7 @@ function linkValues(text: string, now: Date): { cls: SensitiveClass; key: string
   for (const m of text.matchAll(LINK_ID))
     out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
   for (const m of text.matchAll(LINK_DATE))
-    if (readings(m[0].trim()).some((d) => d < now.getTime()))
+    if (isPast(readings(m[0].trim()), now))
       out.push({ cls: "date_of_birth", key: m[0].toLowerCase().replace(/\s+/g, " ") });
   return out;
 }
@@ -143,7 +143,7 @@ export function sensitiveValues(
   for (const m of text.matchAll(ID_NUMBER))
     out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
   for (const m of text.matchAll(FULL_DATE))
-    if (readings(m[0]).some((d) => d < now.getTime()))
+    if (isPast(readings(m[0]), now))
       out.push({ cls: "date_of_birth", key: m[0].toLowerCase().replace(/\s+/g, " ") });
   return out;
 }
@@ -153,6 +153,13 @@ export function sensitiveValues(
  * A date counts as past when any reading is before now, so a birth date earlier this year counts
  * and a booking date later this year doesn't (review bot on #104).
  */
+/**
+ * Before today, wherever the person is: more than a day before now, so a booking for today or
+ * tomorrow never reads as a birth date (review bot on #104). An ambiguous day/month date counts if
+ * either reading is past (`05/12/2026` as 12 May): that fails closed, at the cost of a card.
+ */
+const isPast = (times: number[], now: Date): boolean =>
+  times.some((d) => d < now.getTime() - 86_400_000);
 /** UTC ms for a real calendar day, or nothing (30 Feb is not a date). */
 const at = (y: number, mo: number, d: number): number[] => {
   const t = Date.UTC(y, mo - 1, d);
@@ -228,7 +235,7 @@ export async function memoryMatch(
   value: string,
 ): Promise<{ trusted: boolean; classes: string[] } | null> {
   const v = value.trim();
-  if (v.length < 3) return null;
+  if (v.length < 3) return shortMatch(ctx, v);
   const f = schema.memoryFacts;
   // The turn's own scope: in a group, the group's memory, never the speaker's private facts
   // (ADR-0008; review bot on #104).
@@ -283,6 +290,35 @@ export async function memoryMatch(
       held.every((r) => r.status === "confirmed" && r.trust === "user_direct" && !r.tainted),
     classes: classes.size ? [...classes] : ["private"],
   };
+}
+
+/**
+ * A one- or two-character value ("TB", "O+") is looked up only in facts that carry a rule-1 class,
+ * as a whole word, and never trusted: anything shorter would match everywhere (review bot on #104).
+ */
+async function shortMatch(
+  ctx: ToolContext,
+  v: string,
+): Promise<{ trusted: boolean; classes: string[] } | null> {
+  // Not a sentence's small words ("is", "my"), which every fact has.
+  if (!/[\p{L}\p{N}]/u.test(v) || NOT_NAMES.has(v.toLowerCase())) return null;
+  const f = schema.memoryFacts;
+  const facts = await withUser(
+    ctx.db,
+    ctx.claims.userId,
+    (tx) =>
+      tx
+        .select({ statement: f.statement, kind: f.kind, sensitive: f.sensitiveClass })
+        .from(f)
+        .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
+    ctx.claims.scope,
+  );
+  const classes = new Set<string>();
+  for (const r of facts) {
+    const cls = factClasses(r);
+    if (cls.length && hasWhole(r.statement, v)) for (const c of cls) classes.add(c);
+  }
+  return classes.size ? { trusted: false, classes: [...classes] } : null;
 }
 
 /**
@@ -430,7 +466,9 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       kind === "relationship" ||
       kind === "identity"
     )
-      for (const w of contentOf(statement)) names.add(w);
+      // Three letters too: "ali is my son" (review bot on #104); `inLink` matches values under
+      // four characters as whole words only.
+      for (const w of contentOf(statement, 3)) names.add(w);
   return [
     ...new Set([
       ...entityNames,

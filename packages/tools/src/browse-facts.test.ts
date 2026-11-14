@@ -39,6 +39,10 @@ describe("sensitive values (§2 rule 1)", () => {
     expect(sensitiveIn("1234 5678 9012 3456 4111 1111 1111 1111", NOW)).toEqual(["bank_or_card"]);
     expect(sensitiveIn("2019/03/14", NOW)).toEqual(["date_of_birth"]);
     expect(sensitiveIn("2019.03.14", NOW)).toEqual(["date_of_birth"]);
+    // A booking for today or tomorrow isn't a birth date; yesterday is (review bot on #104).
+    expect(sensitiveIn("13/11/2026", NOW)).toEqual([]);
+    expect(sensitiveIn("14/11/2026", NOW)).toEqual([]);
+    expect(sensitiveIn("11/11/2026", NOW)).toEqual(["date_of_birth"]);
   });
 });
 
@@ -107,6 +111,16 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember(school, school, true, false, "schedule");
     const more = await memoryNames(c);
     expect(more).toContain("hiv");
+    // A three-letter lowercase name in a who-is-who fact, and a two-letter health term.
+    await crowded.remember("ali is my son", "ali is my son", true, false, "relationship");
+    await crowded.remember("ali has TB", "ali has TB", true, false, "health");
+    const withAli = await memoryNames(c);
+    expect(withAli).toContain("ali");
+    expect(
+      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?child=ali`, withAli),
+    ).toBe(true);
+    expect(await memoryMatch(c, "TB")).toEqual({ trusted: false, classes: ["health"] });
+    expect(await memoryMatch(c, "is")).toBeNull();
     expect(more).toContain("greenwood");
     const asked = crowded.ctx({ said: "find a swim school" });
     expect(steeredLeak(asked, `${OTHER}/?diagnosis=hiv`, more)).toBe(true);
