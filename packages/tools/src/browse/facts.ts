@@ -700,7 +700,11 @@ function saidName(said: string, name: string): boolean {
 
 export function steeredLeak(ctx: ToolContext, url: string, names: readonly string[]): boolean {
   const said = ownWords(ctx).join("\n");
-  const saidKeys = new Set(sensitiveValues(said, ctx.now).map((v) => v.key));
+  // Both readings of their words, so every window the link side reads from a number they gave
+  // (a card's Luhn-valid prefix) is excused too (review bot on #104).
+  const saidKeys = new Set(
+    [...sensitiveValues(said, ctx.now), ...sensitiveValues(said, ctx.now, true)].map((v) => v.key),
+  );
   return linkTexts(url).some(
     (text) =>
       names.some((n) => inLink(text, n) && !saidName(said, n)) ||
@@ -726,7 +730,10 @@ const hostOf = (raw: string): string | null => {
  */
 function siteOf(word: string): string | null {
   const w = word.replace(/^[(<"'“‘[]+/u, "").replace(/[)>"'”’\].,;:!?]+$/u, "");
-  if (w.includes("@") || !/^(?:https?:\/\/)?[^/?#\s]+\.[^/?#\s]+/i.test(w)) return null;
+  // `@` only matters before the path: an email, or `user@host` userinfo (the lookalike trick).
+  // In the path or query (`/@coach`, `?email=…`) it doesn't (review bot on #104).
+  if (/^(?:https?:\/\/)?[^/?#]*@/i.test(w) || !/^(?:https?:\/\/)?[^/?#\s]+\.[^/?#\s]+/i.test(w))
+    return null;
   const host = hostOf(w);
   return host && /\.(?:[a-z]{2,24}|xn--[a-z0-9-]+)$/.test(host) ? host : null;
 }

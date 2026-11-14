@@ -352,6 +352,9 @@ describe("steered links (§2 rule 3)", () => {
     // A number they wrote this turn, spaced their own way, excuses its remembered forms.
     const typed = ctx({ said: "my number is +65 8123 4567" });
     expect(steeredLeak(typed, `${OTHER}/?phone=6581234567`, names)).toBe(false);
+    // Their own card, typed whole, excuses every window a link reading takes from it.
+    const card = ctx({ said: "use card 5555555555554444" });
+    expect(steeredLeak(card, `${OTHER}/?c=5555555555554444`, names)).toBe(false);
     expect(steeredLeak(c, `${OTHER}/?n=%FF%C3%89lodie`, names)).toBe(true);
     // A long tracking id is only checked at its ends, so it doesn't ask by chance.
     expect(steeredLeak(c, `${OTHER}/?t=93847562018374650192837465019283`, names)).toBe(false);
@@ -376,6 +379,14 @@ describe("task sites (§3)", () => {
     expect(onTaskSite(sites, "http://splashy.example")).toBe(true);
     expect(onTaskSite(sites, "https://pay.splashy.example")).toBe(false);
     expect(onTaskSite(sites, OTHER)).toBe(false);
+  });
+
+  it("takes a host whose path or query has an @, never userinfo's (review bot on #104)", async () => {
+    await crowded.say("book at https://lookalike.example/@coach");
+    await crowded.say("or https://splashy.example@evil.example");
+    const sites = await taskSites(crowded.ctx());
+    expect(sites.has("lookalike.example")).toBe(true);
+    expect(sites.has("evil.example")).toBe(false);
   });
 
   it("a group chat has none", async () => {
