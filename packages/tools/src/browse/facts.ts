@@ -198,10 +198,12 @@ const ADDRESS = /\b(address|lives? (?:at|in)|stays? (?:at|in)|postcode|postal co
 const SECRET = /\b(password|passcode|pin|otp)\b/i;
 /**
  * A fact that holds an ID of some kind: a school or student ID, admission or roll number, passport,
- * NRIC/FIN, Aadhaar, PAN. Formats vary too much to recognise the value itself, so the fact's wording
+ * NRIC/FIN, Aadhaar, PAN. Bare "student", "roll", "pan" or "registration" don't count ("a student
+ * at Greenwood", "swim registration"): only the phrases that name a number (review bot on #104). Formats vary too much to recognise the value itself, so the fact's wording
  * gives the class (review bot on #104; ADR-0036 §2.1: a school ID always asks).
  */
-const ID_WORDS = /\b(?:id|passport|nric|fin|aadhaar|pan|student|admission|roll|registration)\b/i;
+const ID_WORDS =
+  /\b(?:id|passport|nric|aadhaar|(?:fin|pan|student|admission|roll|registration|enrol?ment|membership)\s+(?:id|number|no\.?|card))\b/i;
 
 /** Rule 1's classes a fact carries, from its kind, sensitive class and wording. */
 function factClasses(r: { statement: string; kind: string; sensitive: string | null }): string[] {
@@ -317,7 +319,7 @@ async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
           .from(schema.entities)
           .where(eq(schema.entities.kind, "person")),
         tx
-          .select({ statement: f.statement, kind: f.kind })
+          .select({ statement: f.statement, kind: f.kind, sensitive: f.sensitiveClass })
           .from(f)
           .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
       ]),
@@ -331,7 +333,9 @@ async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
   // value is a name alone only when every word of it is, and words with digits never are, so an
   // address or an ID ("12 Orchard Road", "SCH-1234") always keeps its class.
   for (const r of facts)
-    if (r.kind === "relationship" || r.kind === "identity")
+    // Only facts with no rule-1 class: an identity fact that holds a password or an address
+    // ("Nisha's portal password is sunflower") names a secret, not a person (review bot on #104).
+    if ((r.kind === "relationship" || r.kind === "identity") && factClasses(r).length === 0)
       for (const w of contentOf(r.statement, 3)) {
         const l = w.toLowerCase();
         if (!/\d/.test(l)) people.add(l);
@@ -473,6 +477,11 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   );
   // Entity names count whatever their length ("Li"); guesses from fact text need 3 characters.
   const entityNames = entities.map((r) => r.name.trim()).filter(Boolean);
+  // Each word of a several-word name too: a link with `?child=Maya` carries "Maya Rao" (review
+  // bot on #104).
+  const entityWords = entityNames
+    .flatMap((n) => n.split(/\s+/))
+    .filter((w) => w.length >= 2 && !NOT_NAMES.has(w.toLowerCase()));
   const names = new Set<string>();
   for (const { statement } of facts) {
     for (const m of statement.matchAll(PROPER)) {
@@ -507,6 +516,10 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   for (const { statement } of sensitive)
     for (const w of contentOf(statement, 2))
       if (w.length === 2 && !NOT_NAMES.has(w.toLowerCase())) short.add(w);
+  // And short numbers in ID facts ("roll number is 42"), whole words in a link (review bot).
+  for (const { statement } of facts)
+    if (ID_WORDS.test(statement))
+      for (const m of statement.matchAll(/\b\d{1,2}\b/g)) short.add(m[0]);
   // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
   // capitalisation or "name is" pattern sees (review bot on #104).
   for (const { statement, kind } of facts)
@@ -525,6 +538,7 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   return [
     ...new Set([
       ...entityNames,
+      ...entityWords,
       ...[...names].filter((n) => n.length >= 3 && !NOT_NAMES.has(n.toLowerCase())),
       ...short,
     ]),

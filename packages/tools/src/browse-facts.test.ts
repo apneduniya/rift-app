@@ -167,6 +167,29 @@ describe("memory values past the row cap (review bot on #104)", () => {
       steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?sid=4821`, names),
     ).toBe(true);
   });
+
+  it("never counts a secret in an identity fact as a name; ID phrases only; entity name words; short IDs (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    const pw = "Nisha's school portal password is sunflower";
+    await crowded.remember(pw, pw, true, false, "identity");
+    expect(await memoryMatch(c, "sunflower")).toMatchObject({ classes: ["password_or_code"] });
+    const student = "Aarav is a student at Hillview Academy";
+    await crowded.remember(student, student, true, false);
+    expect((await memoryMatch(c, "Hillview Academy"))?.classes ?? []).not.toContain("id_number");
+    const roll = "Her school roll number is 42";
+    await crowded.remember(roll, roll, true, false);
+    await seed(inject("adminUrl"), [
+      [
+        "insert into app.entities (id, owner_user_id, visibility, kind, display_name) values (gen_random_uuid(), $1, 'private', 'person', 'Maya Rao')",
+        [crowded.who.user],
+      ],
+    ]);
+    const names = await memoryNames(c);
+    const asked = crowded.ctx({ said: "find a swim school" });
+    expect(steeredLeak(asked, `${OTHER}/?child=Maya`, names)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/?roll=42`, names)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/?page=420`, names)).toBe(false);
+  });
 });
 
 describe("steered links (§2 rule 3)", () => {
