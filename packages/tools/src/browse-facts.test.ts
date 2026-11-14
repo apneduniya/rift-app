@@ -200,6 +200,15 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const born = "Kabir was born on 14th March 2017";
     await crowded.remember(born, born, true, false);
     expect(await memoryMatch(c, "2017")).toMatchObject({ classes: ["date_of_birth"] });
+    // Its year can't ride out in a link either.
+    const names = await memoryNames(c);
+    expect(
+      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?birth_year=2017`, names),
+    ).toBe(true);
+    // A bank fact saved without `sensitive` still carries bank_or_card (review bot on #104).
+    const bank = "My bank account number is 12345678";
+    await crowded.remember(bank, bank, true, false);
+    expect(await memoryMatch(c, "12345678")).toMatchObject({ classes: ["bank_or_card"] });
   });
 });
 

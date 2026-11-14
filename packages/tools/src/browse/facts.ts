@@ -208,6 +208,9 @@ const SECRET = /\b(password|passcode|pin|otp)\b/i;
 const ID_WORDS =
   /\b(?:id|passport|nric|aadhaar|(?:fin|pan|student|admission|roll|registration|enrol?ment|membership)\s+(?:id|number|no\.?|card))\b/i;
 
+/** A fact that holds bank or card details. */
+const MONEY =
+  /\b(?:bank|iban|ifsc|swift|bic|sort\s+code|routing\s+number|upi|(?:account|card)\s+(?:number|no\.?)|cvv|debit\s+card|credit\s+card)\b/i;
 /** A fact about someone's birth date. */
 const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
 
@@ -215,7 +218,9 @@ const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
 function factClasses(r: { statement: string; kind: string; sensitive: string | null }): string[] {
   const out: string[] = [];
   if (r.kind === "health" || r.sensitive === "health") out.push("health");
-  if (r.sensitive === "money") out.push("bank_or_card");
+  // From the wording too: `memory_write` sets `sensitive` only when the model passes it, so a
+  // bank fact saved without it would otherwise go through as private (review bot on #104).
+  if (r.sensitive === "money" || MONEY.test(r.statement)) out.push("bank_or_card");
   if (ADDRESS.test(r.statement)) out.push("home_address");
   if (SECRET.test(r.statement)) out.push("password_or_code");
   if (ID_WORDS.test(r.statement)) out.push("id_number");
@@ -535,9 +540,10 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
     if (
       ADDRESS.test(statement) ||
       SECRET.test(statement) ||
-      // An ID in any format ("school ID is 1234"): its value must never ride out in a link
-      // (review bot on #104).
+      // An ID in any format ("school ID is 1234"), or a birth date's parts ("born in 2017"): their
+      // values must never ride out in a link (review bot on #104).
       ID_WORDS.test(statement) ||
+      BIRTH.test(statement) ||
       kind === "relationship" ||
       kind === "identity"
     )
