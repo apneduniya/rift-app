@@ -127,10 +127,18 @@ const SYSTEM_FILES = [
   // Removed first and written last by install-units.sh: a run that failed part-way leaves it out.
   "/etc/rift/units-installed",
 ];
-const UNITS_FILE = "/tmp/rift-install-units.sh";
+/**
+ * Where root keeps its own copies of the installers it runs. Each is uploaded to /tmp under a
+ * random name, checked to still be `user`'s and not a link, copied here (root-only, 0700) and run
+ * from here, never from /tmp, where a member's CLI could plant or rewrite a file at a fixed name
+ * (review bot on #115).
+ */
+const ROOT_SCRIPTS = "/var/lib/rift-scripts";
 const UNITS_LOCK = "/tmp/rift-install-units.lock";
 const AGENT_FILE = "/tmp/rift-box-agent.tgz";
-const AGENT_SCRIPT = "/tmp/rift-install-agent.sh";
+/** Root's copies of the two installers (see `ROOT_SCRIPTS`). */
+const AGENT_SCRIPT = `${ROOT_SCRIPTS}/install-agent.sh`;
+const UNITS_SCRIPT = `${ROOT_SCRIPTS}/install-units.sh`;
 /**
  * Present while a process is updating the box's agent (ADR-0037), from its version check to the end
  * of its install. A process whose resume got Boat's 409 waits while it is fresh, so it isn't handed
@@ -353,6 +361,17 @@ export class BoatBoxProvider implements BoxProvider {
   }
 
   /**
+   * Uploads an installer under a random /tmp name and returns the shell that copies it, as root,
+   * to `dest` once it is still `user`'s own regular file. Run inside the units lock, before the
+   * root copy is used.
+   */
+  private async stageScript(id: string, dest: string, content: string): Promise<string> {
+    const tmp = `/tmp/rift-${dest.slice(ROOT_SCRIPTS.length + 1, -3)}-${randomBytes(6).toString("hex")}.sh`;
+    await this.retryStarting(() => this.api.writeFile(id, tmp, content));
+    return `{ test -O ${tmp} && test ! -L ${tmp} && sudo install -D -o root -g root -m 700 ${tmp} ${dest} && rm -f ${tmp}; }`;
+  }
+
+  /**
    * Puts back the template's system files when a restore lost them (OT-056, staging 2026-11-08:
    * Boat brought boxes back on a new base image without rift-box.service, the firewall units,
    * /etc/rift/egress-hosts, userctl.conf and Codex's config, so the agent never started and the
@@ -370,11 +389,11 @@ export class BoatBoxProvider implements BoxProvider {
     const check = `flock -s ${UNITS_LOCK} sh -c '${ok}'`;
     const first = await this.retryStarting(() => this.api.command(id, check, 60));
     if (first.exitCode === 0 && !first.timedOut) return false;
-    await this.retryStarting(() => this.api.writeFile(id, UNITS_FILE, INSTALL_UNITS_SH));
-    await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
+    const units = await this.stageScript(id, UNITS_SCRIPT, INSTALL_UNITS_SH);
+    const agent = await this.stageScript(id, AGENT_SCRIPT, INSTALL_AGENT_SH);
     const hosts = (this.opts.egressHosts ?? []).join(" ");
     // An interrupted agent update first (a no-op when the tree is whole), then the system files.
-    const run = `flock ${UNITS_LOCK} sh -c '${ok} || { sudo bash ${AGENT_SCRIPT} --recover ${hosts}; sudo bash ${UNITS_FILE} ${hosts}; }'`;
+    const run = `flock ${UNITS_LOCK} sh -c '${ok} || { ${units} && ${agent} && { sudo bash ${AGENT_SCRIPT} --recover ${hosts}; sudo bash ${UNITS_SCRIPT} ${hosts}; }; }'`;
     // Exit 0 also when another waker's installer finished first: the check inside the lock passed.
     // Anything else is our installer failing or running out of time: the wake fails, and the
     // marker it writes last is missing, so the next start runs it again.
@@ -429,10 +448,10 @@ export class BoatBoxProvider implements BoxProvider {
         );
         parts.push(part);
       }
-      await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
+      const staged = await this.stageScript(id, AGENT_SCRIPT, INSTALL_AGENT_SH);
       step = "install";
       const hosts = (this.opts.egressHosts ?? []).join(" ");
-      const install = `cat ${parts.join(" ")} > ${tgz} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${tgz} ${to} ${hosts}`;
+      const install = `${staged} && cat ${parts.join(" ")} > ${tgz} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${tgz} ${to} ${hosts}`;
       // A failed install recovers inside the same lock, before the mark goes: a waiter must never
       // get the lock while the tree is half-swapped (review bot on #115).
       const recover = `sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}`;
@@ -459,14 +478,12 @@ export class BoatBoxProvider implements BoxProvider {
   /** Recovers a possibly half-done update under the lock; fails the wake when it can't. */
   private async mustRecover(id: string, mark?: string): Promise<void> {
     const hosts = (this.opts.egressHosts ?? []).join(" ");
-    const result = await this.retryStarting(() =>
-      this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH),
-    )
-      .then(() =>
+    const result = await this.stageScript(id, AGENT_SCRIPT, INSTALL_AGENT_SH)
+      .then((staged) =>
         this.retryStarting(() =>
           this.api.command(
             id,
-            `flock ${UNITS_LOCK} sh -c 'sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}${mark ? ` && rm -f ${mark}` : ""}'`,
+            `flock ${UNITS_LOCK} sh -c '${staged} && sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}${mark ? ` && rm -f ${mark}` : ""}'`,
             180,
           ),
         ),
@@ -540,14 +557,12 @@ export class BoatBoxProvider implements BoxProvider {
     ).catch(() => null);
     if (!pending || pending.exitCode !== 0 || pending.timedOut) return true;
     const hosts = (this.opts.egressHosts ?? []).join(" ");
-    const result = await this.retryStarting(() =>
-      this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH),
-    )
-      .then(() =>
+    const result = await this.stageScript(id, AGENT_SCRIPT, INSTALL_AGENT_SH)
+      .then((staged) =>
         this.retryStarting(() =>
           this.api.command(
             id,
-            `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || sudo bash ${AGENT_SCRIPT} --promote${hosts ? ` ${hosts}` : ""}'`,
+            `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || { ${staged} && sudo bash ${AGENT_SCRIPT} --promote${hosts ? ` ${hosts}` : ""}; }'`,
             90,
           ),
         ),

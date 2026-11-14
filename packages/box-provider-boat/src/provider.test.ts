@@ -41,6 +41,12 @@ const TOKEN = "t".repeat(43);
 const DONE = { ok: true, exitCode: 0, timedOut: false };
 const MISSING = { ok: true, exitCode: 1, timedOut: false };
 /** The one command a resume runs to see the template's system files are all there (OT-056). */
+/** An installer uploaded under its own random /tmp name (review bot on #115). */
+const STAGED = (kind: "agent" | "units") =>
+  expect.stringMatching(new RegExp(`^/tmp/rift-install-${kind}-[0-9a-f]{12}\\.sh$`));
+/** The shell that copies a staged installer into root's own directory, checked first. */
+const stage = (tmp: string, kind: "agent" | "units") =>
+  `{ test -O ${tmp} && test ! -L ${tmp} && sudo install -D -o root -g root -m 700 ${tmp} /var/lib/rift-scripts/install-${kind}.sh && rm -f ${tmp}; }`;
 const PENDING_CHECK = "test -f /opt/rift/box/VERSION.pending";
 const SYSTEM_FILES_CHECK =
   "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/claude-code/managed-settings.json && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
@@ -144,8 +150,8 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     });
     const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
     expect(files.map((f) => (f as { path: string }).path)).toEqual([
-      "/tmp/rift-install-units.sh",
-      "/tmp/rift-install-agent.sh",
+      STAGED("units"),
+      STAGED("agent"),
       TOKEN_FILE,
     ]);
   });
@@ -476,24 +482,28 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     ).toEqual({ systemRepaired: true, tokenReinstalled: true });
     const check = `${SYSTEM_FILES_CHECK} && grep -qxF tools.example.test /etc/rift/egress-hosts && ${AGENT_INTACT}`;
     const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
+    const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
+    const units = (files[0] as { path: string }).path;
+    const agent = (files[1] as { path: string }).path;
     expect(cmds.slice(0, 2)).toEqual([
       // Under the lock (shared): it can't pass while another waker's installer is part-way through.
       { command: `flock -s /tmp/rift-install-units.lock sh -c '${check}'`, timeoutSeconds: 60 },
       {
         // Under a lock, checked again inside it: a second waker doesn't restart the agent again.
         // An interrupted agent update is recovered first, then the system files go back.
-        command: `flock /tmp/rift-install-units.lock sh -c '${check} || { sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; sudo bash /tmp/rift-install-units.sh tools.example.test; }'`,
+        // Each installer from its own random /tmp name, checked and copied to root's directory,
+        // and run from there, never from /tmp (review bot on #115).
+        command: `flock /tmp/rift-install-units.lock sh -c '${check} || { ${stage(units, "units")} && ${stage(agent, "agent")} && { sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; sudo bash /var/lib/rift-scripts/install-units.sh tools.example.test; }; }'`,
         timeoutSeconds: 180,
       },
     ]);
-    const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
     expect(files[0]).toEqual({
-      path: "/tmp/rift-install-units.sh",
+      path: STAGED("units"),
       content: INSTALL_UNITS_SH,
       encoding: "utf8",
     });
     expect(files[1]).toEqual({
-      path: "/tmp/rift-install-agent.sh",
+      path: STAGED("agent"),
       content: INSTALL_AGENT_SH,
       encoding: "utf8",
     });
@@ -645,19 +655,15 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       )?.[1];
       expect(mark).toBeDefined();
       expect(tgz).toBeDefined();
-      expect(paths).toEqual([
-        `${tgz}.part0`,
-        `${tgz}.part1`,
-        `${tgz}.part2`,
-        "/tmp/rift-install-agent.sh",
-      ]);
+      expect(paths).toEqual([`${tgz}.part0`, `${tgz}.part1`, `${tgz}.part2`, STAGED("agent")]);
+      const staged = paths[3] ?? "";
       expect((files[0] as unknown as { encoding: string }).encoding).toBe("base64");
       const joined = Buffer.concat(
         files.slice(0, 3).map((f: { content: string }) => Buffer.from(f.content, "base64")),
       );
       expect(joined.equals(bundle.data)).toBe(true);
       expect(commandsRun(calls)[2]).toBe(
-        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /tmp/rift-install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`,
+        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { ${stage(staged, "agent")} && cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /var/lib/rift-scripts/install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`,
       );
     });
 
@@ -686,7 +692,11 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       });
       const run = commandsRun(calls);
       expect(run.at(-1)).toBe(
-        "flock /tmp/rift-install-units.lock sh -c 'test ! -f /opt/rift/box/VERSION.pending || sudo bash /tmp/rift-install-agent.sh --promote'",
+        `flock /tmp/rift-install-units.lock sh -c 'test ! -f /opt/rift/box/VERSION.pending || { ${stage(
+          ((calls.filter((c) => c.path.endsWith("/files")).at(-1)?.body ?? {}) as { path: string })
+            .path,
+          "agent",
+        )} && sudo bash /var/lib/rift-scripts/install-agent.sh --promote; }'`,
       );
       // After the token helper, never before it.
       expect(run.findIndex((c) => c.includes("rift-install-token"))).toBeLessThan(run.length - 1);
@@ -876,7 +886,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       const run = commandsRun(calls);
       expect(
         run.some((c) =>
-          /^flock \/tmp\/rift-install-units\.lock sh -c 'sudo bash \/tmp\/rift-install-agent\.sh --recover tools\.example\.test && rm -f \/tmp\/rift-agent-updating\.[0-9a-f]{12}'$/.test(
+          /^flock \/tmp\/rift-install-units\.lock sh -c '\{ test -O \/tmp\/rift-install-agent-[0-9a-f]{12}\.sh .*\} && sudo bash \/var\/lib\/rift-scripts\/install-agent\.sh --recover tools\.example\.test && rm -f \/tmp\/rift-agent-updating\.[0-9a-f]{12}'$/.test(
             c,
           ),
         ),
@@ -1047,6 +1057,40 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       await p.start(h, { boxId: "b", agentToken: TOKEN });
       expect(commandsRun(calls).some((c) => c.includes("--recover"))).toBe(true);
+    });
+
+    it("never runs a script from /tmp as root, on an update, a promotion or a recovery (review bot on #115)", async () => {
+      const { p, calls } = provider(
+        {
+          "POST /sandboxes": [[202, sandbox("ready")]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("ready")]],
+          // System files missing (repair); agent older; install; no token; helper; promotion.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, MISSING],
+            [200, DONE],
+            [200, MISSING],
+            [200, DONE],
+            [200, MISSING],
+            [200, DONE],
+            [200, DONE],
+          ],
+          PENDING: [[200, DONE]],
+          [`PUT /sandboxes/${ID}/files`]: [[200, { ok: true }]],
+        },
+        { agentBundle: bundle },
+      );
+      await p.create({ boxId: "b", agentToken: TOKEN, size: "small" });
+      const run = commandsRun(calls);
+      expect(run.some((c) => /sudo bash \/tmp\//.test(c))).toBe(false);
+      expect(
+        run.filter((c) => c.includes("sudo bash /var/lib/rift-scripts/")).length,
+      ).toBeGreaterThanOrEqual(3);
+    });
+
+    it("keeps the proven system backup when updating over a tree that was never proven (review bot on #115)", () => {
+      expect(INSTALL_AGENT_SH).toContain(
+        'if [ -f "$cur/.unproven" ] && [ -f "$system_backup" ]; then',
+      );
     });
 
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {

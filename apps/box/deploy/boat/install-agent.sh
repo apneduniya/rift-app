@@ -160,8 +160,12 @@ if ! idle; then
 fi
 # Idle: stop it at once, before anything moves, so nothing new is admitted while the files and
 # units change. A caller refused now gets a closed port instead of a turn killed mid-way.
-# The backup first, while the agent still runs: if it can't be made, nothing has changed yet.
-if ! save_system; then
+# The backup first, while the agent still runs: if it can't be made, nothing has changed yet. Over
+# a tree that was never proven, the backup already there is the proven state's: keep it (review
+# bot on #115).
+if [ -f "$cur/.unproven" ] && [ -f "$system_backup" ]; then
+  :
+elif ! save_system; then
   rm -rf "$new"
   echo "system backup failed, update postponed" >&2
   exit 7
