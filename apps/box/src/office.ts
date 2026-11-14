@@ -129,6 +129,9 @@ function parse(
   }
 }
 
+/** What a Word file with no text becomes. */
+export const NO_TEXT =
+  "[This Word file has no text Otie can read: it may hold only pictures, such as a scan. Ask them to send it as a photo or a PDF.]";
 const CUT_NOTE = "[… cut here: the file is longer than Otie reads at once]";
 
 const cut = (text: string): string =>
@@ -261,6 +264,9 @@ export async function docxToText(data: Buffer): Promise<string> {
       .replace(/\n{3,}/g, "\n\n")
       .trim(),
   );
+  // A document of only pictures (a scanned notice pasted in) has no text: say so, so Otie asks
+  // for a photo or a PDF instead of calling the file empty (review bot on #116).
+  if (!text) return NO_TEXT;
   // Text left out while parsing (review bot on #116): say so, even when what's left is short.
   return truncated && !text.endsWith(CUT_NOTE) ? `${text}\n\n${CUT_NOTE}`.trim() : text;
 }

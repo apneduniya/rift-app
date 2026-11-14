@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import yazl from "yazl";
-import { docxToText, kindOf, OfficeError, xlsxToText } from "./office.js";
+import { docxToText, kindOf, NO_TEXT, OfficeError, xlsxToText } from "./office.js";
 
 /** A zip of these parts, built the way Word and Excel write theirs. */
 function zipOf(parts: Record<string, string | Buffer>): Promise<Buffer> {
@@ -134,6 +134,11 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(await docxToText(await zipOf({ "_rels/.rels": rels, "word/document2.xml": xml }))).toBe(
       "Renamed",
     );
+  });
+
+  it("says a document of only pictures has no readable text, never that it's empty (review bot on #116)", async () => {
+    const picture = `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"/></w:drawing></w:r></w:p>`;
+    expect(await docxToText(await docx(picture))).toBe(NO_TEXT);
   });
 
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
