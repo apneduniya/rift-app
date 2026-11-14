@@ -157,6 +157,9 @@ export async function docxToText(data: Buffer): Promise<string> {
    * so the fallback copy is skipped (review bot on #116).
    */
   let fallback = 0;
+  /** For each open `AlternateContent`, whether a `Choice` was read; for each `Choice`, skipped. */
+  const chosen: boolean[] = [];
+  const skippedChoice: boolean[] = [];
   /** Inside a tracked deletion of runs. */
   let deleted = 0;
   /**
@@ -210,6 +213,19 @@ export async function docxToText(data: Buffer): Promise<string> {
   };
   parse(xml, {
     open: (name) => {
+      // Markup compatibility: one branch per `AlternateContent`, the first `Choice` (review bot
+      // on #116). Later `Choice`s are skipped like the `Fallback`.
+      if (name === "AlternateContent") {
+        chosen.push(false);
+        return;
+      }
+      if (name === "Choice") {
+        const skip = chosen.at(-1) === true;
+        skippedChoice.push(skip);
+        if (skip) fallback += 1;
+        else if (chosen.length) chosen[chosen.length - 1] = true;
+        return;
+      }
       // A text box's fallback copy, and text Track Changes moved away (`moveFrom`; it also
       // appears where it was moved to): skipped (review bot on #116).
       if (name === "Fallback" || name === "moveFrom") fallback += 1;
@@ -242,6 +258,14 @@ export async function docxToText(data: Buffer): Promise<string> {
     close: (name) => {
       // The fallback copy's closes are skipped as its opens are, before `runs` or `inText` change:
       // otherwise its `</w:r>`s pull `runs` below zero and every later tab is lost (review bot).
+      if (name === "AlternateContent") {
+        chosen.pop();
+        return;
+      }
+      if (name === "Choice") {
+        if (skippedChoice.pop()) fallback -= 1;
+        return;
+      }
       if (name === "Fallback" || name === "moveFrom") {
         fallback -= 1;
         return;

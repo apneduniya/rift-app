@@ -156,6 +156,12 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(await docxToText(await docx(picture))).toBe(NO_TEXT);
   });
 
+  it("reads one Choice per alternate-content block (review bot on #116)", async () => {
+    const mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+    const two = `<w:p><w:r><mc:AlternateContent ${mc}><mc:Choice Requires="wps"><w:txbxContent>${p("Due 15 Dec")}</w:txbxContent></mc:Choice><mc:Choice Requires="w14"><w:txbxContent>${p("Due 14 Dec")}</w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent>${p("Due 13 Dec")}</w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+    expect(await docxToText(await docx(two))).toBe("Due 15 Dec");
+  });
+
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
     const body = `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr><w:r><w:t>Fees</w:t><w:tab/><w:t><![CDATA[£40 & up]]></w:t></w:r></w:p>`;
     expect(await docxToText(await docx(body))).toBe("Fees\t£40 & up");
