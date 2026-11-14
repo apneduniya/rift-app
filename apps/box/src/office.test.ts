@@ -45,6 +45,17 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(await docxToText(await docx(body))).toBe("Left | a | b | Right");
   });
 
+  it("stays linear on a cell of many tiny paragraphs, and stops taking text at the cap (review bot on #116)", async () => {
+    const many = Array.from({ length: 200_000 }, () => "<w:p><w:r><w:t>a</w:t></w:r></w:p>").join(
+      "",
+    );
+    const started = Date.now();
+    const text = await docxToText(await docx(`<w:tbl><w:tr><w:tc>${many}</w:tc></w:tr></w:tbl>`));
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(text.length).toBeLessThan(600_000);
+    expect(text.startsWith("a a a")).toBe(true);
+  });
+
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
     const body = `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr><w:r><w:t>Fees</w:t><w:tab/><w:t><![CDATA[£40 & up]]></w:t></w:r></w:p>`;
     expect(await docxToText(await docx(body))).toBe("Fees\t£40 & up");
@@ -134,6 +145,17 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(text).toMatch(/cut here/);
   });
 
+  it("never pads out rows past the cap: far-right cells in many rows stay cheap (review bot on #116)", async () => {
+    const rows = Array.from(
+      { length: 50_000 },
+      (_, i) => `<row r="${i + 1}"><c r="XFD${i + 1}"><v>1</v></c></row>`,
+    ).join("");
+    const started = Date.now();
+    const text = await xlsxToText(await book(rows));
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(text.length).toBeLessThan(600_000);
+  });
+
   it("puts a cell without a reference after the one before it (review bot on #116)", async () => {
     expect(
       await xlsxToText(
@@ -150,6 +172,7 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     );
     expect(kindOf("h:mm AM/PM")).toBe("time");
     expect(kindOf("[h]:mm:ss")).toBe("time");
+    expect(kindOf("[mm]")).toBe("time");
     expect(kindOf("mm:ss")).toBe("time");
     expect(kindOf("[$-409]dd mmm yyyy;@")).toBe("date");
     expect(kindOf('"$"#,##0.00')).toBe("number");
@@ -163,6 +186,14 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     const row = `<row r="1"><c r="A1" s="1"><v>0.00104166666666667</v></c><c r="B1" s="2"><v>1.0416666666666667</v></c><c r="C1" s="3"><v>0.375347222222222</v></c><c r="D1" s="4"><v>0.375347222222222</v></c></row>`;
     expect(await xlsxToText(await book(row, { "xl/styles.xml": styles }))).toBe(
       "## S\n01:30,25:00:00,09:00:30,09:00",
+    );
+  });
+
+  it("shows East Asian built-in date and time formats as dates and times (review bot on #116)", async () => {
+    const styles = `<styleSheet ${S}><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="30"/><xf numFmtId="33"/></cellXfs></styleSheet>`;
+    const row = `<row r="1"><c r="A1" s="1"><v>46371</v></c><c r="B1" s="2"><v>0.375347222222222</v></c></row>`;
+    expect(await xlsxToText(await book(row, { "xl/styles.xml": styles }))).toBe(
+      "## S\n2026-12-15,09:00:30",
     );
   });
 

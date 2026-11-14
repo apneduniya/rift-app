@@ -135,13 +135,26 @@ export async function docxToText(data: Buffer): Promise<string> {
   let line = "";
   let inText = false;
   let runs = 0;
-  /** Open table rows, innermost last; each holds its cells' text so far. */
-  const rows: string[][] = [];
+  /**
+   * Characters taken so far. Text stops being added once it passes the cap, while parsing, so a
+   * small file of many tiny paragraphs can't make the box build gigabytes (review bot on #116).
+   */
+  let taken = 0;
+  const take = (text: string) => {
+    if (taken > MAX_OUTPUT_CHARS) return;
+    line += text;
+    taken += text.length;
+  };
+  /**
+   * Open table rows, innermost last; each cell is a list of its paragraphs, joined once when its
+   * row ends (never rebuilt per paragraph: that was quadratic; review bot on #116).
+   */
+  const rows: string[][][] = [];
   const addToCell = (text: string) => {
     const cells = rows.at(-1);
     if (!cells) return false;
-    const last = cells.at(-1) ?? "";
-    cells[Math.max(cells.length - 1, 0)] = `${last}${last && text ? " " : ""}${text}`.trim();
+    if (cells.length === 0) cells.push([]);
+    if (text) cells.at(-1)?.push(text);
     return true;
   };
   parse(xml, {
@@ -149,10 +162,10 @@ export async function docxToText(data: Buffer): Promise<string> {
       if (name === "t") inText = true;
       else if (name === "r") runs += 1;
       // A tab inside a run; `<w:tabs><w:tab/>` in paragraph properties are tab stops, not text.
-      else if (name === "tab" && runs > 0) line += "\t";
-      else if (name === "br" || name === "cr") line += "\n";
+      else if (name === "tab" && runs > 0) take("\t");
+      else if (name === "br" || name === "cr") take("\n");
       else if (name === "tr") rows.push([]);
-      else if (name === "tc") rows.at(-1)?.push("");
+      else if (name === "tc") rows.at(-1)?.push([]);
     },
     close: (name) => {
       if (name === "t") inText = false;
@@ -161,12 +174,13 @@ export async function docxToText(data: Buffer): Promise<string> {
         if (!addToCell(line)) lines.push(line);
         line = "";
       } else if (name === "tr") {
-        const row = rows.pop()?.join(" | ") ?? "";
+        const cells = rows.pop() ?? [];
+        const row = cells.map((paras) => paras.join(" ").trim()).join(" | ");
         if (!addToCell(row)) lines.push(row);
       }
     },
     text: (t) => {
-      if (inText) line += t;
+      if (inText) take(t);
     },
   });
   if (line) lines.push(line);
@@ -220,6 +234,27 @@ const BUILTIN_CODES: Readonly<Record<number, string>> = {
   45: "mm:ss",
   46: "[h]:mm:ss",
   47: "mm:ss.0",
+  // East Asian locales' built-in dates and times, which such workbooks use without writing a
+  // <numFmt> (review bot on #116); the exact pattern doesn't matter, only date or time.
+  27: "yyyy-mm-dd",
+  28: "yyyy-mm-dd",
+  29: "yyyy-mm-dd",
+  30: "m/d/yy",
+  31: "yyyy-mm-dd",
+  32: "h:mm",
+  33: "h:mm:ss",
+  34: "h:mm",
+  35: "h:mm:ss",
+  36: "yyyy-mm-dd",
+  50: "yyyy-mm-dd",
+  51: "yyyy-mm-dd",
+  52: "yyyy-mm-dd",
+  53: "yyyy-mm-dd",
+  54: "yyyy-mm-dd",
+  55: "h:mm",
+  56: "h:mm:ss",
+  57: "yyyy-mm-dd",
+  58: "yyyy-mm-dd",
 };
 
 /** How a style shows a number. */
@@ -245,6 +280,9 @@ export function formatOf(code: string): Shown {
     .toLowerCase()
     .replace(/am\/pm|a\/p/g, "h");
   if (bare.includes("%")) return { ...NUMBER, kind: "percent" };
+  // `[m]`, `[mm]` or `[s]` on their own are elapsed times, never dates (review bot on #116).
+  if (elapsed && !/[dy]/.test(bare))
+    return { kind: "time", seconds: bare.includes("s"), hours: bare.includes("h"), elapsed };
   const date =
     /[dy]/.test(bare) || /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/[hs]+:?m+|m+:s+/g, ""));
   const time = /h|s/.test(bare);
@@ -403,15 +441,20 @@ export async function xlsxToText(data: Buffer): Promise<string> {
     if (xml === undefined || full) continue;
     add(`## ${sheet.name}`);
     let rows = 0;
-    let row: string[] | null = null;
+    /** The open row's cells by column, sparse: padded only while its capped line is written. */
+    let row: Map<number, string> | null = null;
     let next = 0;
     let cell: { col: number; type: string; style: Shown; value: string } | null = null;
     let reading = false;
     parse(xml, {
       open: (name, a) => {
         if (name === "row") {
-          row = [];
+          rows += 1;
           next = 0;
+          // Past the row cap or a full text, the row isn't read at all: its cells are skipped
+          // as they come, not padded out first (review bot on #116).
+          row = full || rows > MAX_ROWS_PER_SHEET ? null : new Map();
+          if (rows === MAX_ROWS_PER_SHEET + 1) add(`[… more rows cut here]`);
         } else if (name === "c" && row) {
           // A cell without a reference follows the one before it (review bot on #116).
           const col = column(a["r"] ?? "") ?? next;
@@ -434,25 +477,19 @@ export async function xlsxToText(data: Buffer): Promise<string> {
                 : cell.type === "n"
                   ? shown(cell.value, cell.style, from1904)
                   : cell.value;
-          while (row.length < cell.col) row.push("");
-          row[cell.col] = v;
+          if (v !== "") row.set(cell.col, v);
           cell = null;
         } else if (name === "row" && row) {
-          rows += 1;
-          // Once the text is full, rows are skipped before they are built (review bot on #116).
-          if (full) {
-            row = null;
-            return;
-          }
-          if (rows <= MAX_ROWS_PER_SHEET && row.some((v) => v !== "")) {
-            // Built cell by cell and stopped once it can't fit, never joined whole first.
+          if (row.size > 0 && !full) {
+            // Padded and built column by column, and stopped once it can't fit.
+            const last = Math.max(...row.keys());
             let line = "";
-            for (const [i, v] of row.entries()) {
-              line += `${i ? "," : ""}${csv(v)}`;
+            for (let i = 0; i <= last; i++) {
+              line += `${i ? "," : ""}${csv(row.get(i) ?? "")}`;
               if (size + line.length > MAX_OUTPUT_CHARS) break;
             }
             add(line);
-          } else if (rows === MAX_ROWS_PER_SHEET + 1) add(`[… more rows cut here]`);
+          }
           row = null;
         }
       },
