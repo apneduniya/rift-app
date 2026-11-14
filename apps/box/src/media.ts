@@ -5,6 +5,7 @@ import type { IncomingMessage } from "node:http";
 import { join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { INBOX_NAME, MEDIA_EXTENSIONS, MEDIA_LIMITS, type MediaClass } from "@rift/core";
+import { docxToText, OfficeError, xlsxToText } from "./office.js";
 
 /**
  * Attachments handed to the box by the gateway (ADR-0014 as built). Each lands in the turn
@@ -112,6 +113,8 @@ async function headOf(path: string, n: number): Promise<Buffer> {
 function looksLike(cls: MediaClass, ext: string, head: Buffer): boolean {
   if (cls === "audio") return true;
   if (cls === "pdf") return head.subarray(0, 5).toString("latin1") === "%PDF-";
+  // .docx and .xlsx are zip files; their parts are checked when they're turned into text.
+  if (cls === "office") return head.subarray(0, 4).toString("latin1") === "PK\x03\x04";
   const ascii = head.toString("latin1");
   switch (ext) {
     case "jpg":
@@ -180,6 +183,39 @@ export async function saveUpload(
     return size;
   } catch (error) {
     await rm(tmp, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * ADR-0037 §8: a Word or Excel upload becomes text the agent's file tool can read, written next to
+ * it (`inbox/<id>.docx` → `inbox/<id>.docx.md`), with the inbox file's mode. Returns that text
+ * file's path, which is what Otie is shown. A file that isn't a real document, or is too big once
+ * unpacked, is removed and refused (415), so nothing half-read is left.
+ */
+export async function convertOffice(
+  file: InboxFile,
+  modes: { dir: number; file: number } = { dir: 0o700, file: 0o600 },
+): Promise<string> {
+  const ext = file.path.slice(file.path.lastIndexOf(".") + 1);
+  try {
+    const data = await readFile(file.absolute);
+    const text = ext === "xlsx" ? await xlsxToText(data) : await docxToText(data);
+    // Through a temporary file, as `saveUpload` does: a second upload of the same message
+    // replaces the text, and a turn never sees half of it (review bot on #116).
+    const tmp = `${file.absolute}.md.upload-${randomBytes(8).toString("hex")}`;
+    try {
+      await writeFile(tmp, `${text}\n`, { mode: 0o600, flag: "wx" });
+      if (modes.file !== 0o600) await chmod(tmp, modes.file);
+      await rename(tmp, `${file.absolute}.md`);
+    } finally {
+      await rm(tmp, { force: true });
+    }
+    return `${file.path}.md`;
+  } catch (error) {
+    await rm(file.absolute, { force: true });
+    await rm(`${file.absolute}.md`, { force: true });
+    if (error instanceof OfficeError) throw new MediaError(415, error.message);
     throw error;
   }
 }

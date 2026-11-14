@@ -1,4 +1,4 @@
-import { type BoxEndpoint, transcribeInBox, uploadToBox } from "@rift/box-manager";
+import { BoxMediaError, type BoxEndpoint, transcribeInBox, uploadToBox } from "@rift/box-manager";
 import type { MediaRef } from "@rift/channels";
 import { checkMedia, inboxName, MEDIA_LIMITS, type StoredMedia } from "@rift/core";
 import { MEDIA_REPLIES } from "./media-replies.js";
@@ -144,8 +144,12 @@ export async function handOff(job: MediaJob, deps: MediaDeps): Promise<MediaOutc
           state: "failed",
           reason: t.status === "timeout" ? "timeout" : "failed",
         });
-    } catch {
-      Object.assign(item, { state: "failed", reason: "box" });
+    } catch (error) {
+      // A Word or Excel file the box refused (415): it couldn't read it, and sending it again
+      // won't change that (often a password-protected statement; review bot on #116).
+      const unreadable =
+        verdict.class === "office" && error instanceof BoxMediaError && error.status === 415;
+      Object.assign(item, { state: "failed", reason: unreadable ? "unreadable" : "box" });
     }
   }
 
@@ -165,6 +169,7 @@ function replyFor(media: readonly StoredMedia[], devHints: boolean): string | un
     if (m.state === "rejected")
       return m.reason === "too_long" ? MEDIA_REPLIES.tooLong : MEDIA_REPLIES.tooBig;
     if (m.state !== "failed") continue;
+    if (m.reason === "unreadable") return MEDIA_REPLIES.unreadable;
     if (m.kind !== "audio") return MEDIA_REPLIES.failed;
     return m.reason === "unavailable" && devHints
       ? MEDIA_REPLIES.devNoWhisper

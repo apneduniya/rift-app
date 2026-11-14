@@ -67,9 +67,19 @@ describe("attachments in the prompt", () => {
     // A supported file in a message that wasn't for Otie stays a plain marker (review bot on #113).
     const unaddressed = { kind: "document", fileName: "fees.pdf", mimeType: "application/pdf" };
     expect(prompt([msg({ text: "", media: [unaddressed] })])).toContain("User: [document] ");
-    const docx = { kind: "document", fileName: "Plan v2.DOCX" };
-    expect(prompt([msg({ text: "", media: [docx] })])).toContain(
-      "User: [document (.docx): a file type you can't open, not opened] ",
+    const pptx = { kind: "document", fileName: "Plan v2.PPTX" };
+    expect(prompt([msg({ text: "", media: [pptx] })])).toContain(
+      "User: [document (.pptx): a file type you can't open, not opened] ",
+    );
+    // A Word or Excel file the box couldn't read: sending it again won't help (review bot on #116).
+    const locked = {
+      kind: "document",
+      state: "failed" as const,
+      reason: "unreadable",
+      fileName: "Fees.XLSX",
+    };
+    expect(prompt([msg({ text: "", media: [locked] })])).toContain(
+      "User: [document (.xlsx): a Word or Excel file you can't open, maybe password-protected, not opened] ",
     );
     // A crafted type in someone's group message never breaks the prompt (review bot on #113).
     const crafted = { kind: "document", fileName: "a.md", mimeType: "constructor" };

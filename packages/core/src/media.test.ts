@@ -59,8 +59,18 @@ describe("media limits (ADR-0014)", () => {
     expect(
       checkMedia({ kind: "document", mimeType: "application/zip", fileName: "notes.md" }).ok,
     ).toBe(false);
+    // Word and Excel are opened natively now, converted in the box (ADR-0037 §8).
     expect(
       checkMedia({ kind: "document", mimeType: "application/octet-stream", fileName: "a.docx" }),
+    ).toEqual({ ok: true, class: "office", ext: "docx" });
+    expect(
+      checkMedia({
+        kind: "document",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    ).toEqual({ ok: true, class: "office", ext: "xlsx" });
+    expect(
+      checkMedia({ kind: "document", mimeType: "application/octet-stream", fileName: "a.pptx" }),
     ).toEqual({ ok: false, reason: "unsupported" });
   });
 
