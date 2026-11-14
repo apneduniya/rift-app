@@ -91,7 +91,7 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     // Tabs after a text box with several runs still come through.
     const tabbed = `<w:p><w:r><w:t>Fees</w:t><w:tab/><w:t>Amount</w:t></w:r></w:p>`;
     expect(await docxToText(await docx(`${box(p("a", "b", "c"))}${tabbed}`))).toBe(
-      "abc\nFees\tAmount",
+      "abc\n\nFees\tAmount",
     );
   });
 
