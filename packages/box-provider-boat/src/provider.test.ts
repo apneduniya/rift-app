@@ -395,9 +395,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         // Checked again inside the box, under the token lock and with this call's own file: a
         // second waker neither reinstalls nor restarts, nor removes the other's file.
         command: expect.stringMatching(
-          /^flock \/tmp\/rift-token\.lock sh -c 'test -f \/etc\/rift\/box\.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box\.service; do sleep 1; done" && rm -f (\/tmp\/rift-box-token-[0-9a-f]{12}\.env) \|\| sudo \/opt\/rift\/bin\/rift-install-token \1'$/,
+          /^flock -s \/tmp\/rift-install-units\.lock flock \/tmp\/rift-token\.lock sh -c 'test -f \/etc\/rift\/box\.env && timeout 20 sh -c "until systemctl is-active --quiet rift-box\.service; do sleep 1; done" && rm -f (\/tmp\/rift-box-token-[0-9a-f]{12}\.env) \|\| sudo \/opt\/rift\/bin\/rift-install-token \1'$/,
         ),
-        timeoutSeconds: 60,
+        timeoutSeconds: 240,
       },
       // No agent install is pending (ADR-0037).
       { command: PENDING_CHECK, timeoutSeconds: 30 },
@@ -831,6 +831,25 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         [200, DONE],
       ]);
       expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({});
+    });
+
+    it("removes its own mark when the version check's answer is lost (review bot on #115)", async () => {
+      const { p, calls } = wake([
+        [200, DONE],
+        [500, { ok: false, code: "internal" }],
+        [200, DONE],
+        [200, DONE],
+      ]);
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toMatchObject({
+        agentUpdateFailed: { step: "check" },
+      });
+      expect(
+        commandsRun(calls).some((c) =>
+          /^flock -s \/tmp\/rift-install-units\.lock rm -f \/tmp\/rift-agent-updating\.[0-9a-f]{12}$/.test(
+            c,
+          ),
+        ),
+      ).toBe(true);
     });
 
     it("never fails the wake: a failed install is reported and the box keeps its agent", async () => {

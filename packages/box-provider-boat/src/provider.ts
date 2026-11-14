@@ -114,8 +114,16 @@ const TOKEN_LOCK = "/tmp/rift-token.lock";
  * first one's sign-in), and each has its own file, so neither removes the other's (review bot on
  * #111).
  */
-const tokenCommand = (file: string, ifMissing: boolean, check: string): string =>
-  `flock ${TOKEN_LOCK} sh -c '${ifMissing ? `${check} && rm -f ${file} || ` : ""}sudo /opt/rift/bin/rift-install-token ${file}'`;
+const tokenCommand = (
+  file: string,
+  ifMissing: boolean,
+  check: string,
+  household: boolean,
+): string =>
+  // On a household box, also the units lock (shared): the helper restarts the agent, so it waits
+  // out any agent installer mid-swap instead of starting a tree it is about to replace (review
+  // bot on #115).
+  `${household ? `flock -s ${UNITS_LOCK} ` : ""}flock ${TOKEN_LOCK} sh -c '${ifMissing ? `${check} && rm -f ${file} || ` : ""}sudo /opt/rift/bin/rift-install-token ${file}'`;
 /** The template's system files a restore can lose (OT-056), all readable by `user`. */
 const SYSTEM_FILES = [
   "/etc/systemd/system/rift-box.service",
@@ -494,7 +502,9 @@ export class BoatBoxProvider implements BoxProvider {
       // A failed upload never reached the install command that removes the mark: remove it here,
       // so another waker doesn't wait two minutes for an update that isn't running (review bot).
       if (step !== "install") {
-        if (step !== "check") await this.clearUpdating(id, mark);
+        // A lost answer to the check may still have touched our mark: remove it, or this call
+        // would wait minutes on its own mark (review bot on #115). `rm -f` of none is harmless.
+        await this.clearUpdating(id, mark);
         return { agentUpdateFailed: { to, step } };
       }
     }
@@ -752,7 +762,12 @@ export class BoatBoxProvider implements BoxProvider {
     const file = `/tmp/rift-box-token-${randomBytes(6).toString("hex")}.env`;
     await this.retryStarting(() => this.api.writeFile(id, file, `BOX_AGENT_TOKEN=${token}\n`));
     const result = await this.retryStarting(() =>
-      this.api.command(id, tokenCommand(file, ifMissing, this.tokenCheck), 60),
+      this.api.command(
+        id,
+        tokenCommand(file, ifMissing, this.tokenCheck, this.opts.householdSystem === true),
+        // An installer may hold the units lock for up to its own 180 s.
+        this.opts.householdSystem ? 240 : 60,
+      ),
     );
     if (result.exitCode !== 0 || result.timedOut)
       throw new BoxUnavailable("provider", "could not install the box agent token");
