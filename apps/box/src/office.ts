@@ -231,6 +231,8 @@ export async function docxToText(data: Buffer): Promise<string> {
       // A tab inside a run; `<w:tabs><w:tab/>` in paragraph properties are tab stops, not text.
       else if (name === "tab" && runs > 0) take("\t");
       else if (name === "br" || name === "cr") take("\n");
+      // Word's non-breaking hyphen is an element, not text: "10‑15" must not become "1015".
+      else if (name === "noBreakHyphen" && runs > 0) take("-");
       else if (name === "tr") {
         const own = rows.length < MAX_TABLE_DEPTH;
         opened.push(own);

@@ -169,6 +169,7 @@ function replyFor(media: readonly StoredMedia[], devHints: boolean): string | un
     if (m.state === "rejected")
       return m.reason === "too_long" ? MEDIA_REPLIES.tooLong : MEDIA_REPLIES.tooBig;
     if (m.state !== "failed") continue;
+    if (m.reason === "unreadable") return MEDIA_REPLIES.unreadable;
     if (m.kind !== "audio") return MEDIA_REPLIES.failed;
     return m.reason === "unavailable" && devHints
       ? MEDIA_REPLIES.devNoWhisper

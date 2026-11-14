@@ -206,6 +206,9 @@ describe("handing attachments to the box", () => {
       deps({ download: async () => locked }),
     );
     expect(out.media).toMatchObject([{ state: "failed", reason: "unreadable" }]);
+    // Sent with no caption, it gets the reply that asks for an unprotected copy, not a resend.
+    const bare = await handOff(job([xlsx]), deps({ download: async () => locked }));
+    expect(bare).toMatchObject({ reply: MEDIA_REPLIES.unreadable, answered: true });
   });
 
   it("never stays silent when the download or the box fails", async () => {

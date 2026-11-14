@@ -159,6 +159,9 @@ describe("Word documents to text (ADR-0037 §8)", () => {
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
     const body = `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr><w:r><w:t>Fees</w:t><w:tab/><w:t><![CDATA[£40 & up]]></w:t></w:r></w:p>`;
     expect(await docxToText(await docx(body))).toBe("Fees\t£40 & up");
+    // A non-breaking hyphen keeps a range apart (review bot on #116).
+    const range = `<w:p><w:r><w:t>Ages 10</w:t><w:noBreakHyphen/><w:t>15</w:t></w:r></w:p>`;
+    expect(await docxToText(await docx(range))).toBe("Ages 10-15");
   });
 
   it("reads a document stored as UTF-16 (review bot on #116)", async () => {
