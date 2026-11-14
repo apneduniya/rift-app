@@ -17,6 +17,8 @@ const MAX_TOTAL_BYTES = 60 * 1024 * 1024;
 /** The text Otie gets: a long spreadsheet is cut, and says so. */
 const MAX_OUTPUT_CHARS = 500_000;
 const MAX_ROWS_PER_SHEET = 5_000;
+/** Element nesting a real Office part never reaches. */
+const MAX_XML_DEPTH = 256;
 /** Word tables nested deeper than this are read as text of the enclosing cell. */
 const MAX_TABLE_DEPTH = 8;
 /** Excel's last column, XFD (zero-based); a reference past it is a broken or hostile file. */
@@ -99,13 +101,22 @@ function parse(
   p.on("error", () => {
     throw new OfficeError("broken XML");
   });
-  if (on.open)
-    p.on("opentag", (t) => {
-      const attrs: Record<string, string> = {};
-      for (const a of Object.values(t.attributes)) attrs[a.local] = a.value;
-      on.open?.(t.local, attrs);
-    });
-  if (on.close) p.on("closetag", (t) => on.close?.(t.local));
+  // Real documents nest a few dozen levels. A crafted part nested thousands deep is refused
+  // before it can cost the parser more than it should (review bot on #116).
+  let depth = 0;
+  // saxes keeps one handler per event, so the close handler counts depth too.
+  p.on("closetag", (t) => {
+    depth -= 1;
+    on.close?.(t.local);
+  });
+  p.on("opentag", (t) => {
+    depth += 1;
+    if (depth > MAX_XML_DEPTH) throw new OfficeError("XML nested too deep");
+    if (!on.open) return;
+    const attrs: Record<string, string> = {};
+    for (const a of Object.values(t.attributes)) attrs[a.local] = a.value;
+    on.open(t.local, attrs);
+  });
   if (on.text) {
     p.on("text", (t) => on.text?.(t));
     // `<t><![CDATA[…]]></t>` is text too.
@@ -352,8 +363,11 @@ export function formatOf(code: string): Shown {
       minutes: bare.includes("m"),
       elapsed,
     };
+  // `m` right after an hour (`h:mm`, `hh.mm`, `h mm`) or right before seconds is minutes, not a
+  // month: dot-separated times are common outside English (review bot on #116).
   const date =
-    /[dy]/.test(bare) || /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/[hs]+:?m+|m+:s+/g, ""));
+    /[dy]/.test(bare) ||
+    /(^|[^h:])m+([^m:]|$)/.test(bare.replace(/h+[^a-z0-9]?m+|m+[^a-z0-9]?s+/g, ""));
   const time = /h|s/.test(bare);
   const shape = { seconds: bare.includes("s"), hours: bare.includes("h"), elapsed };
   if (date && time) return { kind: "datetime", ...shape };

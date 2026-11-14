@@ -61,7 +61,8 @@ describe("Word documents to text (ADR-0037 §8)", () => {
   });
 
   it("flattens deeply nested tables instead of rebuilding them at every level (review bot on #116)", async () => {
-    const depth = 3_000;
+    // Deeper than the 8 levels read as tables, within the XML depth cap.
+    const depth = 80;
     const open = "<w:tbl><w:tr><w:tc>".repeat(depth);
     const close = "</w:tc><w:tc>x</w:tc></w:tr></w:tbl>".repeat(depth);
     const started = Date.now();
@@ -69,6 +70,11 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(Date.now() - started).toBeLessThan(15_000);
     expect(text).toContain("deep");
     expect(text.length).toBeLessThan(100_000);
+    // Past the XML depth cap the file is refused, quickly (review bot on #116).
+    const crafted = `<w:p>${"<w:r>".repeat(100_000)}${"</w:r>".repeat(100_000)}</w:p>`;
+    const refused = Date.now();
+    await expect(docxToText(await docx(crafted))).rejects.toThrow("nested too deep");
+    expect(Date.now() - refused).toBeLessThan(5_000);
     // Shallow nesting reads as before.
     const inner = `<w:tbl><w:tr><w:tc>${p("a")}</w:tc></w:tr></w:tbl>`;
     expect(await docxToText(await docx(`<w:tbl><w:tr><w:tc>${inner}</w:tc></w:tr></w:tbl>`))).toBe(
@@ -240,6 +246,11 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     // A unit label in quotes is a number's label, not a time (review bot on #116).
     expect(kindOf('0 "[m]"')).toBe("number");
     expect(kindOf('0 "hrs; approx"')).toBe("number");
+    // Dot-separated times are times, not dates; a real date with a month still is.
+    expect(kindOf("hh.mm")).toBe("time");
+    expect(kindOf("hh.mm.ss")).toBe("time");
+    expect(kindOf("dd.mm.yyyy")).toBe("date");
+    expect(kindOf("dd.mm.yyyy hh.mm")).toBe("datetime");
     // A crafted, very long code is just a number: never scanned (review bot on #116).
     expect(kindOf("m".repeat(300_000))).toBe("number");
     expect(kindOf(`[${"h".repeat(300_000)}`)).toBe("number");
