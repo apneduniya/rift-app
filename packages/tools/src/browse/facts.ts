@@ -23,9 +23,12 @@ const luhn = (digits: string): boolean => {
 };
 
 const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
-/** Day, month and year (any common order); only a date before now reads as a birth date. */
+/**
+ * Day, month and year (any common order, ordinals like "14th", a month name between hyphens like
+ * "14-Mar-2019"; review bot on #104); only a date before now reads as a birth date.
+ */
 const FULL_DATE = new RegExp(
-  `\\b(?:\\d{1,2}[/.-]\\d{1,2}[/.-](\\d{4})|(\\d{4})[/.-]\\d{1,2}[/.-]\\d{1,2}|\\d{1,2}\\s+(?:${MONTHS})[a-z]*\\.?,?\\s+(\\d{4})|(?:${MONTHS})[a-z]*\\.?\\s+\\d{1,2},?\\s+(\\d{4}))\\b`,
+  `\\b(?:\\d{1,2}[/.-]\\d{1,2}[/.-](\\d{4})|(\\d{4})[/.-]\\d{1,2}[/.-]\\d{1,2}|\\d{1,2}(?:st|nd|rd|th)?(?:\\s+|-)(?:${MONTHS})[a-z]*\\.?,?(?:\\s+|-)(\\d{4})|(?:${MONTHS})[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+(\\d{4}))\\b`,
   "gi",
 );
 /** Singapore NRIC/FIN, India PAN, US SSN, Aadhaar (12 digits in fours). */
@@ -177,9 +180,9 @@ function readings(raw: string): number[] {
   // Year first, with any of the separators (review bot on #104: 2019/03/14).
   m = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(raw);
   if (m) return at(Number(m[1]), Number(m[2]), Number(m[3]));
-  m = /^(\d{1,2})\s+([a-z]+)\.?,?\s+(\d{4})$/i.exec(raw);
+  m = /^(\d{1,2})(?:st|nd|rd|th)?(?:\s+|-)([a-z]+)\.?,?(?:\s+|-)(\d{4})$/i.exec(raw);
   if (m) return at(Number(m[3]), month(m[2] ?? ""), Number(m[1]));
-  m = /^([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/i.exec(raw);
+  m = /^([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/i.exec(raw);
   if (m) return at(Number(m[3]), month(m[1] ?? ""), Number(m[2]));
   return [];
 }
@@ -205,6 +208,9 @@ const SECRET = /\b(password|passcode|pin|otp)\b/i;
 const ID_WORDS =
   /\b(?:id|passport|nric|aadhaar|(?:fin|pan|student|admission|roll|registration|enrol?ment|membership)\s+(?:id|number|no\.?|card))\b/i;
 
+/** A fact about someone's birth date. */
+const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
+
 /** Rule 1's classes a fact carries, from its kind, sensitive class and wording. */
 function factClasses(r: { statement: string; kind: string; sensitive: string | null }): string[] {
   const out: string[] = [];
@@ -213,6 +219,9 @@ function factClasses(r: { statement: string; kind: string; sensitive: string | n
   if (ADDRESS.test(r.statement)) out.push("home_address");
   if (SECRET.test(r.statement)) out.push("password_or_code");
   if (ID_WORDS.test(r.statement)) out.push("id_number");
+  // A remembered birth date, however it's written: its parts (a year typed into a split date
+  // field) always ask (review bot on #104).
+  if (BIRTH.test(r.statement)) out.push("date_of_birth");
   return out;
 }
 

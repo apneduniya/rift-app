@@ -39,6 +39,10 @@ describe("sensitive values (§2 rule 1)", () => {
     expect(sensitiveIn("1234 5678 9012 3456 4111 1111 1111 1111", NOW)).toEqual(["bank_or_card"]);
     expect(sensitiveIn("2019/03/14", NOW)).toEqual(["date_of_birth"]);
     expect(sensitiveIn("2019.03.14", NOW)).toEqual(["date_of_birth"]);
+    // Ordinals and a month name between hyphens (review bot on #104).
+    expect(sensitiveIn("14th March 2019", NOW)).toEqual(["date_of_birth"]);
+    expect(sensitiveIn("March 14th, 2019", NOW)).toEqual(["date_of_birth"]);
+    expect(sensitiveIn("14-Mar-2019", NOW)).toEqual(["date_of_birth"]);
     // A booking for today or tomorrow isn't a birth date; yesterday is (review bot on #104).
     expect(sensitiveIn("13/11/2026", NOW)).toEqual([]);
     expect(sensitiveIn("14/11/2026", NOW)).toEqual([]);
@@ -189,6 +193,13 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(asked, `${OTHER}/?child=Maya`, names)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/?roll=42`, names)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/?page=420`, names)).toBe(false);
+  });
+
+  it("classes a remembered birth date's parts as a birth date (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    const born = "Kabir was born on 14th March 2017";
+    await crowded.remember(born, born, true, false);
+    expect(await memoryMatch(c, "2017")).toMatchObject({ classes: ["date_of_birth"] });
   });
 });
 
