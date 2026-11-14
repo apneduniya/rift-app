@@ -88,6 +88,11 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(await docxToText(await docx(`${p("Fees")}${box(p("Due 15 Dec"))}`))).toBe(
       "Fees\nDue 15 Dec",
     );
+    // Tabs after a text box with several runs still come through.
+    const tabbed = `<w:p><w:r><w:t>Fees</w:t><w:tab/><w:t>Amount</w:t></w:r></w:p>`;
+    expect(await docxToText(await docx(`${box(p("a", "b", "c"))}${tabbed}`))).toBe(
+      "abc\nFees\tAmount",
+    );
   });
 
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
@@ -226,6 +231,7 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(kindOf("[mm]")).toBe("time");
     // A unit label in quotes is a number's label, not a time (review bot on #116).
     expect(kindOf('0 "[m]"')).toBe("number");
+    expect(kindOf('0 "hrs; approx"')).toBe("number");
     // A crafted, very long code is just a number: never scanned (review bot on #116).
     expect(kindOf("m".repeat(300_000))).toBe("number");
     expect(kindOf(`[${"h".repeat(300_000)}`)).toBe("number");

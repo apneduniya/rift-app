@@ -192,10 +192,15 @@ export async function docxToText(data: Buffer): Promise<string> {
       } else if (name === "tc" && opened.at(-1)) rows.at(-1)?.push([]);
     },
     close: (name) => {
-      if (name === "Fallback") fallback -= 1;
-      else if (name === "t") inText = false;
+      // The fallback copy's closes are skipped as its opens are, before `runs` or `inText` change:
+      // otherwise its `</w:r>`s pull `runs` below zero and every later tab is lost (review bot).
+      if (name === "Fallback") {
+        fallback -= 1;
+        return;
+      }
+      if (fallback > 0) return;
+      if (name === "t") inText = false;
       else if (name === "r") runs -= 1;
-      else if (fallback > 0) return;
       else if (name === "p") {
         if (!addToCell(line)) lines.push(line);
         line = "";
@@ -320,7 +325,8 @@ export function formatOf(code: string): Shown {
   if (code.length > MAX_FORMAT_CODE) return NUMBER;
   // Quoted and escaped literals go first: `0 "[m]"` is a number with a label, not a time
   // (review bot on #116).
-  const first = (code.split(";")[0] ?? "").replace(/"[^"]*"|\\./g, "");
+  // Before splitting into sections, so a `;` inside quotes doesn't cut a literal in half.
+  const first = code.replace(/"[^"]*"|\\./g, "").split(";")[0] ?? "";
   const elapsed = /\[(h+|m+|s+)\]/i.test(first);
   const bare = first
     .replace(/\[(h+|m+|s+)\]/gi, (t) => t.slice(1, -1))
