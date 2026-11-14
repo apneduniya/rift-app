@@ -244,6 +244,14 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const door = "My door code is 7395";
     await crowded.remember(door, door, true, false);
     expect(await memoryMatch(c, "7395")).toMatchObject({ classes: ["password_or_code"] });
+    // "code: X" and "password: X", with no space before the colon (review bot on #104).
+    await crowded.remember("Bus pass code: 7Q2X", "Bus pass code: 7Q2X", true, false);
+    await crowded.remember("Wifi password: family", "Wifi password: family", true, false);
+    expect(await memoryMatch(c, "7Q2X")).toMatchObject({ classes: ["password_or_code"] });
+    const colon = await memoryNames(c);
+    const passer = crowded.ctx({ said: "find a swim school" });
+    expect(steeredLeak(passer, `${OTHER}/?c=7Q2X`, colon)).toBe(true);
+    expect(steeredLeak(passer, `${OTHER}/?pw=family`, colon)).toBe(true);
     // A short secret saved without a class can't ride out in a link.
     const code = "My passcode is 42";
     await crowded.remember(code, code, true, false);

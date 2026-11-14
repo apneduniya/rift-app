@@ -204,7 +204,7 @@ const ADDRESS = /\b(address|lives? (?:at|in)|stays? (?:at|in)|postcode|postal co
  * never a leak (review bot on #104).
  */
 const SECRET =
-  /\b(?:password|passcode|pin|otp|(?:door|gate|access|entry|alarm|security|verification|login|locker|lock|wifi|wi-fi)\s+code|code\s+(?:is|:))\b/i;
+  /\b(?:(?:password|passcode|pin|otp)\b|(?:door|gate|access|entry|alarm|security|verification|login|locker|lock|wifi|wi-fi)\s+code\b|code(?:\s+is\b|\s*:))/i;
 /**
  * A fact that holds an ID of some kind: a school or student ID, admission or roll number, passport,
  * NRIC/FIN, Aadhaar, PAN. Bare "student", "roll", "pan" or "registration" don't count ("a student
@@ -634,9 +634,8 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   // A secret that is an everyday word ("password is family"): the value after the keyword, never
   // filtered as common (review bot on #104).
   for (const { statement } of facts) {
-    const secret = /\b(?:password|passcode|pin|otp|code)\s+(?:is\s+|:\s*)([^\s,;!?"'“”]+)/iu.exec(
-      statement,
-    );
+    const secret =
+      /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)([^\s,;!?"'“”]+)/iu.exec(statement);
     if (secret?.[1]) (secret[1].length >= 3 ? names : short).add(secret[1].replace(/[.]+$/u, ""));
   }
   return [
