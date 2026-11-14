@@ -83,6 +83,11 @@ const Env = z.object({
   /** How often to read a Boat sandbox's state while it comes up (≥ 250; 429s seen near 2/s). */
   BOAT_POLL_MS: z.coerce.number().int().min(250).max(5_000).default(500),
   /**
+   * This release's box agent bundle (ADR-0037): a .tgz the image ships, installed in place in any
+   * box whose agent is another version. Unset: boxes keep the agent their template had.
+   */
+  BOX_AGENT_BUNDLE: z.string().min(1).optional(),
+  /**
    * Adaptive warm window (ADR-0016 §8, 2026-10-18), in minutes: in the household's active hours
    * or a conversation, in its other daytime hours, and at night. Defaults: cost-model.md.
    */
@@ -139,6 +144,8 @@ export type BoxConfig =
       warm: WarmConfig;
       startsPerDay: number;
       pollMs: number;
+      /** Path of this release's box agent bundle (ADR-0037); unset: no in-place updates. */
+      agentBundle: string | undefined;
     };
 
 /** The adaptive warm window and the fleet's monthly budget (undefined: no cap). */
@@ -234,5 +241,6 @@ export function parseBoxConfig(source: Readonly<Record<string, string | undefine
     warm,
     startsPerDay: env.BOAT_STARTS_PER_DAY,
     pollMs: env.BOAT_POLL_MS,
+    agentBundle: env.BOX_AGENT_BUNDLE,
   };
 }

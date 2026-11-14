@@ -74,6 +74,13 @@ export type BoxSizeEvent =
   | { event: "box_token_reinstalled"; boxId: string; driver: string }
   /** A resume found the template's system files gone and put them back (OT-056). */
   | { event: "box_system_repaired"; boxId: string; driver: string }
+  | { event: "box_agent_updated"; boxId: string; to: string }
+  | {
+      event: "box_agent_update_failed";
+      boxId: string;
+      to: string;
+      step: string;
+    }
   | {
       event: "box_resize_skipped";
       boxId: string;
@@ -473,6 +480,14 @@ export class BoxManager implements Boxes {
       this.log({ event: "box_system_repaired", boxId: record.id, driver: record.driver });
     if (applied.tokenReinstalled)
       this.log({ event: "box_token_reinstalled", boxId: record.id, driver: record.driver });
+    if (applied.agentUpdated)
+      this.log({ event: "box_agent_updated", boxId: record.id, ...applied.agentUpdated });
+    if (applied.agentUpdateFailed)
+      this.log({
+        event: "box_agent_update_failed",
+        boxId: record.id,
+        ...applied.agentUpdateFailed,
+      });
   }
 
   /**
