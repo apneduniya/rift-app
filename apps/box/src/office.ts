@@ -255,7 +255,16 @@ const column = (ref: string): number | null => {
 };
 
 /** A spreadsheet cell as CSV: quoted when it holds a comma, quote or line break. */
-const csv = (v: string): string => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const csv = (v: string): string => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+
+/**
+ * Excel's `_xHHHH_` escapes in cell text, decoded: `_x000D_` is a carriage return in a multi-line
+ * cell, `_x005F_` a literal underscore (review bot on #116). Carriage returns become line breaks.
+ */
+const unescapeExcel = (text: string): string =>
+  text
+    .replace(/_x([0-9A-Fa-f]{4})_/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\r\n?/g, "\n");
 
 /** Excel's built-in number formats that change how a number reads (ECMA-376 §18.8.30). */
 const BUILTIN_CODES: Readonly<Record<number, string>> = {
@@ -480,7 +489,7 @@ export async function xlsxToText(data: Buffer): Promise<string> {
       if (name === "t") inT = false;
       else if (name === "rPh") phonetic -= 1;
       else if (name === "si") {
-        shared.push(si ?? "");
+        shared.push(unescapeExcel(si ?? ""));
         si = null;
       }
     },
@@ -553,6 +562,11 @@ export async function xlsxToText(data: Buffer): Promise<string> {
         if (name === "v" || name === "t") reading = false;
         else if (name === "rPh") phonetic -= 1;
         else if (name === "c" && row && cell) {
+          // An empty typed cell (`<c t="s"/>`) is empty, not shared string 0 or FALSE.
+          if (cell.value === "") {
+            cell = null;
+            return;
+          }
           const v =
             cell.type === "s"
               ? (shared[Number(cell.value)] ?? "")
@@ -562,7 +576,9 @@ export async function xlsxToText(data: Buffer): Promise<string> {
                   : "FALSE"
                 : cell.type === "n"
                   ? shown(cell.value, cell.style, from1904)
-                  : cell.value;
+                  : cell.type === "inlineStr"
+                    ? unescapeExcel(cell.value)
+                    : cell.value;
           if (v !== "") row.set(cell.col, v);
           cell = null;
         } else if (name === "row" && row) {

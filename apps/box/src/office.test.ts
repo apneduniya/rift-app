@@ -212,6 +212,14 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(text).toBe("## S0\n7");
   });
 
+  it("leaves empty typed cells empty and decodes Excel's _xHHHH_ escapes (review bot on #116)", async () => {
+    const strings = `<sst ${S}><si><t>Name</t></si><si><t>Pick up at 4_x000D_\nGate 2</t></si><si><t>a_x005F_x000D_b</t></si></sst>`;
+    const row = `<row r="1"><c r="A1" t="s"/><c r="B1" t="b"><v></v></c><c r="C1" t="s"><v>1</v></c><c r="D1" t="s"><v>2</v></c><c r="E1" t="inlineStr"><is><t>x_x000D_y</t></is></c></row>`;
+    expect(await xlsxToText(await book(row, { "xl/sharedStrings.xml": strings }))).toBe(
+      '## S\n,,"Pick up at 4\nGate 2",a_x000D_b,"x\ny"',
+    );
+  });
+
   it("puts a cell without a reference after the one before it (review bot on #116)", async () => {
     expect(
       await xlsxToText(
