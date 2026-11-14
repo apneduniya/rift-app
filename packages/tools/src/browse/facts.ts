@@ -198,7 +198,13 @@ export const ownWords = (ctx: ToolContext): string[] =>
 
 /** Words in a fact that mark it as one of §2 rule 1's classes. */
 const ADDRESS = /\b(address|lives? (?:at|in)|stays? (?:at|in)|postcode|postal code)\b/i;
-const SECRET = /\b(password|passcode|pin|otp)\b/i;
+/**
+ * A fact that holds a secret: a password, passcode, PIN or OTP, or a code that opens or proves
+ * something ("door code is 4821", "gate code", "verification code"). Over-matching costs a card,
+ * never a leak (review bot on #104).
+ */
+const SECRET =
+  /\b(?:password|passcode|pin|otp|(?:door|gate|access|entry|alarm|security|verification|login|locker|lock|wifi|wi-fi)\s+code|code\s+(?:is|:))\b/i;
 /**
  * A fact that holds an ID of some kind: a school or student ID, admission or roll number, passport,
  * NRIC/FIN, Aadhaar, PAN. Bare "student", "roll", "pan" or "registration" don't count ("a student

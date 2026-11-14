@@ -240,6 +240,10 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember(adhdHealth, adhdHealth, true, false, "health");
     expect(await memoryMatch(c, "ADHD")).toMatchObject({ classes: ["health"] });
     expect(await memoryMatch(c, "Kiran")).toMatchObject({ classes: ["private"] });
+    // A door code is a secret, however it's worded (review bot on #104).
+    const door = "My door code is 7395";
+    await crowded.remember(door, door, true, false);
+    expect(await memoryMatch(c, "7395")).toMatchObject({ classes: ["password_or_code"] });
     // A short secret saved without a class can't ride out in a link.
     const code = "My passcode is 42";
     await crowded.remember(code, code, true, false);
