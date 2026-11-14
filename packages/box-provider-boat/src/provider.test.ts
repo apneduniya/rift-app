@@ -863,6 +863,33 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       expect(run).not.toContain("rm -f /tmp/rift-agent-updating");
     });
 
+    it("recovers when the install call itself fails, as for a timeout (review bot on #115)", async () => {
+      const { p, calls } = wake([
+        [200, DONE],
+        [200, MISSING],
+        [500, { ok: false, code: "internal" }],
+        [200, DONE],
+        [200, DONE],
+      ]);
+      expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toMatchObject({
+        agentUpdateFailed: { to: VERSION, step: "install" },
+      });
+      const run = commandsRun(calls);
+      expect(run.some((c) => c.includes("--recover"))).toBe(true);
+      expect(run).not.toContain("rm -f /tmp/rift-agent-updating");
+    });
+
+    it("saves the system files before an update, and restores them when the old tree has no units script (review bot on #115)", () => {
+      const sh = INSTALL_AGENT_SH;
+      expect(sh.indexOf('save_system\nmv "$new" "$cur"')).toBeGreaterThan(0);
+      const restore = sh.slice(
+        sh.indexOf("restore_units() {"),
+        sh.indexOf("# Puts the previous agent back"),
+      );
+      expect(restore).toContain('tar -xzf "$system_backup" -C /');
+      expect(sh.slice(sh.indexOf("rollback() {"))).toContain('restore_units "$@"');
+    });
+
     it("proves a pending install on a wake with no bundle, such as the portal's (review bot on #115)", async () => {
       const { p, calls } = provider(
         {

@@ -36,13 +36,35 @@ listening() {
 }
 restart() { if [ -f /etc/rift/box.env ]; then systemctl restart rift-box.service && listening; fi; }
 
+# The system files install-units.sh rewrites, saved before an update rewrites them. A tree from a
+# template older than install-units.sh (otie-box-v4) has no units script of its own to put them
+# back with, so a rollback restores this copy instead (review bot on #115).
+SYSTEM_FILES="/etc/systemd/system/rift-box.service /etc/systemd/system/rift-firewall.service
+  /etc/claude-code/managed-settings.json /etc/codex/config.toml /etc/rift/egress-hosts
+  /etc/rift/userctl.conf /etc/rift/units-installed /etc/sudoers.d/rift-userctl /opt/rift/bin"
+system_backup=/opt/rift/system.prev.tgz
+save_system() {
+  # shellcheck disable=SC2086
+  tar -czf "$system_backup.new" --ignore-failed-read $SYSTEM_FILES 2>/dev/null || true
+  mv "$system_backup.new" "$system_backup"
+}
+# The previous agent's units: from its own script when it has one, else from the saved copy.
+restore_units() {
+  if [ -f "$cur/deploy/boat/install-units.sh" ]; then
+    bash "$cur/deploy/boat/install-units.sh" "$@" || true
+  elif [ -f "$system_backup" ]; then
+    tar -xzf "$system_backup" -C / || true
+    systemctl daemon-reload || true
+  fi
+}
+
 # Puts the previous agent back with its own units, restarts it, and exits 5.
 rollback() {
   echo "update failed, putting the previous agent back" >&2
   if [ -d "$prev" ]; then
     rm -rf "$cur"
     mv "$prev" "$cur"
-    bash "$cur/deploy/boat/install-units.sh" "$@" || true
+    restore_units "$@"
     restart || true
   fi
   exit 5
@@ -62,7 +84,7 @@ if [ "\${1:-}" = "--recover" ]; then
   else
     exit 0
   fi
-  bash "$cur/deploy/boat/install-units.sh" "$@" || true
+  restore_units "$@"
   restart || true
   echo "box agent recovered from an interrupted update"
   exit 0
@@ -149,6 +171,7 @@ if [ -d "$cur" ] && [ -f "$cur/.unproven" ] && [ -d "$prev" ]; then
 fi
 rm -rf "$prev"
 if [ -d "$cur" ]; then mv "$cur" "$prev"; fi
+save_system
 mv "$new" "$cur"
 bash "$cur/deploy/boat/install-units.sh" "$@" || rollback "$@"
 if [ -f /etc/rift/box.env ]; then

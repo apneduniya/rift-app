@@ -436,7 +436,10 @@ export class BoatBoxProvider implements BoxProvider {
     } catch {
       // A failed upload never reached the install command that removes the mark: remove it here,
       // so another waker doesn't wait two minutes for an update that isn't running (review bot).
-      if (step !== "check") await this.clearUpdating(id);
+      // A failed install call is different: Boat may have started the installer, which may still
+      // hold the lock with the agent stopped. Treat it as a timeout (review bot on #115).
+      if (step === "install") await this.recoverAfterTimeout(id);
+      else if (step !== "check") await this.clearUpdating(id);
       return { agentUpdateFailed: { to, step } };
     }
   }
