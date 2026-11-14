@@ -117,6 +117,9 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     expect(await docxToText(await docx(table))).toBe("Kept");
     const cells = `<w:tbl><w:tr><w:tc>${p("Fee")}</w:tc><w:tc><w:tcPr><w:cellDel w:id="2"/></w:tcPr>${p("£30")}</w:tc><w:tc>${p("£40")}</w:tc></w:tr></w:tbl>`;
     expect(await docxToText(await docx(cells))).toBe("Fee | £40");
+    // A huge deleted row never uses up the budget the live text needs (review bot on #116).
+    const deletedBig = `<w:tbl><w:tr><w:trPr><w:del w:id="3"/></w:trPr><w:tc>${p("x".repeat(600_000))}</w:tc></w:tr></w:tbl>${p("Due 15 Dec")}`;
+    expect(await docxToText(await docx(deletedBig))).toBe("Due 15 Dec");
   });
 
   it("reads workbook parts wherever its relationships put them, and a workbook at the root (review bot on #116)", async () => {

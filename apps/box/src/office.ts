@@ -166,6 +166,16 @@ export async function docxToText(data: Buffer): Promise<string> {
   let truncated = false;
   const take = (text: string) => {
     if (fallback > 0) return;
+    // Text of a row or cell Track Changes deleted is never kept, so it never uses the budget
+    // either: it can't push the live text past the cap (review bot on #116).
+    if (rows.some((r) => deletedRows.has(r))) return;
+    if (
+      rows.some((r) => {
+        const c = r.at(-1);
+        return c !== undefined && deletedCells.has(c);
+      })
+    )
+      return;
     if (taken > MAX_OUTPUT_CHARS) {
       truncated = true;
       return;
