@@ -35,8 +35,12 @@ const TOKEN = "t".repeat(43);
 const DONE = { ok: true, exitCode: 0, timedOut: false };
 const MISSING = { ok: true, exitCode: 1, timedOut: false };
 /** The one command a resume runs to see the template's system files are all there (OT-056). */
-const SYSTEM_CHECK =
+const SYSTEM_FILES_CHECK =
   "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/claude-code/managed-settings.json && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
+/** The agent's tree is whole, unless an update is under way (an interrupted one is recovered). */
+const AGENT_INTACT =
+  "{ { [ -f /tmp/rift-agent-updating ] && [ $(( $(date +%s) - $(stat -c %Y /tmp/rift-agent-updating) )) -lt 240 ]; } || { [ -d /opt/rift/box ] && { [ ! -f /opt/rift/box/.unproven ] || [ -f /opt/rift/box/VERSION.pending ]; }; }; }";
+const SYSTEM_CHECK = `${SYSTEM_FILES_CHECK} && ${AGENT_INTACT}`;
 
 function provider(
   routes: Record<string, Array<[number, unknown]>>,
@@ -134,6 +138,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const files = calls.filter((c) => c.path.endsWith("/files")).map((c) => c.body);
     expect(files.map((f) => (f as { path: string }).path)).toEqual([
       "/tmp/rift-install-units.sh",
+      "/tmp/rift-install-agent.sh",
       TOKEN_FILE,
     ]);
   });
@@ -351,7 +356,9 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const { p, calls } = provider({
       [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "sandbox_running" }]],
       [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+      // System files there; the wait for another's update (none); no token; the helper.
       [`POST /sandboxes/${ID}/commands`]: [
+        [200, DONE],
         [200, DONE],
         [200, { ok: true, exitCode: 1, timedOut: false }],
         [200, DONE],
@@ -361,6 +368,28 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     const h = { boxId: "b", externalId: ID };
     expect(await p.start(h, { boxId: "b", agentToken: TOKEN })).toEqual({ tokenReinstalled: true });
     expect(calls.filter((c) => c.path.endsWith("/files"))).toHaveLength(1);
+    // Even without a bundle (the portal), a 409 wake waits on another process's update mark
+    // before its token step could restart the agent mid-swap (review bot on #115).
+    const wait = calls
+      .filter((c) => c.path.endsWith("/commands"))
+      .map((c) => (c.body as { command: string }).command)
+      .find((c) => c.startsWith("sh -c 'i=0"));
+    expect(wait).toContain("/tmp/rift-agent-updating");
+    expect(wait).not.toContain("VERSION");
+  });
+
+  it("recovers an agent update cut short after it stopped the agent, as part of the system check (review bot on #115)", () => {
+    expect(SYSTEM_CHECK).toContain("[ -d /opt/rift/box ]");
+    const sh = INSTALL_AGENT_SH;
+    const recover = sh.slice(
+      sh.indexOf('if [ "${1:-}" = "--recover" ]'),
+      sh.indexOf('if [ "${1:-}" = "--promote" ]'),
+    );
+    expect(recover).toContain('if [ ! -d "$cur" ] && [ -d "$prev" ]; then');
+    expect(recover).toContain(
+      '[ -f "$cur/.unproven" ] && [ ! -f "$cur/VERSION.pending" ] && [ -d "$prev" ]',
+    );
+    expect(recover).toContain("restart || true");
   });
 
   it("counts a token another process installed first as done (two starts at once)", async () => {
@@ -434,14 +463,15 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
     expect(
       await p.start({ boxId: "b", externalId: ID }, { boxId: "b", agentToken: TOKEN }),
     ).toEqual({ systemRepaired: true, tokenReinstalled: true });
-    const check = `${SYSTEM_CHECK} && grep -qxF tools.example.test /etc/rift/egress-hosts`;
+    const check = `${SYSTEM_FILES_CHECK} && grep -qxF tools.example.test /etc/rift/egress-hosts && ${AGENT_INTACT}`;
     const cmds = calls.filter((c) => c.path.endsWith("/commands")).map((c) => c.body);
     expect(cmds.slice(0, 2)).toEqual([
       // Under the lock (shared): it can't pass while another waker's installer is part-way through.
       { command: `flock -s /tmp/rift-install-units.lock sh -c '${check}'`, timeoutSeconds: 60 },
       {
         // Under a lock, checked again inside it: a second waker doesn't restart the agent again.
-        command: `flock /tmp/rift-install-units.lock sh -c '${check} || sudo bash /tmp/rift-install-units.sh tools.example.test'`,
+        // An interrupted agent update is recovered first, then the system files go back.
+        command: `flock /tmp/rift-install-units.lock sh -c '${check} || { sudo bash /tmp/rift-install-agent.sh --recover tools.example.test; sudo bash /tmp/rift-install-units.sh tools.example.test; }'`,
         timeoutSeconds: 180,
       },
     ]);
@@ -451,8 +481,13 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       content: INSTALL_UNITS_SH,
       encoding: "utf8",
     });
+    expect(files[1]).toEqual({
+      path: "/tmp/rift-install-agent.sh",
+      content: INSTALL_AGENT_SH,
+      encoding: "utf8",
+    });
     // The installer goes in first: the token's helper restarts the agent, which needs its unit.
-    expect((files[1] as { path: string }).path).toMatch(
+    expect((files[2] as { path: string }).path).toMatch(
       /^\/tmp\/rift-box-token-[0-9a-f]{12}\.env$/,
     );
     expect(JSON.stringify(cmds)).not.toContain(TOKEN);
@@ -744,7 +779,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       expect(run.some((c) => c.includes("rift-install-agent"))).toBe(false);
       // It waits out an update the other process may be running, then takes the units lock
       // shared, so it isn't handed an agent the installer is about to stop (review bot on #115).
-      const wait = run.find((c) => c.includes("/tmp/rift-agent-updating"));
+      const wait = run.find((c) => c.startsWith("sh -c 'i=0"));
       expect(wait).toMatch(/^sh -c 'i=0; while \[ \$i -lt 120 \]/);
       expect(wait).toContain("-lt 240");
       expect(wait).toMatch(/flock -s \/tmp\/rift-install-units\.lock true'$/);

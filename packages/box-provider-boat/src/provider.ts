@@ -155,8 +155,18 @@ function systemCheck(hosts: readonly string[]): string {
     // /etc/sudoers.d is 0750 root: `user` has passwordless sudo, as the token helper uses.
     "sudo -n test -f /etc/sudoers.d/rift-userctl",
     ...hosts.map((h) => `grep -qxF ${h} /etc/rift/egress-hosts`),
+    AGENT_INTACT,
   ].join(" && ");
 }
+
+/**
+ * The agent's tree is whole: /opt/rift/box is there and either proven or waiting for its token,
+ * unless an update is under way right now. An update cut short after it stopped the agent fails
+ * this, and the repair runs `install-agent.sh --recover` first, which puts the last proven agent
+ * back (review bot on #115). Part of the check every wake already runs, so it costs nothing extra.
+ */
+const AGENT_INTACT =
+  "{ { [ -f /tmp/rift-agent-updating ] && [ $(( $(date +%s) - $(stat -c %Y /tmp/rift-agent-updating) )) -lt 240 ]; } || { [ -d /opt/rift/box ] && { [ ! -f /opt/rift/box/.unproven ] || [ -f /opt/rift/box/VERSION.pending ]; }; }; }";
 
 /**
  * Size classes → Boat machine types (https://docs.boat.dev/machines.md, read 2026-10-18):
@@ -354,8 +364,10 @@ export class BoatBoxProvider implements BoxProvider {
     const first = await this.retryStarting(() => this.api.command(id, check, 60));
     if (first.exitCode === 0 && !first.timedOut) return false;
     await this.retryStarting(() => this.api.writeFile(id, UNITS_FILE, INSTALL_UNITS_SH));
+    await this.retryStarting(() => this.api.writeFile(id, AGENT_SCRIPT, INSTALL_AGENT_SH));
     const hosts = (this.opts.egressHosts ?? []).join(" ");
-    const run = `flock ${UNITS_LOCK} sh -c '${ok} || sudo bash ${UNITS_FILE} ${hosts}'`;
+    // An interrupted agent update first (a no-op when the tree is whole), then the system files.
+    const run = `flock ${UNITS_LOCK} sh -c '${ok} || { sudo bash ${AGENT_SCRIPT} --recover ${hosts}; sudo bash ${UNITS_FILE} ${hosts}; }'`;
     // Exit 0 also when another waker's installer finished first: the check inside the lock passed.
     // Anything else is our installer failing or running out of time: the wake fails, and the
     // marker it writes last is missing, so the next start runs it again.
@@ -437,11 +449,16 @@ export class BoatBoxProvider implements BoxProvider {
    * version differs, for the other process to get as far as marking its update. Never fails.
    */
   private async awaitOthersUpdate(id: string): Promise<void> {
-    const bundle = this.opts.agentBundle;
-    if (!bundle || !this.opts.householdSystem || !/^[0-9a-f]{64}$/.test(bundle.version)) return;
-    const same = `test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${bundle.version}`;
+    if (!this.opts.householdSystem) return;
     const fresh = `[ -f ${AGENT_UPDATING} ] && [ $(( $(date +%s) - $(stat -c %Y ${AGENT_UPDATING}) )) -lt 240 ]`;
-    const wait = `i=0; while [ $i -lt 120 ] && ! ${same} && { ${fresh} || [ $i -lt 10 ]; }; do sleep 1; i=$((i+1)); done; flock -s ${UNITS_LOCK} true`;
+    // Without a bundle (the portal), there's no version to compare: wait on the mark alone. It
+    // must still wait, or its token step could restart the agent mid-swap (review bot on #115).
+    const bundle = this.opts.agentBundle;
+    const pending =
+      bundle && /^[0-9a-f]{64}$/.test(bundle.version)
+        ? `! test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${bundle.version} && { ${fresh} || [ $i -lt 10 ]; }`
+        : fresh;
+    const wait = `i=0; while [ $i -lt 120 ] && ${pending}; do sleep 1; i=$((i+1)); done; flock -s ${UNITS_LOCK} true`;
     await this.retryStarting(() => this.api.command(id, `sh -c '${wait}'`, 150)).catch(() => {});
   }
 

@@ -7,6 +7,7 @@ export const INSTALL_AGENT_SH = `#!/usr/bin/env bash
 #
 #   install-agent.sh <bundle.tgz> <sha256 of the bundle> [egress hosts…]
 #   install-agent.sh --promote [egress hosts…]
+#   install-agent.sh --recover [egress hosts…]
 #
 # Refuses a bundle whose hash isn't the one asked for. Swaps /opt/rift/box for the new bundle (the
 # old one stays as /opt/rift/box.prev), runs the new bundle's install-units.sh (isolation helper,
@@ -46,6 +47,26 @@ rollback() {
   fi
   exit 5
 }
+
+# An install cut short after it stopped the agent (a timeout, a box stop, the caller gone) leaves
+# no /opt/rift/box, or an unproven tree with nothing pending, and the agent down. The provider runs
+# \`--recover\` on a wake that isn't updating, once the update mark has gone stale (review bot on
+# #115): put the last proven agent back and start it.
+if [ "\${1:-}" = "--recover" ]; then
+  shift
+  if [ ! -d "$cur" ] && [ -d "$prev" ]; then
+    mv "$prev" "$cur"
+  elif [ -f "$cur/.unproven" ] && [ ! -f "$cur/VERSION.pending" ] && [ -d "$prev" ]; then
+    rm -rf "$cur"
+    mv "$prev" "$cur"
+  else
+    exit 0
+  fi
+  bash "$cur/deploy/boat/install-units.sh" "$@" || true
+  restart || true
+  echo "box agent recovered from an interrupted update"
+  exit 0
+fi
 
 if [ "\${1:-}" = "--promote" ]; then
   shift
