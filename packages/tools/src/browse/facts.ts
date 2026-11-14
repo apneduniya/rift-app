@@ -273,7 +273,15 @@ export async function memoryMatch(
   const capped = rows.length === MATCH_LIMIT;
   const held = rows.filter((r) => hasWhole(r.statement, v));
   const classes = new Set<string>();
-  for (const r of held) for (const c of factClasses(r)) classes.add(c);
+  // A person's name alone ("Aarav") takes no class from the sensitive facts that mention them:
+  // otherwise typing a child's name into a booking form would always ask, and auto mode would
+  // stop for any child with an address or a health fact (review bot on #104).
+  const people = await peopleOf(ctx);
+  const nameOnly = v
+    .toLowerCase()
+    .split(/\s+/)
+    .every((w) => people.has(w));
+  if (!nameOnly) for (const r of held) for (const c of factClasses(r)) classes.add(c);
   // The other direction: a typed value longer than a sensitive fact, such as the remembered
   // address plus a postcode, holds the fact's details though no fact holds the value (review bot
   // on #104). Never trusted: memory doesn't hold the whole value.
@@ -290,6 +298,17 @@ export async function memoryMatch(
       held.every((r) => r.status === "confirmed" && r.trust === "user_direct" && !r.tainted),
     classes: classes.size ? [...classes] : ["private"],
   };
+}
+
+/** The words of the people memory knows by name (entities), lowercase. */
+async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
+  const entities = await withUser(
+    ctx.db,
+    ctx.claims.userId,
+    (tx) => tx.select({ name: schema.entities.displayName }).from(schema.entities),
+    ctx.claims.scope,
+  );
+  return new Set(entities.flatMap((e) => e.name.toLowerCase().split(/\s+/)).filter(Boolean));
 }
 
 /**
@@ -328,22 +347,17 @@ async function shortMatch(
  */
 async function containedClasses(ctx: ToolContext, value: string): Promise<string[]> {
   const f = schema.memoryFacts;
-  const [facts, entities] = await withUser(
+  const facts = await withUser(
     ctx.db,
     ctx.claims.userId,
     (tx) =>
-      Promise.all([
-        tx
-          .select({ statement: f.statement, kind: f.kind, sensitive: f.sensitiveClass })
-          .from(f)
-          .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
-        tx.select({ name: schema.entities.displayName }).from(schema.entities),
-      ]),
+      tx
+        .select({ statement: f.statement, kind: f.kind, sensitive: f.sensitiveClass })
+        .from(f)
+        .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
     ctx.claims.scope,
   );
-  const people = new Set(
-    entities.flatMap((e) => e.name.toLowerCase().split(/\s+/)).filter(Boolean),
-  );
+  const people = await peopleOf(ctx);
   const out = new Set<string>();
   for (const r of facts) {
     const cls = factClasses(r);
@@ -457,6 +471,12 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   // Three letters count here: a diagnosis like "hiv" is short (review bot on #104); `inLink`
   // matches values under four characters as whole words only.
   for (const { statement } of sensitive) for (const w of contentOf(statement, 3)) names.add(w);
+  // And their two-letter words ("TB"), kept past the length filter below: `inLink` matches
+  // values under four characters as whole words only (review bot on #104).
+  const short = new Set<string>();
+  for (const { statement } of sensitive)
+    for (const w of contentOf(statement, 2))
+      if (w.length === 2 && !NOT_NAMES.has(w.toLowerCase())) short.add(w);
   // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
   // capitalisation or "name is" pattern sees (review bot on #104).
   for (const { statement, kind } of facts)
@@ -473,6 +493,7 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
     ...new Set([
       ...entityNames,
       ...[...names].filter((n) => n.length >= 3 && !NOT_NAMES.has(n.toLowerCase())),
+      ...short,
     ]),
   ];
 }

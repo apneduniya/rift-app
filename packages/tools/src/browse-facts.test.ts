@@ -121,6 +121,14 @@ describe("memory values past the row cap (review bot on #104)", () => {
     ).toBe(true);
     expect(await memoryMatch(c, "TB")).toEqual({ trusted: false, classes: ["health"] });
     expect(await memoryMatch(c, "is")).toBeNull();
+    // The two-letter health term in a steered link asks too (review bot on #104).
+    const withTb = await memoryNames(c);
+    expect(withTb).toContain("TB");
+    const tbCtx = crowded.ctx({ said: "find a swim school" });
+    expect(steeredLeak(tbCtx, `${OTHER}/?diagnosis=TB`, withTb)).toBe(true);
+    expect(steeredLeak(tbCtx, `${OTHER}/?q=tbsp`, withTb)).toBe(false);
+    // A child's name alone takes no class from the sensitive facts that name them.
+    expect(await memoryMatch(c, "Aarav")).toMatchObject({ classes: ["private"] });
     expect(more).toContain("greenwood");
     const asked = crowded.ctx({ said: "find a swim school" });
     expect(steeredLeak(asked, `${OTHER}/?diagnosis=hiv`, more)).toBe(true);
