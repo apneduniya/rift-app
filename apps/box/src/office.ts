@@ -138,6 +138,11 @@ export async function docxToText(data: Buffer): Promise<string> {
   let inText = false;
   let runs = 0;
   /**
+   * Inside `mc:Fallback`: Word saves a text box twice (the modern `Choice` and a VML `Fallback`),
+   * so the fallback copy is skipped (review bot on #116).
+   */
+  let fallback = 0;
+  /**
    * Characters taken so far. Text stops being added once it passes the cap, while parsing, so a
    * small file of many tiny paragraphs can't make the box build gigabytes (review bot on #116).
    */
@@ -145,6 +150,7 @@ export async function docxToText(data: Buffer): Promise<string> {
   /** Set when anything was left out, so the text says it was cut whatever its final length. */
   let truncated = false;
   const take = (text: string) => {
+    if (fallback > 0) return;
     if (taken > MAX_OUTPUT_CHARS) {
       truncated = true;
       return;
@@ -172,7 +178,9 @@ export async function docxToText(data: Buffer): Promise<string> {
   };
   parse(xml, {
     open: (name) => {
-      if (name === "t") inText = true;
+      if (name === "Fallback") fallback += 1;
+      else if (fallback > 0) return;
+      else if (name === "t") inText = true;
       else if (name === "r") runs += 1;
       // A tab inside a run; `<w:tabs><w:tab/>` in paragraph properties are tab stops, not text.
       else if (name === "tab" && runs > 0) take("\t");
@@ -184,8 +192,10 @@ export async function docxToText(data: Buffer): Promise<string> {
       } else if (name === "tc" && opened.at(-1)) rows.at(-1)?.push([]);
     },
     close: (name) => {
-      if (name === "t") inText = false;
+      if (name === "Fallback") fallback -= 1;
+      else if (name === "t") inText = false;
       else if (name === "r") runs -= 1;
+      else if (fallback > 0) return;
       else if (name === "p") {
         if (!addToCell(line)) lines.push(line);
         line = "";
@@ -292,6 +302,11 @@ export interface Shown {
   elapsed: boolean;
   /** A time with minutes; `[s]` alone has none and shows total seconds. */
   minutes?: boolean;
+  /**
+   * Built-ins 34 and 35 are times in Chinese workbooks and dates in Japanese ones: a value with a
+   * day part (>= 1) shows as a date, a fraction as a time (review bot on #116).
+   */
+  dayAware?: boolean;
 }
 
 const MAX_FORMAT_CODE = 255;
@@ -337,7 +352,8 @@ export const kindOf = (code: string): Shown["kind"] => formatOf(code).kind;
 
 const builtinFormat = (id: number): Shown => {
   const code = BUILTIN_CODES[id];
-  return code ? formatOf(code) : NUMBER;
+  if (!code) return NUMBER;
+  return id === 34 || id === 35 ? { ...formatOf(code), dayAware: true } : formatOf(code);
 };
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -369,6 +385,7 @@ function shown(value: string, f: Shown, from1904: boolean): string {
   if (f.kind === "number" || value === "" || !Number.isFinite(n)) return value;
   if (f.kind === "percent") return `${Number((n * 100).toPrecision(12))}%`;
   const total = Math.round(n * 86_400);
+  if (f.dayAware && Math.abs(n) >= 1) return shown(value, { ...NUMBER, kind: "date" }, from1904);
   if (f.kind === "time")
     // An elapsed time keeps its sign: an amount of time owed reads as owed (review bot on #116).
     return f.elapsed
@@ -485,9 +502,21 @@ export async function xlsxToText(data: Buffer): Promise<string> {
     out.push(text);
     size += text.length + 1;
   };
+  // Each worksheet is parsed once, and all of them together at most MAX_TOTAL_BYTES: thousands of
+  // <sheet> entries pointing at one large part would otherwise parse it thousands of times
+  // (review bot on #116).
+  const parsed = new Set<string>();
+  let parsedChars = 0;
   for (const sheet of sheets) {
     const xml = parts.get(sheet.path);
-    if (xml === undefined || full) continue;
+    if (xml === undefined || full || parsed.has(sheet.path)) continue;
+    parsed.add(sheet.path);
+    parsedChars += xml.length;
+    if (parsedChars > MAX_TOTAL_BYTES) {
+      add(CUT_NOTE);
+      full = true;
+      break;
+    }
     add(`## ${sheet.name}`);
     let rows = 0;
     /** The open row's cells by column, sparse: padded only while its capped line is written. */

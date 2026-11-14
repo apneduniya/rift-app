@@ -24,6 +24,10 @@ const docx = (body: string) =>
 const p = (...runs: string[]) =>
   `<w:p>${runs.map((r) => `<w:r><w:t xml:space="preserve">${r}</w:t></w:r>`).join("")}</w:p>`;
 
+/** A paragraph holding a text box, saved as Word does: a Choice and a Fallback copy. */
+const box = (inner: string) =>
+  `<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:txbxContent>${inner}</w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent>${inner}</w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+
 describe("Word documents to text (ADR-0037 §8)", () => {
   it("keeps paragraphs, runs, tabs, breaks and tables, and never tracked deletions", async () => {
     const body = [
@@ -78,6 +82,12 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     const text = await docxToText(await docx(`${long}<w:tbl>${row}</w:tbl>`));
     expect(text.length).toBeLessThan(500_000);
     expect(text).toMatch(/cut here: the file is longer than Otie reads at once\]$/);
+  });
+
+  it("reads a text box once, not again from its fallback copy (review bot on #116)", async () => {
+    expect(await docxToText(await docx(`${p("Fees")}${box(p("Due 15 Dec"))}`))).toBe(
+      "Fees\nDue 15 Dec",
+    );
   });
 
   it("never turns tab stops into text, and reads CDATA (review bot on #116)", async () => {
@@ -180,6 +190,23 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
     expect(text.length).toBeLessThan(600_000);
   });
 
+  it("parses a worksheet once however many sheets point at it (review bot on #116)", async () => {
+    const many = Array.from(
+      { length: 2_000 },
+      (_, i) => `<sheet name="S${i}" sheetId="${i + 1}" r:id="rId1"/>`,
+    ).join("");
+    const filler = " ".repeat(5_000_000);
+    const xlsx = await zipOf({
+      "xl/workbook.xml": `<workbook ${S} ${R}><sheets>${many}</sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+      "xl/worksheets/sheet1.xml": `<worksheet ${S}><sheetData>${filler}<row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`,
+    });
+    const started = Date.now();
+    const text = await xlsxToText(xlsx);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(text).toBe("## S0\n7");
+  });
+
   it("puts a cell without a reference after the one before it (review bot on #116)", async () => {
     expect(
       await xlsxToText(
@@ -237,10 +264,11 @@ describe("Excel workbooks to text (ADR-0037 §8)", () => {
   });
 
   it("shows East Asian built-in date and time formats as dates and times (review bot on #116)", async () => {
-    const styles = `<styleSheet ${S}><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="30"/><xf numFmtId="33"/></cellXfs></styleSheet>`;
-    const row = `<row r="1"><c r="A1" s="1"><v>46371</v></c><c r="B1" s="2"><v>0.375347222222222</v></c></row>`;
+    const styles = `<styleSheet ${S}><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="30"/><xf numFmtId="33"/><xf numFmtId="34"/></cellXfs></styleSheet>`;
+    const row = `<row r="1"><c r="A1" s="1"><v>46371</v></c><c r="B1" s="2"><v>0.375347222222222</v></c><c r="C1" s="3"><v>46371</v></c><c r="D1" s="3"><v>0.375</v></c></row>`;
     expect(await xlsxToText(await book(row, { "xl/styles.xml": styles }))).toBe(
-      "## S\n2026-12-15,09:00:30",
+      // 34 with a day part is a Japanese date, a fraction a Chinese time.
+      "## S\n2026-12-15,09:00:30,2026-12-15,09:00",
     );
   });
 
