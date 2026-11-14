@@ -383,10 +383,17 @@ export class BoatBoxProvider implements BoxProvider {
    * to `dest` once it is still `user`'s own regular file. Run inside the units lock, before the
    * root copy is used.
    */
-  private async stageScript(id: string, dest: string, content: string): Promise<string> {
+  private async stageScript(
+    id: string,
+    dest: string,
+    content: string,
+  ): Promise<{ cmd: string; tmp: string }> {
     const tmp = `/tmp/rift-${dest.slice(ROOT_SCRIPTS.length + 1, -3)}-${randomBytes(6).toString("hex")}.sh`;
     await this.retryStarting(() => this.api.writeFile(id, tmp, content));
-    return `{ test -O ${tmp} && test ! -L ${tmp} && sudo install -D -o root -g root -m 700 ${tmp} ${dest} && rm -f ${tmp}; }`;
+    return {
+      cmd: `{ test -O ${tmp} && test ! -L ${tmp} && sudo install -D -o root -g root -m 700 ${tmp} ${dest} && rm -f ${tmp}; }`,
+      tmp,
+    };
   }
 
   /**
@@ -411,7 +418,8 @@ export class BoatBoxProvider implements BoxProvider {
     const agent = await this.stageScript(id, AGENT_SCRIPT, INSTALL_AGENT_SH);
     const hosts = (this.opts.egressHosts ?? []).join(" ");
     // An interrupted agent update first (a no-op when the tree is whole), then the system files.
-    const run = `flock ${UNITS_LOCK} sh -c '${ok} || { ${units} && ${agent} && { sudo bash ${AGENT_SCRIPT} --recover ${hosts}; sudo bash ${UNITS_SCRIPT} ${hosts}; }; }'`;
+    // Another waker repaired it first: this call's staged files are removed, never left in /tmp.
+    const run = `flock ${UNITS_LOCK} sh -c '${ok} && rm -f ${units.tmp} ${agent.tmp} || { ${units.cmd} && ${agent.cmd} && { sudo bash ${AGENT_SCRIPT} --recover ${hosts}; sudo bash ${UNITS_SCRIPT} ${hosts}; }; }'`;
     // Exit 0 also when another waker's installer finished first: the check inside the lock passed.
     // Anything else is our installer failing or running out of time: the wake fails, and the
     // marker it writes last is missing, so the next start runs it again.
@@ -469,11 +477,13 @@ export class BoatBoxProvider implements BoxProvider {
       const staged = await this.stageScript(id, AGENT_SCRIPT, INSTALL_AGENT_SH);
       step = "install";
       const hosts = (this.opts.egressHosts ?? []).join(" ");
-      const install = `${staged} && cat ${parts.join(" ")} > ${tgz} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${tgz} ${to} ${hosts}`;
+      const install = `${staged.cmd} && cat ${parts.join(" ")} > ${tgz} && rm -f ${parts.join(" ")} && sudo bash ${AGENT_SCRIPT} ${tgz} ${to} ${hosts}`;
       // A failed install recovers inside the same lock, before the mark goes: a waiter must never
       // get the lock while the tree is half-swapped (review bot on #115).
       const recover = `sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}`;
-      const run = `flock ${UNITS_LOCK} sh -c '${same} || { ${install.trim()}; } || { rc=$?; ${recover}; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`;
+      // Another updater got there first: this call's parts and staged script are removed, not left
+      // in /tmp (review bot on #115).
+      const run = `flock ${UNITS_LOCK} sh -c '${same} && rm -f ${parts.join(" ")} ${staged.tmp} || { ${install.trim()}; } || { rc=$?; ${recover}; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`;
       const result = await this.retryStarting(() => this.api.command(id, run, 180));
       if (result.exitCode === 0 && !result.timedOut) return { agentUpdated: { to } };
     } catch {
@@ -501,7 +511,7 @@ export class BoatBoxProvider implements BoxProvider {
         this.retryStarting(() =>
           this.api.command(
             id,
-            `flock ${UNITS_LOCK} sh -c '${staged} && sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}${mark ? ` && rm -f ${mark}` : ""}'`,
+            `flock ${UNITS_LOCK} sh -c '${staged.cmd} && sudo bash ${AGENT_SCRIPT} --recover${hosts ? ` ${hosts}` : ""}${mark ? ` && rm -f ${mark}` : ""}'`,
             180,
           ),
         ),
@@ -580,7 +590,7 @@ export class BoatBoxProvider implements BoxProvider {
         this.retryStarting(() =>
           this.api.command(
             id,
-            `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} || { ${staged} && sudo bash ${AGENT_SCRIPT} --promote${hosts ? ` ${hosts}` : ""}; }'`,
+            `flock ${UNITS_LOCK} sh -c 'test ! -f ${AGENT_PENDING} && rm -f ${staged.tmp} || { ${staged.cmd} && sudo bash ${AGENT_SCRIPT} --promote${hosts ? ` ${hosts}` : ""}; }'`,
             90,
           ),
         ),

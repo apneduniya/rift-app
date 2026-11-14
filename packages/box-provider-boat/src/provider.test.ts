@@ -536,7 +536,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
         // An interrupted agent update is recovered first, then the system files go back.
         // Each installer from its own random /tmp name, checked and copied to root's directory,
         // and run from there, never from /tmp (review bot on #115).
-        command: `flock /tmp/rift-install-units.lock sh -c '${check} || { ${stage(units, "units")} && ${stage(agent, "agent")} && { sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; sudo bash /var/lib/rift-scripts/install-units.sh tools.example.test; }; }'`,
+        command: `flock /tmp/rift-install-units.lock sh -c '${check} && rm -f ${units} ${agent} || { ${stage(units, "units")} && ${stage(agent, "agent")} && { sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; sudo bash /var/lib/rift-scripts/install-units.sh tools.example.test; }; }'`,
         timeoutSeconds: 180,
       },
     ]);
@@ -706,7 +706,7 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       );
       expect(joined.equals(bundle.data)).toBe(true);
       expect(commandsRun(calls)[2]).toBe(
-        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } || { ${stage(staged, "agent")} && cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /var/lib/rift-scripts/install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`,
+        `flock /tmp/rift-install-units.lock sh -c '{ test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} || test "$(cat /opt/rift/box/VERSION.pending 2>/dev/null)" = ${VERSION}; } && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 ${staged} || { ${stage(staged, "agent")} && cat ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 > ${tgz} && rm -f ${tgz}.part0 ${tgz}.part1 ${tgz}.part2 && sudo bash /var/lib/rift-scripts/install-agent.sh ${tgz} ${VERSION} tools.example.test; } || { rc=$?; sudo bash /var/lib/rift-scripts/install-agent.sh --recover tools.example.test; rm -f ${mark}; exit $rc; }; rm -f ${mark}'`,
       );
     });
 
@@ -735,7 +735,10 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       });
       const run = commandsRun(calls);
       expect(run.at(-1)).toBe(
-        `flock /tmp/rift-install-units.lock sh -c 'test ! -f /opt/rift/box/VERSION.pending || { ${stage(
+        `flock /tmp/rift-install-units.lock sh -c 'test ! -f /opt/rift/box/VERSION.pending && rm -f ${
+          ((calls.filter((c) => c.path.endsWith("/files")).at(-1)?.body ?? {}) as { path: string })
+            .path
+        } || { ${stage(
           ((calls.filter((c) => c.path.endsWith("/files")).at(-1)?.body ?? {}) as { path: string })
             .path,
           "agent",
