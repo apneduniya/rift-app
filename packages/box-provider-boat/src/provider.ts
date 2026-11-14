@@ -160,13 +160,14 @@ function systemCheck(hosts: readonly string[]): string {
 }
 
 /**
- * The agent's tree is whole: /opt/rift/box is there and either proven or waiting for its token,
- * unless an update is under way right now. An update cut short after it stopped the agent fails
- * this, and the repair runs `install-agent.sh --recover` first, which puts the last proven agent
- * back (review bot on #115). Part of the check every wake already runs, so it costs nothing extra.
+ * The agent's tree is whole: /opt/rift/box is there and either proven or waiting for its token. An
+ * update cut short after it stopped the agent fails this, and the repair runs `install-agent.sh
+ * --recover` first, which puts the last proven agent back (review bot on #115). The check runs
+ * under the units lock (shared), so no installer is part-way through when it passes; during an
+ * upload the tree is untouched. Part of the check every wake already runs.
  */
 const AGENT_INTACT =
-  "{ { [ -f /tmp/rift-agent-updating ] && [ $(( $(date +%s) - $(stat -c %Y /tmp/rift-agent-updating) )) -lt 240 ]; } || { [ -d /opt/rift/box ] && { [ ! -f /opt/rift/box/.unproven ] || [ -f /opt/rift/box/VERSION.pending ]; }; }; }";
+  "{ [ -d /opt/rift/box ] && { [ ! -f /opt/rift/box/.unproven ] || [ -f /opt/rift/box/VERSION.pending ]; }; }";
 
 /**
  * Size classes → Boat machine types (https://docs.boat.dev/machines.md, read 2026-10-18):
@@ -483,7 +484,18 @@ export class BoatBoxProvider implements BoxProvider {
         ? `{ ${fresh} || { ! test "$(cat ${AGENT_VERSION} 2>/dev/null)" = ${bundle.version} && [ $i -lt 10 ]; }; }`
         : fresh;
     const wait = `i=0; while [ $i -lt 120 ] && ${pending}; do sleep 1; i=$((i+1)); done; flock -s ${UNITS_LOCK} true`;
-    await this.retryStarting(() => this.api.command(id, `sh -c '${wait}'`, 150)).catch(() => {});
+    const result = await this.retryStarting(() =>
+      this.api.command(id, `sh -c '${wait}'`, 150),
+    ).catch(() => null);
+    if (result && result.exitCode === 0 && !result.timedOut) return;
+    // The wait ran out with the other update still holding the lock: wait on the lock alone once
+    // more (an installer's whole budget), and fail the wake rather than hand out a box whose agent
+    // may be stopped mid-swap (review bot on #115).
+    const again = await this.retryStarting(() =>
+      this.api.command(id, `flock -s ${UNITS_LOCK} true`, 180),
+    ).catch(() => null);
+    if (!again || again.exitCode !== 0 || again.timedOut)
+      throw new BoxUnavailable("provider", "another process is still updating the box agent");
   }
 
   /**

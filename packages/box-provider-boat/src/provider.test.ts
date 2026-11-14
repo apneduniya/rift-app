@@ -44,9 +44,9 @@ const MISSING = { ok: true, exitCode: 1, timedOut: false };
 const PENDING_CHECK = "test -f /opt/rift/box/VERSION.pending";
 const SYSTEM_FILES_CHECK =
   "test -f /etc/systemd/system/rift-box.service && test -f /etc/systemd/system/rift-firewall.service && test -f /etc/rift/userctl.conf && test -f /etc/codex/config.toml && test -f /etc/claude-code/managed-settings.json && test -f /etc/rift/units-installed && test -s /etc/rift/egress-hosts && sudo -n test -f /etc/sudoers.d/rift-userctl";
-/** The agent's tree is whole, unless an update is under way (an interrupted one is recovered). */
+/** The agent's tree is whole (an interrupted update is recovered). */
 const AGENT_INTACT =
-  "{ { [ -f /tmp/rift-agent-updating ] && [ $(( $(date +%s) - $(stat -c %Y /tmp/rift-agent-updating) )) -lt 240 ]; } || { [ -d /opt/rift/box ] && { [ ! -f /opt/rift/box/.unproven ] || [ -f /opt/rift/box/VERSION.pending ]; }; }; }";
+  "{ [ -d /opt/rift/box ] && { [ ! -f /opt/rift/box/.unproven ] || [ -f /opt/rift/box/VERSION.pending ]; }; }";
 const SYSTEM_CHECK = `${SYSTEM_FILES_CHECK} && ${AGENT_INTACT}`;
 
 function provider(
@@ -919,6 +919,27 @@ describe("BoatBoxProvider (verified against boat.dev/openapi.yaml)", () => {
       expect(wait).toContain(
         `|| { ! test "$(cat /opt/rift/box/VERSION 2>/dev/null)" = ${VERSION} && [ $i -lt 10 ]; }`,
       );
+    });
+
+    it("fails a 409 wake whose wait for another's update runs out, rather than hand out a stopped agent (review bot on #115)", async () => {
+      const timedOut = { ok: true, exitCode: null, timedOut: true };
+      const { p } = provider(
+        {
+          [`POST /sandboxes/${ID}/resume`]: [[409, { ok: false, code: "already_running" }]],
+          [`GET /sandboxes/${ID}`]: [[200, sandbox("running")]],
+          // System files there; the wait runs out; the lock is still held.
+          [`POST /sandboxes/${ID}/commands`]: [
+            [200, DONE],
+            [200, timedOut],
+            [200, timedOut],
+          ],
+        },
+        { agentBundle: bundle },
+      );
+      await expect(p.start(h, { boxId: "b", agentToken: TOKEN })).rejects.toMatchObject({
+        name: "BoxUnavailable",
+        reason: "provider",
+      });
     });
 
     it("does nothing without a bundle, or for a template that isn't the household box", async () => {
