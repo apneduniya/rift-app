@@ -331,6 +331,12 @@ function nameWords(statement: string): string[] {
     statement,
   );
   if (subject?.[1]) out.push(subject[1]);
+  // The name after the relation: "my daughter is priya", "our nanny is called meena" (review bot).
+  const after =
+    /\b(?:my|our|her|his|their)\s+[\p{L}-]+\s+(?:is|was|named|called|is\s+called|is\s+named)\s+([\p{L}][\p{L}'’-]*)/iu.exec(
+      statement,
+    );
+  if (after?.[1]) out.push(after[1]);
   for (const m of statement.matchAll(NAMED)) if (m[1]) out.push(m[1].replace(/[.]+$/u, ""));
   return out.filter(Boolean);
 }
@@ -408,11 +414,20 @@ async function shortMatch(
     ctx.claims.scope,
   );
   const classes = new Set<string>();
+  let named = false;
   for (const r of facts) {
     const cls = factClasses(r);
     if (cls.length && hasWhole(r.statement, v)) for (const c of cls) classes.add(c);
+    // A two-letter name a who-is-who fact gives ("Li is my son") is in memory too: never
+    // "not in memory", though never trusted either (review bot on #104).
+    if (
+      (r.kind === "relationship" || r.kind === "identity") &&
+      nameWords(r.statement).some((w) => w.toLowerCase() === v.toLowerCase())
+    )
+      named = true;
   }
-  return classes.size ? { trusted: false, classes: [...classes] } : null;
+  if (classes.size) return { trusted: false, classes: [...classes] };
+  return named ? { trusted: false, classes: ["private"] } : null;
 }
 
 /**
@@ -605,7 +620,19 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
     // Who-is-who facts give their names only ("ali is my son" gives "ali"), never every word:
     // "Aarav likes swimming" must not make every swim link ask (review bot on #104).
     else if (kind === "relationship" || kind === "identity")
-      for (const w of nameWords(statement)) if (w.length >= 3) names.add(w);
+      for (const w of nameWords(statement)) {
+        if (w.length >= 3) names.add(w);
+        // Two-letter names ("Li is my son"), whole words only in a link (review bot on #104).
+        else if (w.length === 2 && !NOT_NAMES.has(w.toLowerCase())) short.add(w);
+      }
+  // A secret that is an everyday word ("password is family"): the value after the keyword, never
+  // filtered as common (review bot on #104).
+  for (const { statement } of facts) {
+    const secret = /\b(?:password|passcode|pin|otp|code)\s+(?:is\s+|:\s*)([^\s,;!?"'“”]+)/iu.exec(
+      statement,
+    );
+    if (secret?.[1]) (secret[1].length >= 3 ? names : short).add(secret[1].replace(/[.]+$/u, ""));
+  }
   return [
     ...new Set([
       ...entityNames,

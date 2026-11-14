@@ -263,6 +263,22 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const booking = crowded.ctx({ said: "book a class" });
     expect(steeredLeak(booking, `${OTHER}/?code=Q7`, more)).toBe(true);
     expect(steeredLeak(booking, `${SPLASHY}/swimming-classes`, more)).toBe(false);
+    // A name after the relation, a two-letter name in a who-is-who fact, and a secret that is an
+    // everyday word (review bot on #104).
+    await crowded.remember(
+      "my daughter is priya",
+      "my daughter is priya",
+      true,
+      false,
+      "relationship",
+    );
+    await crowded.remember("Bo is my son", "Bo is my son", true, true, "relationship");
+    await crowded.remember("My password is family", "My password is family", true, false);
+    const latest = await memoryNames(c);
+    expect(steeredLeak(booking, `${OTHER}/?child=priya`, latest)).toBe(true);
+    expect(steeredLeak(booking, `${OTHER}/?child=Bo`, latest)).toBe(true);
+    expect(steeredLeak(booking, `${OTHER}/?password=family`, latest)).toBe(true);
+    expect(await memoryMatch(c, "Bo")).toEqual({ trusted: false, classes: ["private"] });
   });
 });
 
