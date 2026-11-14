@@ -240,11 +240,9 @@ export async function docxToText(data: Buffer): Promise<string> {
       } else if (name === "tr" && opened.pop()) {
         const cells = rows.pop() ?? [];
         if (deletedRows.has(cells)) return;
-        // Separators count against the cap too; past it, the row is dropped, not assembled.
-        if (taken > MAX_OUTPUT_CHARS) {
-          truncated = true;
-          return;
-        }
+        // Past the cap the row is still built from what it already holds (`take` bounded that),
+        // so a row that crossed the cap keeps its text; the result says it was cut (review bot).
+        if (taken > MAX_OUTPUT_CHARS) truncated = true;
         const row = cells
           .filter((paras) => !deletedCells.has(paras))
           .map((paras) => paras.join(" ").trim())
@@ -266,7 +264,7 @@ export async function docxToText(data: Buffer): Promise<string> {
   );
   // A document of only pictures (a scanned notice pasted in) has no text: say so, so Otie asks
   // for a photo or a PDF instead of calling the file empty (review bot on #116).
-  if (!text) return NO_TEXT;
+  if (!text && !truncated) return NO_TEXT;
   // Text left out while parsing (review bot on #116): say so, even when what's left is short.
   return truncated && !text.endsWith(CUT_NOTE) ? `${text}\n\n${CUT_NOTE}`.trim() : text;
 }

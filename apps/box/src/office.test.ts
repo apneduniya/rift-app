@@ -82,11 +82,19 @@ describe("Word documents to text (ADR-0037 §8)", () => {
     );
   });
 
-  it("says it was cut when a table row past the cap is left out (review bot on #116)", async () => {
+  it("keeps a single table row that crosses the cap, cut, never 'only pictures' (review bot on #116)", async () => {
+    const row = `<w:tbl><w:tr><w:tc>${p("z".repeat(600_000))}</w:tc></w:tr></w:tbl>`;
+    const text = await docxToText(await docx(row));
+    expect(text).not.toBe(NO_TEXT);
+    expect(text.startsWith("zzz")).toBe(true);
+    expect(text).toMatch(/cut here: the file is longer than Otie reads at once\]$/);
+  });
+
+  it("says it was cut when a table row crosses the cap (review bot on #116)", async () => {
     const long = p("x".repeat(400_000));
     const row = `<w:tr><w:tc>${p("y".repeat(150_000))}</w:tc></w:tr>`;
     const text = await docxToText(await docx(`${long}<w:tbl>${row}</w:tbl>`));
-    expect(text.length).toBeLessThan(500_000);
+    expect(text.length).toBeLessThan(500_100); // the cap and the note
     expect(text).toMatch(/cut here: the file is longer than Otie reads at once\]$/);
   });
 
