@@ -148,7 +148,9 @@ export interface StoredMedia {
   pages?: number;
   fileName?: string;
   state?: MediaState;
-  reason?: MediaRejection | "download" | "box" | "timeout" | "failed" | "unavailable";
+  /** `unreadable`: a Word or Excel file the box couldn't convert (often password-protected). */
+  reason?:
+    MediaRejection | "download" | "box" | "timeout" | "failed" | "unavailable" | "unreadable";
   /** Relative to the turn folder (`inbox/<name>`); the box's own path, never a host path. */
   path?: string;
   /** Spoken language Whisper detected (ISO 639-1), voice notes only. */
