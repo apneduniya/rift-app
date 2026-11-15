@@ -95,7 +95,7 @@ test("What I learned: progress, review, save, and the family step filled in", as
   );
   await candidate(userId, scanId, "work", { name: "Acme" }, 5, "Acme HR");
   await sql(
-    "update app.profile_scans set status = 'ready', mails_read = 212, events_read = 31 where id = $1",
+    "update app.profile_scans set status = 'ready', mails_read = 212, events_read = 31, bill_mails = 2, travel_items = 1 where id = $1",
     [scanId],
   );
   const aarav = page.getByRole("listitem").filter({ hasText: "Aarav" }).first();

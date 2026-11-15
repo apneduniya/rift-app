@@ -5,12 +5,21 @@
 # `local/evals`). It runs the PR's code on this machine: team PRs only, read anyone else's diff first.
 #
 #   scripts/ci/local.sh 54            # PR #54: check + secrets
-#   scripts/ci/local.sh 54 --full     # plus both e2e suites and the evals (Docker, ~15 minutes)
+#   scripts/ci/local.sh 54 --full     # plus all browser suites and evals (Docker)
 #   scripts/ci/local.sh HEAD --no-post   # this checkout's commit, nothing posted
 #
 # Needs Node 24, pnpm, gh (signed in) and a running Docker. On a Mac with OrbStack the Docker socket
 # is taken from the current docker context (Testcontainers ignores contexts).
 set -uo pipefail
+# Bash reads scripts incrementally. Keep an active run stable if its checkout changes.
+if [ "${OTIE_CI_RUNNER_SNAPSHOT:-}" != "$0" ]; then
+  runner_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/otie-ci-runner.XXXXXX") || exit 1
+  trap 'rm -rf "$runner_snapshot"' EXIT
+  cp "$0" "$runner_snapshot/local.sh" &&
+    cp "$(dirname "$0")/timing.mjs" "$runner_snapshot/timing.mjs" || exit 1
+  OTIE_CI_RUNNER_SNAPSHOT="$runner_snapshot/local.sh" bash "$runner_snapshot/local.sh" "$@"
+  exit "$?"
+fi
 started_at=$(node -p 'Date.now()')
 setup_started=$SECONDS
 
@@ -47,7 +56,7 @@ fi
 # No base means gitleaks would scan nothing and pass.
 [ -n "$base_sha" ] || { echo "No merge base for $sha." >&2; exit 1; }
 short=${sha:0:12}
-timer=$repo_root/scripts/ci/timing.mjs
+timer=$(dirname "$0")/timing.mjs
 
 # The toolchain: no bun shim ahead of pnpm (check:licences breaks under it), Docker on the current
 # context's socket (OrbStack's; turbo.json passes it through to the tests), and no Turborepo cache
@@ -116,7 +125,7 @@ status() { # context state description
 gate_settled=0
 status merge-gate pending "validating this head"
 # Only documentation is exempt. Empty diffs and unknown/config paths require full validation.
-git diff --name-only -z "$base_sha" "$sha" > "$logs/changed-paths" || exit 1
+git diff --no-renames --name-only -z "$base_sha" "$sha" > "$logs/changed-paths" || exit 1
 needs_full=1
 if node --input-type=module - "$logs/changed-paths" <<'JS'
 import { readFileSync } from 'node:fs';
@@ -134,7 +143,7 @@ run_job() {
   case "$1" in
     check)
       measure browsers pnpm --filter @rift/browser-runner exec playwright install chromium &&
-        measure ci-regressions node --test "$repo_root/scripts/ci/local.test.mjs" &&
+        measure ci-regressions pnpm check:ci &&
         measure browser-selection node scripts/ci/browser-suites.mjs --verify &&
         measure lint pnpm lint && measure format pnpm format:check &&
         measure licences pnpm check:licences &&

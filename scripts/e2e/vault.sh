@@ -170,11 +170,13 @@ wait_for "$PUBLIC_URL/signin"
 
 echo "vault e2e: Playwright"
 status=0
-RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_APP_DATABASE_URL=$APP_URL RIFT_E2E_CODE_HASH_KEY=$CODE_HASH_KEY \
-  RIFT_E2E_PHONE_URL=http://127.0.0.1:$IDP_PORT/phone \
-  RIFT_E2E_SIM_URL=ws://127.0.0.1:$SIM_PORT/ui \
-  RIFT_E2E_TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT RIFT_E2E_TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
-  pnpm --filter @rift/web exec playwright test "${SPECS[@]}" --workers=1 --forbid-only || status=$?
+for spec in "${SPECS[@]}"; do
+  RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_APP_DATABASE_URL=$APP_URL RIFT_E2E_CODE_HASH_KEY=$CODE_HASH_KEY \
+    RIFT_E2E_PHONE_URL=http://127.0.0.1:$IDP_PORT/phone \
+    RIFT_E2E_SIM_URL=ws://127.0.0.1:$SIM_PORT/ui \
+    RIFT_E2E_TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT RIFT_E2E_TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
+    pnpm --filter @rift/web exec playwright test "$spec" --output "test-results/${spec##*/}" --workers=1 --forbid-only || status=$?
+done
 if [ "$BROWSER" = boat ]; then
   echo "vault e2e: Boat browser VMs"
   docker exec "$PG_NAME" psql -qU rift -d rift -c "select v.reads, round(extract(epoch from (v.stopped_at - v.started_at))::numeric, 1) as seconds_running, v.stopped_at is not null as stopped from app.browser_vm_starts v order by v.started_at"

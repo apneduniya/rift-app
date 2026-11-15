@@ -179,6 +179,9 @@ not a controlled benchmark or a promise for the expanded browser suite.
 - Every run writes `timings.json` beside its logs: resolution/prerequisites, queue, checkout,
   installation, check steps, jobs and total elapsed time. Job totals contain their step timings;
   do not add both levels together. Timings include status-posting overhead in the total.
+- The invoking runner and timing helper are copied to a temporary snapshot at startup, so edits
+  in the invoking checkout cannot change a run mid-flight. CI regression tests run from the PR
+  checkout. Rename detection is disabled for docs-only classification so removals are counted.
 - Typecheck, test and build share one Turbo task graph so dependency builds execute once in that
   graph. Tests remain forced, with the existing concurrency limit; no affected-only selection,
   retries or isolation changes are introduced. E2E builds remain separate where environment and
@@ -186,8 +189,9 @@ not a controlled benchmark or a promise for the expanded browser suite.
   overlapping tasks have additive durations.
 - Full CI assigns every Playwright spec through `scripts/ci/browser-suites.mjs`. The visual stack
   runs visual, Tasks, Family roles and responsive tests; the vault stack runs vault, portal,
-  onboarding, linking, profile, week and school tests. Each stack uses one browser worker to
-  avoid shared-fixture interference. Adding an unassigned spec fails `pnpm check:ci`, which is
+  onboarding, linking, profile, week and school tests. Each spec runs in its own Playwright
+  process with one browser worker, sharing the stack and build. One worker alone does not isolate
+  module-level fixture IDs between files. Adding an unassigned spec fails `pnpm check:ci`, which is
   included in `pnpm check`. The standalone E2E commands retain their focused defaults.
 - Screenshots beside the prototype remain review artifacts; they are not pixel-diff assertions.
   Deterministic evals are the merge gate; live-model evals still require explicit paid opt-in.

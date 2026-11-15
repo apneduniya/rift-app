@@ -47,7 +47,7 @@ const file = (
       ? ([
           [
             `insert into app.school_mail_seen (id, household_id, user_id, toolkit, account, message_id, label, status)
-             select $1, m.household_id, $2, 'gmail', 'maya@example.com', $1, $3, 'done'
+             select $1::uuid, m.household_id, $2, 'gmail', 'maya@example.com', $1::text, $3, 'done'
              from app.household_members m where m.user_id = $2`,
             [source, user, label],
           ],
