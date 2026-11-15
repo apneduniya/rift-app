@@ -88,13 +88,13 @@ flowchart TD
 GitHub Actions is off (`ci` and `e2e` are disabled in the repo's Actions settings since 2026-11-06; the workflow files stay as they were). Every Actions run failed on billing, and no CI runs on anyone's personal server. CI runs on the Mac of whoever owns the PR instead:
 
 ```bash
-scripts/ci/local.sh <pr>          # check + secrets on the PR's head, about 2 minutes
-scripts/ci/local.sh <pr> --full   # plus e2e (visual), e2e (vault) and evals, about 15 minutes
+scripts/ci/local.sh <pr>          # check + secrets on the PR's head (see measured timings below)
+scripts/ci/local.sh <pr> --full   # plus all browser suites and evals (see measured timings below)
 ```
 
 - It checks out the PR's head in a clean worktree and runs the same steps as `ci.yml` and `e2e.yml`. Turborepo's cache is off, so the tests really run. gitleaks runs from its Docker image over the PR's commits.
 - Each job's result goes on the commit as a status: `local/check`, `local/secrets`, `local/e2e (visual)`, `local/e2e (vault)`, `local/evals`. GitHub shows them on the PR like checks. Logs stay on the machine (the script prints the path).
-- **When:** the author (or their agent) runs it after each push. Before merging, the head needs `--full` once if the PR changes code under `apps/` or `packages/`; docs-only PRs need check and secrets. Adarsh can re-run it when he merges.
+- **When:** the author (or their agent) runs it after each push. Before merging, the head needs `--full` except for changes entirely under `docs/` or the root `README.md`; see the aggregate merge gate below. Adarsh can re-run it when he merges.
 - One run at a time per machine: a second run waits for the first (the e2e suites use fixed ports).
 - It runs the PR's code on your machine. Run it on team PRs only, and read anyone else's diff first.
 - Needs Node 24, pnpm, a signed-in `gh` and Docker running (OrbStack on a Mac: the script takes the socket from the docker context, and `turbo.json` passes `DOCKER_HOST` and the Testcontainers settings through to the tests).
@@ -150,3 +150,54 @@ Server first (it runs the migrations), then the portal. The `otie-deploy` skill 
 ## Compounding
 
 Each surprise becomes the highest-leverage fix available. Types or architecture beat a lint rule, a lint rule beats a skill, and a skill beats a line of prose. Recurring lessons go in `docs/solutions/` (format in its README) so the next agent run finds them.
+
+## CI reliability and timing (2026-11-16)
+
+The historical timing estimates above predate the current suite. A sample of the 60 most recently
+updated PR heads had 36 successful basic runs and 13 heads with all five successful full-job
+statuses. Summing the latest successful job durations per head gives:
+
+| Scope | Samples | Median | p95 |
+| --- | --- | --- | --- |
+| Basic (check + secrets) | 36 | 13m 34s | 25m 06s |
+| Full (all five jobs) | 13 | 40m 13s | 57m 57s |
+| Visual job alone | 13 | 20m 31s | 24m 07s |
+
+These are successful execution durations reported in GitHub `local/*` status descriptions, not
+end-to-end latency: installation, queueing and failed attempts are excluded. Small-sample p95
+uses the nearest-rank method. Different machines and revisions are mixed; these are a baseline,
+not a controlled benchmark or a promise for the expanded browser suite.
+
+- `scripts/ci/local.sh <pr>` still gives quick feedback. `--full` is required before merging any
+  change except paths entirely under `docs/` or the root `README.md`. An empty diff requires full
+  validation. CI scripts, dependency/configuration changes and `AGENTS.md` are not exempt.
+- `local/merge-gate` is the aggregate result. A quick code run leaves it **pending**, failures make
+  it red, and only a complete successful run makes it green. Docs-only changes may pass with
+  check + secrets. Before success, the runner fetches the base again and rejects a stale branch.
+  Branch protection must require this context with strict up-to-date checking; changing that
+  GitHub setting is a separate, explicit rollout step after this runner is available.
+- Every run writes `timings.json` beside its logs: resolution/prerequisites, queue, checkout,
+  installation, check steps, jobs and total elapsed time. Job totals contain their step timings;
+  do not add both levels together. Timings include status-posting overhead in the total.
+- Typecheck, test and build share one Turbo task graph so dependency builds execute once in that
+  graph. Tests remain forced, with the existing concurrency limit; no affected-only selection,
+  retries or isolation changes are introduced. E2E builds remain separate where environment and
+  CSP requirements differ. The report measures `validation` as a group rather than claiming
+  overlapping tasks have additive durations.
+- Full CI assigns every Playwright spec through `scripts/ci/browser-suites.mjs`. The visual stack
+  runs visual, Tasks, Family roles and responsive tests; the vault stack runs vault, portal,
+  onboarding, linking, profile, week and school tests. Each stack uses one browser worker to
+  avoid shared-fixture interference. Adding an unassigned spec fails `pnpm check:ci`, which is
+  included in `pnpm check`. The standalone E2E commands retain their focused defaults.
+- Screenshots beside the prototype remain review artifacts; they are not pixel-diff assertions.
+  Deterministic evals are the merge gate; live-model evals still require explicit paid opt-in.
+
+Next optimization decisions must use timing reports from representative warm and cold runs on
+one runner, including failed runs, before/after correctness checks and peak memory. Measure a
+fast-feedback target separately from the complete merge gate. Do not promise two-minute full
+CI or add a runtime-budget failure before measuring the expanded suite.
+
+Release assurance remains separate: production smoke checks, migration upgrades from a prior
+schema with fictional existing data, real-provider checks and live-model evals. Run live or
+potentially outward-facing checks only with their existing approvals and dedicated test accounts;
+this policy does not schedule them or make paid calls automatically.

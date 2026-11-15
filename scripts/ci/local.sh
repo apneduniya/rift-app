@@ -11,6 +11,8 @@
 # Needs Node 24, pnpm, gh (signed in) and a running Docker. On a Mac with OrbStack the Docker socket
 # is taken from the current docker context (Testcontainers ignores contexts).
 set -uo pipefail
+started_at=$(node -p 'Date.now()')
+setup_started=$SECONDS
 
 usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [ $# -ge 1 ] || usage
@@ -38,12 +40,14 @@ if [[ "$target" =~ ^[0-9]+$ ]]; then
   git fetch -q origin "$base" || exit 1
   base_sha=$(git merge-base "origin/$base" "$sha") || exit 1
 else
+  base=launch
   sha=$(git rev-parse --verify "$target^{commit}") || exit 1
   base_sha=$(git merge-base origin/launch "$sha") || exit 1
 fi
 # No base means gitleaks would scan nothing and pass.
 [ -n "$base_sha" ] || { echo "No merge base for $sha." >&2; exit 1; }
 short=${sha:0:12}
+timer=$repo_root/scripts/ci/timing.mjs
 
 # The toolchain: no bun shim ahead of pnpm (check:licences breaks under it), Docker on the current
 # context's socket (OrbStack's; turbo.json passes it through to the tests), and no Turborepo cache
@@ -64,6 +68,8 @@ docker info >/dev/null 2>&1 || { echo "Docker isn't running (start OrbStack)." >
 # when they exit, crashed or not, so there's no stale lock to take over. perl's flock where the
 # flock command is missing (macOS).
 lock=${TMPDIR:-/tmp}/otie-ci.lock
+resolve_seconds=$((SECONDS - setup_started))
+queue_started=$SECONDS
 exec 9>"$lock"
 take_lock() { # 1 = don't wait
   if command -v flock >/dev/null; then
@@ -74,6 +80,8 @@ if ! take_lock 1; then
   echo "Waiting for the local CI run already going…" >&2
   take_lock 0 || exit 1
 fi
+queue_seconds=$((SECONDS - queue_started))
+checkout_started=$SECONDS
 
 # A clean checkout, so nothing uncommitted here gets into the result.
 work=${OTIE_CI_DIR:-${TMPDIR:-/tmp}/otie-ci}/$short
@@ -81,12 +89,19 @@ logs=$work-logs
 rm -rf "$logs" && mkdir -p "$logs"
 git worktree remove --force "$work" 2>/dev/null
 git worktree add -q --detach "$work" "$sha" || exit 1
+timings=$logs/timings.json
+node "$timer" init "$timings" "$sha" "$started_at" || exit 1
+node "$timer" record "$timings" setup resolve "$resolve_seconds" || exit 1
+node "$timer" record "$timings" setup queue "$queue_seconds" || exit 1
+node "$timer" record "$timings" setup checkout "$((SECONDS - checkout_started))" || exit 1
 jobs=() settled=" "
 cleanup() {
   # A run stopped part-way (Ctrl-C, a crash) doesn't leave its statuses pending for ever.
   for j in "${jobs[@]}"; do
     case "$settled" in *" $j "*) ;; *) status "$j" error "interrupted on $(hostname -s)" ;; esac
   done
+  if [ "${gate_settled:-0}" = 0 ]; then status merge-gate error "run interrupted or setup failed"; fi
+  node "$timer" finish "$timings" "${final_state:-error}"
   git -C "$repo_root" worktree remove --force "$work" 2>/dev/null
 }
 trap cleanup EXIT
@@ -95,20 +110,35 @@ trap 'exit 130' INT TERM
 status() { # context state description
   [ "$post" = 1 ] || return 0
   gh api -X POST "repos/{owner}/{repo}/statuses/$sha" -f context="local/$1" -f state="$2" \
-    -f description="${3:0:140}" >/dev/null || echo "  (couldn't post local/$1)" >&2
+    -f description="${3:0:140}" >/dev/null || { echo "  (couldn't post local/$1)" >&2; exit 1; }
 }
 
+gate_settled=0
+status merge-gate pending "validating this head"
+# Only documentation is exempt. Empty diffs and unknown/config paths require full validation.
+git diff --name-only -z "$base_sha" "$sha" > "$logs/changed-paths" || exit 1
+needs_full=1
+if node --input-type=module - "$logs/changed-paths" <<'JS'
+import { readFileSync } from 'node:fs';
+const paths = readFileSync(process.argv[2], 'utf8').split('\0').filter(Boolean);
+process.exit(paths.length > 0 && paths.every(p => p.startsWith('docs/') || p === 'README.md') ? 0 : 1);
+JS
+then needs_full=0; fi
 jobs=(check secrets)
 [ "$full" = 1 ] && jobs+=("e2e (visual)" "e2e (vault)" evals)
 for j in "${jobs[@]}"; do status "$j" pending "running on $(hostname -s)"; done
+measure() { node "$timer" run "$timings" step "$@"; }
 
 # The same steps as ci.yml and e2e.yml.
 run_job() {
   case "$1" in
     check)
-      pnpm --filter @rift/browser-runner exec playwright install chromium &&
-        pnpm lint && pnpm format:check && pnpm check:licences && pnpm typecheck && pnpm test &&
-        pnpm turbo run build --output-logs=errors-only
+      measure browsers pnpm --filter @rift/browser-runner exec playwright install chromium &&
+        measure ci-regressions node --test "$repo_root/scripts/ci/local.test.mjs" &&
+        measure browser-selection node scripts/ci/browser-suites.mjs --verify &&
+        measure lint pnpm lint && measure format pnpm format:check &&
+        measure licences pnpm check:licences &&
+        measure validation pnpm turbo run typecheck test build --output-logs=errors-only
       ;;
     secrets)
       # gitleaks over the PR's commits, like gitleaks-action, from its image (nothing to install).
@@ -116,8 +146,8 @@ run_job() {
       docker run --rm -v "$git_dir:/repo:ro" zricethezav/gitleaks:v8.28.0 git /repo \
         --log-opts="$base_sha..$sha" --redact --no-banner
       ;;
-    "e2e (visual)") VISUAL_OUT=$logs/visual pnpm e2e:visual ;;
-    "e2e (vault)") pnpm e2e:vault ;;
+    "e2e (visual)") CI_FULL_BROWSER=1 VISUAL_OUT=$logs/visual pnpm e2e:visual ;;
+    "e2e (vault)") CI_FULL_BROWSER=1 pnpm e2e:vault ;;
     evals) pnpm evals ;;
   esac
 }
@@ -125,9 +155,11 @@ run_job() {
 cd "$work" || exit 1
 echo "Local CI on ${short} (logs in $logs)"
 failed=0
-if ! pnpm install --frozen-lockfile >"$logs/install.log" 2>&1; then
+if ! node "$timer" run "$timings" setup install pnpm install --frozen-lockfile >"$logs/install.log" 2>&1; then
   for j in "${jobs[@]}"; do status "$j" error "pnpm install failed on $(hostname -s)"; done
   settled=" ${jobs[*]} "
+  status merge-gate failure "dependency installation failed"
+  gate_settled=1 final_state=failure
   echo "  install   FAILED (see $logs/install.log)"
   exit 1
 fi
@@ -141,8 +173,23 @@ for j in "${jobs[@]}"; do
     failed=1
   fi
   took=$((SECONDS - start))
+  node "$timer" record "$timings" job "$j" "$took" || exit 1
   status "$j" "$state" "$state on $(hostname -s) in ${took}s"
   settled+="$j "
   printf '  %-13s %s (%ss, %s)\n' "$j" "$state" "$took" "$log"
 done
+final_state=success
+if [ "$failed" = 1 ]; then
+  final_state=failure
+  status merge-gate failure "one or more required jobs failed"
+elif [ "$needs_full" = 1 ] && [ "$full" = 0 ]; then
+  final_state=partial
+  status merge-gate pending "quick checks passed; run --full before merging"
+elif ! git fetch -q origin "$base" || ! git merge-base --is-ancestor "origin/$base" "$sha"; then
+  failed=1 final_state=failure
+  status merge-gate failure "update branch with current $base and rerun"
+else
+  status merge-gate success "all required jobs passed on this head"
+fi
+gate_settled=1
 exit "$failed"
