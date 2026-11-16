@@ -201,7 +201,8 @@ versus two previously; this is not a controlled speed comparison.
   process with one browser worker, sharing the stack and build. One worker alone does not isolate
   module-level fixture IDs between files. Adding an unassigned spec fails `pnpm check:ci`, which is
   included in `pnpm check`. Week runs last with fake connector reads off, preserving its seeded
-  calendar snapshots during worker sweeps. The standalone E2E commands retain their focused defaults.
+  calendar snapshots during worker sweeps. School reserves its seeded snapshot’s refresh claim
+  and verifies the Refresh button records a request, keeping background completion deterministic. The standalone E2E commands retain their focused defaults.
 - Screenshots beside the prototype remain review artifacts; they are not pixel-diff assertions.
   Deterministic evals are the merge gate; live-model evals still require explicit paid opt-in.
 

@@ -74,6 +74,13 @@ async function seedFamily(mayaEmail: string) {
   const aarav = uuidv7();
   const feed = uuidv7();
   await sql([
+    // Reserve this seeded snapshot before creating sources; real sweeps must not replace it.
+    [
+      `insert into app.live_pages (household_id, kind, refresh_claimed_at)
+       values ($1, 'school', now()) on conflict (household_id, kind)
+       do update set refresh_claimed_at = now()`,
+      [maya.household_id],
+    ],
     // Maya finished sign-up (Family settings are for families past it).
     [
       "update app.users set status = 'active', onboarding_step = null where id = $1",
@@ -149,7 +156,11 @@ test("School page: sign in back to the page, sections with sources, stale link, 
     page.getByRole("heading", { name: "This page is private to its family." }),
   ).toBeVisible();
 
-  await seedFamily(email);
+  const family = await seedFamily(email);
+  const due = await sql<{ household_id: string }>([
+    ["select * from app_private.school_due_refreshes(1000)", []],
+  ]);
+  expect(due.map((row) => row.household_id)).not.toContain(family.household_id);
   await page.reload();
   await expect(page).toHaveTitle(/^School/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Aarav");
@@ -172,7 +183,24 @@ test("School page: sign in back to the page, sections with sources, stale link, 
     page.getByText(/Couldn.t read the school.example.org calendar just now/),
   ).toBeVisible();
   await expect(page.getByRole("status").first()).toContainText(/Not updated yet|Updated/);
+  await sql([
+    [
+      "update app.live_pages set refresh_requested_at = null where household_id = $1 and kind = 'school'",
+      [family.household_id],
+    ],
+  ]);
   await page.getByRole("button", { name: "Refresh" }).click();
+  await expect
+    .poll(async () => {
+      const [state] = await sql<{ requested: boolean }>([
+        [
+          "select refresh_requested_at is not null as requested from app.live_pages where household_id = $1 and kind = 'school'",
+          [family.household_id],
+        ],
+      ]);
+      return state?.requested;
+    })
+    .toBe(true);
   await expect(page.getByRole("status").first()).toContainText("refreshing");
   await shot(page, "school-1");
 
