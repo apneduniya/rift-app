@@ -12,7 +12,8 @@
 # is taken from the current docker context (Testcontainers ignores contexts).
 set -uo pipefail
 # Bash reads scripts incrementally. Keep an active run stable if its checkout changes.
-if [ "${OTIE_CI_RUNNER_SNAPSHOT:-}" != "$0" ]; then
+if [ "${OTIE_CI_RUNNER_SNAPSHOT:-}" != "$0" ] ||
+  [[ "$0" != "${TMPDIR:-/tmp}"/otie-ci-runner.*/local.sh ]]; then
   runner_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/otie-ci-runner.XXXXXX") || exit 1
   trap 'rm -rf "$runner_snapshot"' EXIT
   cp "$0" "$runner_snapshot/local.sh" &&

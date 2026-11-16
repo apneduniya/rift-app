@@ -186,6 +186,7 @@ versus two previously; this is not a controlled speed comparison.
 - The invoking runner and timing helper are copied to a temporary snapshot at startup, so edits
   in the invoking checkout cannot change a run mid-flight. The wrapper execs the snapshot; that
   same process owns cleanup, so a wrapper-only termination cannot delete a live child’s helpers.
+  Re-entry also requires a temporary snapshot path, preventing cleanup of the source directory.
   CI regression tests run from the PR checkout. Rename detection is disabled for docs-only
   classification so removals are counted.
 - Typecheck, test and build share one Turbo task graph so dependency builds execute once in that

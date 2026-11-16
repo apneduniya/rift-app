@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,6 +25,7 @@ function run(
     editRunner = false,
     postFail = false,
     terminate = false,
+    snapshotOverride = false,
   } = {},
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "ci-regression-"));
@@ -25,7 +34,7 @@ function run(
   mkdirSync(bin);
   mkdirSync(path.join(root, ".git"));
   let launchedRunner = runner;
-  if (editRunner) {
+  if (editRunner || snapshotOverride) {
     mkdirSync(path.join(root, "invoking"));
     launchedRunner = path.join(root, "invoking", "local.sh");
     copyFileSync(runner, launchedRunner);
@@ -110,6 +119,7 @@ if (cmd === 'pnpm' && args[0] === 'check:ci' && process.env.TEST_EDIT_RUNNER) {
         TEST_CHANGED: changed,
         TEST_FAIL: fail,
         TEST_STALE: stale ? "1" : "0",
+        OTIE_CI_RUNNER_SNAPSHOT: snapshotOverride ? launchedRunner : "",
         TEST_TERMINATE: terminate ? "1" : "0",
         TEST_POST_FAIL: postFail ? "1" : "0",
         TEST_RENAME: rename ? "1" : "0",
@@ -217,4 +227,11 @@ test("terminating only the runner preserves helpers through cleanup", (t) => {
   );
   assert.equal(report.state, "error");
   assert.ok(report.totalSeconds >= 0);
+});
+
+test("a snapshot override cannot delete the invoking source directory", (t) => {
+  const { result, root } = run(t, { snapshotOverride: true, changed: "docs/README.md" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(path.join(root, "invoking", "local.sh")));
+  assert.ok(existsSync(path.join(root, "invoking", "timing.mjs")));
 });
