@@ -78,7 +78,7 @@ Follow the version-matched docs in `node_modules/next/dist/docs/` before writing
 
 Coverage is not a target; critical paths (identity, RLS, approvals, scheduling) must have tests before merge.
 
-**What runs where.** `pnpm check` (CI job `check`) runs lint, format, licences, typecheck and every package's `test`. The e2e suites and the evals run outside it: `e2e:visual` (about 7 minutes), `e2e:vault` and `evals`, each its own job. CI is local for now (`scripts/ci/local.sh <pr> [--full]`, `docs/engineering/workflow.md`, "CI (local)"); `--full` runs the e2e suites and the evals. They need Docker.
+**What runs where.** `pnpm check` (CI job `check`) runs CI-runner regression checks, lint, format, licences, typecheck and every package's `test`. The e2e suites and the evals run outside it: `e2e:visual`, `e2e:vault` and `evals`, each its own job. Historical measured timings and the expanded full-CI selection are in `workflow.md`, "CI reliability and timing". CI is local for now (`scripts/ci/local.sh <pr> [--full]`, `docs/engineering/workflow.md`, "CI (local)"); `--full` runs the e2e suites and the evals. They need Docker.
 
 **Evals** (`packages/evals`, ADR-0013 §5). `*.eval.ts` files, run with `pnpm evals`; the package has no `test` script, so `pnpm check` never runs them.
 
