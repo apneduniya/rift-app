@@ -47,6 +47,12 @@ if [ ! -f "$PROTOTYPE_DIR/portal.html" ]; then
 fi
 hex() { openssl rand -hex "$1"; }
 SPEC=${VISUAL_SPEC:-e2e/visual.spec.ts}
+SPECS=("$SPEC")
+if [ "${CI_FULL_BROWSER:-}" = 1 ]; then
+  SPECS=()
+  selection=$(node scripts/ci/browser-suites.mjs visual)
+  while IFS= read -r spec; do SPECS+=("$spec"); done <<< "$selection"
+fi
 # Signs the plan reconnect link the responsive suite opens (/reconnect/[token]).
 CONNECT_LINK_KEY=$(hex 32)
 ADMIN_URL=postgres://rift:rift@127.0.0.1:$PG_PORT/rift
@@ -77,9 +83,12 @@ curl -sf "$PUBLIC_URL/signin" >/dev/null || { echo "visual e2e: the portal never
 
 echo "visual e2e: Playwright"
 status=0
-RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_APP_DATABASE_URL=$APP_URL \
-  PROTOTYPE_DIR=$PROTOTYPE_DIR VISUAL_OUT=${VISUAL_OUT:-/tmp/otie-visual} CONNECT_LINK_KEY=$CONNECT_LINK_KEY \
-  pnpm --filter @rift/web exec playwright test "$SPEC" "$@" || status=$?
+for spec in "${SPECS[@]}"; do
+  # A worker caches imported seed modules between files; each spec needs fresh fixture IDs.
+  RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_APP_DATABASE_URL=$APP_URL \
+    PROTOTYPE_DIR=$PROTOTYPE_DIR VISUAL_OUT=${VISUAL_OUT:-/tmp/otie-visual} CONNECT_LINK_KEY=$CONNECT_LINK_KEY \
+    pnpm --filter @rift/web exec playwright test "$spec" --output "test-results/${spec##*/}" --workers=1 --forbid-only "$@" || status=$?
+done
 if [ "$SPEC" = e2e/visual.spec.ts ]; then
   echo "visual e2e: screenshots and side-by-side sheets in ${VISUAL_OUT:-/tmp/otie-visual}"
 else

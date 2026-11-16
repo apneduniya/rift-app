@@ -5,13 +5,17 @@
  */
 
 /** What Otie opens. Video and stickers are only shown as markers. */
-export type MediaClass = "audio" | "image" | "pdf";
+export type MediaClass = "audio" | "image" | "pdf" | "text" | "office";
 
 export const MEDIA_LIMITS = {
   /** Voice notes and audio files: 10 minutes and 16 MB (WhatsApp's own audio cap is 16 MB). */
   audio: { maxBytes: 16 * 1024 * 1024, maxSeconds: 10 * 60 },
   image: { maxBytes: 10 * 1024 * 1024 },
   pdf: { maxBytes: 20 * 1024 * 1024, maxPages: 50 },
+  /** Plain-text documents (.txt, .md, .csv; OT-108): 1 MB is a long document. */
+  text: { maxBytes: 1024 * 1024 },
+  /** Word and Excel files (.docx, .xlsx), turned into text inside the box (ADR-0037 §8). */
+  office: { maxBytes: 10 * 1024 * 1024 },
 } as const;
 
 /** Upload cap for any one file (the largest class). */
@@ -34,7 +38,38 @@ const EXTENSIONS: Readonly<Record<string, readonly [MediaClass, string]>> = {
   "image/webp": ["image", "webp"],
   "image/gif": ["image", "gif"],
   "application/pdf": ["pdf", "pdf"],
+  "text/plain": ["text", "txt"],
+  "text/markdown": ["text", "md"],
+  "text/x-markdown": ["text", "md"],
+  "text/csv": ["text", "csv"],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ["office", "docx"],
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ["office", "xlsx"],
 };
+
+/**
+ * Phones often send a text document as a generic type. Only then, a `.md`, `.markdown`, `.txt` or
+ * `.csv` name makes it text (OT-108). The stored name still takes Rift's own extension, and the box
+ * checks the bytes are UTF-8 text before anything opens it.
+ */
+const GENERIC = new Set(["application/octet-stream", "binary/octet-stream", ""]);
+const BY_NAME: ReadonlyArray<readonly [RegExp, MediaClass, string]> = [
+  [/\.(md|markdown)$/i, "text", "md"],
+  [/\.txt$/i, "text", "txt"],
+  [/\.csv$/i, "text", "csv"],
+  [/\.docx$/i, "office", "docx"],
+  [/\.xlsx$/i, "office", "xlsx"],
+];
+
+function typeOf(m: MediaFacts): readonly [MediaClass, string] | undefined {
+  const mime = baseMime(m.mimeType);
+  // Own keys only: a sender-chosen type like "constructor" or "__proto__" must not find an
+  // inherited property (review bot on #113).
+  const known = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
+  if (known) return known;
+  if (m.kind !== "document" || !GENERIC.has(mime) || !m.fileName) return undefined;
+  const name = BY_NAME.find(([re]) => re.test(m.fileName ?? ""));
+  return name ? [name[1], name[2]] : undefined;
+}
 
 /** Extension → class, for the box agent's checks on names it is given. */
 export const MEDIA_EXTENSIONS: ReadonlyMap<string, MediaClass> = new Map(
@@ -57,6 +92,8 @@ export interface MediaFacts {
   bytes?: number | undefined;
   seconds?: number | undefined;
   pages?: number | undefined;
+  /** The sender's file name: only its ending is ever read, to spot a text or Office document (OT-108). */
+  fileName?: string | undefined;
 }
 
 /**
@@ -65,7 +102,7 @@ export interface MediaFacts {
  */
 export function checkMedia(m: MediaFacts): MediaVerdict {
   if (m.kind === "video" || m.kind === "sticker") return { ok: false, reason: "unsupported" };
-  const entry = EXTENSIONS[baseMime(m.mimeType)];
+  const entry = typeOf(m);
   if (!entry) return { ok: false, reason: "unsupported" };
   const [cls, ext] = entry;
   const limits = MEDIA_LIMITS[cls];
@@ -111,7 +148,9 @@ export interface StoredMedia {
   pages?: number;
   fileName?: string;
   state?: MediaState;
-  reason?: MediaRejection | "download" | "box" | "timeout" | "failed" | "unavailable";
+  /** `unreadable`: a Word or Excel file the box couldn't convert (often password-protected). */
+  reason?:
+    MediaRejection | "download" | "box" | "timeout" | "failed" | "unavailable" | "unreadable";
   /** Relative to the turn folder (`inbox/<name>`); the box's own path, never a host path. */
   path?: string;
   /** Spoken language Whisper detected (ISO 639-1), voice notes only. */

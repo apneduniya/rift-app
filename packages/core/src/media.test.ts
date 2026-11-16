@@ -35,6 +35,53 @@ describe("media limits (ADR-0014)", () => {
     });
   });
 
+  it("opens plain-text documents: by type, or by a .md, .txt or .csv name with a generic type (OT-108)", () => {
+    expect(checkMedia({ kind: "document", mimeType: "text/markdown", bytes: 7_000 })).toEqual({
+      ok: true,
+      class: "text",
+      ext: "md",
+    });
+    expect(checkMedia({ kind: "document", mimeType: "text/plain" })).toMatchObject({ ext: "txt" });
+    expect(
+      checkMedia({
+        kind: "document",
+        mimeType: "application/octet-stream",
+        fileName: "Plan v19.md",
+      }),
+    ).toMatchObject({ ok: true, class: "text", ext: "md" });
+    expect(
+      checkMedia({ kind: "document", mimeType: "application/octet-stream", fileName: "list.CSV" }),
+    ).toMatchObject({ ok: true, ext: "csv" });
+    expect(
+      checkMedia({ kind: "document", mimeType: "text/plain", bytes: 1024 * 1024 + 1 }),
+    ).toEqual({ ok: false, reason: "too_big" });
+    // A name never makes a binary type text, and other documents stay unopened.
+    expect(
+      checkMedia({ kind: "document", mimeType: "application/zip", fileName: "notes.md" }).ok,
+    ).toBe(false);
+    // Word and Excel are opened natively now, converted in the box (ADR-0037 §8).
+    expect(
+      checkMedia({ kind: "document", mimeType: "application/octet-stream", fileName: "a.docx" }),
+    ).toEqual({ ok: true, class: "office", ext: "docx" });
+    expect(
+      checkMedia({
+        kind: "document",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    ).toEqual({ ok: true, class: "office", ext: "xlsx" });
+    expect(
+      checkMedia({ kind: "document", mimeType: "application/octet-stream", fileName: "a.pptx" }),
+    ).toEqual({ ok: false, reason: "unsupported" });
+  });
+
+  it("never matches an inherited property for a sender-chosen type (review bot on #113)", () => {
+    for (const mimeType of ["constructor", "toString", "__proto__", "hasOwnProperty"])
+      expect(checkMedia({ kind: "document", mimeType, fileName: "x.docx" })).toEqual({
+        ok: false,
+        reason: "unsupported",
+      });
+  });
+
   it("leaves video, stickers and unknown types as markers", () => {
     for (const m of [
       { kind: "video", mimeType: "video/mp4" },

@@ -63,6 +63,18 @@ export async function startPlanSignIn(
   }
 }
 
+/**
+ * Starts the person's box as soon as they reach the AI step, so the box is up by the time they tap
+ * Connect and the sign-in link shows quickly (OT-110). On a fresh sign-up the box is brand new and
+ * its first start is the slow part. Errors are ignored: Connect starts it again and reports them.
+ */
+export async function warmPlanBox(userId: string, deps: PlanDeps = defaults): Promise<void> {
+  await deps
+    .boxes()
+    .forSignIn(userId)
+    .catch(() => undefined);
+}
+
 /** Claude only: the code the user copied from Claude's page goes to their CLI, never stored. */
 export async function sendPlanCode(
   userId: string,
