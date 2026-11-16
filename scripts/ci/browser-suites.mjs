@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 // Explicit selection: a new browser spec must be assigned to a stack before CI can pass.
 const suites = {
   visual: ["visual", "tasks", "family-roles", "responsive"],
-  vault: ["vault", "portal", "onboarding", "linking", "profile", "week", "school"],
+  vault: ["vault", "portal", "onboarding", "linking", "profile", "school", "week"],
 };
 const selected = Object.values(suites)
   .flat()

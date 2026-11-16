@@ -1,4 +1,5 @@
 import { uuidv7 } from "@rift/core";
+import { signServiceToken } from "@rift/tools";
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
 import { fakeSignIn, shot, watchCsp } from "./helpers";
@@ -116,6 +117,19 @@ test("Family Week: sign in back to the page, owners, busy blocks, handover to a 
   await expect(page.getByRole("heading", { name: "This week", exact: true })).toBeVisible();
 
   const family = await seedFamily(email);
+  // Force the background refresh path: seeded snapshots must survive a worker sweep.
+  const toolhost = process.env["RIFT_E2E_TOOLHOST_URL"];
+  const key = process.env["RIFT_E2E_TURN_TOKEN_KEY"];
+  if (toolhost && key) {
+    const token = await signServiceToken(
+      { job: "week_refresh", householdId: family.household_id },
+      key,
+    );
+    const refresh = await page.request.post(`${toolhost}/jobs`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(refresh.status()).toBe(503);
+  }
   // The last look was an hour ago: everything seeded since is in the strip.
   await sql([
     [

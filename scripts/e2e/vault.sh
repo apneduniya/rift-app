@@ -137,9 +137,12 @@ start school-sim SCHOOL_SIM_VLE_PORT=$VLE_PORT SCHOOL_SIM_IDP_PORT=$IDP_PORT ${S
 start vault DATABASE_URL=$APP_URL PORT=$VAULT_PORT VAULT_DEV_KEY="$(hex 32)" \
   VAULT_FORM_KEY=$VAULT_FORM_KEY VAULT_TASK_KEY=$VAULT_TASK_KEY PUBLIC_URL=$PUBLIC_URL \
   node apps/vault/dist/main.js
-start toolhost DATABASE_URL=$APP_URL PORT=$TOOLHOST_PORT TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
-  PORTAL_ACTION_KEY=$PORTAL_ACTION_KEY PUBLIC_URL=$PUBLIC_URL BROWSER_MODE=$BROWSER TOOLHOST_DEV_FAKE_APPS=1 \
+start_toolhost() {
+  start toolhost DATABASE_URL=$APP_URL PORT=$TOOLHOST_PORT TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
+  PORTAL_ACTION_KEY=$PORTAL_ACTION_KEY PUBLIC_URL=$PUBLIC_URL BROWSER_MODE=$BROWSER TOOLHOST_DEV_FAKE_APPS=$1 \
   node apps/toolhost/dist/main.js
+}
+start_toolhost 1
 start worker DATABASE_URL=$APP_URL DBOS_DATABASE_URL=$ADMIN_URL TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
   TOOLHOST_MCP_URL=http://127.0.0.1:$TOOLHOST_PORT/mcp \
   BOX_MODE=local BOX_LOCAL_ROOT="$E2E/boxes" BOX_AGENT_ENTRY="$ROOT/apps/box/dist/main.js" \
@@ -171,6 +174,15 @@ wait_for "$PUBLIC_URL/signin"
 echo "vault e2e: Playwright"
 status=0
 for spec in "${SPECS[@]}"; do
+  if [ "$spec" = e2e/week.spec.ts ]; then
+    # Week seeds its own calendar snapshots; connector refreshes must not replace them.
+    pid=$(cat "$E2E/toolhost.pid")
+    kill "$pid"
+    for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then echo "toolhost did not stop" >&2; exit 1; fi
+    start_toolhost 0
+    wait_for "http://127.0.0.1:$TOOLHOST_PORT/health"
+  fi
   RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_APP_DATABASE_URL=$APP_URL RIFT_E2E_CODE_HASH_KEY=$CODE_HASH_KEY \
     RIFT_E2E_PHONE_URL=http://127.0.0.1:$IDP_PORT/phone \
     RIFT_E2E_SIM_URL=ws://127.0.0.1:$SIM_PORT/ui \

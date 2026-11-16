@@ -107,9 +107,9 @@ jobs=() settled=" "
 cleanup() {
   # A run stopped part-way (Ctrl-C, a crash) doesn't leave its statuses pending for ever.
   for j in "${jobs[@]}"; do
-    case "$settled" in *" $j "*) ;; *) status "$j" error "interrupted on $(hostname -s)" ;; esac
+    case "$settled" in *" $j "*) ;; *) status "$j" error "interrupted on $(hostname -s)" || true ;; esac
   done
-  if [ "${gate_settled:-0}" = 0 ]; then status merge-gate error "run interrupted or setup failed"; fi
+  if [ "${gate_settled:-0}" = 0 ]; then status merge-gate error "run interrupted or setup failed" || true; fi
   node "$timer" finish "$timings" "${final_state:-error}"
   git -C "$repo_root" worktree remove --force "$work" 2>/dev/null
 }
@@ -119,11 +119,11 @@ trap 'exit 130' INT TERM
 status() { # context state description
   [ "$post" = 1 ] || return 0
   gh api -X POST "repos/{owner}/{repo}/statuses/$sha" -f context="local/$1" -f state="$2" \
-    -f description="${3:0:140}" >/dev/null || { echo "  (couldn't post local/$1)" >&2; exit 1; }
+    -f description="${3:0:140}" >/dev/null || { echo "  (couldn't post local/$1)" >&2; final_state=error; return 1; }
 }
 
 gate_settled=0
-status merge-gate pending "validating this head"
+status merge-gate pending "validating this head" || exit 1
 # Only documentation is exempt. Empty diffs and unknown/config paths require full validation.
 git diff --no-renames --name-only -z "$base_sha" "$sha" > "$logs/changed-paths" || exit 1
 needs_full=1
@@ -135,7 +135,7 @@ JS
 then needs_full=0; fi
 jobs=(check secrets)
 [ "$full" = 1 ] && jobs+=("e2e (visual)" "e2e (vault)" evals)
-for j in "${jobs[@]}"; do status "$j" pending "running on $(hostname -s)"; done
+for j in "${jobs[@]}"; do status "$j" pending "running on $(hostname -s)" || exit 1; done
 measure() { node "$timer" run "$timings" step "$@"; }
 
 # The same steps as ci.yml and e2e.yml.
@@ -165,9 +165,9 @@ cd "$work" || exit 1
 echo "Local CI on ${short} (logs in $logs)"
 failed=0
 if ! node "$timer" run "$timings" setup install pnpm install --frozen-lockfile >"$logs/install.log" 2>&1; then
-  for j in "${jobs[@]}"; do status "$j" error "pnpm install failed on $(hostname -s)"; done
+  for j in "${jobs[@]}"; do status "$j" error "pnpm install failed on $(hostname -s)" || exit 1; done
   settled=" ${jobs[*]} "
-  status merge-gate failure "dependency installation failed"
+  status merge-gate failure "dependency installation failed" || exit 1
   gate_settled=1 final_state=failure
   echo "  install   FAILED (see $logs/install.log)"
   exit 1
@@ -183,22 +183,22 @@ for j in "${jobs[@]}"; do
   fi
   took=$((SECONDS - start))
   node "$timer" record "$timings" job "$j" "$took" || exit 1
-  status "$j" "$state" "$state on $(hostname -s) in ${took}s"
+  status "$j" "$state" "$state on $(hostname -s) in ${took}s" || exit 1
   settled+="$j "
   printf '  %-13s %s (%ss, %s)\n' "$j" "$state" "$took" "$log"
 done
 final_state=success
 if [ "$failed" = 1 ]; then
   final_state=failure
-  status merge-gate failure "one or more required jobs failed"
+  status merge-gate failure "one or more required jobs failed" || exit 1
 elif [ "$needs_full" = 1 ] && [ "$full" = 0 ]; then
   final_state=partial
-  status merge-gate pending "quick checks passed; run --full before merging"
+  status merge-gate pending "quick checks passed; run --full before merging" || exit 1
 elif ! git fetch -q origin "$base" || ! git merge-base --is-ancestor "origin/$base" "$sha"; then
   failed=1 final_state=failure
-  status merge-gate failure "update branch with current $base and rerun"
+  status merge-gate failure "update branch with current $base and rerun" || exit 1
 else
-  status merge-gate success "all required jobs passed on this head"
+  status merge-gate success "all required jobs passed on this head" || exit 1
 fi
 gate_settled=1
 exit "$failed"

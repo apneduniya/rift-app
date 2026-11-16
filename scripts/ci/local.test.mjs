@@ -15,6 +15,7 @@ function run(
     stale = false,
     rename = false,
     editRunner = false,
+    postFail = false,
   } = {},
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "ci-regression-"));
@@ -77,6 +78,7 @@ if (cmd === 'git') {
   else if (args[0] === 'diff') process.stdout.write(process.env.TEST_CHANGED + '\\0');
   else if (args[0] === 'worktree' && args[1] === 'add') fs.mkdirSync(args.at(-2), {recursive:true});
 }
+if (cmd === 'gh' && args.includes('POST') && process.env.TEST_POST_FAIL === '1') process.exit(1);
 if (cmd === 'pnpm' && process.env.TEST_FAIL && args.includes(process.env.TEST_FAIL)) process.exit(1);
 if (cmd === 'pnpm' && args[0] === 'check:ci' && process.env.TEST_EDIT_RUNNER) {
   const file = process.env.TEST_EDIT_RUNNER;
@@ -96,6 +98,7 @@ if (cmd === 'pnpm' && args[0] === 'check:ci' && process.env.TEST_EDIT_RUNNER) {
       TEST_CHANGED: changed,
       TEST_FAIL: fail,
       TEST_STALE: stale ? "1" : "0",
+      TEST_POST_FAIL: postFail ? "1" : "0",
       TEST_RENAME: rename ? "1" : "0",
       TEST_EDIT_RUNNER: editRunner ? launchedRunner : "",
       OTIE_CI_DIR: path.join(root, "work"),
@@ -164,4 +167,29 @@ test("CI changes require full validation and successful runs save timings", (t) 
 });
 test("every browser spec belongs to exactly one full CI suite", () => {
   execFileSync("node", ["scripts/ci/browser-suites.mjs", "--verify"]);
+});
+
+test("status API failures still finalize timings and remove the checkout", (t) => {
+  const { result, commands, root } = run(t, { postFail: true });
+  assert.equal(result.status, 1);
+  const report = JSON.parse(
+    readFileSync(path.join(root, "work", "aaaaaaaaaaaa-logs", "timings.json")),
+  );
+  assert.equal(report.state, "error");
+  assert.ok(report.totalSeconds >= 0);
+  assert.ok(
+    commands.some((c) => c.cmd === "git" && c.args.includes("-C") && c.args.includes("remove")),
+  );
+});
+test("web build waits for typecheck before replacing generated Next types", () => {
+  const graph = JSON.parse(
+    execFileSync("pnpm", ["exec", "turbo", "run", "build", "--filter=@rift/web", "--dry=json"], {
+      encoding: "utf8",
+    }),
+  );
+  assert.ok(
+    graph.tasks
+      .find((t) => t.taskId === "@rift/web#build")
+      .dependencies.includes("@rift/web#typecheck"),
+  );
 });
