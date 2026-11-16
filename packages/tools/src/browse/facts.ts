@@ -221,6 +221,15 @@ const MONEY =
 const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
 
 /** Rule 1's classes a fact carries, from its kind, sensitive class and wording. */
+/** The value a secret fact gives: "password is sunflower", "code: 7Q2X". */
+const SECRET_VALUE = /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)([^\s,;!?"'“”]+)/iu;
+
+/** Whether a fact gives `v` itself as its secret, whatever else the value is. */
+function secretIs(statement: string, v: string): boolean {
+  const value = SECRET_VALUE.exec(statement)?.[1]?.replace(/[.]+$/u, "");
+  return !!value && value.toLowerCase() === v.toLowerCase();
+}
+
 function factClasses(r: { statement: string; kind: string; sensitive: string | null }): string[] {
   const out: string[] = [];
   if (r.kind === "health" || r.sensitive === "health") out.push("health");
@@ -304,6 +313,10 @@ export async function memoryMatch(
     .split(/\s+/)
     .every((w) => people.has(w));
   if (!nameOnly) for (const r of held) for (const c of factClasses(r)) classes.add(c);
+  // Unless a fact gives the value as its secret: "Aarav's password is aarav" makes "aarav" a
+  // password, though it is also his name (review bot on #104).
+  const isSecret = held.some((r) => secretIs(r.statement, v));
+  if (isSecret) classes.add("password_or_code");
   // The other direction: a typed value longer than a sensitive fact, such as the remembered
   // address plus a postcode, holds the fact's details though no fact holds the value (review bot
   // on #104). Never trusted: memory doesn't hold the whole value.
@@ -316,6 +329,7 @@ export async function memoryMatch(
   return {
     trusted:
       !capped &&
+      !isSecret &&
       within.length === 0 &&
       held.every((r) => r.status === "confirmed" && r.trust === "user_direct" && !r.tainted),
     classes: classes.size ? [...classes] : ["private"],
@@ -634,8 +648,7 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   // A secret that is an everyday word ("password is family"): the value after the keyword, never
   // filtered as common (review bot on #104).
   for (const { statement } of facts) {
-    const secret =
-      /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)([^\s,;!?"'“”]+)/iu.exec(statement);
+    const secret = SECRET_VALUE.exec(statement);
     if (secret?.[1]) (secret[1].length >= 3 ? names : short).add(secret[1].replace(/[.]+$/u, ""));
   }
   return [

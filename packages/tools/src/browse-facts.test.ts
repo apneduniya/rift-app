@@ -195,6 +195,18 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(asked, `${OTHER}/?page=420`, names)).toBe(false);
   });
 
+  it("classes a password that is the child's own name as a secret, never trusted (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    await crowded.remember("Ishan is my son", "Ishan is my son", true, false, "relationship");
+    const pw = "Ishan's password is ishan";
+    await crowded.remember(pw, pw, true, false);
+    expect(await memoryMatch(c, "ishan")).toEqual({
+      trusted: false,
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
+    expect(await memoryMatch(c, "Ishan")).toMatchObject({ trusted: false });
+  });
+
   it("classes a remembered birth date's parts as a birth date (review bot on #104)", async () => {
     const c = crowded.ctx();
     const born = "Kabir was born on 14th March 2017";
