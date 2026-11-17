@@ -254,6 +254,10 @@ describe("memory values past the row cap (review bot on #104)", () => {
     // fails its check digit isn't (review bot on #104). Fictional numbers.
     expect(steeredLeak(asked, `${OTHER}/?q=234567890124`, withLi)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/?q=234567890123`, withLi)).toBe(false);
+    // The same digits after a `+` (or `%2B`) are a phone, as when typed, though decoding a
+    // link turns `+` into a space (review bot on #104).
+    expect(steeredLeak(asked, `${OTHER}/book?phone=+234567890124`, withLi)).toBe(false);
+    expect(steeredLeak(asked, `${OTHER}/book?phone=%2B234567890124`, withLi)).toBe(false);
     // Blood group "A" keeps its class though "a" is a small word, and a secret that is a small
     // word does too; a fact that doesn't give it stays "not in memory" (review bot on #104).
     const groupA = "Her blood type is A+";

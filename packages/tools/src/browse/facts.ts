@@ -812,11 +812,17 @@ export function steeredLeak(ctx: ToolContext, url: string, names: readonly strin
   const saidKeys = new Set(
     [...sensitiveValues(said, ctx.now), ...sensitiveValues(said, ctx.now, true)].map((v) => v.key),
   );
+  // 12 digits after a `+` (or `%2B`) in the link as written are a phone, as when typed
+  // (`BARE_AADHAAR`): decoding turns that `+` into a space, so they're read off the raw link
+  // (review bot on #104).
+  const phones = new Set([...url.matchAll(/(?:\+|%2B)(\d{12})(?!\d)/gi)].map((m) => m[1]));
   return linkTexts(url).some(
     (text) =>
       names.some((n) => inLink(text, n) && !saidName(said, n)) ||
       // Each value on its own: a value the person said this turn excuses only that value.
-      sensitiveValues(text, ctx.now, true).some((v) => !saidKeys.has(v.key)),
+      sensitiveValues(text, ctx.now, true).some(
+        (v) => !saidKeys.has(v.key) && !(v.cls === "id_number" && phones.has(v.key)),
+      ),
   );
 }
 
