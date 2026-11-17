@@ -271,7 +271,10 @@ const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
 
 /** Rule 1's classes a fact carries, from its kind, sensitive class and wording. */
 /** The value a secret fact gives: "password is sunflower", "code: 7Q2X". */
-const SECRET_VALUE = /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)([^\s,;!?"'“”]+)/iu;
+// An opening quote, straight or curly, may come before the value: `password is "ishan"` gives
+// `ishan` (review bot on #104).
+const SECRET_VALUE =
+  /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)["'“‘]?([^\s,;!?"'“”‘’]+)/iu;
 
 /** Whether a fact gives `v` itself as its secret, whatever else the value is. */
 function secretIs(statement: string, v: string): boolean {

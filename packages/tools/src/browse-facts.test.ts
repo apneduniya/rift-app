@@ -213,6 +213,40 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(await memoryMatch(c, "Ishan")).toMatchObject({ trusted: false });
   });
 
+  it("reads a quoted secret as a secret, straight or curly quotes (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    await crowded.remember(
+      "Nila is my daughter",
+      "Nila is my daughter",
+      true,
+      false,
+      "relationship",
+    );
+    const pw = 'Nila\'s password is "nila"';
+    await crowded.remember(pw, pw, true, false);
+    expect(await memoryMatch(c, "nila")).toEqual({
+      trusted: false,
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
+    await crowded.remember(
+      "Tara is my daughter",
+      "Tara is my daughter",
+      true,
+      false,
+      "relationship",
+    );
+    const curly = "Tara's passcode: \u201ctara\u201d";
+    await crowded.remember(curly, curly, true, false);
+    expect(await memoryMatch(c, "tara")).toMatchObject({ trusted: false });
+    // A common-word password in quotes still can't ride out in a link.
+    const router = "Router password is 'house'";
+    await crowded.remember(router, router, true, false);
+    const names = await memoryNames(c);
+    expect(
+      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?pw=house`, names),
+    ).toBe(true);
+  });
+
   it("classes a remembered birth date's parts as a birth date (review bot on #104)", async () => {
     const c = crowded.ctx();
     const born = "Kabir was born on 14th March 2017";
