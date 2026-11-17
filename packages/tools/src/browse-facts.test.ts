@@ -337,6 +337,11 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember(priya, priya, true, false, "relationship");
     const withPriya = await memoryNames(c);
     expect(steeredLeak(asking, `${OTHER}/?surname=sharma`, withPriya)).toBe(true);
+    // And after the relation: "my daughter is anya mehta" gives "mehta" too (review bot on #104).
+    const anya = "my daughter is anya mehta";
+    await crowded.remember(anya, anya, true, false, "relationship");
+    const withAnya = await memoryNames(c);
+    expect(steeredLeak(asking, `${OTHER}/?surname=mehta`, withAnya)).toBe(true);
     // A short remembered number is excused only by that whole number, never by separate
     // numbers next to each other ("at 4. 2 kids") or across messages (review bot on #104).
     const lockerCode = "My locker passcode is 42";

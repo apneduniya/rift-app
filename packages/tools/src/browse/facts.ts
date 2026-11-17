@@ -437,10 +437,18 @@ function nameWords(statement: string): string[] {
     if (m[1]) out.push(m[1].replace(/['’]s$/u, ""));
   // The name after the relation: "my daughter is priya", "our nanny is called meena" (review bot).
   const after =
-    /\b(?:my|our|her|his|their)\s+[\p{L}-]+\s+(?:is|was|named|called|is\s+called|is\s+named)\s+([\p{L}][\p{L}'’-]*)/iu.exec(
+    /\b(?:my|our|her|his|their)\s+[\p{L}-]+\s+(?:is|was|named|called|is\s+called|is\s+named)\s+([\p{L}][\p{L}'’-]*(?:\s+[\p{L}][\p{L}'’-]*){0,2})/iu.exec(
       statement,
     );
-  if (after?.[1]) out.push(after[1]);
+  // Up to three words, so a lowercase surname counts too ("my daughter is anya mehta"), less a
+  // sentence's small and everyday words (review bot on #104).
+  // The first word always counts, as before.
+  if (after?.[1]) {
+    const [first = "", ...rest] = after[1].split(/\s+/);
+    out.push(first);
+    for (const w of rest)
+      if (!NOT_NAMES.has(w.toLowerCase()) && !COMMON.has(w.toLowerCase())) out.push(w);
+  }
   for (const m of statement.matchAll(NAMED)) if (m[1]) out.push(m[1].replace(/[.]+$/u, ""));
   return out.filter(Boolean);
 }
