@@ -418,10 +418,23 @@ function nameWords(statement: string): string[] {
   const out: string[] = [];
   const lead = /^\s*(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*)/u.exec(statement);
   if (lead?.[1]) out.push(...lead[1].replace(/['’]s$/u, "").split(/\s+/));
-  const subject = /^\s*([\p{L}][\p{L}'’-]*?)(?:['’]s)?\s+(?:is|was|are|has|goes|likes)\b/iu.exec(
-    statement,
-  );
-  if (subject?.[1]) out.push(subject[1]);
+  // Up to three words before the verb, lowercase too ("meera kapoor is my daughter"), less a
+  // sentence's small and everyday words ("My son Aarav has asthma" gives "Aarav"; review bot).
+  const subject =
+    /^\s*((?:[\p{L}][\p{L}'’-]*\s+){0,2}[\p{L}][\p{L}'’-]*?)(?:['’]s)?\s+(?:is|was|are|has|goes|likes)\b/iu.exec(
+      statement,
+    );
+  if (subject?.[1])
+    for (const w of subject[1].split(/\s+/)) {
+      const word = w.replace(/['’]s$/u, "");
+      const l = word.toLowerCase();
+      if (word && !NOT_NAMES.has(l) && !COMMON.has(l)) out.push(word);
+    }
+  // A capitalised name right after the relation, anywhere: "… my son Aarav has asthma".
+  for (const m of statement.matchAll(
+    /\b(?:[Mm]y|[Oo]ur|[Hh]er|[Hh]is|[Tt]heir)\s+(?:son|daughter|child|kid|baby|brother|sister|wife|husband|partner|mother|father|mum|mom|dad|nanny|maid|driver|cousin|niece|nephew)\s+(\p{Lu}[\p{L}'’-]*)/gu,
+  ))
+    if (m[1]) out.push(m[1].replace(/['’]s$/u, ""));
   // The name after the relation: "my daughter is priya", "our nanny is called meena" (review bot).
   const after =
     /\b(?:my|our|her|his|their)\s+[\p{L}-]+\s+(?:is|was|named|called|is\s+called|is\s+named)\s+([\p{L}][\p{L}'’-]*)/iu.exec(

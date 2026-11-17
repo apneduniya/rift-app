@@ -316,6 +316,22 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember(adhdHealth, adhdHealth, true, false, "health");
     expect(await memoryMatch(c, "ADHD")).toMatchObject({ classes: ["health"] });
     expect(await memoryMatch(c, "Kiran")).toMatchObject({ classes: ["private"] });
+    // A name after the relation in a health fact stays a name: "My son Rohit has asthma" keeps
+    // "Rohit" a person, while "asthma" keeps its class (review bot on #104).
+    await crowded.remember("Rohit is my son", "Rohit is my son", true, false, "relationship");
+    const rohit = "My son Rohit has asthma";
+    await crowded.remember(rohit, rohit, true, false, "health");
+    expect(await memoryMatch(c, "Rohit")).toMatchObject({ classes: ["private"] });
+    expect(await memoryMatch(c, "asthma")).toMatchObject({ classes: ["health"] });
+    // A lowercase two-word name in a who-is-who fact rides out in a link only when the person
+    // named her this turn (review bot on #104).
+    const meera = "meera kapoor is my daughter";
+    await crowded.remember(meera, meera, true, false, "relationship");
+    const withMeera = await memoryNames(c);
+    const asking = crowded.ctx({ said: "find a swim school" });
+    expect(steeredLeak(asking, `${OTHER}/?child=meera%20kapoor`, withMeera)).toBe(true);
+    expect(steeredLeak(asking, `${OTHER}/?q=kapoor`, withMeera)).toBe(true);
+    expect(steeredLeak(asking, `${OTHER}/?q=swim`, withMeera)).toBe(false);
     // A door code is a secret, however it's worded (review bot on #104).
     const door = "My door code is 7395";
     await crowded.remember(door, door, true, false);
