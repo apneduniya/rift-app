@@ -243,6 +243,13 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(asked, `${OTHER}/?child=Li`, withLi)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/?bt=O%2B`, withLi)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/list`, withLi)).toBe(false);
+    // And typed into a form, a two-letter name memory knows is in memory, never trusted: from the
+    // person entity ("Li") or a fact of any kind that gives it as a name ("Bo") (review bot on #104).
+    expect(await memoryMatch(c, "Li")).toEqual({ trusted: false, classes: ["private"] });
+    const bo = "My daughter's name is Bo";
+    await crowded.remember(bo, bo, true, false);
+    expect(await memoryMatch(c, "Bo")).toEqual({ trusted: false, classes: ["private"] });
+    expect(await memoryMatch(c, "Zo")).toBeNull();
     // An Aadhaar without spaces in a link is an ID too, like a typed one; a 12-digit run that
     // fails its check digit isn't (review bot on #104). Fictional numbers.
     expect(steeredLeak(asked, `${OTHER}/?q=234567890124`, withLi)).toBe(true);

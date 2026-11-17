@@ -499,28 +499,36 @@ async function shortMatch(
       (m) => m[0].slice(0, -1) === v.toUpperCase(),
     );
   const f = schema.memoryFacts;
-  const facts = await withUser(
+  const [facts, people] = await withUser(
     ctx.db,
     ctx.claims.userId,
     (tx) =>
-      tx
-        .select({ statement: f.statement, kind: f.kind, sensitive: f.sensitiveClass })
-        .from(f)
-        .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
+      Promise.all([
+        tx
+          .select({ statement: f.statement, kind: f.kind, sensitive: f.sensitiveClass })
+          .from(f)
+          .where(sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`),
+        tx
+          .select({ name: schema.entities.displayName })
+          .from(schema.entities)
+          .where(eq(schema.entities.kind, "person")),
+      ]),
     ctx.claims.scope,
   );
+  const same = (w: string): boolean => w.toLowerCase() === v.toLowerCase();
   const classes = new Set<string>();
-  let named = false;
+  // A two-letter name memory knows is in memory too: never "not in memory", though never trusted
+  // either. From a person entity ("Li"), a fact of any kind that gives it as a name ("my son's
+  // name is Li"), or a who-is-who fact ("Li is my son") (review bot on #104).
+  let named = !small && people.some((e) => e.name.trim().split(/\s+/).some(same));
   for (const r of facts) {
     const cls = factClasses(r);
     if (cls.length && (small ? givesIt(r.statement) : hasWhole(r.statement, v)))
       for (const c of cls) classes.add(c);
-    // A two-letter name a who-is-who fact gives ("Li is my son") is in memory too: never
-    // "not in memory", though never trusted either (review bot on #104).
     if (
       !small &&
-      (r.kind === "relationship" || r.kind === "identity") &&
-      nameWords(r.statement).some((w) => w.toLowerCase() === v.toLowerCase())
+      ([...r.statement.matchAll(NAMED)].some((m) => same(m[1]?.replace(/[.]+$/u, "") ?? "")) ||
+        ((r.kind === "relationship" || r.kind === "identity") && nameWords(r.statement).some(same)))
     )
       named = true;
   }
