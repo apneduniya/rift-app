@@ -691,7 +691,8 @@ async function containedClasses(ctx: ToolContext, value: string): Promise<string
     // (day, month, year) as two different whole numbers in the value. One number alone
     // ("3 kids") isn't the date, even when it could be the day or the month (review bot on #104).
     const b = birthParts(r.statement);
-    const numbers = [...new Set(value.match(/\d+/g) ?? [])];
+    // Each occurrence, not each distinct number: "04/04/04" is three parts (review bot on #104).
+    const numbers = value.match(/\d+/g) ?? ([] as string[]);
     const roles = (n: string) =>
       [b.day.has(n), b.month.has(n), b.year.has(n)]
         .map((hit, i) => (hit ? i : -1))

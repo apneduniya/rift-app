@@ -392,6 +392,13 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(await memoryMatch(c, "6 kids")).not.toMatchObject({
       classes: expect.arrayContaining(["date_of_birth"]),
     });
+    // But the same number written three times is three parts: "04/04/04" for "4th April 2004"
+    // (review bot on #104).
+    const repeat = "Kai was born on 4th April 2004";
+    await crowded.remember(repeat, repeat, true, false);
+    expect(await memoryMatch(c, "04/04/04")).toMatchObject({
+      classes: expect.arrayContaining(["date_of_birth"]),
+    });
     // A blood group typed with more text keeps its class (review bot on #104).
     const ab = "Her blood type is AB-";
     await crowded.remember(ab, ab, true, false, "health");
