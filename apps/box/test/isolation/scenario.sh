@@ -260,6 +260,23 @@ kill -KILL "$sudo_pid"
 sleep 1
 check "CLI gone after its sudo is killed" none "$(pgrep -u "$(stat -c %U $W/accounts/$A)" >/dev/null && echo alive || echo none)"
 
+# --- PDFs are parsed as the folder's own user, never as the agent (ADR-0014, review bot on #117) --
+P=0199f0a1-0000-7000-8000-000000000101.pdf
+Q=0199f0a1-0000-7000-8000-000000000102.pdf
+agent sh -c "umask 027; cat /src/test/fees.pdf > $W/members/$A/inbox/$P"
+# The same PDF, readable by the agent alone: the member's user can't open it, so a parse that ran
+# as the agent (or root) would read it.
+agent sh -c "umask 077; cat /src/test/fees.pdf > $W/members/$A/inbox/$Q"
+pdf() { ctl pdftotext "$@" 2>/dev/null | tr -s ' \n\f' ' ' | sed 's/ *$//'; }
+check "a member's PDF is read by the helper" "Term fees 420" "$(pdf members $A $P)"
+check "pdftotext runs as the member, not the agent" "" "$(pdf members $A $Q)"
+check "another member's folder can't name A's PDF" refused "$(refused pdftotext members $B $P)"
+check "refuses a path as the PDF name" refused "$(refused pdftotext members $A ../../$B/inbox/$P)"
+check "refuses a name that isn't a message id's PDF" refused "$(refused pdftotext members $A f.txt)"
+check "refuses a scope other than members and groups" refused "$(refused pdftotext accounts $A $P)"
+ln -s $W/members/$A/inbox/$P $W/members/$A/inbox/0199f0a1-0000-7000-8000-000000000103.pdf
+check "refuses a symlinked PDF" refused "$(refused pdftotext members $A 0199f0a1-0000-7000-8000-000000000103.pdf)"
+
 # --- leaving the family ---------------------------------------------------------------------------
 userA=$(stat -c %U $W/accounts/$A)
 ctl remove-member $A

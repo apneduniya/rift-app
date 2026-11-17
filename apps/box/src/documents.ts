@@ -10,24 +10,38 @@ const run = promisify(execFile);
 const MAX_DOC_CHARS = 60_000;
 const MAX_TURN_CHARS = 150_000;
 /** pdftotext reads at most this many pages (ADR-0014's PDF limit). */
-const MAX_PDF_PAGES = 50;
+export const MAX_PDF_PAGES = 50;
+/** A PDF's text, from poppler's pdftotext; rejects when it can't be read. */
+export type PdfText = (path: string) => Promise<string>;
+export const PDFTOTEXT_TIMEOUT_MS = 20_000;
+export const PDFTOTEXT_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
- * A document's text, as the box reads it: a PDF through poppler's `pdftotext` (no layout tricks,
- * UTF-8, the first 50 pages), anything else (.txt, .md, .csv, and the .docx.md / .xlsx.md text the
- * box made from Word and Excel) as UTF-8. Null when it can't be read; the turn then goes on
- * without it, and the prompt's path line still says it was sent.
+ * pdftotext as this process's user: only with isolation off (development and tests), where the
+ * CLIs run as this user too. With separate users the helper runs it as the folder's own user
+ * (`Isolation.pdfText`, review bot on #117).
  */
-export async function documentText(path: string): Promise<string | null> {
+export const pdftotextHere: PdfText = async (path) =>
+  (
+    await run("pdftotext", ["-enc", "UTF-8", "-l", String(MAX_PDF_PAGES), path, "-"], {
+      timeout: PDFTOTEXT_TIMEOUT_MS,
+      maxBuffer: PDFTOTEXT_MAX_BYTES,
+    })
+  ).stdout;
+
+/**
+ * A document's text, as the box reads it: a PDF through `pdfText` (poppler's pdftotext, UTF-8,
+ * the first 50 pages, as the folder's own user when isolation is on), anything else (.txt, .md,
+ * .csv, and the .docx.md / .xlsx.md text the box made from Word and Excel) as UTF-8. Null when it
+ * can't be read; the turn then goes on without it, and the prompt's path line still says it was
+ * sent.
+ */
+export async function documentText(
+  path: string,
+  pdfText: PdfText = pdftotextHere,
+): Promise<string | null> {
   try {
-    if (path.toLowerCase().endsWith(".pdf")) {
-      const { stdout } = await run(
-        "pdftotext",
-        ["-enc", "UTF-8", "-l", String(MAX_PDF_PAGES), path, "-"],
-        { timeout: 20_000, maxBuffer: 8 * 1024 * 1024 },
-      );
-      return stdout;
-    }
+    if (path.toLowerCase().endsWith(".pdf")) return await pdfText(path);
     return await readFile(path, "utf8");
   } catch {
     return null;
@@ -50,8 +64,10 @@ export async function withDocuments(
   const blocks: string[] = [];
   let left = MAX_TURN_CHARS;
   for (const path of paths) {
+    // Past the cap nothing more is read: a PDF would start a pdftotext run for nothing.
+    if (left <= 0) break;
     const text = await read(path);
-    if (text === null || left <= 0) continue;
+    if (text === null) continue;
     const limit = Math.min(MAX_DOC_CHARS, left);
     const body =
       text.length > limit

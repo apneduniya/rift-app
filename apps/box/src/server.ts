@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver, OneShotResult } from "@rift/agent-driver";
 import { z } from "zod";
 import { type Isolation, isolationOff } from "./isolation.js";
-import { withDocuments } from "./documents.js";
+import { documentText, withDocuments } from "./documents.js";
 import { convertOffice, inboxFile, MediaError, saveUpload } from "./media.js";
 import type { MemoryWatch } from "./metrics.js";
 import type { TranscribeResult, Transcriber } from "./transcriber.js";
@@ -53,7 +53,14 @@ export interface BoxAgentOptions {
    */
   isolation?: Pick<
     Isolation,
-    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved" | "reviewFolder"
+    | "mode"
+    | "account"
+    | "folder"
+    | "planStatus"
+    | "inboxModes"
+    | "inboxSaved"
+    | "reviewFolder"
+    | "pdfText"
   >;
   now?: () => number;
 }
@@ -458,7 +465,12 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         ...rest,
         // Codex can't open files: their text goes into its prompt, fenced (ADR-0014 gap).
         ...(t.data.provider === "codex" && documents?.length
-          ? { prompt: await withDocuments(rest.prompt, own, documents) }
+          ? {
+              // PDFs are parsed as the folder's own user (isolation), never as the agent.
+              prompt: await withDocuments(rest.prompt, own, documents, (p) =>
+                documentText(p, isolation.pdfText),
+              ),
+            }
           : {}),
         denyPaths: await denyFor(own),
       };
