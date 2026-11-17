@@ -19,9 +19,19 @@ const Input = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Only after a message was held as a repeat of this turn's card: true if it tells them something the card doesn't.",
+      "Only when sending again a message that was held as a repeat of this turn's card, and only if it tells them a fact, answers their question or reports something done or changed. Never for a message that only points at the card or says how to answer it.",
     ),
 });
+
+/**
+ * What `send_to_user` tells the agent when it holds a message as a repeat of this turn's card. The
+ * live eval (packages/evals/src/card-repeat.eval.ts) found that with a softer "if it tells them
+ * anything the card doesn't… if it only repeats the card, don't send it", the model dropped held
+ * news in most runs (the accepted gap, made common). So this gives it one test to apply, says
+ * matching card words don't make it a repeat, and says plainly what a repeat is.
+ */
+export const HELD_AS_REPEAT =
+  'Not sent: this looks like it only repeats the card they already have from this turn. Ask one question: does it tell them a fact, answer what they asked, or report something done or changed (even if the card shows the same words)? If yes, call send_to_user again with the same text and news: true. If it only says there is a card, what the card will do, or how to answer it ("I\'ve sent you a card…", "reply yes or no"), it is a repeat: don\'t send it again, with or without news.';
 
 /** The only way the agent talks to the user (lecture: one `send_to_user` tool). */
 export const sendToUser = riftTool({
@@ -73,11 +83,7 @@ export const sendToUser = riftTool({
       },
       ctx.claims.scope,
     );
-    if (!queued)
-      return ok({
-        queued: false,
-        held: "Not sent yet: this looks like it only repeats the card the user already has from this turn. If it tells them anything the card doesn't (something already done, a change, a question, other news), call send_to_user again with the same text and news: true. If it only repeats the card, don't send it.",
-      });
+    if (!queued) return ok({ queued: false, held: HELD_AS_REPEAT });
     return ok({ queued: true });
   },
 });

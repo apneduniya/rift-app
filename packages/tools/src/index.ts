@@ -90,6 +90,7 @@ export {
   type StepReviewer,
 } from "./browse/review.js";
 export { BROWSE_NOTICE, submitCard } from "./tools/browse.js";
+export { HELD_AS_REPEAT } from "./tools/send.js";
 export { EXA_API_BASE, ExaWeb, type WebClient, type WebPage, type WebResult } from "./web/exa.js";
 export {
   type ServiceJob,
