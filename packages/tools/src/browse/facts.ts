@@ -140,13 +140,22 @@ function linkValues(text: string, now: Date): { cls: SensitiveClass; key: string
     // the run too long (`4111…1111.1234567890`; review bot on #104). The cap applies per stretch.
     const groups = m[0].split(/[ ._+-]/).filter(Boolean);
     const seen = new Set<string>();
+    // What comes before each group: a `+` there marks a phone, never an Aadhaar.
+    const before = [text[(m.index ?? 0) - 1] ?? "", ...(m[0].match(/[ ._+-]+/g) ?? [])];
     for (let i = 0; i < groups.length; i++)
       for (let j = i, digits = ""; j < groups.length; j++) {
         digits += groups[j];
         if (digits.length > SHORT_RUN) break;
-        if (digits.length >= 13 && !seen.has(digits)) {
+        if (seen.has(digits)) continue;
+        if (digits.length >= 13) {
           seen.add(digits);
           for (const card of linkCards(digits)) out.push({ cls: "bank_or_card", key: card });
+        }
+        // An Aadhaar without its spaces, as `sensitiveValues` reads a typed one (`BARE_AADHAAR`),
+        // so a link and a typed value agree on rule 1 (review bot on #104).
+        if (digits.length === 12 && /^[2-9]/.test(digits) && !before[i]?.includes("+")) {
+          seen.add(digits);
+          if (verhoeff(digits)) out.push({ cls: "id_number", key: digits });
         }
       }
   }
@@ -479,8 +488,16 @@ async function shortMatch(
   ctx: ToolContext,
   v: string,
 ): Promise<{ trusted: boolean; classes: string[] } | null> {
-  // Not a sentence's small words ("is", "my"), which every fact has.
-  if (!/[\p{L}\p{N}]/u.test(v) || NOT_NAMES.has(v.toLowerCase())) return null;
+  if (!/[\p{L}\p{N}]/u.test(v)) return null;
+  // A sentence's small words ("is", "my", "a") are in every fact, so one counts only where a
+  // classed fact gives it as the value itself: blood group "A" in "A+", or a secret that is "my"
+  // (review bot on #104).
+  const small = NOT_NAMES.has(v.toLowerCase());
+  const givesIt = (statement: string): boolean =>
+    secretIs(statement, v) ||
+    [...statement.matchAll(/\b(?:AB|A|B|O)[+-]/g)].some(
+      (m) => m[0].slice(0, -1) === v.toUpperCase(),
+    );
   const f = schema.memoryFacts;
   const facts = await withUser(
     ctx.db,
@@ -496,10 +513,12 @@ async function shortMatch(
   let named = false;
   for (const r of facts) {
     const cls = factClasses(r);
-    if (cls.length && hasWhole(r.statement, v)) for (const c of cls) classes.add(c);
+    if (cls.length && (small ? givesIt(r.statement) : hasWhole(r.statement, v)))
+      for (const c of cls) classes.add(c);
     // A two-letter name a who-is-who fact gives ("Li is my son") is in memory too: never
     // "not in memory", though never trusted either (review bot on #104).
     if (
+      !small &&
       (r.kind === "relationship" || r.kind === "identity") &&
       nameWords(r.statement).some((w) => w.toLowerCase() === v.toLowerCase())
     )

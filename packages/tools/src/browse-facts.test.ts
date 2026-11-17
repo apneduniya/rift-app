@@ -243,6 +243,19 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(asked, `${OTHER}/?child=Li`, withLi)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/?bt=O%2B`, withLi)).toBe(true);
     expect(steeredLeak(asked, `${OTHER}/list`, withLi)).toBe(false);
+    // An Aadhaar without spaces in a link is an ID too, like a typed one; a 12-digit run that
+    // fails its check digit isn't (review bot on #104). Fictional numbers.
+    expect(steeredLeak(asked, `${OTHER}/?q=234567890124`, withLi)).toBe(true);
+    expect(steeredLeak(asked, `${OTHER}/?q=234567890123`, withLi)).toBe(false);
+    // Blood group "A" keeps its class though "a" is a small word, and a secret that is a small
+    // word does too; a fact that doesn't give it stays "not in memory" (review bot on #104).
+    const groupA = "Her blood type is A+";
+    await crowded.remember(groupA, groupA, true, false, "health");
+    expect(await memoryMatch(c, "A")).toEqual({ trusted: false, classes: ["health"] });
+    const my = "Locker passcode is my";
+    await crowded.remember(my, my, true, false);
+    expect(await memoryMatch(c, "my")).toMatchObject({ classes: ["password_or_code"] });
+    expect(await memoryMatch(c, "is")).toBeNull();
     // A descriptive word in a who-is-who fact isn't a name: "asthma" keeps its class (review
     // bot on #104).
     const desc = "dev is my son with eczema";
