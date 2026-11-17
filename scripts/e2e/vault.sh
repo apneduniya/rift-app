@@ -91,6 +91,12 @@ CODE_HASH_KEY=$(hex 32)
 TURN_TOKEN_KEY=$(hex 32)
 PORTAL_ACTION_KEY=$(hex 32)
 PUBLIC_URL=http://localhost:$WEB_PORT
+SPECS=(e2e/vault.spec.ts)
+if [ "${CI_FULL_BROWSER:-}" = 1 ]; then
+  SPECS=()
+  selection=$(node scripts/ci/browser-suites.mjs vault)
+  while IFS= read -r spec; do SPECS+=("$spec"); done <<< "$selection"
+fi
 VAULT_PUBLIC_URL=http://127.0.0.1:$VAULT_PORT
 VLE_URL=http://127.0.0.1:$VLE_PORT
 IDP_URL=http://127.0.0.1:$IDP_PORT
@@ -131,9 +137,12 @@ start school-sim SCHOOL_SIM_VLE_PORT=$VLE_PORT SCHOOL_SIM_IDP_PORT=$IDP_PORT ${S
 start vault DATABASE_URL=$APP_URL PORT=$VAULT_PORT VAULT_DEV_KEY="$(hex 32)" \
   VAULT_FORM_KEY=$VAULT_FORM_KEY VAULT_TASK_KEY=$VAULT_TASK_KEY PUBLIC_URL=$PUBLIC_URL \
   node apps/vault/dist/main.js
-start toolhost DATABASE_URL=$APP_URL PORT=$TOOLHOST_PORT TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
-  PORTAL_ACTION_KEY=$PORTAL_ACTION_KEY PUBLIC_URL=$PUBLIC_URL BROWSER_MODE=$BROWSER \
+start_toolhost() {
+  start toolhost DATABASE_URL=$APP_URL PORT=$TOOLHOST_PORT TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
+  PORTAL_ACTION_KEY=$PORTAL_ACTION_KEY PUBLIC_URL=$PUBLIC_URL BROWSER_MODE=$BROWSER TOOLHOST_DEV_FAKE_APPS=$1 \
   node apps/toolhost/dist/main.js
+}
+start_toolhost 1
 start worker DATABASE_URL=$APP_URL DBOS_DATABASE_URL=$ADMIN_URL TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
   TOOLHOST_MCP_URL=http://127.0.0.1:$TOOLHOST_PORT/mcp \
   BOX_MODE=local BOX_LOCAL_ROOT="$E2E/boxes" BOX_AGENT_ENTRY="$ROOT/apps/box/dist/main.js" \
@@ -143,7 +152,8 @@ start worker DATABASE_URL=$APP_URL DBOS_DATABASE_URL=$ADMIN_URL TURN_TOKEN_KEY=$
   PUBLIC_URL=$PUBLIC_URL PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
   node apps/worker/dist/main.js
 start web DATABASE_URL=$APP_URL CODE_HASH_KEY=$CODE_HASH_KEY WEB_COOKIE_KEY="$(hex 32)" \
-  PUBLIC_URL=$PUBLIC_URL RIFT_DEV_FAKE_GOOGLE=1 RIFT_DEV_FAKE_APPS=1 \
+  PUBLIC_URL=$PUBLIC_URL RIFT_DEV_FAKE_GOOGLE=1 RIFT_DEV_FAKE_MICROSOFT=1 RIFT_DEV_FAKE_PLAN=1 RIFT_DEV_FAKE_APPS=1 \
+  SCHOOL_FEED_DEV_KEY="$(hex 32)" \
   VAULT_PUBLIC_URL=$VAULT_PUBLIC_URL VAULT_FORM_KEY=$VAULT_FORM_KEY \
   TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT PORTAL_ACTION_KEY=$PORTAL_ACTION_KEY \
   pnpm --filter @rift/web exec next start -p $WEB_PORT
@@ -163,11 +173,22 @@ wait_for "$PUBLIC_URL/signin"
 
 echo "vault e2e: Playwright"
 status=0
-RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_CODE_HASH_KEY=$CODE_HASH_KEY \
-  RIFT_E2E_PHONE_URL=http://127.0.0.1:$IDP_PORT/phone \
-  RIFT_E2E_SIM_URL=ws://127.0.0.1:$SIM_PORT/ui \
-  RIFT_E2E_TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT RIFT_E2E_TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
-  pnpm --filter @rift/web exec playwright test e2e/vault.spec.ts || status=$?
+for spec in "${SPECS[@]}"; do
+  if [ "$spec" = e2e/week.spec.ts ]; then
+    # Week seeds its own calendar snapshots; connector refreshes must not replace them.
+    pid=$(cat "$E2E/toolhost.pid")
+    kill "$pid"
+    for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then echo "toolhost did not stop" >&2; exit 1; fi
+    start_toolhost 0
+    wait_for "http://127.0.0.1:$TOOLHOST_PORT/health"
+  fi
+  RIFT_WEB_URL=$PUBLIC_URL RIFT_E2E_DATABASE_URL=$ADMIN_URL RIFT_E2E_APP_DATABASE_URL=$APP_URL RIFT_E2E_CODE_HASH_KEY=$CODE_HASH_KEY \
+    RIFT_E2E_PHONE_URL=http://127.0.0.1:$IDP_PORT/phone \
+    RIFT_E2E_SIM_URL=ws://127.0.0.1:$SIM_PORT/ui \
+    RIFT_E2E_TOOLHOST_URL=http://127.0.0.1:$TOOLHOST_PORT RIFT_E2E_TURN_TOKEN_KEY=$TURN_TOKEN_KEY \
+    pnpm --filter @rift/web exec playwright test "$spec" --output "test-results/${spec##*/}" --workers=1 --forbid-only || status=$?
+done
 if [ "$BROWSER" = boat ]; then
   echo "vault e2e: Boat browser VMs"
   docker exec "$PG_NAME" psql -qU rift -d rift -c "select v.reads, round(extract(epoch from (v.stopped_at - v.started_at))::numeric, 1) as seconds_running, v.stopped_at is not null as stopped from app.browser_vm_starts v order by v.started_at"
