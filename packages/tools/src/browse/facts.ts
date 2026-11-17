@@ -187,7 +187,9 @@ export function sensitiveValues(
   inLink = false,
 ): { cls: SensitiveClass; key: string }[] {
   if (inLink) return linkValues(text, now);
-  const out: { cls: SensitiveClass; key: string }[] = [];
+  // What a link would show too: a card or ID glued to letters (`cc_4111…`, `idS1234567Dx`) or
+  // split with dots is the same value typed (review bot on #104).
+  const out: { cls: SensitiveClass; key: string }[] = [...linkValues(text, now)];
   for (const m of text.matchAll(CARD))
     for (const digits of cardsIn(m[0])) out.push({ cls: "bank_or_card", key: digits });
   for (const m of text.matchAll(ID_NUMBER))
@@ -592,7 +594,14 @@ async function containedClasses(ctx: ToolContext, value: string): Promise<string
     // Two-letter words too ("TB (treated)"); `hasWhole` keeps them to whole words, and a
     // sentence's small words are never content (review bot on #104).
     const words = contentOf(r.statement, 2).filter((w) => !people.has(w.toLowerCase()));
-    if (words.some((w) => hasWhole(value, w))) for (const c of cls) out.add(c);
+    // A secret the fact gives, whatever its words ("family" is an everyday word), inside the
+    // typed value ("family!"): as a whole word, or anywhere once it's 4 characters or more
+    // (review bot on #104).
+    const lower = value.toLowerCase();
+    const holdsSecret = secretValues(r.statement).some(
+      (sv) => hasWhole(value, sv) || (sv.length >= 4 && lower.includes(sv.toLowerCase())),
+    );
+    if (holdsSecret || words.some((w) => hasWhole(value, w))) for (const c of cls) out.add(c);
   }
   return [...out];
 }

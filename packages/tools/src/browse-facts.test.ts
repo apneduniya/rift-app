@@ -53,6 +53,11 @@ describe("sensitive values (§2 rule 1)", () => {
     expect(sensitiveIn("234567890123", NOW)).toEqual([]);
     expect(sensitiveIn("+999222201910", NOW)).toEqual([]);
     expect(sensitiveIn("1234567890124", NOW)).toEqual([]);
+    // A card or ID glued to letters or split with dots is the same value typed as in a link
+    // (review bot on #104). Test card and fictional NRIC.
+    expect(sensitiveIn("cc_4111111111111111", NOW)).toEqual(["bank_or_card"]);
+    expect(sensitiveIn("4111.1111.1111.1111", NOW)).toEqual(["bank_or_card"]);
+    expect(sensitiveIn("idS1234567Dx", NOW)).toEqual(["id_number"]);
   });
 });
 
@@ -360,6 +365,12 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const saidSchool = crowded.ctx({ said: "find a school bus for green gate park" });
     expect(steeredLeak(saidSchool, `${OTHER}/?pw=school%21bus`, withBang)).toBe(true);
     expect(steeredLeak(saidSchool, `${OTHER}/?pw=green%3Fgate`, withBang)).toBe(true);
+    // A typed value holding a remembered secret plus more ("living!") is still that secret
+    // (review bot on #104).
+    expect(await memoryMatch(c, "living!")).toMatchObject({
+      trusted: false,
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
     expect(await memoryMatch(c, "living")).toMatchObject({
       classes: expect.arrayContaining(["password_or_code"]),
     });
