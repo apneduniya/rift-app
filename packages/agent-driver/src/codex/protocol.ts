@@ -49,6 +49,10 @@ export interface ThreadStartParams {
   /** Per-thread config overrides (dotted keys). SPIKE: confirm MCP + feature keys apply here. */
   config?: { [key: string]: JsonValue } | null;
   developerInstructions?: string | null;
+  /** Replaces Codex's own instructions (a one-shot review's fixed prompt). */
+  baseInstructions?: string | null;
+  /** Nothing is saved: the thread can't be resumed later. */
+  ephemeral?: boolean | null;
 }
 
 export interface ThreadResumeParams extends ThreadStartParams {

@@ -42,6 +42,40 @@ export interface TurnRequest {
   images?: readonly string[] | undefined;
 }
 
+/**
+ * One short model call with no tools (ADR-0036 amendment: the browsing reviewer on the person's
+ * own plan). Runs in its own process beside any turn, never through the turn queue: a review is
+ * asked for while the agent's turn is waiting on it. Fresh session, nothing saved, one turn.
+ */
+export interface OneShotRequest {
+  /**
+   * An empty folder the CLI can't write, made for this call by the caller and removed after;
+   * never a turn folder, where the agent could plant a CLAUDE.md or AGENTS.md.
+   */
+  cwd: string;
+  /** Claude: an alias such as `haiku`. Codex: a model name. */
+  model: string;
+  /** The caller's fixed instructions (system prompt) and the one user message. */
+  system: string;
+  prompt: string;
+  /** On expiry the process is killed and the result is `timeout`. */
+  timeoutMs: number;
+  /** As for a turn. */
+  denyPaths?: readonly string[] | undefined;
+  /**
+   * Called once the CLI process is gone (after the result, its stop and any kill), or at once if
+   * it never started. `oneShot` returns before that: the box keeps the folder's user to this call
+   * until then, since the process may still hold a shared plan's token (ADR-0026).
+   */
+  onExited?: (() => void) | undefined;
+}
+
+export type OneShotErrorCode =
+  "timeout" | "auth_required" | "usage_limit" | "spawn_failed" | "failed";
+
+/** The final text, or why there is none. Never carries the prompt, the answer of a failed run, or stderr. */
+export type OneShotResult = { ok: true; text: string } | { ok: false; code: OneShotErrorCode };
+
 export type HealthStatus =
   | { ok: true; cliVersion: string; pinnedVersion: string; versionMatches: boolean }
   | { ok: false; pinnedVersion: string; error: string };
@@ -77,6 +111,8 @@ export interface AgentDriver {
   refreshSignIn?(): Promise<void>;
   /** Current plan limits, if the provider reports them. */
   rateLimits(): Promise<RateLimits | undefined>;
+  /** `POST /review`: one tool-less model call beside any running turn. Never throws. */
+  oneShot?(request: OneShotRequest): Promise<OneShotResult>;
   /** `POST /turn`: always ends in exactly one `result` or `error` event. */
   turn(request: TurnRequest): AsyncIterable<DriverEvent>;
   /** `POST /cancel`: stop a queued or running turn. Unknown ids are ignored. */

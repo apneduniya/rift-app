@@ -2,10 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import { access, mkdir, readdir, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { AgentDriver } from "@rift/agent-driver";
+import type { AgentDriver, OneShotResult } from "@rift/agent-driver";
 import { z } from "zod";
 import { type Isolation, isolationOff } from "./isolation.js";
-import { inboxFile, MediaError, saveUpload } from "./media.js";
+import { convertOffice, inboxFile, MediaError, saveUpload } from "./media.js";
 import type { MemoryWatch } from "./metrics.js";
 import type { TranscribeResult, Transcriber } from "./transcriber.js";
 
@@ -42,6 +42,8 @@ export interface BoxAgentOptions {
    * developer's shared box (BOX_ACCOUNTS=single) has one sign-in, the developer's own.
    */
   forgetAccount?: (account: string) => Promise<void>;
+  /** The Codex model for `POST /review` (`BOX_REVIEW_MODEL_CODEX`); absent: `unavailable`. */
+  reviewModelCodex?: string | undefined;
   /** Machine memory for `GET /metrics` (dynamic sizing); absent: `/metrics` answers 404. */
   memory?: Pick<MemoryWatch, "read">;
   /**
@@ -50,7 +52,7 @@ export interface BoxAgentOptions {
    */
   isolation?: Pick<
     Isolation,
-    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved"
+    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved" | "reviewFolder"
   >;
   now?: () => number;
 }
@@ -82,6 +84,24 @@ const TurnBody = z.strictObject({
   model: z.string().min(1).optional(),
   /** Photos for Codex's image input; each must be inside the turn's own folder. */
   images: z.array(z.string().min(1).max(1_000)).max(10).optional(),
+});
+/** A review is at most this long; the toolhost asks the person instead past it (ADR-0036). */
+export const REVIEW_MAX_MS = 8_000;
+/** The longest a review's folder slot waits for its CLI to say it is gone (see `/review`). */
+export const REVIEW_EXIT_WAIT_MS = 30_000;
+const ReviewBody = z.strictObject({
+  provider: ProviderSchema,
+  account: Account,
+  cwd: z.string().min(1),
+  // A model name only: it goes on the CLI's argv, so never anything that reads as a flag.
+  model: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/)
+    .optional(),
+  system: z.string().min(1).max(8_192),
+  prompt: z.string().min(1).max(8_192),
+  // Below 1.5 s the CLI could never start in time (it needs at least 500 ms left after setup).
+  timeoutMs: z.number().int().min(1_500).max(REVIEW_MAX_MS),
 });
 const MAX_BODY = 512 * 1024;
 const MediaBody = z.strictObject({ folder: z.string().min(1).max(200), name: z.string().max(80) });
@@ -230,8 +250,11 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       const folder = dirname(dirname(file.absolute));
       await isolation.folder(folder);
       const bytes = await saveUpload(req, root, file, isolation.inboxModes);
+      // Word and Excel: Otie reads the text the box makes from them (ADR-0037 §8).
+      const path =
+        file.class === "office" ? await convertOffice(file, isolation.inboxModes) : file.path;
       await isolation.inboxSaved?.(folder);
-      return json(res, 200, { path: file.path, bytes });
+      return json(res, 200, { path, bytes });
     }
     const body = (await readJson(req)) as Record<string, unknown>;
 
@@ -317,6 +340,89 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         clearInterval(keepAlive);
       }
       return void res.end();
+    }
+    if (url.pathname === "/review") {
+      // ADR-0036 amendment: one tool-less call on the plan the person's turns use, beside the
+      // turn that is waiting for it (never through its queue). Prompt and answer are not logged.
+      const r = ReviewBody.safeParse(body);
+      if (!r.success) return json(res, 400, { error: "bad request" });
+      const own = ownFolder(r.data.cwd);
+      if (!own || (users && resolve(r.data.cwd) !== own))
+        return json(res, 400, { error: "cwd must be the member's or group's folder itself" });
+      // Fail closed: no small model configured for ChatGPT plans on this box.
+      const model = r.data.provider === "codex" ? opts.reviewModelCodex : (r.data.model ?? "haiku");
+      if (!model) return json(res, 200, { ok: false, code: "unavailable" });
+      const d = driverOf(r.data.provider, r.data.account);
+      if (!d) return json(res, 404, { error: "unknown provider" });
+      if (!d.oneShot) return json(res, 200, { ok: false, code: "unavailable" });
+      const account = users ? r.data.account : undefined;
+      const key = `${r.data.provider}:${account}`;
+      const oneShot = d.oneShot.bind(d);
+      // One deadline for everything (folder setup included): the answer is back by timeoutMs,
+      // and the CLI gets only what is left. A part that is still slow then does nothing more.
+      const deadline = now() + r.data.timeoutMs;
+      const timeout = { ok: false, code: "timeout" } as const;
+      const work = async (): Promise<OneShotResult | { ok: false; code: string }> => {
+        await prepareAccount(r.data.account);
+        await isolation.folder(own);
+        if (now() >= deadline) return timeout;
+        // Never a refresh here: it isn't bounded. A stale shared sign-in asks (the card); the
+        // person's next turn refreshes it as before. Checked before taking the folder's slot, so
+        // a slow helper never holds up the folder's other turns.
+        const status = account ? await isolation.planStatus(account, own, r.data.provider) : "own";
+        if (status !== "own" && status !== "fresh") return { ok: false, code: "auth_required" };
+        const denyPaths = await denyFor(own);
+        // Never in the turn folder: the CLI would read a CLAUDE.md or AGENTS.md the agent wrote.
+        const review = await isolation.reviewFolder(own);
+        const left = deadline - now();
+        // A folder runs one driver at a time (see enterUser); a review never waits for another.
+        // No await between this check and entering, so the slot is held only for the CLI.
+        const busy = account !== undefined && (onUser.get(own)?.driver ?? key) !== key;
+        if (left < 500 || busy) {
+          await review.done();
+          return busy ? { ok: false, code: "busy" } : timeout;
+        }
+        if (account) void enterUser(own, key); // same driver or free: enters at once
+        openTurns++;
+        // The slot is held until the CLI process is gone, not just until its answer: the drivers
+        // answer first and stop the process after, and it runs as the folder's user, on a shared
+        // plan holding that plan's token (ADR-0026). A driver that never says so frees it only
+        // after REVIEW_EXIT_WAIT_MS, long after any kill path ends.
+        const exited = Promise.withResolvers<void>();
+        const bound = setTimeout(exited.resolve, REVIEW_EXIT_WAIT_MS);
+        bound.unref();
+        void exited.promise.then(async () => {
+          clearTimeout(bound);
+          openTurns--;
+          if (account) leaveUser(own);
+          await review.done().catch(() => undefined);
+        });
+        try {
+          return await oneShot({
+            cwd: review.dir,
+            model,
+            system: r.data.system,
+            prompt: r.data.prompt,
+            timeoutMs: left,
+            denyPaths,
+            onExited: () => exited.resolve(),
+          });
+        } catch (error) {
+          exited.resolve(); // nothing is running: oneShot never throws once it has spawned
+          throw error;
+        }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<typeof timeout>((done) => {
+        timer = setTimeout(() => done(timeout), r.data.timeoutMs);
+      });
+      try {
+        // Any failure (the helper, the review folder) is a plain `failed`: the toolhost asks.
+        const answer = work().catch(() => ({ ok: false, code: "failed" }) as const);
+        return json(res, 200, await Promise.race([answer, late]));
+      } finally {
+        clearTimeout(timer);
+      }
     }
     if (url.pathname === "/turn") {
       const t = TurnBody.safeParse(body);

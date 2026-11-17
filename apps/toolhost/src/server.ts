@@ -54,6 +54,7 @@ import {
   type BrowseClient,
   type WebClient,
   type RiftTool,
+  type StepReviewer,
   type ToolContext,
   type TriggerMessage,
   type TurnClaims,
@@ -86,6 +87,8 @@ export interface ToolhostOptions {
   schoolFeedKeys?: KeyProvider;
   /** School portal reads run (a browser worker is configured, ADR-0025). */
   browserReads?: boolean;
+  /** Browser auto mode's reviewer for a turn (ADR-0036), only with `BROWSER_AUTO=1`. */
+  reviewer?: (claims: TurnClaims) => StepReviewer;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -497,6 +500,7 @@ export function createToolhost(opts: ToolhostOptions): HttpServer {
       ...(opts.portalUrl ? { portalUrl: opts.portalUrl } : {}),
       ...(opts.schoolFeedKeys ? { schoolFeedKeys: opts.schoolFeedKeys } : {}),
       ...(opts.browserReads ? { browserReads: true } : {}),
+      ...(opts.reviewer ? { reviewer: opts.reviewer(claims) } : {}),
       ...connectLinkFor(claims),
     };
   }

@@ -60,7 +60,14 @@ compose=(docker compose -f deploy/staging/compose.yml -f deploy/staging/compose.
 down() { "${compose[@]}" --profile migrate down -v --remove-orphans >/dev/null 2>&1 || true; }
 if [ "${OTIE_KEEP:-}" != 1 ]; then trap 'down; rm -rf "$dir"' EXIT; fi
 
+# The box agent bundle (ADR-0037) in this proof's own folder, not /opt (no root needed here).
+export OTIE_BUNDLE_DIR="$dir/box-agent"
+# Made as this user before compose runs: otherwise a skipped build leaves no bundle, and Docker
+# creates the bind mount's source as root, which the EXIT trap can't remove (review bot on #115).
+# An empty bundle only logs box_agent_bundle_missing.
+mkdir -p "$OTIE_BUNDLE_DIR"
 [ "${OTIE_SKIP_BUILD:-}" = 1 ] || deploy/staging/build-images.sh local --sim
+[ -e "$OTIE_BUNDLE_DIR/${OTIE_TAG:-local}.tgz" ] || : >"$OTIE_BUNDLE_DIR/${OTIE_TAG:-local}.tgz"
 
 # PgBouncer's certificate, as db-tls.sh makes the server's. The proof connects from a container
 # by IP: on Linux on the host's network (127.0.0.1), with Docker Desktop through host-gateway

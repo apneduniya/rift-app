@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type Boxes, BoxManager, type BoxProvider, SharedBoxes } from "@rift/box-manager";
 import { BoatBoxProvider } from "@rift/box-provider-boat";
 import { LocalBoxProvider } from "@rift/box-provider-local";
@@ -39,7 +41,28 @@ export function providerFor(config: Exclude<BoxConfig, { mode: "shared" }>): Box
         org: config.org,
         startsPerDay: config.startsPerDay,
         pollMs: config.pollMs,
+        agentBundle: agentBundleAt(config.agentBundle),
       });
+  }
+}
+
+/**
+ * The box agent bundle at `path` and its SHA-256 (ADR-0037), read once when the provider is made.
+ */
+export function agentBundleAt(
+  path: string | undefined,
+  warn: (message: string) => void = (m) => void process.stderr.write(`${m}\n`),
+): { data: Buffer; version: string } | undefined {
+  if (!path) return undefined;
+  try {
+    const data = readFileSync(path);
+    if (data.length === 0) throw new Error("empty bundle");
+    return { data, version: createHash("sha256").update(data).digest("hex") };
+  } catch {
+    // A rollback to a tag built before bundles mounts an empty folder: run without in-place
+    // updates, as before ADR-0037, and say so once.
+    warn(JSON.stringify({ event: "box_agent_bundle_missing", path }));
+    return undefined;
   }
 }
 

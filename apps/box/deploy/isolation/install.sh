@@ -36,7 +36,7 @@ chmod 644 /etc/rift/userctl.conf
 # is replaced, not extended, and matches the helper's KEEP_ENV: the turn token reaches Codex
 # through the environment, never argv.
 cat >/etc/sudoers.d/rift-userctl <<SUDO
-Defaults!/opt/rift/bin/rift-userctl !use_pty, !lecture, env_reset, env_keep = "RIFT_TURN_TOKEN CLAUDE_CODE_DISABLE_AUTO_MEMORY DISABLE_AUTOUPDATER ENABLE_TOOL_SEARCH LANG LANGUAGE TZ LC_* HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR"
+Defaults!/opt/rift/bin/rift-userctl !use_pty, !lecture, env_reset, env_keep = "RIFT_TURN_TOKEN CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_DISABLE_CLAUDE_MDS DISABLE_AUTOUPDATER ENABLE_TOOL_SEARCH LANG LANGUAGE TZ LC_* HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR"
 $AGENT_USER ALL=(root) NOPASSWD: /opt/rift/bin/rift-userctl
 SUDO
 chmod 440 /etc/sudoers.d/rift-userctl

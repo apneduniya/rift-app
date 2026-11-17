@@ -8,7 +8,7 @@
  * Licensed under the Apache License, Version 2.0; see LICENSE in this package.
  */
 import { DENIED_TOOLS, isDeniedTool, RIFT_MCP_SERVER } from "../core/policy.js";
-import type { TurnRequest } from "../core/types.js";
+import type { OneShotRequest, TurnRequest } from "../core/types.js";
 import type { ClaudeArgFiles } from "./arg-files.js";
 
 /** Headless stream-json + control protocol. */
@@ -106,4 +106,40 @@ export function buildClaudeTurnArgs(
   if (request.model) args.push("--model", request.model);
   if (request.resumeId) args.push("--resume", request.resumeId);
   return args;
+}
+
+/**
+ * The `claude` argv for a one-shot review (ADR-0036 amendment): no tools (`--tools ""`), no MCP
+ * servers (an empty strict config), no setting sources (so no CLAUDE.md from the folder, which the
+ * agent can write), nothing saved, one turn. The system prompt goes in a file, the user text on
+ * stdin. The same deny rules as a turn, in case a tool slipped through.
+ */
+export function buildClaudeOneShotArgs(
+  request: OneShotRequest,
+  files: ClaudeArgFiles,
+  options: Pick<ClaudeArgOptions, "denyPaths"> = {},
+): string[] {
+  const mcpConfigFile = files.write("mcp-config.json", JSON.stringify({ mcpServers: {} }));
+  const denyPaths = [...(options.denyPaths ?? []), ...(files.directory ? [files.directory] : [])];
+  return [
+    ...BASE_ARGS,
+    "--max-turns",
+    "1",
+    "--setting-sources",
+    "",
+    "--settings",
+    files.write("settings.json", JSON.stringify(buildClaudeSettings(denyPaths))),
+    "--mcp-config",
+    mcpConfigFile,
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--disallowedTools",
+    DENIED_TOOLS.join(","),
+    "--no-session-persistence",
+    "--system-prompt-file",
+    files.write("system.txt", request.system),
+    "--model",
+    request.model,
+  ];
 }

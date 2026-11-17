@@ -128,12 +128,13 @@ export class BoatApi {
   }
 
   /** `PUT /sandboxes/{id}/files` (≤ 5 MiB, under /home/user or /tmp). */
-  async writeFile(id: string, path: string, content: string): Promise<void> {
-    await this.call("PUT", `${this.p(id)}/files`, "writeFile", {
-      path,
-      content,
-      encoding: "utf8",
-    });
+  async writeFile(
+    id: string,
+    path: string,
+    content: string,
+    encoding: "utf8" | "base64" = "utf8",
+  ): Promise<void> {
+    await this.call("PUT", `${this.p(id)}/files`, "writeFile", { path, content, encoding });
   }
 
   /** `POST /sandboxes/{id}/commands`, synchronous. Runs as `user`. */

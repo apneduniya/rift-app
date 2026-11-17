@@ -151,8 +151,13 @@ services:
     image: ${OTIE_IMAGE_PREFIX:-}otie-worker:${OTIE_TAG:-local}
     container_name: otie-worker
     restart: *restart
+    # This release's box agent bundle (ADR-0037), built once by build-images.sh: boxes this
+    # service wakes get it installed in place when their agent is another version.
+    volumes:
+      - ${OTIE_BUNDLE_DIR:-/opt/otie/box-agent}/${OTIE_TAG:-local}.tgz:/opt/otie/box-agent.tgz:ro
     environment:
       <<: *box-env
+      BOX_AGENT_BUNDLE: /opt/otie/box-agent.tgz
       # What each turn hands its box: the box agent takes only https (or http to localhost), and
       # Boat boxes call it from outside, so it is the tools host through Caddy (only /mcp there).
       TOOLHOST_MCP_URL: https://${STAGING_TOOLS_HOST:?set STAGING_TOOLS_HOST}/mcp
@@ -196,8 +201,13 @@ services:
     restart: *restart
     # Baileys' clean stop; the next gateway takes the shard's lease once this one has let go.
     stop_grace_period: 30s
+    # This release's box agent bundle (ADR-0037), built once by build-images.sh: boxes this
+    # service wakes get it installed in place when their agent is another version.
+    volumes:
+      - ${OTIE_BUNDLE_DIR:-/opt/otie/box-agent}/${OTIE_TAG:-local}.tgz:/opt/otie/box-agent.tgz:ro
     environment:
       <<: *box-env
+      BOX_AGENT_BUNDLE: /opt/otie/box-agent.tgz
       # Wake on the first message (ADR-0027) is on: a Boat resume takes 7-13 s, and the gateway
       # starts it while the message is stored and queued. BOX_WAKE_ON_MESSAGE=0 turns it off.
       BOX_WAKE_ON_MESSAGE:
@@ -259,6 +269,9 @@ services:
       BROWSER_BOAT_TEMPLATE:
       BROWSE_DAILY_LIMIT:
       BROWSE_MAX_LIVE:
+      # Browser auto mode's reviewer (ADR-0036): off. "1" also needs the box settings (box-env)
+      # here, since the toolhost then reaches people's boxes (README item 11).
+      BROWSER_AUTO: ${BROWSER_AUTO:-0}
       CONNECT_LINK_KEY:
       PORTAL_ACTION_KEY:
       SCHOOL_FEED_KMS_KEY_ID:

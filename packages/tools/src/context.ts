@@ -4,6 +4,7 @@ import type { Database } from "@rift/db";
 import type { RiftTool } from "./registry.js";
 import type { TurnClaims } from "./turn-token.js";
 import type { BrowseClient } from "./browse/client.js";
+import type { StepReviewer } from "./browse/review.js";
 import type { WebClient } from "./web/exa.js";
 
 /** One connected account as the agent sees it: a label, never Composio's ids or tokens. */
@@ -123,6 +124,11 @@ export interface ToolContext {
    * `runTool` before a tool with untrusted output runs. Absent: nothing persists past this call.
    */
   markTainted?: () => Promise<void>;
+  /**
+   * The browsing reviewer on the person's own plan (ADR-0036 §4), set by the toolhost only when
+   * `BROWSER_AUTO=1`. Absent: every gated browser step shows its card, as before.
+   */
+  reviewer?: StepReviewer;
   /** School portal reads run here (a browser worker is configured, ADR-0025). Unset: off. */
   browserReads?: boolean;
   /** How long `school_portal_read` waits for a quick read before answering (default 20 s). */

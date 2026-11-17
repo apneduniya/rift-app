@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { DriverEvent } from "../core/events.js";
-import type { TurnRequest } from "../core/types.js";
+import type { OneShotRequest, TurnRequest } from "../core/types.js";
 import { type FakeCodexHandle, type FakeCodexScript, scriptCodex } from "../testing/fake-codex.js";
 import {
   collect,
@@ -363,5 +363,113 @@ describe("CodexDriver auth", () => {
       planType: "plus",
       primary: { usedPercent: 5, windowMinutes: 300 },
     });
+  });
+});
+
+const line = (method: string, params: unknown) =>
+  JSON.stringify({ jsonrpc: "2.0", method, params });
+const code = async (d: CodexDriver, req: OneShotRequest) =>
+  ((await d.oneShot(req)) as { code?: string }).code;
+const done = (status: string, error: unknown = null) =>
+  line("turn/completed", { turn: { id: "{{turnId}}", status, error, durationMs: 9 } });
+const delta = (text: string) =>
+  line("item/agentMessage/delta", { turnId: "{{turnId}}", itemId: "m", delta: text });
+
+describe("CodexDriver.oneShot (ADR-0036 reviewer)", () => {
+  const answered = [delta("al"), delta("low"), done("completed")];
+  const cwd = "/tmp/rift-args/rift-review-Fx1234"; // the box's empty review folder
+  const review = {
+    cwd,
+    model: "gpt-mini-fixture",
+    system: "Sys.",
+    prompt: "Step.",
+    timeoutMs: 2e3,
+  };
+
+  it("runs an ephemeral thread with the caller's instructions, no MCP servers or AGENTS.md", async () => {
+    const { driver, runtime, handles } = setup({ fixture: answered });
+    expect(await driver.oneShot(review)).toEqual({ ok: true, text: "allow" });
+    const { args, options } = runtime.last();
+    expect(options.cwd).toBe(cwd);
+    const locked = ["mcp_servers={}", "project_doc_max_bytes=0", "features.shell_tool=false"];
+    expect(args).toEqual(expect.arrayContaining(locked));
+    expect(args.join(" ")).not.toContain("mcp_servers.rift");
+    expect(options.env?.["RIFT_TURN_TOKEN"]).toBeUndefined();
+    const requests = handles[0]?.requests ?? [];
+    expect(requests.map((r) => r.method)).not.toContain("thread/resume");
+    expect(requests.find((r) => r.method === "thread/start")?.params).toMatchObject({
+      cwd,
+      ephemeral: true,
+      baseInstructions: "Sys.",
+      model: "gpt-mini-fixture",
+      sandbox: "read-only",
+      config: expect.objectContaining({ mcp_servers: {}, web_search: "disabled" }),
+    });
+  });
+
+  it("runs while a turn is in flight, without waiting on the turn queue", async () => {
+    const { driver, runtime } = setup((call) =>
+      scriptCodex(
+        call.child,
+        call.args.includes("mcp_servers={}")
+          ? { fixture: answered }
+          : { fixture: success, stopAfter: 2 },
+      ),
+    );
+    const events: DriverEvent[] = [];
+    const turn = (async () => {
+      for await (const e of driver.turn(request("t1"))) events.push(e);
+    })();
+    await waitFor(() => events.length > 0);
+    expect(await driver.oneShot(review)).toEqual({ ok: true, text: "allow" });
+    expect(terminals(events)).toHaveLength(0);
+    expect(runtime.calls).toHaveLength(2);
+    await driver.cancel("t1");
+    await turn;
+  });
+
+  it("close() ends a one-shot in flight with failed and kills its app-server", async () => {
+    const { driver, runtime, handles } = setup({ holdTurnStart: true });
+    const pending = driver.oneShot(review);
+    await waitFor(() => handles[0]?.requests.some((r) => r.method === "turn/start") === true);
+    const { child } = runtime.last();
+    await driver.close();
+    expect(await pending).toEqual({ ok: false, code: "failed" });
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+  });
+
+  it("close() waits for a finished one-shot's app-server to be stopped", async () => {
+    // Answers, then lingers after stdin closes: teardown needs the SIGTERM fallback.
+    const { driver, runtime } = setup((call) => {
+      scriptCodex(call.child, { fixture: answered });
+      call.child.removeAllListeners("stdin-end");
+    });
+    let exitedSeen: boolean | undefined;
+    const onExited = () => void (exitedSeen = runtime.last().child.exited);
+    expect(await driver.oneShot({ ...review, onExited })).toEqual({ ok: true, text: "allow" });
+    const { child } = runtime.last();
+    expect(child.exited).toBe(false); // still being stopped
+    expect(exitedSeen).toBeUndefined(); // so onExited hasn't been called
+    await driver.close();
+    expect(exitedSeen).toBe(true); // called once the process was gone, not before
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+  });
+
+  it("maps timeout, sign-in, usage limit and spawn failure to typed errors", async () => {
+    expect(await code(setup({ holdTurnStart: true }).driver, { ...review, timeoutMs: 30 })).toBe(
+      "timeout",
+    );
+    expect(await code(setup({ fixture: unauthorized }).driver, review)).toBe("auth_required");
+    const out = setup({ account: { account: null, requiresOpenaiAuth: true } });
+    expect(await code(out.driver, review)).toBe("auth_required");
+    const limit = { message: "limit", codexErrorInfo: "usageLimitExceeded" };
+    expect(await code(setup({ fixture: [done("failed", limit)] }).driver, review)).toBe(
+      "usage_limit",
+    );
+    expect(await code(setup((call) => call.child.failToStart()).driver, review)).toBe(
+      "spawn_failed",
+    );
   });
 });

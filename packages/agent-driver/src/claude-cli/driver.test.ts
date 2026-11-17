@@ -1,9 +1,9 @@
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DriverEvent } from "../core/events.js";
-import type { TurnRequest } from "../core/types.js";
+import type { OneShotRequest, TurnRequest } from "../core/types.js";
 import { scriptClaude, type FakeClaudeScript } from "../testing/fake-claude.js";
 import {
   collect,
@@ -501,5 +501,115 @@ describe("ClaudeCliDriver auth (fix 1)", () => {
       cliVersion: "2.1.296",
       versionMatches: true,
     });
+  });
+});
+
+const read = (call: SpawnCall, flag: string) =>
+  readFileSync(argValue(call.args, flag) ?? "", "utf8");
+const code = async (d: ClaudeCliDriver, req: OneShotRequest) =>
+  ((await d.oneShot(req)) as { code?: string }).code;
+
+describe("ClaudeCliDriver.oneShot (ADR-0036 reviewer)", () => {
+  const answer = JSON.stringify({ type: "result", subtype: "success", result: "allow" });
+  const dir = "/tmp/rift-args/rift-review-Fx1234"; // the box's empty review folder
+  const review = { cwd: dir, model: "haiku", system: "Sys.", prompt: "Step.", timeoutMs: 2_000 };
+
+  it("runs a fresh, tool-less, one-turn process with no MCP servers", async () => {
+    const files: string[] = [];
+    const { driver, runtime } = setup((call) => {
+      for (const f of ["--system-prompt-file", "--mcp-config", "--settings"])
+        files.push(read(call, f));
+      scriptClaude(call.child, { fixture: [answer] });
+    });
+    const out = await driver.oneShot({ ...review, denyPaths: ["/w/members/u2"] });
+    expect(out).toEqual({ ok: true, text: "allow" });
+    const { args, child, options } = runtime.last();
+    expect(options.cwd).toBe(dir);
+    // No CLAUDE.md, settings or memory from anywhere the agent could write.
+    expect(options.env).toMatchObject({
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    });
+    expect(argValue(args, "--max-turns")).toBe("1");
+    expect(argValue(args, "--tools")).toBe("");
+    expect(argValue(args, "--setting-sources")).toBe("");
+    expect(argValue(args, "--model")).toBe("haiku");
+    expect(args).toEqual(
+      expect.arrayContaining(["--strict-mcp-config", "--no-session-persistence"]),
+    );
+    expect(args.filter((a) => a === "--resume" || a === "--allowedTools")).toEqual([]);
+    expect(files.slice(0, 2)).toEqual(["Sys.", '{"mcpServers":{}}']);
+    expect(files[2]).toContain("Read(//w/members/u2/**)");
+    expect(child.stdinJson().find((m) => m.type === "user")).toMatchObject({
+      message: { content: "Step." },
+    });
+  });
+
+  it("runs while a turn is in flight, without waiting on the turn queue", async () => {
+    const { driver, runtime } = setup((call) =>
+      scriptClaude(
+        call.child,
+        call.args.includes("--tools")
+          ? { fixture: [answer] }
+          : { fixture: success, vars, stopAfter: 3 },
+      ),
+    );
+    const events: DriverEvent[] = [];
+    const turn = (async () => {
+      for await (const e of driver.turn(request("t1"))) events.push(e);
+    })();
+    await waitFor(() => events.length > 0);
+    expect(await driver.oneShot(review)).toEqual({ ok: true, text: "allow" });
+    expect(terminals(events)).toHaveLength(0);
+    expect(runtime.calls).toHaveLength(2);
+    await driver.cancel("t1");
+    await turn;
+  });
+
+  it("close() ends a one-shot in flight with failed, kills its process and removes its files", async () => {
+    const { driver, runtime } = setup({ fixture: [], ignoreStdinEnd: true });
+    const pending = driver.oneShot(review);
+    await waitFor(() => runtime.calls[0]?.child.stdinLines.length === 2); // initialize, user
+    const { args, child } = runtime.last();
+    const filesDir = dirname(argValue(args, "--settings") ?? "");
+    expect(existsSync(filesDir)).toBe(true);
+    await driver.close();
+    expect(await pending).toEqual({ ok: false, code: "failed" });
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+    expect(existsSync(filesDir)).toBe(false);
+  });
+
+  it("close() waits for a finished one-shot's process to be stopped and its files removed", async () => {
+    // Answers, then lingers after stdin closes: teardown needs the SIGTERM fallback.
+    const { driver, runtime } = setup({ fixture: [answer], ignoreStdinEnd: true });
+    let exitedSeen: boolean | undefined;
+    const onExited = () => void (exitedSeen = runtime.last().child.exited);
+    expect(await driver.oneShot({ ...review, onExited })).toEqual({ ok: true, text: "allow" });
+    const { args, child } = runtime.last();
+    const filesDir = dirname(argValue(args, "--settings") ?? "");
+    expect(child.exited).toBe(false); // still being stopped
+    expect(exitedSeen).toBeUndefined(); // so onExited hasn't been called
+    await driver.close();
+    expect(exitedSeen).toBe(true); // called once the process was gone, not before
+    expect(runtime.kills).toContainEqual({ pid: -child.pid, signal: "SIGTERM" });
+    expect(child.exited).toBe(true);
+    expect(existsSync(filesDir)).toBe(false);
+  });
+
+  it("maps timeout, sign-in, usage limit, crash and spawn failure to typed errors", async () => {
+    const slow = setup({ fixture: [], ignoreStdinEnd: true });
+    expect(await code(slow.driver, { ...review, timeoutMs: 30 })).toBe("timeout");
+    await waitFor(() => slow.runtime.last().child.exited);
+    expect(await code(setup({ fixture: authFailed, vars }).driver, review)).toBe("auth_required");
+    const limit = [
+      JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected" } }),
+      JSON.stringify({ type: "result", subtype: "success", is_error: true }),
+    ];
+    expect(await code(setup({ fixture: limit }).driver, review)).toBe("usage_limit");
+    expect(await code(setup({ crashWith: { code: 1 } }).driver, review)).toBe("failed");
+    expect(await code(setup((call) => call.child.failToStart()).driver, review)).toBe(
+      "spawn_failed",
+    );
   });
 });
