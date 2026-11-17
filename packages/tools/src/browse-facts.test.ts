@@ -47,6 +47,12 @@ describe("sensitive values (§2 rule 1)", () => {
     expect(sensitiveIn("13/11/2026", NOW)).toEqual([]);
     expect(sensitiveIn("14/11/2026", NOW)).toEqual([]);
     expect(sensitiveIn("11/11/2026", NOW)).toEqual(["date_of_birth"]);
+    // An Aadhaar typed without spaces: 12 digits, not starting 0 or 1, passing its Verhoeff
+    // check digit. A phone with its + never counts (review bot on #104). Fictional numbers.
+    expect(sensitiveIn("234567890124", NOW)).toEqual(["id_number"]);
+    expect(sensitiveIn("234567890123", NOW)).toEqual([]);
+    expect(sensitiveIn("+999222201910", NOW)).toEqual([]);
+    expect(sensitiveIn("1234567890124", NOW)).toEqual([]);
   });
 });
 
@@ -303,6 +309,35 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(booking, `${OTHER}/?child=Bo`, latest)).toBe(true);
     expect(steeredLeak(booking, `${OTHER}/?password=family`, latest)).toBe(true);
     expect(await memoryMatch(c, "Bo")).toEqual({ trusted: false, classes: ["private"] });
+  });
+
+  it("classes an ID typed without the spaces memory holds it with, never trusted (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    // Fictional, and fails Aadhaar's check digit, so only memory can class it.
+    const aadhaar = "Aarav's Aadhaar is 2345 6789 0123";
+    await crowded.remember(aadhaar, aadhaar, true, false);
+    expect(sensitiveIn("234567890123", NOW)).toEqual([]);
+    expect(await memoryMatch(c, "234567890123")).toEqual({
+      trusted: false,
+      classes: expect.arrayContaining(["id_number"]),
+    });
+    // The other way round: memory holds it unbroken, the step types it with dashes.
+    const roll = "Her student ID is 55501234";
+    await crowded.remember(roll, roll, true, false);
+    expect(await memoryMatch(c, "5550-1234")).toEqual({
+      trusted: false,
+      classes: expect.arrayContaining(["id_number"]),
+    });
+    // Digits inside a longer number are not that number.
+    expect(await memoryMatch(c, "45678901")).toBeNull();
+  });
+
+  it("keeps a secret that is a small word in memoryNames (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    await crowded.remember("Wifi password is this", "Wifi password is this", true, false);
+    const names = await memoryNames(c);
+    const asked = crowded.ctx({ said: "find a swim school" });
+    expect(steeredLeak(asked, `${OTHER}/?pw=this`, names)).toBe(true);
   });
 });
 

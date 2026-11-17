@@ -42,6 +42,44 @@ const ID_NUMBER =
 const CARD = /\b\d(?:[ -]?\d){12,}\b/g;
 
 /**
+ * An Aadhaar typed without spaces: 12 digits on their own, not after a `+` (a phone), first digit
+ * 2–9, passing its Verhoeff check digit (review bot on #104). Without the check, every 12-digit
+ * phone with its country code would read as an ID; with it, one in ten still does, which costs a
+ * card, never a leak.
+ */
+const BARE_AADHAAR = /(?<![\d+])[2-9]\d{11}(?!\d)/g;
+const VERHOEFF_D = [
+  "0123456789",
+  "1234067895",
+  "2340178956",
+  "3401289567",
+  "4012395678",
+  "5987604321",
+  "6598710432",
+  "7659821043",
+  "8765932104",
+  "9876543210",
+].map((r) => [...r].map(Number));
+const VERHOEFF_P = [
+  "0123456789",
+  "1576283094",
+  "5803796142",
+  "8916043527",
+  "9453128076",
+  "4286573901",
+  "2793806415",
+  "7046915283",
+].map((r) => [...r].map(Number));
+const verhoeff = (digits: string): boolean => {
+  let c = 0;
+  for (let i = 0; i < digits.length; i++) {
+    const d = Number(digits[digits.length - 1 - i]);
+    c = VERHOEFF_D[c]?.[VERHOEFF_P[i % 8]?.[d] ?? 0] ?? 0;
+  }
+  return c === 0;
+};
+
+/**
  * Card numbers inside a run of digit groups: every run of whole groups of 13–19 digits that
  * passes Luhn, so a card typed with its expiry or CVV after it ("4111 1111 1111 1111 12/28",
  * "… 1111 123") is still found (review bot on #104). An unbroken run is tried as is.
@@ -145,6 +183,8 @@ export function sensitiveValues(
     for (const digits of cardsIn(m[0])) out.push({ cls: "bank_or_card", key: digits });
   for (const m of text.matchAll(ID_NUMBER))
     out.push({ cls: "id_number", key: m[0].replace(/[\s-]/g, "").toUpperCase() });
+  for (const m of text.matchAll(BARE_AADHAAR))
+    if (verhoeff(m[0])) out.push({ cls: "id_number", key: m[0] });
   for (const m of text.matchAll(FULL_DATE))
     if (isPast(readings(m[0]), now))
       out.push({ cls: "date_of_birth", key: m[0].toLowerCase().replace(/\s+/g, " ") });
@@ -268,6 +308,11 @@ export async function memoryMatch(
   const v = value.trim();
   if (v.length < 3) return shortMatch(ctx, v);
   const f = schema.memoryFacts;
+  // A number (6 digits or more) is also compared by its digits with each long number in a fact, so
+  // an ID typed without the spaces memory holds it with (or with them, when memory has none) is
+  // still found (review bot on #104).
+  const digits = /^\d(?:[ -]?\d)+$/.test(v) ? v.replace(/\D/g, "") : "";
+  const number = digits.length >= 6 ? digits : "";
   // The turn's own scope: in a group, the group's memory, never the speaker's private facts
   // (ADR-0008; review bot on #104).
   const rows = await withUser(
@@ -292,7 +337,11 @@ export async function memoryMatch(
             sql`${f.status} in ('proposed','inferred','confirmed','quarantined')`,
             // The whole value, in SQL, so the row cap counts only real matches: a short name like
             // "Ann" isn't crowded out by facts with "planned" or "annual" (review bot on #104).
-            sql`${f.statement} ~* ${wholeWordPattern(v)}`,
+            number
+              ? // Separators between digits dropped, as `LONG_NUMBER` reads them, then the whole
+                // number: never digits inside a longer one.
+                sql`(${f.statement} ~* ${wholeWordPattern(v)} or regexp_replace(${f.statement}, ${"(\\d)[ -](?=\\d)"}, ${"\\1"}, 'g') ~ ${`(^|[^0-9])${number}($|[^0-9])`})`
+              : sql`${f.statement} ~* ${wholeWordPattern(v)}`,
           ),
         )
         .orderBy(f.id)
@@ -302,7 +351,16 @@ export async function memoryMatch(
   // Too many facts hold it to read them all: never call that trusted, and never "not in memory"
   // (review bot on #104).
   const capped = rows.length === MATCH_LIMIT;
-  const held = rows.filter((r) => hasWhole(r.statement, v));
+  const asWritten = rows.filter((r) => hasWhole(r.statement, v));
+  // Facts that hold the number only written another way: they give their classes, never trust.
+  const byDigits = number
+    ? rows.filter(
+        (r) =>
+          !asWritten.includes(r) &&
+          [...r.statement.matchAll(LONG_NUMBER)].some((m) => m[0].replace(/\D/g, "") === number),
+      )
+    : [];
+  const held = [...asWritten, ...byDigits];
   const classes = new Set<string>();
   // A person's name alone ("Aarav") takes no class from the sensitive facts that mention them:
   // otherwise typing a child's name into a booking form would always ask, and auto mode would
@@ -331,6 +389,7 @@ export async function memoryMatch(
       !capped &&
       !isSecret &&
       within.length === 0 &&
+      byDigits.length === 0 &&
       held.every((r) => r.status === "confirmed" && r.trust === "user_direct" && !r.tainted),
     classes: classes.size ? [...classes] : ["private"],
   };
@@ -645,11 +704,13 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
         // Two-letter names ("Li is my son"), whole words only in a link (review bot on #104).
         else if (w.length === 2 && !NOT_NAMES.has(w.toLowerCase())) short.add(w);
       }
-  // A secret that is an everyday word ("password is family"): the value after the keyword, never
-  // filtered as common (review bot on #104).
+  // A secret that is an everyday or small word ("password is family", "password is this"): the
+  // value after the keyword, added after the filters below so none can drop it (review bot on
+  // #104). `inLink` matches values under four characters as whole words only.
+  const secrets = new Set<string>();
   for (const { statement } of facts) {
-    const secret = SECRET_VALUE.exec(statement);
-    if (secret?.[1]) (secret[1].length >= 3 ? names : short).add(secret[1].replace(/[.]+$/u, ""));
+    const secret = SECRET_VALUE.exec(statement)?.[1]?.replace(/[.]+$/u, "");
+    if (secret) secrets.add(secret);
   }
   return [
     ...new Set([
@@ -657,6 +718,7 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       ...entityWords,
       ...[...names].filter((n) => n.length >= 3 && !NOT_NAMES.has(n.toLowerCase())),
       ...short,
+      ...secrets,
     ]),
   ];
 }
