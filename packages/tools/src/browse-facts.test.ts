@@ -351,6 +351,15 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const withBoth = await memoryNames(c);
     expect(steeredLeak(asking, `${OTHER}/?code=living`, withBoth)).toBe(true);
     expect(steeredLeak(asking, `${OTHER}/?birth_year=2016`, withBoth)).toBe(true);
+    // A password with punctuation is kept whole, quoted or not (review bot on #104).
+    const bang = 'Locker password is "school!bus"';
+    await crowded.remember(bang, bang, true, false);
+    const bare = "Gate code is green?gate";
+    await crowded.remember(bare, bare, true, false);
+    const withBang = await memoryNames(c);
+    const saidSchool = crowded.ctx({ said: "find a school bus for green gate park" });
+    expect(steeredLeak(saidSchool, `${OTHER}/?pw=school%21bus`, withBang)).toBe(true);
+    expect(steeredLeak(saidSchool, `${OTHER}/?pw=green%3Fgate`, withBang)).toBe(true);
     expect(await memoryMatch(c, "living")).toMatchObject({
       classes: expect.arrayContaining(["password_or_code"]),
     });

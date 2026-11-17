@@ -271,15 +271,17 @@ const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
 
 /** Rule 1's classes a fact carries, from its kind, sensitive class and wording. */
 /** The value a secret fact gives: "password is sunflower", "code: 7Q2X". */
-// An opening quote, straight or curly, may come before the value: `password is "ishan"` gives
-// `ishan` (review bot on #104).
+// A quoted value is read up to its own closing quote, punctuation and all (`password is
+// "family!home"`); an unquoted one up to the next space, less a sentence's trailing `.,;`. A
+// password can hold `!` or `?`, and cutting it short lets the rest leave in a link (review bot
+// on #104).
 const SECRET_VALUE =
-  /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)["'“‘]?([^\s,;!?"'“”‘’]+)/giu;
+  /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)(?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|‘([^’\n]+)’|(\S+))/giu;
 
 /** Every secret a fact gives: "password is family and door code is house" gives both. */
 const secretValues = (statement: string): string[] =>
   [...statement.matchAll(SECRET_VALUE)]
-    .map((m) => m[1]?.replace(/[.]+$/u, "") ?? "")
+    .map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]?.replace(/[.,;]+$/u, "") ?? "")
     .filter(Boolean);
 
 /** Whether a fact gives `v` itself as a secret, whatever else the value is. */
