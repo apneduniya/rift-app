@@ -13,13 +13,22 @@ const MAX_TURN_CHARS = 150_000;
 export const MAX_PDF_PAGES = 50;
 /** A PDF's text, from poppler's pdftotext; rejects when it can't be read. */
 export type PdfText = (path: string) => Promise<string>;
+/** A document's text, or null when it can't be read (the turn goes on without it). */
+export type DocumentText = (path: string) => Promise<string | null>;
 export const PDFTOTEXT_TIMEOUT_MS = 20_000;
 export const PDFTOTEXT_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * The inbox names the box reads for Codex: `<message id>(-n).<ext>` for PDFs and text files, and
+ * the `.docx.md` / `.xlsx.md` text the box made from Word and Excel. The helper's `read-document`
+ * verb accepts exactly these.
+ */
+export const DOCUMENT_NAME =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-[1-9])?\.(pdf|txt|md|csv|docx\.md|xlsx\.md)$/;
 
 /**
  * pdftotext as this process's user: only with isolation off (development and tests), where the
- * CLIs run as this user too. With separate users the helper runs it as the folder's own user
- * (`Isolation.pdfText`, review bot on #117).
+ * CLIs run as this user too. With separate users the helper reads every document as the folder's
+ * own user (`Isolation.documentText`, review bot on #117).
  */
 export const pdftotextHere: PdfText = async (path) =>
   (
@@ -30,11 +39,10 @@ export const pdftotextHere: PdfText = async (path) =>
   ).stdout;
 
 /**
- * A document's text, as the box reads it: a PDF through `pdfText` (poppler's pdftotext, UTF-8,
- * the first 50 pages, as the folder's own user when isolation is on), anything else (.txt, .md,
- * .csv, and the .docx.md / .xlsx.md text the box made from Word and Excel) as UTF-8. Null when it
- * can't be read; the turn then goes on without it, and the prompt's path line still says it was
- * sent.
+ * A document's text as this process's user (isolation off): a PDF through `pdfText` (poppler's
+ * pdftotext, UTF-8, the first 50 pages), anything else (.txt, .md, .csv, and the .docx.md /
+ * .xlsx.md text the box made from Word and Excel) as UTF-8. Null when it can't be read; the turn
+ * then goes on without it, and the prompt's path line still says it was sent.
  */
 export async function documentText(
   path: string,
@@ -59,7 +67,7 @@ export async function withDocuments(
   prompt: string,
   own: string,
   paths: readonly string[],
-  read: (path: string) => Promise<string | null> = documentText,
+  read: DocumentText = documentText,
 ): Promise<string> {
   const blocks: string[] = [];
   let left = MAX_TURN_CHARS;

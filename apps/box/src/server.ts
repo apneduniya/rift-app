@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver, OneShotResult } from "@rift/agent-driver";
 import { z } from "zod";
 import { type Isolation, isolationOff } from "./isolation.js";
-import { documentText, withDocuments } from "./documents.js";
+import { withDocuments } from "./documents.js";
 import { convertOffice, inboxFile, MediaError, saveUpload } from "./media.js";
 import type { MemoryWatch } from "./metrics.js";
 import type { TranscribeResult, Transcriber } from "./transcriber.js";
@@ -60,7 +60,7 @@ export interface BoxAgentOptions {
     | "inboxModes"
     | "inboxSaved"
     | "reviewFolder"
-    | "pdfText"
+    | "documentText"
   >;
   now?: () => number;
 }
@@ -461,33 +461,33 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       // The CLI runs as another user in exactly the turn folder, never below it.
       if (users && resolve(t.data.cwd) !== own)
         return json(res, 400, { error: "cwd must be the member's or group's folder itself" });
-      const request = {
-        ...rest,
-        // Codex can't open files: their text goes into its prompt, fenced (ADR-0014 gap).
-        ...(t.data.provider === "codex" && documents?.length
-          ? {
-              // PDFs are parsed as the folder's own user (isolation), never as the agent.
-              prompt: await withDocuments(rest.prompt, own, documents, (p) =>
-                documentText(p, isolation.pdfText),
-              ),
-            }
-          : {}),
-        denyPaths: await denyFor(own),
-      };
-      await prepareAccount(t.data.account);
-      await isolation.folder(own);
-      if (!users) await mkdir(request.cwd, { recursive: true, mode: 0o700 });
-      // NDJSON: one event per line; the stream always ends with one `result` or `error`.
-      res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
-      let gone = false;
-      req.on("close", () => {
-        if (res.writableEnded) return;
-        gone = true;
-        void d.cancel(request.turnId);
-      });
+      // Open from here, so /metrics never shows an idle box while documents are read (review bot
+      // on #117: a resize could stop it mid-parse).
       openTurns++;
-      const account = users ? t.data.account : undefined;
       try {
+        const request = {
+          ...rest,
+          // Codex can't open files: their text goes into its prompt, fenced (ADR-0014 gap).
+          ...(t.data.provider === "codex" && documents?.length
+            ? {
+                // Read as the folder's own user (isolation), never as the agent.
+                prompt: await withDocuments(rest.prompt, own, documents, isolation.documentText),
+              }
+            : {}),
+          denyPaths: await denyFor(own),
+        };
+        await prepareAccount(t.data.account);
+        await isolation.folder(own);
+        if (!users) await mkdir(request.cwd, { recursive: true, mode: 0o700 });
+        // NDJSON: one event per line; the stream always ends with one `result` or `error`.
+        res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+        let gone = false;
+        req.on("close", () => {
+          if (res.writableEnded) return;
+          gone = true;
+          void d.cancel(request.turnId);
+        });
+        const account = users ? t.data.account : undefined;
         if (account) await enterUser(own, `${t.data.provider}:${account}`);
         try {
           // Someone else's plan: the helper hands the run the plan's access token. One that runs

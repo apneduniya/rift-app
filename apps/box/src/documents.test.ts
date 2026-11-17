@@ -64,7 +64,7 @@ describe("documents for Codex (ADR-0014 gap, ADR-0037 §8)", () => {
     expect(read.map((p) => p.slice(inbox.length + 1))).toEqual(["a.pdf", "b.pdf", "c.pdf"]);
   });
 
-  it("hands PDFs to the given parser (the folder's own user, review bot on #117), text files not", async () => {
+  it("hands PDFs to the given parser, text files not (isolation off)", async () => {
     const parsed: string[] = [];
     const pdfText = async (path: string) => {
       parsed.push(path);
@@ -126,17 +126,26 @@ describe("/turn hands documents to Codex only (ADR-0014 gap)", () => {
   const TOKEN = "test-only-box-agent-token-0456";
   const reviewBase = mkdtempSync(join(tmpdir(), "box-docs-review-"));
   const parsed: string[] = [];
+  let hold: Promise<void> | undefined;
   const server = createBoxAgent({
     token: TOKEN,
     workspaceRoot: root,
     isolation: {
       ...isolationOff(root, { root: join(reviewBase, "rift-review"), trustedUpTo: reviewBase }),
-      pdfText: async (path) => {
+      documentText: async (path) => {
         parsed.push(path);
-        return "Term fees 420";
+        await hold;
+        return path.endsWith(".pdf") ? "Term fees 420" : "Slot | Speaker";
       },
     },
     drivers: () => ({ claude: driver("claude"), codex: driver("codex") }),
+    memory: {
+      read: () => ({
+        uptimeSeconds: 5,
+        memory: { totalBytes: 4e9, usedBytes: 1e9, peakUsedBytes: 2e9, peakPressure: null },
+        oomKills: 0,
+      }),
+    },
   });
   let base = "";
   beforeAll(async () => {
@@ -172,10 +181,27 @@ describe("/turn hands documents to Codex only (ADR-0014 gap)", () => {
     expect((await turn("codex", [other])).status).toBe(400);
   });
 
-  it("parses a PDF through the isolation's parser, not as the box agent", async () => {
+  it("reads every document through the isolation (the folder's own user), never as the box agent", async () => {
+    parsed.length = 0;
     const pdf = join(inbox, "letter.pdf");
-    expect((await turn("codex", [pdf])).status).toBe(200);
-    expect(parsed).toEqual([pdf]);
+    const md = join(inbox, "m.md");
+    expect((await turn("codex", [pdf, md])).status).toBe(200);
+    expect(parsed).toEqual([pdf, md]);
     expect(seen.at(-1)?.prompt).toContain("Term fees 420");
+    expect(seen.at(-1)?.prompt).toContain("Slot | Speaker");
+  });
+
+  it("counts the turn as open while its documents are read, so a resize never stops it mid-parse", async () => {
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    hold = promise;
+    const pending = turn("codex", [join(inbox, "letter.pdf")]);
+    for (let i = 0; i < 100 && parsed.length < 3; i++) await new Promise((r) => setTimeout(r, 5));
+    const metrics = (await (
+      await fetch(`${base}/metrics`, { headers: { authorization: `Bearer ${TOKEN}` } })
+    ).json()) as { busy: { turns: number } };
+    release();
+    hold = undefined;
+    expect((await pending).status).toBe(200);
+    expect(metrics.busy.turns).toBe(1);
   });
 });

@@ -260,22 +260,33 @@ kill -KILL "$sudo_pid"
 sleep 1
 check "CLI gone after its sudo is killed" none "$(pgrep -u "$(stat -c %U $W/accounts/$A)" >/dev/null && echo alive || echo none)"
 
-# --- PDFs are parsed as the folder's own user, never as the agent (ADR-0014, review bot on #117) --
+# --- documents are read as the folder's own user, never as the agent (ADR-0014, review bot on #117)
 P=0199f0a1-0000-7000-8000-000000000101.pdf
 Q=0199f0a1-0000-7000-8000-000000000102.pdf
+T=0199f0a1-0000-7000-8000-000000000104.md
 agent sh -c "umask 027; cat /src/test/fees.pdf > $W/members/$A/inbox/$P"
+agent sh -c "umask 027; echo 'Slot 10:00 Maya' > $W/members/$A/inbox/$T"
 # The same PDF, readable by the agent alone: the member's user can't open it, so a parse that ran
 # as the agent (or root) would read it.
 agent sh -c "umask 077; cat /src/test/fees.pdf > $W/members/$A/inbox/$Q"
-pdf() { ctl pdftotext "$@" 2>/dev/null | tr -s ' \n\f' ' ' | sed 's/ *$//'; }
-check "a member's PDF is read by the helper" "Term fees 420" "$(pdf members $A $P)"
-check "pdftotext runs as the member, not the agent" "" "$(pdf members $A $Q)"
-check "another member's folder can't name A's PDF" refused "$(refused pdftotext members $B $P)"
-check "refuses a path as the PDF name" refused "$(refused pdftotext members $A ../../$B/inbox/$P)"
-check "refuses a name that isn't a message id's PDF" refused "$(refused pdftotext members $A f.txt)"
-check "refuses a scope other than members and groups" refused "$(refused pdftotext accounts $A $P)"
-ln -s $W/members/$A/inbox/$P $W/members/$A/inbox/0199f0a1-0000-7000-8000-000000000103.pdf
-check "refuses a symlinked PDF" refused "$(refused pdftotext members $A 0199f0a1-0000-7000-8000-000000000103.pdf)"
+doc() { ctl read-document "$@" 2>/dev/null | tr -s ' \n\f' ' ' | sed 's/ *$//'; }
+check "a member's PDF is read by the helper" "Term fees 420" "$(doc members $A $P)"
+check "a member's text file is read by the helper" "Slot 10:00 Maya" "$(doc members $A $T)"
+check "a PDF is parsed as the member, not the agent" "" "$(doc members $A $Q)"
+# What a member's own code could plant: a link at a saved name to a file only the agent can read
+# (the box token's file, here a stand-in). Read as the member, it yields nothing.
+agent sh -c "umask 077; echo agent-only-secret > /var/lib/rift/agent-only.txt"
+L=0199f0a1-0000-7000-8000-000000000105.md
+ln /var/lib/rift/agent-only.txt $W/members/$A/inbox/$L
+check "the planted link is there, and the agent itself could read it" agent-only-secret "$(agent cat $W/members/$A/inbox/$L)"
+check "a hard link to the agent's file reads nothing" "" "$(doc members $A $L)"
+ln -s /var/lib/rift/agent-only.txt $W/members/$A/inbox/0199f0a1-0000-7000-8000-000000000106.md
+check "refuses a symlinked document" refused "$(refused read-document members $A 0199f0a1-0000-7000-8000-000000000106.md)"
+check "another member's folder can't name A's document" refused "$(refused read-document members $B $P)"
+check "refuses a path as the document name" refused "$(refused read-document members $A ../../$B/inbox/$P)"
+check "refuses a name that isn't a message id's document" refused "$(refused read-document members $A f.txt)"
+check "refuses a photo" refused "$(refused read-document members $A ${P%.pdf}.jpg)"
+check "refuses a scope other than members and groups" refused "$(refused read-document accounts $A $P)"
 
 # --- leaving the family ---------------------------------------------------------------------------
 userA=$(stat -c %U $W/accounts/$A)

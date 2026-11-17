@@ -4,12 +4,12 @@ import { homedir } from "node:os";
 import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProcessRuntime } from "@rift/agent-driver";
-import { INBOX_NAME } from "@rift/core";
 import {
+  DOCUMENT_NAME,
+  type DocumentText,
+  documentText,
   PDFTOTEXT_MAX_BYTES,
   PDFTOTEXT_TIMEOUT_MS,
-  type PdfText,
-  pdftotextHere,
 } from "./documents.js";
 
 /**
@@ -58,12 +58,13 @@ export interface Isolation {
    */
   inboxSaved?(absolute: string): Promise<void>;
   /**
-   * The text of a PDF in a member's or group's inbox, for Codex's prompt (ADR-0014). Poppler parses
-   * an untrusted file, so with separate users the helper runs pdftotext as the folder's own user,
-   * as it runs the CLIs: an exploit reaches only that user, never the agent (`rift`), which owns
-   * every folder (review bot on #117). Off: as the agent's user, like the CLIs there.
+   * The text of a document in a member's or group's inbox, for Codex's prompt (ADR-0014), or null.
+   * With separate users the helper reads it as the folder's own user, as it runs the CLIs: poppler
+   * parses an untrusted PDF, and that user can rename the inbox or plant a symlink in it, so
+   * neither may happen as the agent (`rift`), which owns every folder and holds the box token
+   * (review bot on #117). Off: as the agent's user, like the CLIs there.
    */
-  pdfText: PdfText;
+  documentText: DocumentText;
   /** Mode for inbox folders and files the agent writes: readable by the folder's group. */
   readonly inboxModes: { dir: number; file: number };
   /**
@@ -168,7 +169,7 @@ export function isolationOff(
     runtime: () => undefined,
     planStatus: async () => "own",
     removeMember: async () => undefined,
-    pdfText: pdftotextHere,
+    documentText: (path) => documentText(path),
     inboxModes: { dir: 0o700, file: 0o600 },
     // One user for everything here: no write bit, so the CLI can't write it either.
     reviewFolder: async () => {
@@ -305,8 +306,8 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
       await exec(["remove-member", uuid(id)]);
       for (const key of [`a:${id}`, `members:${id}`]) done.delete(key);
     },
-    // Only `<folder>/inbox/<message id>.pdf`: the helper builds the path again from these parts.
-    pdfText: async (absolute) => {
+    // Only `<folder>/inbox/<document name>`: the helper builds the path again from these parts.
+    documentText: async (absolute) => {
       const inbox = dirname(absolute);
       const scope = scopeOf(root, dirname(inbox));
       const name = basename(absolute);
@@ -314,14 +315,14 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
         absolute !== resolve(absolute) ||
         !scope ||
         basename(inbox) !== "inbox" ||
-        INBOX_NAME.exec(name)?.[2] !== "pdf"
+        !DOCUMENT_NAME.test(name)
       )
-        throw new Error("isolation: not an inbox PDF of a member's or group's folder");
+        return null;
       // A little longer than the helper's own limit, for sudo's start.
-      return exec(["pdftotext", scope.kind, scope.id, name], {
+      return exec(["read-document", scope.kind, scope.id, name], {
         timeout: PDFTOTEXT_TIMEOUT_MS + 5_000,
         maxBuffer: PDFTOTEXT_MAX_BYTES,
-      });
+      }).catch(() => null);
     },
     inboxModes: { dir: 0o750, file: 0o640 },
     // The agent owns it (0755): the folder's user can enter it, never write it.

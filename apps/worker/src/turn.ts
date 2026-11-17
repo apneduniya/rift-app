@@ -193,28 +193,46 @@ function mediaOf(raw: unknown, sentAt: Date, now = Date.now()): Pick<PromptMessa
   };
 }
 
-/** Documents this turn's messages carry, relative to the turn folder (Codex reads their text). */
+/** The most images and documents the box takes in one turn (its `/turn` schema). */
+const BOX_MAX_FILES = 10;
+/**
+ * Saved files the box reads as text: PDFs, text files and the box's Word/Excel text. Chosen by the
+ * saved name, not the attachment's kind: a photo sent with WhatsApp's "Document" option keeps
+ * `kind: "document"` but is saved as `.jpg` (review bot on #117).
+ */
+const TEXT_DOCUMENT = /\.(pdf|txt|md|csv)$/;
+
+/**
+ * Documents this turn's messages carry, relative to the turn folder (Codex reads their text), at
+ * most what the box takes in one turn; the prompt's path lines still name the rest.
+ */
 export function documentsOf(messages: ReadonlyArray<{ media: unknown; sentAt: Date }>): string[] {
-  return messages.flatMap(
-    (x) =>
-      mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
-        a.kind === "document" && a.state === "saved" && a.path ? [a.path] : [],
-      ) ?? [],
-  );
+  return messages
+    .flatMap(
+      (x) =>
+        mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
+          a.kind === "document" && a.state === "saved" && a.path && TEXT_DOCUMENT.test(a.path)
+            ? [a.path]
+            : [],
+        ) ?? [],
+    )
+    .slice(0, BOX_MAX_FILES);
 }
 
 /** Still being handed to the box: turns wait for it rather than answer without it. */
 const awaitingMedia = (x: { media: unknown; sentAt: Date }): boolean =>
   mediaOf(x.media, x.sentAt).media?.some((a) => a.state === "pending") === true;
 
-/** Photos this turn's messages carry, relative to the turn folder (Codex image input). */
+/** Photos this turn's messages carry, relative to the turn folder (Codex image input), capped. */
 function imagesOf(messages: ReadonlyArray<{ media: unknown; sentAt: Date }>): string[] {
-  return messages.flatMap(
-    (x) =>
-      mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
-        a.kind === "image" && a.state === "saved" && a.path ? [a.path] : [],
-      ) ?? [],
-  );
+  return messages
+    .flatMap(
+      (x) =>
+        mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
+          a.kind === "image" && a.state === "saved" && a.path ? [a.path] : [],
+        ) ?? [],
+    )
+    .slice(0, BOX_MAX_FILES);
 }
 
 async function openTurn(conversationId: string, userId: string): Promise<OpenedTurn | null> {
