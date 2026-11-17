@@ -107,6 +107,8 @@ export interface OpenedTurn {
   tainted: boolean;
   /** Photos in this turn's messages, relative to the turn folder (`inbox/<name>`). */
   images?: string[];
+  /** Documents in this turn's messages (PDF, text, converted Word/Excel), likewise. */
+  documents?: string[];
   /** The MCP tools this turn may use (default: the v1 set). A profile scan has one. */
   allowedTools?: readonly string[];
   /**
@@ -191,18 +193,46 @@ function mediaOf(raw: unknown, sentAt: Date, now = Date.now()): Pick<PromptMessa
   };
 }
 
+/** The most images and documents the box takes in one turn (its `/turn` schema). */
+const BOX_MAX_FILES = 10;
+/**
+ * Saved files the box reads as text: PDFs, text files and the box's Word/Excel text. Chosen by the
+ * saved name, not the attachment's kind: a photo sent with WhatsApp's "Document" option keeps
+ * `kind: "document"` but is saved as `.jpg` (review bot on #117).
+ */
+const TEXT_DOCUMENT = /\.(pdf|txt|md|csv)$/;
+
+/**
+ * Documents this turn's messages carry, relative to the turn folder (Codex reads their text), at
+ * most what the box takes in one turn; the prompt's path lines still name the rest.
+ */
+export function documentsOf(messages: ReadonlyArray<{ media: unknown; sentAt: Date }>): string[] {
+  return messages
+    .flatMap(
+      (x) =>
+        mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
+          a.kind === "document" && a.state === "saved" && a.path && TEXT_DOCUMENT.test(a.path)
+            ? [a.path]
+            : [],
+        ) ?? [],
+    )
+    .slice(0, BOX_MAX_FILES);
+}
+
 /** Still being handed to the box: turns wait for it rather than answer without it. */
 const awaitingMedia = (x: { media: unknown; sentAt: Date }): boolean =>
   mediaOf(x.media, x.sentAt).media?.some((a) => a.state === "pending") === true;
 
-/** Photos this turn's messages carry, relative to the turn folder (Codex image input). */
+/** Photos this turn's messages carry, relative to the turn folder (Codex image input), capped. */
 function imagesOf(messages: ReadonlyArray<{ media: unknown; sentAt: Date }>): string[] {
-  return messages.flatMap(
-    (x) =>
-      mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
-        a.kind === "image" && a.state === "saved" && a.path ? [a.path] : [],
-      ) ?? [],
-  );
+  return messages
+    .flatMap(
+      (x) =>
+        mediaOf(x.media, x.sentAt).media?.flatMap((a) =>
+          a.kind === "image" && a.state === "saved" && a.path ? [a.path] : [],
+        ) ?? [],
+    )
+    .slice(0, BOX_MAX_FILES);
 }
 
 async function openTurn(conversationId: string, userId: string): Promise<OpenedTurn | null> {
@@ -385,6 +415,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
     });
     // A photo or PDF may carry anyone's words (a circular, a screenshot), so it taints the turn.
     const images = imagesOf(pending);
+    const documents = documentsOf(pending);
     const files = pending.some((p) =>
       mediaOf(p.media, p.sentAt).media?.some((a) => a.state === "saved" && a.kind !== "audio"),
     );
@@ -414,6 +445,7 @@ async function openTurn(conversationId: string, userId: string): Promise<OpenedT
       awaitsReply,
       ...(answering ? { answering } : {}),
       ...(images.length > 0 ? { images } : {}),
+      ...(documents.length > 0 ? { documents } : {}),
     };
   });
 }
@@ -526,6 +558,12 @@ export async function callBox(userId: string, turn: OpenedTurn): Promise<BoxTurn
       // Claude opens photos with its Read tool from the prompt's path; Codex takes image input.
       ...(turn.provider === "codex" && turn.images?.length
         ? { images: turn.images.map((p) => join(target.endpoint.workspaceRoot, folder, p)) }
+        : {}),
+      // Codex can't open files: the box adds the documents' text to its prompt (ADR-0014 gap).
+      ...(turn.provider === "codex" && turn.documents?.length
+        ? {
+            documents: turn.documents.map((p) => join(target.endpoint.workspaceRoot, folder, p)),
+          }
         : {}),
     });
     const outcome = (await silent(userId, turn, first))

@@ -20,6 +20,8 @@ export interface BoxTurnRequest {
   model?: string;
   /** Codex only: absolute paths of photos inside `cwd`, passed as image input. */
   images?: string[];
+  /** Codex only: absolute paths of documents inside `cwd`; the box adds their text, fenced. */
+  documents?: string[];
 }
 
 /** What the worker keeps from a turn's event stream: never the content, only the outcome. */
@@ -116,6 +118,14 @@ export async function runBoxTurn(
     });
   } catch {
     return { status: "error", errorCode: "box_unreachable", toolCalls: [], timings: {} };
+  }
+  // A box agent from before documents (one still running since a deploy, or whose update failed:
+  // ADR-0037 §5-6) refuses the key with a 400 before the turn starts. Send the same turn once more
+  // without it: Codex then answers from the prompt's path lines, as it did before (review bot on
+  // #117).
+  if (res.status === 400 && request.documents?.length) {
+    const { documents: _documents, ...older } = request;
+    return runBoxTurn(box, older, fetchImpl);
   }
   if (!res.ok || !res.body)
     return { status: "error", errorCode: `http_${res.status}`, toolCalls: [], timings: {} };

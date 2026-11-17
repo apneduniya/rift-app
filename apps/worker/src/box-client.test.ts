@@ -103,3 +103,37 @@ describe("a box stream that breaks mid-turn (OT-053)", () => {
     expect(out).toMatchObject({ status: "error", errorCode: "box_stream" });
   });
 });
+
+describe("a box agent from before documents (review bot on #117, ADR-0037 §6)", () => {
+  const bodies: Record<string, unknown>[] = [];
+  /** An old agent: its strict /turn schema refuses the `documents` key with a 400. */
+  const oldAgent: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    bodies.push(body);
+    if ("documents" in body) return new Response('{"error":"bad request"}', { status: 400 });
+    return new Response(`${JSON.stringify({ type: "result", subtype: "success" })}\n`);
+  };
+
+  it("sends the turn again once without documents, so Codex still answers from the path lines", async () => {
+    bodies.length = 0;
+    const out = await runBoxTurn(
+      box,
+      { ...request, documents: ["/w/members/u/inbox/a.pdf"] },
+      oldAgent,
+    );
+    expect(out.status).toBe("success");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).not.toHaveProperty("documents");
+    expect(bodies[1]?.["turnId"]).toBe("t1");
+  });
+
+  it("doesn't retry a 400 for a turn without documents", async () => {
+    bodies.length = 0;
+    const refuses: typeof fetch = async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response("{}", { status: 400 });
+    };
+    expect((await runBoxTurn(box, request, refuses)).errorCode).toBe("http_400");
+    expect(bodies).toHaveLength(1);
+  });
+});
