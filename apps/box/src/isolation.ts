@@ -4,6 +4,13 @@ import { homedir } from "node:os";
 import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProcessRuntime } from "@rift/agent-driver";
+import {
+  DOCUMENT_NAME,
+  type DocumentText,
+  documentText,
+  PDFTOTEXT_MAX_BYTES,
+  PDFTOTEXT_TIMEOUT_MS,
+} from "./documents.js";
 
 /**
  * Separate system users per member (ADR-0026, Adarsh 2026-10-18). In a household box:
@@ -50,6 +57,14 @@ export interface Isolation {
    * had lost its setgid bit (live run 2: a photo the CLI's user could not read). Users mode only.
    */
   inboxSaved?(absolute: string): Promise<void>;
+  /**
+   * The text of a document in a member's or group's inbox, for Codex's prompt (ADR-0014), or null.
+   * With separate users the helper reads it as the folder's own user, as it runs the CLIs: poppler
+   * parses an untrusted PDF, and that user can rename the inbox or plant a symlink in it, so
+   * neither may happen as the agent (`rift`), which owns every folder and holds the box token
+   * (review bot on #117). Off: as the agent's user, like the CLIs there.
+   */
+  documentText: DocumentText;
   /** Mode for inbox folders and files the agent writes: readable by the folder's group. */
   readonly inboxModes: { dir: number; file: number };
   /**
@@ -154,6 +169,7 @@ export function isolationOff(
     runtime: () => undefined,
     planStatus: async () => "own",
     removeMember: async () => undefined,
+    documentText: (path) => documentText(path),
     inboxModes: { dir: 0o700, file: 0o600 },
     // One user for everything here: no write bit, so the CLI can't write it either.
     reviewFolder: async () => {
@@ -173,7 +189,10 @@ export function isolationOff(
 }
 
 /** Runs the helper through sudo; resolves with its standard output. */
-export type ExecHelper = (args: readonly string[]) => Promise<string>;
+export type ExecHelper = (
+  args: readonly string[],
+  limits?: { timeout: number; maxBuffer: number },
+) => Promise<string>;
 
 export interface UserIsolationOptions {
   root: string;
@@ -193,13 +212,18 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
   const helper = opts.helper ?? HELPER;
   const exec: ExecHelper =
     opts.exec ??
-    ((args) =>
+    ((args, limits) =>
       new Promise((ok, fail) => {
-        execFile(sudo, ["-n", helper, ...args], { timeout: 60_000 }, (error, out, stderr) => {
-          if (error)
-            fail(new Error(`rift-userctl ${args[0]} failed: ${stderr.trim().slice(-200)}`));
-          else ok(out);
-        });
+        execFile(
+          sudo,
+          ["-n", helper, ...args],
+          limits ?? { timeout: 60_000 },
+          (error, out, stderr) => {
+            if (error)
+              fail(new Error(`rift-userctl ${args[0]} failed: ${stderr.trim().slice(-200)}`));
+            else ok(out);
+          },
+        );
       }));
   const spawnFn = opts.spawn ?? ((command, args, options) => spawn(command, [...args], options));
   // Each user and folder is set up once per agent process (a box start is a fresh process).
@@ -281,6 +305,24 @@ export function isolationUsers(opts: UserIsolationOptions): Isolation {
     removeMember: async (id) => {
       await exec(["remove-member", uuid(id)]);
       for (const key of [`a:${id}`, `members:${id}`]) done.delete(key);
+    },
+    // Only `<folder>/inbox/<document name>`: the helper builds the path again from these parts.
+    documentText: async (absolute) => {
+      const inbox = dirname(absolute);
+      const scope = scopeOf(root, dirname(inbox));
+      const name = basename(absolute);
+      if (
+        absolute !== resolve(absolute) ||
+        !scope ||
+        basename(inbox) !== "inbox" ||
+        !DOCUMENT_NAME.test(name)
+      )
+        return null;
+      // A little longer than the helper's own limit, for sudo's start.
+      return exec(["read-document", scope.kind, scope.id, name], {
+        timeout: PDFTOTEXT_TIMEOUT_MS + 5_000,
+        maxBuffer: PDFTOTEXT_MAX_BYTES,
+      }).catch(() => null);
     },
     inboxModes: { dir: 0o750, file: 0o640 },
     // The agent owns it (0755): the folder's user can enter it, never write it.
