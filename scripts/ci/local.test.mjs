@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -16,6 +24,8 @@ function run(
     rename = false,
     editRunner = false,
     postFail = false,
+    terminate = false,
+    snapshotOverride = false,
   } = {},
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "ci-regression-"));
@@ -24,7 +34,7 @@ function run(
   mkdirSync(bin);
   mkdirSync(path.join(root, ".git"));
   let launchedRunner = runner;
-  if (editRunner) {
+  if (editRunner || snapshotOverride) {
     mkdirSync(path.join(root, "invoking"));
     launchedRunner = path.join(root, "invoking", "local.sh");
     copyFileSync(runner, launchedRunner);
@@ -80,6 +90,7 @@ if (cmd === 'git') {
 }
 if (cmd === 'gh' && args.includes('POST') && process.env.TEST_POST_FAIL === '1') process.exit(1);
 if (cmd === 'pnpm' && process.env.TEST_FAIL && args.includes(process.env.TEST_FAIL)) process.exit(1);
+if (cmd === 'pnpm' && args[0] === 'check:ci' && process.env.TEST_TERMINATE === '1') process.kill(Number(process.env.TEST_RUNNER_PID), 'SIGTERM');
 if (cmd === 'pnpm' && args[0] === 'check:ci' && process.env.TEST_EDIT_RUNNER) {
   const file = process.env.TEST_EDIT_RUNNER;
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('final_state=success\\nif ', 'invalid )\\nif '));
@@ -88,23 +99,36 @@ if (cmd === 'pnpm' && args[0] === 'check:ci' && process.env.TEST_EDIT_RUNNER) {
   for (const cmd of ["git", "pnpm", "docker", "gh", "node"]) {
     writeFileSync(path.join(bin, cmd), fake, { mode: 0o755 });
   }
-  const result = spawnSync("bash", [launchedRunner, "HEAD", ...(full ? ["--full"] : [])], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
-      TEST_ROOT: root,
-      TEST_REPO: process.cwd(),
-      TEST_CHANGED: changed,
-      TEST_FAIL: fail,
-      TEST_STALE: stale ? "1" : "0",
-      TEST_POST_FAIL: postFail ? "1" : "0",
-      TEST_RENAME: rename ? "1" : "0",
-      TEST_EDIT_RUNNER: editRunner ? launchedRunner : "",
-      OTIE_CI_DIR: path.join(root, "work"),
-      TMPDIR: root,
+  const result = spawnSync(
+    "bash",
+    [
+      "-c",
+      'export TEST_RUNNER_PID=$$; exec bash "$@"',
+      "ci-test",
+      launchedRunner,
+      "HEAD",
+      ...(full ? ["--full"] : []),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        TEST_ROOT: root,
+        TEST_REPO: process.cwd(),
+        TEST_CHANGED: changed,
+        TEST_FAIL: fail,
+        TEST_STALE: stale ? "1" : "0",
+        OTIE_CI_RUNNER_SNAPSHOT: snapshotOverride ? launchedRunner : "",
+        TEST_TERMINATE: terminate ? "1" : "0",
+        TEST_POST_FAIL: postFail ? "1" : "0",
+        TEST_RENAME: rename ? "1" : "0",
+        TEST_EDIT_RUNNER: editRunner ? launchedRunner : "",
+        OTIE_CI_DIR: path.join(root, "work"),
+        TMPDIR: root,
+      },
     },
-  });
+  );
   const commands = readFileSync(path.join(root, "commands.jsonl"), "utf8")
     .trim()
     .split("\n")
@@ -192,4 +216,22 @@ test("web build waits for typecheck before replacing generated Next types", () =
       .find((t) => t.taskId === "@rift/web#build")
       .dependencies.includes("@rift/web#typecheck"),
   );
+});
+
+test("terminating only the runner preserves helpers through cleanup", (t) => {
+  const { result, states, root } = run(t, { terminate: true });
+  assert.equal(result.status, 130, result.stderr);
+  assert.equal(states.at(-1), "error");
+  const report = JSON.parse(
+    readFileSync(path.join(root, "work", "aaaaaaaaaaaa-logs", "timings.json")),
+  );
+  assert.equal(report.state, "error");
+  assert.ok(report.totalSeconds >= 0);
+});
+
+test("a snapshot override cannot delete the invoking source directory", (t) => {
+  const { result, root } = run(t, { snapshotOverride: true, changed: "docs/README.md" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(path.join(root, "invoking", "local.sh")));
+  assert.ok(existsSync(path.join(root, "invoking", "timing.mjs")));
 });

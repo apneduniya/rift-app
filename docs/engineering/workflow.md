@@ -168,9 +168,9 @@ end-to-end latency: installation, queueing and failed attempts are excluded. Sma
 uses the nearest-rank method. Different machines and revisions are mixed; these are a baseline,
 not a controlled benchmark or a promise for the expanded browser suite.
 
-An expanded run on `8fb1a3b` passed in **58m 09s** including setup: basic jobs **9m 32s**,
-visual/responsive **39m 20s**, vault **7m 15s**, evals **1m 38s**. This is one run of all eleven
-browser specs, versus two previously; it is not a controlled speed comparison.
+The expanded run on `fb3ce05` passed in **58m 51s** including setup: basic **11m 19s**,
+visual/responsive **38m 39s**, vault **6m 58s**, evals **1m 27s**. It covers eleven browser specs
+versus two previously; this is not a controlled speed comparison.
 
 - `scripts/ci/local.sh <pr>` still gives quick feedback. `--full` is required before merging any
   change except paths entirely under `docs/` or the root `README.md`. An empty diff requires full
@@ -184,8 +184,11 @@ browser specs, versus two previously; it is not a controlled speed comparison.
   installation, check steps, jobs and total elapsed time. Job totals contain their step timings;
   do not add both levels together. Timings include status-posting overhead in the total.
 - The invoking runner and timing helper are copied to a temporary snapshot at startup, so edits
-  in the invoking checkout cannot change a run mid-flight. CI regression tests run from the PR
-  checkout. Rename detection is disabled for docs-only classification so removals are counted.
+  in the invoking checkout cannot change a run mid-flight. The wrapper execs the snapshot; that
+  same process owns cleanup, so a wrapper-only termination cannot delete a live child’s helpers.
+  Re-entry also requires a temporary snapshot path, preventing cleanup of the source directory.
+  CI regression tests run from the PR checkout. Rename detection is disabled for docs-only
+  classification so removals are counted.
 - Typecheck, test and build share one Turbo task graph so dependency builds execute once in that
   graph. Web build waits for its typecheck so Next cannot delete types while TypeScript reads them.
   Tests remain forced, with the existing concurrency limit; no affected-only selection,
@@ -198,7 +201,8 @@ browser specs, versus two previously; it is not a controlled speed comparison.
   process with one browser worker, sharing the stack and build. One worker alone does not isolate
   module-level fixture IDs between files. Adding an unassigned spec fails `pnpm check:ci`, which is
   included in `pnpm check`. Week runs last with fake connector reads off, preserving its seeded
-  calendar snapshots during worker sweeps. The standalone E2E commands retain their focused defaults.
+  calendar snapshots during worker sweeps. School reserves its seeded snapshot’s refresh claim
+  and verifies the Refresh button records a request, keeping background completion deterministic. The standalone E2E commands retain their focused defaults.
 - Screenshots beside the prototype remain review artifacts; they are not pixel-diff assertions.
   Deterministic evals are the merge gate; live-model evals still require explicit paid opt-in.
 
