@@ -332,6 +332,22 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(steeredLeak(asking, `${OTHER}/?child=meera%20kapoor`, withMeera)).toBe(true);
     expect(steeredLeak(asking, `${OTHER}/?q=kapoor`, withMeera)).toBe(true);
     expect(steeredLeak(asking, `${OTHER}/?q=swim`, withMeera)).toBe(false);
+    // Every word of a lowercase name after "name is", not just the first (review bot on #104).
+    const priya = "my son's friend's name is priya sharma";
+    await crowded.remember(priya, priya, true, false, "relationship");
+    const withPriya = await memoryNames(c);
+    expect(steeredLeak(asking, `${OTHER}/?surname=sharma`, withPriya)).toBe(true);
+    // A short remembered number is excused only by that whole number, never by separate
+    // numbers next to each other ("at 4. 2 kids") or across messages (review bot on #104).
+    const lockerCode = "My locker passcode is 42";
+    await crowded.remember(lockerCode, lockerCode, true, false);
+    const withCode = await memoryNames(c);
+    expect(
+      steeredLeak(crowded.ctx({ said: "book at 4. 2 kids" }), `${OTHER}/?code=42`, withCode),
+    ).toBe(true);
+    expect(
+      steeredLeak(crowded.ctx({ said: "the code is 42" }), `${OTHER}/?code=42`, withCode),
+    ).toBe(false);
     // A door code is a secret, however it's worded (review bot on #104).
     const door = "My door code is 7395";
     await crowded.remember(door, door, true, false);
@@ -347,16 +363,16 @@ describe("memory values past the row cap (review bot on #104)", () => {
     // A short secret saved without a class can't ride out in a link.
     const code = "My passcode is 42";
     await crowded.remember(code, code, true, false);
-    const withCode = await memoryNames(c);
+    const withLocker = await memoryNames(c);
     expect(
-      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?code=42`, withCode),
+      steeredLeak(crowded.ctx({ said: "find a swim school" }), `${OTHER}/?code=42`, withLocker),
     ).toBe(true);
     // Digits from different numbers aren't the number they said (review bot on #104).
     expect(
-      steeredLeak(crowded.ctx({ said: "book 4pm for 2 kids" }), `${OTHER}/?code=42`, withCode),
+      steeredLeak(crowded.ctx({ said: "book 4pm for 2 kids" }), `${OTHER}/?code=42`, withLocker),
     ).toBe(true);
     expect(
-      steeredLeak(crowded.ctx({ said: "the code is 42" }), `${OTHER}/?code=42`, withCode),
+      steeredLeak(crowded.ctx({ said: "the code is 42" }), `${OTHER}/?code=42`, withLocker),
     ).toBe(false);
     // A short letter-and-digit secret, and an everyday word from a who-is-who fact.
     const q7 = "My passcode is Q7";

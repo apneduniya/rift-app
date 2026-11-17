@@ -593,6 +593,9 @@ const LONG_NUMBER = /\d(?:[ -]?\d){5,}/g;
  */
 const NAMED =
   /\b(?:name|username|nickname|handle|called|named|email|id|school|academy|attends|studies\s+at)\s+(?:is\s+|was\s+|at\s+|:\s*)?(?:the\s+)?([^\s,;!?"'“”]+(?:\.[^\s,;!?"'“”]+)*)/giu;
+/** A name of up to three words after "name is", "called" or "named". */
+const NAME_RUN =
+  /\b(?:name|nickname|called|named)\s+(?:is\s+|was\s+|:\s*)?(\p{L}[\p{L}'’-]*(?:\s+\p{L}[\p{L}'’-]*){0,2})/giu;
 /** Identifier-shaped words: letters with a digit, `_` or `@` ("nisha_k", "kid2019"). */
 const IDENTIFIER = /[\p{L}\p{N}._@-]*\p{L}[\p{L}\p{N}._@-]*/gu;
 /** Everyday words in sensitive facts that are no family value on their own. */
@@ -690,6 +693,13 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       // filter, whole words only in a link (review bot on #104).
       if (named.length === 2 && !NOT_NAMES.has(named.toLowerCase())) namedShort.add(named);
     }
+    // And the rest of a name after "name is" / "called" / "named", lowercase too: "name is priya
+    // sharma" gives "sharma" as well (review bot on #104).
+    for (const m of statement.matchAll(NAME_RUN))
+      for (const w of (m[1] ?? "").split(/\s+/).slice(1)) {
+        const l = w.toLowerCase();
+        if (w.length >= 3 && !NOT_NAMES.has(l) && !COMMON.has(l)) names.add(w);
+      }
     for (const m of statement.matchAll(IDENTIFIER))
       if (/[\d_@]/u.test(m[0]) && !/^\d/u.test(m[0])) names.add(m[0].replace(/[.]+$/u, ""));
   }
@@ -815,8 +825,12 @@ function saidName(said: string, name: string): boolean {
     // One number at a time, never the turn's digits run together ("4pm for 2 kids" isn't "42";
     // review bot on #104). A short value must be a whole number they wrote; a long one (a phone,
     // 6 digits or more) may sit inside one, written with its country code.
-    const numbers = [...said.matchAll(/\d(?:[\s()+.-]*\d)*/g)].map((m) => m[0].replace(/\D/g, ""));
-    return numbers.some((n) => (digits.length >= 6 ? n.includes(digits) : n === digits));
+    // A short value (under 6 digits) must be one number exactly as written: separate numbers
+    // ("at 4. 2 kids") never join up. Only a long one may span separators, and never a line break
+    // (each message is its own line; review bot on #104).
+    if (digits.length < 6) return (said.match(/\d+/g) ?? ([] as string[])).includes(digits);
+    const numbers = [...said.matchAll(/\d(?:[ \t()+.-]*\d)*/g)].map((m) => m[0].replace(/\D/g, ""));
+    return numbers.some((n) => n.includes(digits));
   }
   return hasWhole(said, name);
 }
