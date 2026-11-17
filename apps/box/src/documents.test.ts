@@ -109,9 +109,11 @@ describe("documents for Codex (ADR-0014 gap, ADR-0037 §8)", () => {
 
 describe("/turn hands documents to Codex only (ADR-0014 gap)", () => {
   const seen: TurnRequest[] = [];
+  const cancelled: string[] = [];
   const driver = (provider: "claude" | "codex"): AgentDriver =>
     ({
       provider,
+      cancel: async (turnId: string) => void cancelled.push(turnId),
       async *turn(req: TurnRequest): AsyncIterable<DriverEvent> {
         seen.push(req);
         yield {
@@ -241,5 +243,6 @@ describe("/turn hands documents to Codex only (ADR-0014 gap)", () => {
       expect(m.busy.turns).toBe(0);
     });
     expect(seen.length).toBe(before); // no Codex turn ran for nobody
+    expect(cancelled).toContain("01a12c9a-3c49-7125-be96-9a19350e6600");
   });
 });
