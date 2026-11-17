@@ -453,19 +453,36 @@ describe("steered links (§2 rule 3)", () => {
 describe("task sites (§3)", () => {
   it("are sites the person wrote in her own messages; not forwards, not business names", async () => {
     const sites = await taskSites(ctx());
-    expect([...sites]).toEqual(["splashy.example"]);
+    expect([...sites]).toEqual(["https://splashy.example"]);
     expect(onTaskSite(sites, SPLASHY)).toBe(true);
-    expect(onTaskSite(sites, "http://splashy.example")).toBe(true);
+    expect(onTaskSite(sites, "https://www.splashy.example")).toBe(true);
+    // An origin, as ADR-0036 §3 says: plain http or another port on the same host isn't the
+    // site (review bot on #104).
+    expect(onTaskSite(sites, "http://splashy.example")).toBe(false);
+    expect(onTaskSite(sites, "https://splashy.example:8080")).toBe(false);
     expect(onTaskSite(sites, "https://pay.splashy.example")).toBe(false);
     expect(onTaskSite(sites, OTHER)).toBe(false);
+  });
+
+  it("keeps the scheme and port a link gives, and a file name isn't a site (review bot on #104)", async () => {
+    await crowded.say("pay at http://legacy.example:8080/pay");
+    await crowded.say("I sent you forms.zip and notes.md, and clip.mov");
+    await crowded.say("or try https://forms.zip and www.notes.md");
+    const sites = await taskSites(crowded.ctx());
+    expect(onTaskSite(sites, "http://legacy.example:8080")).toBe(true);
+    expect(onTaskSite(sites, "https://legacy.example")).toBe(false);
+    expect(sites.has("https://clip.mov")).toBe(false);
+    // Written as a site, with a scheme or www., it still counts.
+    expect(sites.has("https://forms.zip")).toBe(true);
+    expect(sites.has("https://notes.md")).toBe(true);
   });
 
   it("takes a host whose path or query has an @, never userinfo's (review bot on #104)", async () => {
     await crowded.say("book at https://lookalike.example/@coach");
     await crowded.say("or https://splashy.example@evil.example");
     const sites = await taskSites(crowded.ctx());
-    expect(sites.has("lookalike.example")).toBe(true);
-    expect(sites.has("evil.example")).toBe(false);
+    expect(sites.has("https://lookalike.example")).toBe(true);
+    expect(sites.has("https://evil.example")).toBe(false);
   });
 
   it("a group chat has none", async () => {

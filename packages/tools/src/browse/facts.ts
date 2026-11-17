@@ -820,20 +820,33 @@ export function steeredLeak(ctx: ToolContext, url: string, names: readonly strin
   );
 }
 
-const hostOf = (raw: string): string | null => {
+/**
+ * A site's origin as ADR-0036 §3 compares it: scheme, host without `www.`, and a port only when
+ * it isn't the scheme's default. A bare domain is `https`. Plain http or another port on the same
+ * host is another site (review bot on #104).
+ */
+const originOf = (raw: string): string | null => {
   try {
     const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    return u.hostname.toLowerCase().replace(/^www\./, "");
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    return `${u.protocol}//${host}${u.port ? `:${u.port}` : ""}`;
   } catch {
     return null;
   }
 };
 
 /**
- * The host of one whole word of a message that is a link or a bare domain (`splashy.sg`), after
- * trimming surrounding punctuation. Never a piece of a word, an email address, or a host named
- * only inside a link's path (review bot on #104).
+ * Endings that are both a TLD and a common file extension: a bare `forms.zip` or `notes.md` in a
+ * message names a file, not a site, unless it's written as one (a scheme or `www.`). `.zip` and
+ * `.mov` are known for lookalike registrations (review bot on #104).
+ */
+const FILE_TLD = /\.(?:zip|mov|md|sh|rs|py|ps)$/;
+
+/**
+ * The origin of one whole word of a message that is a link or a bare domain (`splashy.sg`), after
+ * trimming surrounding punctuation. Never a piece of a word, an email address, a host named only
+ * inside a link's path, or a file name (review bot on #104).
  */
 function siteOf(word: string): string | null {
   const w = word.replace(/^[(<"'“‘[]+/u, "").replace(/[)>"'”’\].,;:!?]+$/u, "");
@@ -841,8 +854,12 @@ function siteOf(word: string): string | null {
   // In the path or query (`/@coach`, `?email=…`) it doesn't (review bot on #104).
   if (/^(?:https?:\/\/)?[^/?#]*@/i.test(w) || !/^(?:https?:\/\/)?[^/?#\s]+\.[^/?#\s]+/i.test(w))
     return null;
-  const host = hostOf(w);
-  return host && /\.(?:[a-z]{2,24}|xn--[a-z0-9-]+)$/.test(host) ? host : null;
+  const origin = originOf(w);
+  if (!origin) return null;
+  const host = new URL(origin).hostname;
+  if (!/\.(?:[a-z]{2,24}|xn--[a-z0-9-]+)$/.test(host)) return null;
+  if (!/^(?:https?:\/\/|www\.)/i.test(w) && FILE_TLD.test(host)) return null;
+  return origin;
 }
 
 /** Sites §5 grants add ("Always for this site"); not built yet. */
@@ -851,7 +868,7 @@ export async function grantedSites(_ctx: ToolContext): Promise<string[]> {
 }
 
 /**
- * §3 task sites: hosts (without `www.`) code parses from links and bare domains in the person's
+ * §3 task sites: origins (without `www.`) code parses from links and bare domains in the person's
  * own messages in this private chat within 24 hours, plus granted sites. A business name never
  * counts; group chats have none.
  */
@@ -876,14 +893,17 @@ export async function taskSites(ctx: ToolContext): Promise<Set<string>> {
   );
   for (const r of rows)
     for (const word of (r.text ?? "").split(/\s+/)) {
-      const host = siteOf(word);
-      if (host) sites.add(host);
+      const site = siteOf(word);
+      if (site) sites.add(site);
     }
   return sites;
 }
 
-/** The step's frame origin is one of the task sites (its host, `www.` aside; not a subdomain). */
+/**
+ * The step's frame origin is one of the task sites: the same scheme, host (`www.` aside, not a
+ * subdomain) and port (review bot on #104).
+ */
 export const onTaskSite = (sites: ReadonlySet<string>, origin: string | undefined): boolean => {
-  const host = origin ? hostOf(origin) : null;
-  return host !== null && sites.has(host);
+  const o = origin ? originOf(origin) : null;
+  return o !== null && sites.has(o);
 };
