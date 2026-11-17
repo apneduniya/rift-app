@@ -310,7 +310,10 @@ function birthParts(statement: string): {
   const year = (y: string) => out.year.add(y.slice(-2));
   const ord = "(?:st|nd|rd|th)?";
   for (const m of statement.matchAll(
-    new RegExp(`\\b(\\d{1,2})${ord}\\s+(?:of\\s+)?(\\p{L}{3,9})\\.?,?\\s+(\\d{4})\\b`, "giu"),
+    new RegExp(
+      `\\b(\\d{1,2})${ord}(?:\\s+|-)(?:of\\s+)?(\\p{L}{3,9})\\.?,?(?:\\s+|-)(\\d{4})\\b`,
+      "giu",
+    ),
   ))
     if (m[1] && m[2] && m[3] && monthOf(m[2])) {
       addPart(out.day, Number(m[1]));
@@ -318,7 +321,7 @@ function birthParts(statement: string): {
       year(m[3]);
     }
   for (const m of statement.matchAll(
-    new RegExp(`\\b(\\p{L}{3,9})\\.?\\s+(\\d{1,2})${ord},?\\s+(\\d{4})\\b`, "giu"),
+    new RegExp(`\\b(\\p{L}{3,9})\\.?(?:\\s+|-)(\\d{1,2})${ord},?(?:\\s+|-)(\\d{4})\\b`, "giu"),
   ))
     if (m[1] && m[2] && m[3] && monthOf(m[1])) {
       addPart(out.day, Number(m[2]));
@@ -685,12 +688,24 @@ async function containedClasses(ctx: ToolContext, value: string): Promise<string
       (sv) => hasWhole(value, sv) || (sv.length >= 4 && lower.includes(sv.toLowerCase())),
     );
     // A birth date rewritten another way ("09/04/18" for "9th April 2018"): two of its parts
-    // (day, month, year) as whole numbers in the value. One alone ("3 kids") isn't the date
-    // (review bot on #104).
+    // (day, month, year) as two different whole numbers in the value. One number alone
+    // ("3 kids") isn't the date, even when it could be the day or the month (review bot on #104).
     const b = birthParts(r.statement);
-    const has = (set: Set<string>) => [...set].some((p) => hasWhole(value, p));
-    const holdsBirth = [has(b.day), has(b.month), has(b.year)].filter(Boolean).length >= 2;
-    if (holdsSecret || holdsBirth || words.some((w) => hasWhole(value, w)))
+    const numbers = [...new Set(value.match(/\d+/g) ?? [])];
+    const roles = (n: string) =>
+      [b.day.has(n), b.month.has(n), b.year.has(n)]
+        .map((hit, i) => (hit ? i : -1))
+        .filter((i) => i >= 0);
+    const holdsBirth = numbers.some((n1, i) =>
+      numbers.some((n2, j) => i !== j && roles(n1).some((r1) => roles(n2).some((r2) => r1 !== r2))),
+    );
+    // A blood group with its sign, typed with more text ("O+ (positive)"; review bot on #104).
+    const blood = [...r.statement.matchAll(/\b(?:AB|A|B|O)[+-]/g)].some((m) =>
+      new RegExp(`(?<![\\p{L}\\p{N}])${m[0].replace("+", "\\+")}(?![\\p{L}\\p{N}+-])`, "u").test(
+        value,
+      ),
+    );
+    if (holdsSecret || holdsBirth || blood || words.some((w) => hasWhole(value, w)))
       for (const c of cls) out.add(c);
   }
   return [...out];

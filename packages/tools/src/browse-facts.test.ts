@@ -379,6 +379,25 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(await memoryMatch(c, "9")).toMatchObject({
       classes: expect.arrayContaining(["date_of_birth"]),
     });
+    // With hyphens around the month too, as `FULL_DATE` reads it (review bot on #104).
+    const juno = "Juno was born on 17-Nov-2015";
+    await crowded.remember(juno, juno, true, false);
+    expect(await memoryMatch(c, "17/11/15")).toMatchObject({
+      classes: expect.arrayContaining(["date_of_birth"]),
+    });
+    // One number can't fill two parts: with "born 05/06/2014" in memory, "6 kids" isn't the
+    // date (review bot on #104).
+    const twins = "The twins were born 05/06/2014";
+    await crowded.remember(twins, twins, true, false);
+    expect(await memoryMatch(c, "6 kids")).not.toMatchObject({
+      classes: expect.arrayContaining(["date_of_birth"]),
+    });
+    // A blood group typed with more text keeps its class (review bot on #104).
+    const ab = "Her blood type is AB-";
+    await crowded.remember(ab, ab, true, false, "health");
+    expect(await memoryMatch(c, "AB- (negative)")).toMatchObject({
+      classes: expect.arrayContaining(["health"]),
+    });
     // A typed value holding a remembered secret plus more ("living!") is still that secret
     // (review bot on #104).
     expect(await memoryMatch(c, "living!")).toMatchObject({
