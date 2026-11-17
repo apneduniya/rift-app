@@ -274,12 +274,17 @@ const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
 // An opening quote, straight or curly, may come before the value: `password is "ishan"` gives
 // `ishan` (review bot on #104).
 const SECRET_VALUE =
-  /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)["'“‘]?([^\s,;!?"'“”‘’]+)/iu;
+  /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)["'“‘]?([^\s,;!?"'“”‘’]+)/giu;
 
-/** Whether a fact gives `v` itself as its secret, whatever else the value is. */
+/** Every secret a fact gives: "password is family and door code is house" gives both. */
+const secretValues = (statement: string): string[] =>
+  [...statement.matchAll(SECRET_VALUE)]
+    .map((m) => m[1]?.replace(/[.]+$/u, "") ?? "")
+    .filter(Boolean);
+
+/** Whether a fact gives `v` itself as a secret, whatever else the value is. */
 function secretIs(statement: string, v: string): boolean {
-  const value = SECRET_VALUE.exec(statement)?.[1]?.replace(/[.]+$/u, "");
-  return !!value && value.toLowerCase() === v.toLowerCase();
+  return secretValues(statement).some((value) => value.toLowerCase() === v.toLowerCase());
 }
 
 function factClasses(r: { statement: string; kind: string; sensitive: string | null }): string[] {
@@ -753,10 +758,15 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
       BIRTH.test(statement) ||
       // Bank and card facts by their wording, as `factClasses` reads them (review bot on #104).
       MONEY.test(statement)
-    )
+    ) {
       // Three letters too (review bot on #104); `inLink` matches values under four characters
       // as whole words only.
       for (const w of contentOf(statement, 3)) names.add(w);
+      // A birth date's year on its own, whatever the date's format: "2016-07-21" is one token
+      // above, and a link can carry just `?birth_year=2016` (review bot on #104).
+      if (BIRTH.test(statement))
+        for (const m of statement.matchAll(/(?<!\d)(?:19|20)\d{2}(?!\d)/g)) names.add(m[0]);
+    }
     // Who-is-who facts give their names only ("ali is my son" gives "ali"), never every word:
     // "Aarav likes swimming" must not make every swim link ask (review bot on #104).
     else if (kind === "relationship" || kind === "identity")
@@ -769,10 +779,8 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   // value after the keyword, added after the filters below so none can drop it (review bot on
   // #104). `inLink` matches values under four characters as whole words only.
   const secrets = new Set<string>();
-  for (const { statement } of facts) {
-    const secret = SECRET_VALUE.exec(statement)?.[1]?.replace(/[.]+$/u, "");
-    if (secret) secrets.add(secret);
-  }
+  for (const { statement } of facts)
+    for (const secret of secretValues(statement)) secrets.add(secret);
   return [
     ...new Set([
       ...entityNames,

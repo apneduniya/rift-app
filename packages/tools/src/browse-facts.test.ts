@@ -342,6 +342,18 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember(anya, anya, true, false, "relationship");
     const withAnya = await memoryNames(c);
     expect(steeredLeak(asking, `${OTHER}/?surname=mehta`, withAnya)).toBe(true);
+    // Every secret a fact gives, not just the first, and a numeric birth date's year
+    // (review bot on #104).
+    const two = "My WiFi password is family and door code is living";
+    await crowded.remember(two, two, true, false);
+    const iraBorn = "Ira was born on 2016-07-21";
+    await crowded.remember(iraBorn, iraBorn, true, false);
+    const withBoth = await memoryNames(c);
+    expect(steeredLeak(asking, `${OTHER}/?code=living`, withBoth)).toBe(true);
+    expect(steeredLeak(asking, `${OTHER}/?birth_year=2016`, withBoth)).toBe(true);
+    expect(await memoryMatch(c, "living")).toMatchObject({
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
     // A short remembered number is excused only by that whole number, never by separate
     // numbers next to each other ("at 4. 2 kids") or across messages (review bot on #104).
     const lockerCode = "My locker passcode is 42";
