@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentDriver, DriverEvent, TurnRequest } from "@rift/agent-driver";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { documentText, withDocuments } from "./documents.js";
 import { isolationOff } from "./isolation.js";
 import { createBoxAgent } from "./server.js";
@@ -203,5 +203,43 @@ describe("/turn hands documents to Codex only (ADR-0014 gap)", () => {
     hold = undefined;
     expect((await pending).status).toBe(200);
     expect(metrics.busy.turns).toBe(1);
+  });
+
+  it("skips the turn when the worker hangs up while documents are read (review bot on #117)", async () => {
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    hold = promise;
+    const before = seen.length;
+    const read = parsed.length;
+    const gone = new AbortController();
+    const pending = fetch(`${base}/turn`, {
+      method: "POST",
+      signal: gone.signal,
+      headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: "codex",
+        turnId: "01a12c9a-3c49-7125-be96-9a19350e6600",
+        prompt: "PROMPT",
+        mode: "queue",
+        cwd: own,
+        mcp: { url: "https://tools.example.test/mcp", turnToken: "turn-token-0123456789" },
+        allowedTools: [],
+        maxTurns: 5,
+        wallClockMs: 60_000,
+        documents: [join(inbox, "letter.pdf")],
+      }),
+    }).catch(() => undefined);
+    await vi.waitFor(() => expect(parsed.length).toBe(read + 1));
+    gone.abort();
+    await pending;
+    await new Promise((r) => setTimeout(r, 50)); // the box sees the socket close
+    release();
+    hold = undefined;
+    await vi.waitFor(async () => {
+      const m = (await (
+        await fetch(`${base}/metrics`, { headers: { authorization: `Bearer ${TOKEN}` } })
+      ).json()) as { busy: { turns: number } };
+      expect(m.busy.turns).toBe(0);
+    });
+    expect(seen.length).toBe(before); // no Codex turn ran for nobody
   });
 });

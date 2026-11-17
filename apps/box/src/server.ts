@@ -464,6 +464,16 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       // Open from here, so /metrics never shows an idle box while documents are read (review bot
       // on #117: a resize could stop it mid-parse).
       openTurns++;
+      // The worker hanging up at any point from here, documents included (they can take minutes),
+      // cancels the turn or skips it: nobody would read its stream, and a re-run would run it
+      // twice (review bot on #117). `res` closes when the connection does; `req`'s own close can
+      // come as soon as its body is read.
+      let gone = false;
+      res.on("close", () => {
+        if (res.writableEnded) return;
+        gone = true;
+        void d.cancel(t.data.turnId);
+      });
       try {
         const request = {
           ...rest,
@@ -481,12 +491,6 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         if (!users) await mkdir(request.cwd, { recursive: true, mode: 0o700 });
         // NDJSON: one event per line; the stream always ends with one `result` or `error`.
         res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
-        let gone = false;
-        req.on("close", () => {
-          if (res.writableEnded) return;
-          gone = true;
-          void d.cancel(request.turnId);
-        });
         const account = users ? t.data.account : undefined;
         if (account) await enterUser(own, `${t.data.provider}:${account}`);
         try {
@@ -498,7 +502,7 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
             res.write(
               `${JSON.stringify({ type: "error", code: "auth_required", fatal: false, message: "The shared plan's sign-in has expired; its owner needs to reconnect it." })}\n`,
             );
-          } else if (!gone)
+          } else if (!gone && !req.socket.destroyed)
             for await (const event of d.turn(request)) res.write(`${JSON.stringify(event)}\n`);
         } finally {
           if (account) leaveUser(own);
