@@ -12,14 +12,17 @@
 # is taken from the current docker context (Testcontainers ignores contexts).
 set -uo pipefail
 # Bash reads scripts incrementally. Keep an active run stable if its checkout changes.
-if [ "${OTIE_CI_RUNNER_SNAPSHOT:-}" != "$0" ]; then
+if [ "${OTIE_CI_RUNNER_SNAPSHOT:-}" != "$0" ] ||
+  [[ "$0" != "${TMPDIR:-/tmp}"/otie-ci-runner.*/local.sh ]]; then
   runner_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/otie-ci-runner.XXXXXX") || exit 1
   trap 'rm -rf "$runner_snapshot"' EXIT
   cp "$0" "$runner_snapshot/local.sh" &&
     cp "$(dirname "$0")/timing.mjs" "$runner_snapshot/timing.mjs" || exit 1
-  OTIE_CI_RUNNER_SNAPSHOT="$runner_snapshot/local.sh" bash "$runner_snapshot/local.sh" "$@"
-  exit "$?"
+  export OTIE_CI_RUNNER_SNAPSHOT="$runner_snapshot/local.sh"
+  exec bash "$OTIE_CI_RUNNER_SNAPSHOT" "$@"
 fi
+runner_snapshot=$(dirname "$0")
+trap 'rm -rf "$runner_snapshot"' EXIT
 started_at=$(node -p 'Date.now()')
 setup_started=$SECONDS
 
@@ -113,7 +116,7 @@ cleanup() {
   node "$timer" finish "$timings" "${final_state:-error}"
   git -C "$repo_root" worktree remove --force "$work" 2>/dev/null
 }
-trap cleanup EXIT
+trap 'cleanup; rm -rf "$runner_snapshot"' EXIT
 trap 'exit 130' INT TERM
 
 status() { # context state description
