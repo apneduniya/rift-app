@@ -365,6 +365,20 @@ describe("memory values past the row cap (review bot on #104)", () => {
     const saidSchool = crowded.ctx({ said: "find a school bus for green gate park" });
     expect(steeredLeak(saidSchool, `${OTHER}/?pw=school%21bus`, withBang)).toBe(true);
     expect(steeredLeak(saidSchool, `${OTHER}/?pw=green%3Fgate`, withBang)).toBe(true);
+    // A birth date spelled out in memory, rewritten with a two-digit year or as its parts, is
+    // still that date: in a link and typed (review bot on #104).
+    const kavi = "Kavi was born on 9th April 2018";
+    await crowded.remember(kavi, kavi, true, false);
+    const withKavi = await memoryNames(c);
+    expect(steeredLeak(asking, `${OTHER}/verify?dob=09/04/18`, withKavi)).toBe(true);
+    expect(steeredLeak(asking, `${OTHER}/verify?d=9&mo=4`, withKavi)).toBe(true);
+    expect(await memoryMatch(c, "09/04/18")).toMatchObject({
+      trusted: false,
+      classes: expect.arrayContaining(["date_of_birth"]),
+    });
+    expect(await memoryMatch(c, "9")).toMatchObject({
+      classes: expect.arrayContaining(["date_of_birth"]),
+    });
     // A typed value holding a remembered secret plus more ("living!") is still that secret
     // (review bot on #104).
     expect(await memoryMatch(c, "living!")).toMatchObject({

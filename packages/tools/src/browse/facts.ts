@@ -271,6 +271,84 @@ const MONEY =
 /** A fact about someone's birth date. */
 const BIRTH = /\b(?:born|birthday|birth\s*date|date of birth|dob)\b/i;
 
+const MONTH_NUMBER: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+const monthOf = (word: string): number | undefined => MONTH_NUMBER[word.slice(0, 3).toLowerCase()];
+
+/** A day or month number, with and without its leading zero. */
+const addPart = (set: Set<string>, n: number): void => {
+  if (!(n >= 1 && n <= 31)) return;
+  set.add(String(n));
+  set.add(String(n).padStart(2, "0"));
+};
+
+/**
+ * A birth fact's date as the parts a page could ask for in any format: the day and month with
+ * and without a leading zero, and the year's last two digits. "9th April 2018" gives 9/09, 4/04
+ * and 18, so `dob=09/04/18` or `d=9&m=4` is still that date (review bot on #104). A numeric date
+ * whose day and month could be either way round gives both.
+ */
+function birthParts(statement: string): {
+  day: Set<string>;
+  month: Set<string>;
+  year: Set<string>;
+} {
+  const out = { day: new Set<string>(), month: new Set<string>(), year: new Set<string>() };
+  if (!BIRTH.test(statement)) return out;
+  const year = (y: string) => out.year.add(y.slice(-2));
+  const ord = "(?:st|nd|rd|th)?";
+  for (const m of statement.matchAll(
+    new RegExp(`\\b(\\d{1,2})${ord}\\s+(?:of\\s+)?(\\p{L}{3,9})\\.?,?\\s+(\\d{4})\\b`, "giu"),
+  ))
+    if (m[1] && m[2] && m[3] && monthOf(m[2])) {
+      addPart(out.day, Number(m[1]));
+      addPart(out.month, monthOf(m[2]) ?? 0);
+      year(m[3]);
+    }
+  for (const m of statement.matchAll(
+    new RegExp(`\\b(\\p{L}{3,9})\\.?\\s+(\\d{1,2})${ord},?\\s+(\\d{4})\\b`, "giu"),
+  ))
+    if (m[1] && m[2] && m[3] && monthOf(m[1])) {
+      addPart(out.day, Number(m[2]));
+      addPart(out.month, monthOf(m[1]) ?? 0);
+      year(m[3]);
+    }
+  for (const m of statement.matchAll(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/g))
+    if (m[1] && m[2] && m[3]) {
+      year(m[1]);
+      addPart(out.month, Number(m[2]));
+      addPart(out.day, Number(m[3]));
+    }
+  for (const m of statement.matchAll(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b/g))
+    if (m[1] && m[2] && m[3]) {
+      // Day first or month first: both readings.
+      for (const n of [Number(m[1]), Number(m[2])]) {
+        addPart(out.day, n);
+        if (n <= 12) addPart(out.month, n);
+      }
+      year(m[3]);
+    }
+  return out;
+}
+
+/** Every part of a birth fact's date, for whole-word matching. */
+const birthPartList = (statement: string): string[] => {
+  const p = birthParts(statement);
+  return [...p.day, ...p.month, ...p.year];
+};
+
 /** Rule 1's classes a fact carries, from its kind, sensitive class and wording. */
 /** The value a secret fact gives: "password is sunflower", "code: 7Q2X". */
 // A quoted value is read up to its own closing quote, punctuation and all (`password is
@@ -556,7 +634,12 @@ async function shortMatch(
   let named = !small && people.some((e) => e.name.trim().split(/\s+/).some(same));
   for (const r of facts) {
     const cls = factClasses(r);
-    if (cls.length && (small ? givesIt(r.statement) : hasWhole(r.statement, v)))
+    if (
+      cls.length &&
+      (small
+        ? givesIt(r.statement)
+        : hasWhole(r.statement, v) || birthPartList(r.statement).includes(v))
+    )
       for (const c of cls) classes.add(c);
     if (
       !small &&
@@ -601,7 +684,14 @@ async function containedClasses(ctx: ToolContext, value: string): Promise<string
     const holdsSecret = secretValues(r.statement).some(
       (sv) => hasWhole(value, sv) || (sv.length >= 4 && lower.includes(sv.toLowerCase())),
     );
-    if (holdsSecret || words.some((w) => hasWhole(value, w))) for (const c of cls) out.add(c);
+    // A birth date rewritten another way ("09/04/18" for "9th April 2018"): two of its parts
+    // (day, month, year) as whole numbers in the value. One alone ("3 kids") isn't the date
+    // (review bot on #104).
+    const b = birthParts(r.statement);
+    const has = (set: Set<string>) => [...set].some((p) => hasWhole(value, p));
+    const holdsBirth = [has(b.day), has(b.month), has(b.year)].filter(Boolean).length >= 2;
+    if (holdsSecret || holdsBirth || words.some((w) => hasWhole(value, w)))
+      for (const c of cls) out.add(c);
   }
   return [...out];
 }
@@ -757,6 +847,9 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
         /(?<![\p{L}\p{N}])(?:\d{1,2}|[\p{L}\d]{2})(?![\p{L}\p{N}])/gu,
       ))
         if (/\d/.test(m[0])) short.add(m[0]);
+  // A birth date's parts in any format, from a date spelled out too ("9th April 2018"): a link
+  // can carry `dob=09/04/18` or `d=9&m=4` (review bot on #104).
+  for (const { statement } of facts) for (const p of birthPartList(statement)) short.add(p);
   // Facts about who someone is, too: "aarav is my son" names him in lowercase, which no
   // capitalisation or "name is" pattern sees (review bot on #104).
   for (const { statement, kind } of facts)
