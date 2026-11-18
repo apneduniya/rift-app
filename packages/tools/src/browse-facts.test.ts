@@ -428,6 +428,13 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(await memoryMatch(c, "9")).toMatchObject({
       classes: expect.arrayContaining(["date_of_birth"]),
     });
+    // Its month and four-digit year typed together: the year is a whole word of the fact
+    // (review bot on #104).
+    for (const v of ["04/2018", "4/2018", "2018-04"])
+      expect(await memoryMatch(c, v)).toMatchObject({
+        trusted: false,
+        classes: expect.arrayContaining(["date_of_birth"]),
+      });
     // With hyphens around the month too, as `FULL_DATE` reads it (review bot on #104).
     const juno = "Juno was born on 17-Nov-2015";
     await crowded.remember(juno, juno, true, false);
