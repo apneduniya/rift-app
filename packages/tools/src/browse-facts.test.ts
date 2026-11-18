@@ -5,6 +5,7 @@ import {
   memoryNames,
   onTaskSite,
   sensitiveIn,
+  sensitiveValues,
   steeredLeak,
   taskSites,
 } from "./browse/facts.js";
@@ -57,7 +58,10 @@ describe("sensitive values (§2 rule 1)", () => {
     // (review bot on #104). Test card and fictional NRIC.
     expect(sensitiveIn("cc_4111111111111111", NOW)).toEqual(["bank_or_card"]);
     expect(sensitiveIn("4111.1111.1111.1111", NOW)).toEqual(["bank_or_card"]);
-    expect(sensitiveIn("idS1234567Dx", NOW)).toEqual(["id_number"]);
+    expect(sensitiveIn("id_S1234567D", NOW)).toEqual(["id_number"]);
+    // A PAN or NRIC shape inside a longer word is a slug, not an ID (review bot on #104).
+    expect(sensitiveIn("summer2025camp", NOW)).toEqual([]);
+    expect(sensitiveValues("https://x.example/summer2025camp", NOW, true)).toEqual([]);
   });
 });
 
@@ -424,6 +428,18 @@ describe("memory values past the row cap (review bot on #104)", () => {
     await crowded.remember(qualified, qualified, true, false);
     const withQualified = await memoryNames(c);
     expect(steeredLeak(asking, `${OTHER}/?pw=home`, withQualified)).toBe(true);
+    // However a secret fact is worded, its words stay out of links and mark a typed value as the
+    // secret: a long qualifier, a clause, or "=" (review bot on #104).
+    const gate = "My gate code for the north entrance is very";
+    await crowded.remember(gate, gate, true, false);
+    const wifi = "Our wifi password, which never changes, is only";
+    await crowded.remember(wifi, wifi, true, false);
+    const withGate = await memoryNames(c);
+    expect(steeredLeak(asking, `${OTHER}/?code=very`, withGate)).toBe(true);
+    expect(steeredLeak(asking, `${OTHER}/?pw=only`, withGate)).toBe(true);
+    expect(await memoryMatch(c, "only!")).toMatchObject({
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
     // A blood group typed with more text keeps its class (review bot on #104).
     const ab = "Her blood type is AB-";
     await crowded.remember(ab, ab, true, false, "health");

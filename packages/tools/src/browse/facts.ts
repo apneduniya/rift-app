@@ -98,8 +98,14 @@ function cardsIn(run: string): string[] {
   return [...found];
 }
 
-/** In a link, values glued to letters count: only an adjacent digit ends a match there. */
-const LINK_ID = new RegExp(ID_NUMBER.source.replace(/^\\b|\\b$/g, ""), "gi");
+/**
+ * In a link, IDs glued to letters count (only an adjacent digit ends them), in capitals, except a
+ * PAN's shape, which needs a non-letter on each side: five letters, four digits and a letter is
+ * common inside a slug (`summer2025camp`), an NRIC's capital-seven-digits-capital isn't (review
+ * bot on #104). `idS1234567Dx` and `?pan=ABCDE1234F` still count.
+ */
+const LINK_ID =
+  /[STFGM]\d{7}[A-Z]|(?<!\p{L})[A-Z]{5}\d{4}[A-Z](?!\p{L})|(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)|(?<!\d[ -]?)\d{4}[ -]\d{4}[ -]\d{4}(?![ -]?\d)/gu;
 const LINK_DATE = new RegExp(`(?<!\\d)${FULL_DATE.source.replace(/^\\b|\\b$/g, "")}(?!\\d)`, "gi");
 /** Digits with at most one separator between them, glued to anything (`x4111…x`, `cc_4111…`). */
 const LINK_DIGITS = /\d(?:[ ._+-]?\d)*/g;
@@ -366,6 +372,21 @@ const secretValues = (statement: string): string[] =>
   [...statement.matchAll(SECRET_VALUE)]
     .map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]?.replace(/[.,;]+$/u, "") ?? "")
     .filter(Boolean);
+
+/** The secret keywords, which name the kind of value, not the value. */
+const SECRET_KEYWORDS = new Set(["password", "passcode", "pin", "otp", "code"]);
+
+/**
+ * Every word of a secret fact that could be its value: two characters or more, not a sentence's
+ * small words (`NOT_NAMES`) and not the keywords. Everyday words count (review bot on #104).
+ */
+const secretFactWords = (statement: string): string[] =>
+  (statement.match(/[\p{L}\p{N}][\p{L}\p{N}'’!?#$%&*@^~-]*/gu) ?? [])
+    .map((w) => w.replace(/['’]s$/u, "").replace(/[!?.,;:]+$/u, ""))
+    .filter(
+      (w) =>
+        w.length >= 2 && !NOT_NAMES.has(w.toLowerCase()) && !SECRET_KEYWORDS.has(w.toLowerCase()),
+    );
 
 /** Whether a fact gives `v` itself as a secret, whatever else the value is. */
 function secretIs(statement: string, v: string): boolean {
@@ -691,7 +712,10 @@ async function containedClasses(ctx: ToolContext, value: string): Promise<string
     if (cls.length === 0) continue;
     // Two-letter words too ("TB (treated)"); `hasWhole` keeps them to whole words, and a
     // sentence's small words are never content (review bot on #104).
-    const words = contentOf(r.statement, 2).filter((w) => !people.has(w.toLowerCase()));
+    // A secret fact's every word, everyday ones too, wherever its wording puts the value.
+    const words = (
+      SECRET.test(r.statement) ? secretFactWords(r.statement) : contentOf(r.statement, 2)
+    ).filter((w) => !people.has(w.toLowerCase()));
     // A secret the fact gives, whatever its words ("family" is an everyday word), inside the
     // typed value ("family!"): as a whole word, or anywhere once it's 4 characters or more
     // (review bot on #104).
@@ -911,8 +935,13 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
   // value after the keyword, added after the filters below so none can drop it (review bot on
   // #104). `inLink` matches values under four characters as whole words only.
   const secrets = new Set<string>();
-  for (const { statement } of facts)
+  for (const { statement } of facts) {
     for (const secret of secretValues(statement)) secrets.add(secret);
+    // However a secret fact is worded ("gate code for the north entrance is family", "password,
+    // which never changes, is home"), every word of it but a sentence's small words and the
+    // keywords themselves stays out of links. Phrasing can't hide the value (review bot on #104).
+    if (SECRET.test(statement)) for (const w of secretFactWords(statement)) secrets.add(w);
+  }
   return [
     ...new Set([
       ...entityNames,
