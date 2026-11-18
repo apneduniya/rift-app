@@ -399,6 +399,31 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(await memoryMatch(c, "04/04/04")).toMatchObject({
       classes: expect.arrayContaining(["date_of_birth"]),
     });
+    // A health word in a who-is-who fact's predicate isn't a name: "diabetic" keeps its class
+    // and is never trusted (review bot on #104).
+    await crowded.remember(
+      "my daughter is priya and diabetic",
+      "my daughter is priya and diabetic",
+      true,
+      false,
+      "relationship",
+    );
+    await crowded.remember(
+      "my daughter is diabetic",
+      "my daughter is diabetic",
+      true,
+      false,
+      "health",
+    );
+    expect(await memoryMatch(c, "diabetic")).toMatchObject({
+      trusted: false,
+      classes: expect.arrayContaining(["health"]),
+    });
+    // A secret worded with a qualifier ("password for Zephyr is home") (review bot on #104).
+    const qualified = "The password for Zephyr is home";
+    await crowded.remember(qualified, qualified, true, false);
+    const withQualified = await memoryNames(c);
+    expect(steeredLeak(asking, `${OTHER}/?pw=home`, withQualified)).toBe(true);
     // A blood group typed with more text keeps its class (review bot on #104).
     const ab = "Her blood type is AB-";
     await crowded.remember(ab, ab, true, false, "health");

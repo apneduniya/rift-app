@@ -359,7 +359,7 @@ const birthPartList = (statement: string): string[] => {
 // password can hold `!` or `?`, and cutting it short lets the rest leave in a link (review bot
 // on #104).
 const SECRET_VALUE =
-  /\b(?:password|passcode|pin|otp|code)(?:\s+is\s+|\s*:\s*)(?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|‘([^’\n]+)’|(\S+))/giu;
+  /\b(?:password|passcode|pin|otp|code)(?:\s+(?:for|of|to|on|at)\s+\S+(?:\s+\S+)?)?(?:\s+is\s+|\s*:\s*)(?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|‘([^’\n]+)’|(\S+))/giu;
 
 /** Every secret a fact gives: "password is family and door code is house" gives both. */
 const secretValues = (statement: string): string[] =>
@@ -502,9 +502,12 @@ export async function memoryMatch(
  * "… is my son" / "…'s school", and what follows "name is". Never every content word: in "Aarav is
  * my son with asthma", "asthma" is not a name and must keep its class (review bot on #104).
  */
-function nameWords(statement: string): string[] {
-  // Only the subject ("Dev is my son…", "Maya Rao's school…") and what follows "name is": a
-  // capitalised word elsewhere can be a diagnosis or a medicine ("… with ADHD"; review bot).
+/**
+ * A fact's true subject: its leading capitalised run, and up to three words before its verb. Never
+ * the predicate after "my daughter is …", which can be a condition ("… is diabetic"; review bot
+ * on #104).
+ */
+function subjectWords(statement: string): string[] {
   const out: string[] = [];
   const lead = /^\s*(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*)/u.exec(statement);
   if (lead?.[1]) out.push(...lead[1].replace(/['’]s$/u, "").split(/\s+/));
@@ -520,6 +523,13 @@ function nameWords(statement: string): string[] {
       const l = word.toLowerCase();
       if (word && !NOT_NAMES.has(l) && !COMMON.has(l)) out.push(word);
     }
+  return out;
+}
+
+function nameWords(statement: string): string[] {
+  // Only the subject ("Dev is my son…", "Maya Rao's school…") and what follows "name is": a
+  // capitalised word elsewhere can be a diagnosis or a medicine ("… with ADHD"; review bot).
+  const out = subjectWords(statement);
   // A capitalised name right after the relation, anywhere: "… my son Aarav has asthma".
   for (const m of statement.matchAll(
     /\b(?:[Mm]y|[Oo]ur|[Hh]er|[Hh]is|[Tt]heir)\s+(?:son|daughter|child|kid|baby|brother|sister|wife|husband|partner|mother|father|mum|mom|dad|nanny|maid|driver|cousin|niece|nephew)\s+(\p{Lu}[\p{L}'’-]*)/gu,
@@ -585,10 +595,12 @@ async function peopleOf(ctx: ToolContext): Promise<Set<string>> {
   // keeps its class even when a who-is-who fact mentions it (review bot on #104).
   for (const r of facts) {
     if (factClasses(r).length === 0) continue;
-    const subjectWords = new Set(nameWords(r.statement).map((w) => w.toLowerCase()));
+    // Only its true subject is exempt, never its predicate: "my daughter is diabetic" must take
+    // "diabetic" out of the people (review bot on #104).
+    const ownSubject = new Set(subjectWords(r.statement).map((w) => w.toLowerCase()));
     for (const w of contentOf(r.statement, 2)) {
       const l = w.toLowerCase();
-      if (!subjectWords.has(l)) people.delete(l);
+      if (!ownSubject.has(l)) people.delete(l);
     }
   }
   return people;
