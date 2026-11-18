@@ -368,7 +368,7 @@ const birthPartList = (statement: string): string[] => {
 // on #104). A qualifier ("for the school portal", "at beach.example") runs to the first `is` or
 // `:` in its sentence, however many words it takes (review bot on #104).
 const SECRET_VALUE =
-  /\b(?:password|passcode|pin|otp|code)(?:\s+(?:for|of|to|on|at)\b(?:[^.:\n]|\.(?=\S))*?)?(?:\s+is\s+|\s*:\s*)(?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|‘([^’\n]+)’|(\S+))/giu;
+  /\b(?:password|passcode|pin|otp|code)(?:\s+(?:for|of|to|on|at)\b(?:[^.:=\n]|\.(?=\S))*?)?(?:\s+is\s+|\s*[:=]\s*|\s+[-–—]\s+)(?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|‘([^’\n]+)’|(\S+))/giu;
 
 /** Every secret a fact gives: "password is family and door code is house" gives both. */
 const secretValues = (statement: string): string[] =>
@@ -394,6 +394,20 @@ const secretFactWords = (statement: string): string[] =>
 /** Whether a fact gives `v` itself as a secret, whatever else the value is. */
 function secretIs(statement: string, v: string): boolean {
   return secretValues(statement).some((value) => value.toLowerCase() === v.toLowerCase());
+}
+
+/**
+ * A secret fact that holds the name `v` anywhere past its leading subject, however it's worded
+ * ("Tavi's password = tavi", "passcode, if asked, tavi"): reading the value is a best effort, and
+ * the name exemption must never hide a password (review bot on #104). Over-matching costs a card.
+ */
+function secretHoldsName(statement: string, v: string): boolean {
+  if (!SECRET.test(statement)) return false;
+  const rest = statement.replace(
+    new RegExp(`^\\s*${escape(v)}(?:['’]s)?(?![\\p{L}\\p{N}])`, "iu"),
+    "",
+  );
+  return hasWhole(rest, v);
 }
 
 function factClasses(r: { statement: string; kind: string; sensitive: string | null }): string[] {
@@ -499,7 +513,9 @@ export async function memoryMatch(
   if (!nameOnly) for (const r of held) for (const c of factClasses(r)) classes.add(c);
   // Unless a fact gives the value as its secret: "Aarav's password is aarav" makes "aarav" a
   // password, though it is also his name (review bot on #104).
-  const isSecret = held.some((r) => secretIs(r.statement, v));
+  const isSecret = held.some(
+    (r) => secretIs(r.statement, v) || (nameOnly && secretHoldsName(r.statement, v)),
+  );
   if (isSecret) classes.add("password_or_code");
   // The other direction: a typed value longer than a sensitive fact, such as the remembered
   // address plus a postcode, holds the fact's details though no fact holds the value (review bot

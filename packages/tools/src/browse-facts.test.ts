@@ -231,6 +231,27 @@ describe("memory values past the row cap (review bot on #104)", () => {
       trusted: false,
       classes: expect.arrayContaining(["password_or_code"]),
     });
+    // Any separator, and any wording that holds the name past its subject: a secret fact that
+    // repeats the name is never trusted (review bot on #104).
+    await crowded.remember("Ravi is my son", "Ravi is my son", true, false, "relationship");
+    await crowded.remember("Ravi's password = ravi", "Ravi's password = ravi", true, false);
+    expect(await memoryMatch(c, "ravi")).toEqual({
+      trusted: false,
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
+    await crowded.remember(
+      "Juno is my daughter",
+      "Juno is my daughter",
+      true,
+      false,
+      "relationship",
+    );
+    const odd = "Juno's tablet passcode, if asked, juno";
+    await crowded.remember(odd, odd, true, false);
+    expect(await memoryMatch(c, "juno")).toMatchObject({
+      trusted: false,
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
     const site = "Wifi password at the seaview.sg flat upstairs: tavi9";
     await crowded.remember(site, site, true, false);
     expect(await memoryMatch(c, "tavi9")).toMatchObject({
