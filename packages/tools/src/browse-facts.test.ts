@@ -222,6 +222,23 @@ describe("memory values past the row cap (review bot on #104)", () => {
     expect(await memoryMatch(c, "Ishan")).toMatchObject({ trusted: false });
   });
 
+  it("reads a secret whose qualifier runs past two words, even when it is a name (review bot on #104)", async () => {
+    const c = crowded.ctx();
+    await crowded.remember("Tavi is my son", "Tavi is my son", true, false, "relationship");
+    const pw = "Tavi's password for the school portal is tavi";
+    await crowded.remember(pw, pw, true, false);
+    expect(await memoryMatch(c, "tavi")).toEqual({
+      trusted: false,
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
+    const site = "Wifi password at the seaview.sg flat upstairs: tavi9";
+    await crowded.remember(site, site, true, false);
+    expect(await memoryMatch(c, "tavi9")).toMatchObject({
+      trusted: false,
+      classes: expect.arrayContaining(["password_or_code"]),
+    });
+  });
+
   it("reads a quoted secret as a secret, straight or curly quotes (review bot on #104)", async () => {
     const c = crowded.ctx();
     await crowded.remember(
@@ -301,6 +318,13 @@ describe("memory values past the row cap (review bot on #104)", () => {
     // link turns `+` into a space (review bot on #104).
     expect(steeredLeak(asked, `${OTHER}/book?phone=+234567890124`, withLi)).toBe(false);
     expect(steeredLeak(asked, `${OTHER}/book?phone=%2B234567890124`, withLi)).toBe(false);
+    // Per copy, not per number: a `+` copy never excuses a bare copy elsewhere in the link,
+    // whatever names memory holds (review bot on #104).
+    for (const p of ["+", "%2B"]) {
+      expect(steeredLeak(asked, `${OTHER}/?p=${p}234567890124&id=234567890124`, [])).toBe(true);
+      expect(steeredLeak(asked, `${OTHER}/?id=234567890124&p=${p}234567890124`, [])).toBe(true);
+      expect(steeredLeak(asked, `${OTHER}/?p=${p}234567890124`, [])).toBe(false);
+    }
     // Blood group "A" keeps its class though "a" is a small word, and a secret that is a small
     // word does too; a fact that doesn't give it stays "not in memory" (review bot on #104).
     const groupA = "Her blood type is A+";

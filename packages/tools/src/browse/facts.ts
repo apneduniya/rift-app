@@ -146,8 +146,10 @@ function linkValues(text: string, now: Date): { cls: SensitiveClass; key: string
     // the run too long (`4111…1111.1234567890`; review bot on #104). The cap applies per stretch.
     const groups = m[0].split(/[ ._+-]/).filter(Boolean);
     const seen = new Set<string>();
-    // What comes before each group: a `+` there marks a phone, never an Aadhaar.
-    const before = [text[(m.index ?? 0) - 1] ?? "", ...(m[0].match(/[ ._+-]+/g) ?? [])];
+    // What comes before each group: a `+` (or a raw link's `%2B`) there marks that copy as a
+    // phone, never an Aadhaar. Per copy, so a `+` copy can't excuse a bare one (review bot on #104).
+    const lead = /(?:\+|%2B)$/i.test(text.slice(0, m.index ?? 0)) ? "+" : "";
+    const before = [lead, ...(m[0].match(/[ ._+-]+/g) ?? [])];
     for (let i = 0; i < groups.length; i++)
       for (let j = i, digits = ""; j < groups.length; j++) {
         digits += groups[j];
@@ -363,9 +365,10 @@ const birthPartList = (statement: string): string[] => {
 // A quoted value is read up to its own closing quote, punctuation and all (`password is
 // "family!home"`); an unquoted one up to the next space, less a sentence's trailing `.,;`. A
 // password can hold `!` or `?`, and cutting it short lets the rest leave in a link (review bot
-// on #104).
+// on #104). A qualifier ("for the school portal", "at beach.example") runs to the first `is` or
+// `:` in its sentence, however many words it takes (review bot on #104).
 const SECRET_VALUE =
-  /\b(?:password|passcode|pin|otp|code)(?:\s+(?:for|of|to|on|at)\s+\S+(?:\s+\S+)?)?(?:\s+is\s+|\s*:\s*)(?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|‘([^’\n]+)’|(\S+))/giu;
+  /\b(?:password|passcode|pin|otp|code)(?:\s+(?:for|of|to|on|at)\b(?:[^.:\n]|\.(?=\S))*?)?(?:\s+is\s+|\s*:\s*)(?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|‘([^’\n]+)’|(\S+))/giu;
 
 /** Every secret a fact gives: "password is family and door code is house" gives both. */
 const secretValues = (statement: string): string[] =>
@@ -959,7 +962,9 @@ export async function memoryNames(ctx: ToolContext): Promise<string[]> {
  * (review bot on #104).
  */
 function linkTexts(url: string): string[] {
-  const spaced = url.replace(/\+/g, " ");
+  // A `+` right before 12 digits stays, so that copy still reads as a phone (`BARE_AADHAAR`)
+  // after decoding (review bot on #104).
+  const spaced = url.replace(/\+(?!\d{12}(?!\d))/g, " ");
   const decoded = spaced.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
     try {
       return decodeURIComponent(run);
@@ -1019,17 +1024,11 @@ export function steeredLeak(ctx: ToolContext, url: string, names: readonly strin
   const saidKeys = new Set(
     [...sensitiveValues(said, ctx.now), ...sensitiveValues(said, ctx.now, true)].map((v) => v.key),
   );
-  // 12 digits after a `+` (or `%2B`) in the link as written are a phone, as when typed
-  // (`BARE_AADHAAR`): decoding turns that `+` into a space, so they're read off the raw link
-  // (review bot on #104).
-  const phones = new Set([...url.matchAll(/(?:\+|%2B)(\d{12})(?!\d)/gi)].map((m) => m[1]));
   return linkTexts(url).some(
     (text) =>
       names.some((n) => inLink(text, n) && !saidName(said, n)) ||
       // Each value on its own: a value the person said this turn excuses only that value.
-      sensitiveValues(text, ctx.now, true).some(
-        (v) => !saidKeys.has(v.key) && !(v.cls === "id_number" && phones.has(v.key)),
-      ),
+      sensitiveValues(text, ctx.now, true).some((v) => !saidKeys.has(v.key)),
   );
 }
 
