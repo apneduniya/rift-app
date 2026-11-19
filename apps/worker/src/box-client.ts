@@ -49,6 +49,30 @@ export interface BoxTurnOutcome {
    * same session, to answer (`turn.ts`, the reply nudge). How that second run ended.
    */
   nudge?: { status: BoxTurnOutcome["status"]; errorCode?: string; totalMs?: number };
+  /** Why a turn ended as `box_stream` (OT-126). Shapes and counts only, never content. */
+  stream?: BoxStreamBreak;
+}
+
+/**
+ * What broke a box's event stream (OT-126): the connection closed (`closed`), or a line wasn't
+ * JSON (`bad_line`, e.g. a proxy or error page answering 200). With how many events had arrived,
+ * the response's content type, and the shape of the first byte, so an HTML page and an NDJSON
+ * stream that dropped look different in the turn's outcome.
+ */
+export interface BoxStreamBreak {
+  kind: "closed" | "bad_line";
+  events: number;
+  contentType: string | null;
+  firstByte: "json" | "html" | "other" | "none";
+}
+
+/** The kind of the first non-space character the box sent, never the character itself. */
+function firstByteOf(text: string | null): BoxStreamBreak["firstByte"] {
+  const c = text?.trimStart()[0];
+  if (c === undefined) return "none";
+  if (c === "{" || c === "[") return "json";
+  if (c === "<") return "html";
+  return "other";
 }
 
 /** A plan limit window as the box streams it (`rate_limits` events, agent-driver `RateLimits`). */
@@ -139,6 +163,9 @@ export async function runBoxTurn(
   const names = new Map<string, string>();
   const decoder = new TextDecoder();
   let buffer = "";
+  let first: string | null = null;
+  let events = 0;
+  let kind: BoxStreamBreak["kind"] = "closed";
   // A box stopped mid-turn ("other side closed") or a line that isn't JSON ends the turn with
   // `box_stream`, never an exception: callers have already claimed the turn and must close it
   // (OT-053). What was seen so far (session, tool calls) is kept; a turn whose final event had
@@ -146,11 +173,22 @@ export async function runBoxTurn(
   try {
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
       buffer += decoder.decode(chunk, { stream: true });
+      if (first === null && buffer.trim()) first = buffer;
       let nl = buffer.indexOf("\n");
       while (nl >= 0) {
         const line = buffer.slice(0, nl).trim();
         buffer = buffer.slice(nl + 1);
-        if (line) apply(outcome, JSON.parse(line) as WireEvent, Date.now() - started, names);
+        if (line) {
+          let event: WireEvent;
+          try {
+            event = JSON.parse(line) as WireEvent;
+          } catch (error) {
+            kind = "bad_line";
+            throw error;
+          }
+          apply(outcome, event, Date.now() - started, names);
+          events++;
+        }
         nl = buffer.indexOf("\n");
       }
     }
@@ -159,6 +197,13 @@ export async function runBoxTurn(
       outcome.status = "error";
       outcome.errorCode = "box_stream";
       outcome.timings.totalMs = Date.now() - started;
+      outcome.stream = {
+        kind,
+        events,
+        // The media type only (no parameters), short: it lands in the turn's stored outcome.
+        contentType: res.headers.get("content-type")?.split(";")[0]?.trim().slice(0, 60) ?? null,
+        firstByte: firstByteOf(first),
+      };
     }
   }
   return outcome;
