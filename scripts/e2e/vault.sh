@@ -50,7 +50,7 @@ down() {
   for port in $WEB_PORT $VAULT_PORT $VLE_PORT $IDP_PORT $TOOLHOST_PORT $SIM_PORT $GATEWAY_HEALTH_PORT; do
     for pid in $(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null); do kill "$pid" 2>/dev/null || true; done
   done
-  docker rm -f "$PG_NAME" >/dev/null 2>&1 || true
+  docker rm -fv "$PG_NAME" >/dev/null 2>&1 || true
   rm -rf "$E2E"
 }
 if [ "${1:-}" = down ]; then down; echo "vault e2e: cleaned up"; exit 0; fi
