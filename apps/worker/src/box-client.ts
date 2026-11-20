@@ -170,28 +170,35 @@ export async function runBoxTurn(
   // `box_stream`, never an exception: callers have already claimed the turn and must close it
   // (OT-053). What was seen so far (session, tool calls) is kept; a turn whose final event had
   // already arrived keeps that result.
+  const take = (raw: string) => {
+    const line = raw.trim();
+    if (!line) return;
+    let event: WireEvent;
+    try {
+      event = JSON.parse(line) as WireEvent;
+    } catch (error) {
+      kind = "bad_line";
+      throw error;
+    }
+    apply(outcome, event, Date.now() - started, names);
+    events++;
+  };
   try {
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
       buffer += decoder.decode(chunk, { stream: true });
       if (first === null && buffer.trim()) first = buffer;
       let nl = buffer.indexOf("\n");
       while (nl >= 0) {
-        const line = buffer.slice(0, nl).trim();
+        take(buffer.slice(0, nl));
         buffer = buffer.slice(nl + 1);
-        if (line) {
-          let event: WireEvent;
-          try {
-            event = JSON.parse(line) as WireEvent;
-          } catch (error) {
-            kind = "bad_line";
-            throw error;
-          }
-          apply(outcome, event, Date.now() - started, names);
-          events++;
-        }
         nl = buffer.indexOf("\n");
       }
     }
+    // A last line with no newline (a one-line error page answering 200, or a final event the box
+    // didn't terminate) is still a line: parse it rather than drop it as `no_result`.
+    buffer += decoder.decode();
+    if (first === null && buffer.trim()) first = buffer;
+    take(buffer);
   } catch {
     if (outcome.timings.totalMs === undefined) {
       outcome.status = "error";

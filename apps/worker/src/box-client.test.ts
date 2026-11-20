@@ -131,6 +131,32 @@ describe("box_stream says what broke, without content (OT-126)", () => {
     expect(JSON.stringify(out)).not.toContain("Bad Gateway");
   });
 
+  it("a one-line error page with no trailing newline: bad_line, not no_result", async () => {
+    const out = await runBoxTurn(
+      box,
+      request,
+      async () => new Response("Bad Gateway", { headers: { "content-type": "text/plain" } }),
+    );
+    expect(out).toMatchObject({ status: "error", errorCode: "box_stream" });
+    expect(out.stream).toEqual({
+      kind: "bad_line",
+      events: 0,
+      contentType: "text/plain",
+      firstByte: "other",
+    });
+    expect(JSON.stringify(out)).not.toContain("Bad Gateway");
+  });
+
+  it("a final event with no trailing newline still counts", async () => {
+    const out = await runBoxTurn(
+      box,
+      request,
+      async () => new Response('{"type":"result","subtype":"success"}'),
+    );
+    expect(out.status).toBe("success");
+    expect(out.stream).toBeUndefined();
+  });
+
   it("a stream that closes before sending anything: closed, none", async () => {
     const out = await runBoxTurn(box, request, dropsAfter());
     expect(out.stream).toMatchObject({ kind: "closed", events: 0, firstByte: "none" });
