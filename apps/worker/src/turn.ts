@@ -668,6 +668,7 @@ async function nudge(
       status: second.status,
       ...(second.errorCode ? { errorCode: second.errorCode } : {}),
       ...(second.timings.totalMs === undefined ? {} : { totalMs: second.timings.totalMs }),
+      ...(second.stream ? { stream: second.stream } : {}),
     },
   };
 }

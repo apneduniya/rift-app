@@ -48,7 +48,13 @@ export interface BoxTurnOutcome {
    * The model ended without answering someone who was waiting, so it was asked once more, in the
    * same session, to answer (`turn.ts`, the reply nudge). How that second run ended.
    */
-  nudge?: { status: BoxTurnOutcome["status"]; errorCode?: string; totalMs?: number };
+  nudge?: {
+    status: BoxTurnOutcome["status"];
+    errorCode?: string;
+    totalMs?: number;
+    /** Why the nudge run ended as `box_stream` (OT-126). */
+    stream?: BoxStreamBreak;
+  };
   /** Why a turn ended as `box_stream` (OT-126). Shapes and counts only, never content. */
   stream?: BoxStreamBreak;
 }
