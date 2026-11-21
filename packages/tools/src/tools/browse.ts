@@ -27,6 +27,9 @@ const ref = z
 
 type Failure = Extract<BrowseOutcome, { ok: false }>["error"];
 
+const CLICK_MOVED =
+  "That element moved to another site or frame since Otie looked. Use browser_snapshot and try again.";
+
 const ERRORS: Record<Failure, string> = {
   no_session: "No page is open. Start with browser_open.",
   stale_ref: "That ref isn't on the page any more. Use browser_snapshot and a ref from it.",
@@ -133,12 +136,45 @@ export const browserSnapshot = stepTool({
   step: () => ({ op: "snapshot" }),
 });
 
-export const browserClick = stepTool({
+const clickInput = z.strictObject({ ref });
+/** `origin`, `name`: the element's own frame and accessible name, read only in auto mode. */
+type ClickArgs = z.infer<typeof clickInput> & { origin?: string; name?: string };
+
+/**
+ * A click is a read. In browser auto mode (ADR-0036 §4) `prepare` first reads the element's own
+ * frame's origin and name, so clicks can be counted per turn by site, and the runner clicks only
+ * on that origin; past the click-run threshold a click goes to the reviewer, and may ask.
+ */
+export const browserClick = riftTool({
   name: "browser_click",
   description:
     "Click a link, tab, date, time slot or a button that only moves along (Next on a search, Show more). A button that books, sends or pays is refused: use browser_submit for it.",
-  input: z.strictObject({ ref }),
-  step: (a) => ({ op: "click", ref: a.ref }),
+  input: clickInput,
+  policy: untrusted<ClickArgs>("web.read"),
+  async prepare(ctx: ToolContext, args: z.infer<typeof clickInput>) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
+    if (!ctx.reviewer) return { ok: true as const, args };
+    const el = await fieldOrigin(ctx, ctx.browse, args.ref);
+    if ("error" in el) return ownError(ERRORS[el.error]);
+    return { ok: true as const, args: { ...args, origin: el.origin, ...named(ctx, el) } };
+  },
+  card: (a: ClickArgs) =>
+    [
+      // A frame with no web address reads as "null": say so in words (review bot on #106).
+      `Tap ${a.name ? quoted(a.name) : "this"} on ${a.origin === undefined ? "the page" : a.origin === "null" ? "a part of the page with no web address" : a.origin} in Otie's browser?`,
+      "",
+      "Otie wants your OK before this tap: tapping can submit or change things on the site.",
+    ].join("\n"),
+  async run(ctx, a: ClickArgs) {
+    const no = refusal(ctx);
+    if (no || !ctx.browse) return fail(no ?? NO_BROWSER);
+    const step: BrowseStep = { op: "click", ref: a.ref, ...(a.origin ? { origin: a.origin } : {}) };
+    const r = await ctx.browse.step(ctx.claims.userId, step);
+    // A click has no submit card: when its element moved to another site, look again (#106).
+    if (!r.ok && r.error === "changed") return fail(CLICK_MOVED);
+    return result(r);
+  },
 });
 
 const typeInput = z.strictObject({
@@ -147,7 +183,7 @@ const typeInput = z.strictObject({
   enter: z.boolean().optional().describe("Press Enter after typing (search boxes only)"),
 });
 /** `origin`: the field's frame's, set by code in `prepare` (#41); the runner types only there. */
-type TypeArgs = z.infer<typeof typeInput> & { origin: string };
+type TypeArgs = z.infer<typeof typeInput> & { origin: string; name?: string };
 
 /**
  * The origin of the field's own frame (an embedded iframe's, not the tab's), `null` for a page
@@ -157,12 +193,26 @@ async function fieldOrigin(
   ctx: ToolContext,
   browse: NonNullable<ToolContext["browse"]>,
   elementRef: string,
-): Promise<{ origin: string } | { error: Failure }> {
-  const r = await browse.step(ctx.claims.userId, { op: "origin", ref: elementRef });
+): Promise<{ origin: string; name?: string } | { error: Failure }> {
+  // The name only in auto mode: an older toolhost can't parse it in a reply (review bot on #106).
+  const step: BrowseStep = {
+    op: "origin",
+    ref: elementRef,
+    ...(ctx.reviewer ? { name: true } : {}),
+  };
+  const r = await browse.step(ctx.claims.userId, step);
   if (!r.ok) return { error: r.error };
   // The card prints it: only a bare http(s) origin or `null`, never other text.
-  return r.origin !== undefined && isOrigin(r.origin) ? { origin: r.origin } : { error: "error" };
+  if (r.origin === undefined || !isOrigin(r.origin)) return { error: "error" };
+  return { origin: r.origin, ...(r.name ? { name: r.name } : {}) };
 }
+
+/**
+ * The element's accessible name for browser auto mode's reviewer (ADR-0036 §4), kept only when
+ * auto mode is on, so the action's hash and card are as before when it's off. Page text: fenced.
+ */
+const named = (ctx: ToolContext, el: { name?: string }) =>
+  ctx.reviewer && el.name ? { name: el.name.slice(0, 80) } : {};
 
 function isOrigin(o: string): boolean {
   if (o === "null") return true;
@@ -229,7 +279,7 @@ export const browserType = riftTool({
     if ("error" in field) return ownError(ERRORS[field.error]);
     // No web address (an about:blank or data: frame): nobody the card could name reads it.
     if (field.origin === "null") return ownError(NO_ADDRESS);
-    return { ok: true as const, args: { ...args, origin: field.origin } };
+    return { ok: true as const, args: { ...args, origin: field.origin, ...named(ctx, field) } };
   },
   facts: (a, ctx) => ({ typedGrounded: textGrounded(ctx, a.text) }),
   card: typeCard,
@@ -265,14 +315,14 @@ export const browserSelect = riftTool({
   name: "browser_select",
   description: "Pick an option in a drop-down list (party size, a time), by its text.",
   input: selectInput,
-  policy: untrusted<z.infer<typeof selectInput> & { origin: string }>("web.read"),
+  policy: untrusted<z.infer<typeof selectInput> & { origin: string; name?: string }>("web.read"),
   async prepare(ctx: ToolContext, args: z.infer<typeof selectInput>) {
     const no = refusal(ctx);
     if (no || !ctx.browse) return ownError(no ?? NO_BROWSER);
     const list = await fieldOrigin(ctx, ctx.browse, args.ref);
     if ("error" in list) return ownError(ERRORS[list.error]);
     if (list.origin === "null") return ownError(NO_ADDRESS_LIST);
-    return { ok: true as const, args: { ...args, origin: list.origin } };
+    return { ok: true as const, args: { ...args, origin: list.origin, ...named(ctx, list) } };
   },
   // Only browser auto mode asks for a pick (ADR-0036 §4, a site that isn't a task site).
   card: (a) =>

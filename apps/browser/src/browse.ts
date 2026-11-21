@@ -312,6 +312,9 @@ export class BrowseSession {
           return await this.view();
         case "click": {
           const el = await this.element(step.ref);
+          // Only on the site the toolhost read for it (ADR-0036), as for typing.
+          if (step.origin !== undefined && (await frameOrigin(el)) !== step.origin)
+            throw new StepError("changed");
           const p = await el.evaluate(probeElement);
           if (this.commits(p)) {
             if (p.cardField) throw new StepError("payment");
@@ -369,7 +372,10 @@ export class BrowseSession {
           return await this.view();
         }
         case "origin": {
-          const origin = await frameOrigin(await this.element(step.ref));
+          const el = await this.element(step.ref);
+          const origin = await frameOrigin(el);
+          // Its accessible name, only when asked: for browser auto mode's reviewer (ADR-0036 §4).
+          const name = step.name ? (await el.evaluate(probeElement)).label.slice(0, 80) : "";
           // No new snapshot: that would rebuild the refs the model is about to type with (review bot on #83).
           const title = (await page.title().catch(() => "")).slice(0, 800);
           return {
@@ -379,6 +385,7 @@ export class BrowseSession {
             snapshot: "",
             truncated: false,
             origin,
+            ...(name ? { name } : {}),
           };
         }
         case "inspect": {

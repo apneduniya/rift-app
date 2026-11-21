@@ -36,7 +36,7 @@ export class TurnState {
     this.sweep();
     let entry = this.turns.get(turnId);
     if (!entry) {
-      const browsing = { flags: 0, clicks: { other: 0, task: 0 } };
+      const browsing = { flags: 0, clicks: { other: [], task: [] } };
       entry = { receipts: [], browsing, expiresAt: this.now() + this.ttlMs };
       this.turns.set(turnId, entry);
     }

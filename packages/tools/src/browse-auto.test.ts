@@ -125,7 +125,7 @@ describe("browser auto mode in callTool", () => {
   });
 
   it("a card for a search result's link still says the link isn't the person's", async () => {
-    const turn: BrowseTurn = { flags: 2, clicks: { other: 0, task: 0 } };
+    const turn: BrowseTurn = { flags: 2, clicks: { other: [], task: [] } };
     const url = `${OTHER}/classes`;
     const key = urlKey(url) ?? "";
     const c = {
@@ -137,7 +137,7 @@ describe("browser auto mode in callTool", () => {
   });
 
   it("parallel reviews can't run a step once the turn has two flags", async () => {
-    const turn: BrowseTurn = { flags: 0, clicks: { other: 0, task: 0 } };
+    const turn: BrowseTurn = { flags: 0, clicks: { other: [], task: [] } };
     let n = 0;
     let all!: () => void;
     const inReview = new Promise<void>((r) => (all = r));
@@ -203,7 +203,7 @@ describe("browser auto mode in callTool", () => {
   });
 
   it("after two reviewer flags in a turn, every browser step asks, even one that would run", async () => {
-    const turn: BrowseTurn = { flags: 0, clicks: { other: 0, task: 0 } };
+    const turn: BrowseTurn = { flags: 0, clicks: { other: [], task: [] } };
     const r = fakeReviewer(flag);
     for (let i = 0; i < 2; i++) await type(ctx({ review: r.review, origin: OTHER, turn }), "Nisha");
     expect(turn.flags).toBe(2);

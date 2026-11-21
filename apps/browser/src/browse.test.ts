@@ -324,6 +324,16 @@ describe("browse session", () => {
     const r = await s.step({ op: "open", url: `${base}/srcdoc` });
     const o = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/) });
     expect(o.ok && o.origin).toBe(new URL(base).origin);
+    expect(o.ok && o.name).toBeUndefined(); // not asked: an older toolhost can't parse it
+    // Its accessible name when asked, for the reviewer (ADR-0036); a click checks its origin.
+    const named = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/), name: true });
+    expect(named.ok && named.name).toBe("Your name");
+    const elsewhere = {
+      op: "click",
+      ref: refOf(r, /textbox "Your name"/),
+      origin: "https://x.test",
+    };
+    expect(await s.step(elsewhere as BrowseStep)).toMatchObject({ ok: false, error: "changed" });
     const h = await s.step({ op: "open", url: `${base}/srcdoc-hash` });
     const ho = await s.step({ op: "origin", ref: refOf(h, /textbox "Your name"/) });
     expect(ho.ok && ho.origin).toBe(new URL(base).origin);

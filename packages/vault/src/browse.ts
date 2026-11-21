@@ -39,7 +39,12 @@ export type Commit = z.infer<typeof CommitSchema>;
 export const BrowseStepSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("open"), url: z.url({ protocol: /^https?$/ }).max(2000) }),
   z.strictObject({ op: z.literal("snapshot") }),
-  z.strictObject({ op: z.literal("click"), ref }),
+  z.strictObject({
+    op: z.literal("click"),
+    ref,
+    /** The element's own frame's origin, as `origin` read it (ADR-0036): refused elsewhere. */
+    origin: z.string().max(300).optional(),
+  }),
   z.strictObject({
     op: z.literal("type"),
     ref,
@@ -53,7 +58,15 @@ export const BrowseStepSchema = z.discriminatedUnion("op", [
     origin: z.string().max(300).optional(),
   }),
   /** The origin of the frame an element is in (an iframe's, not the tab's): who can read it. */
-  z.strictObject({ op: z.literal("origin"), ref }),
+  z.strictObject({
+    op: z.literal("origin"),
+    ref,
+    /**
+     * Also return the element's accessible name (ADR-0036 §4). Asked only in browser auto mode, so
+     * an older toolhost, whose result schema has no `name`, never gets one back.
+     */
+    name: z.literal(true).optional(),
+  }),
   z.strictObject({
     op: z.literal("select"),
     ref,
@@ -99,6 +112,8 @@ export const BrowseResultSchema = z.discriminatedUnion("ok", [
     commit: CommitSchema.optional(),
     /** For `origin`: the element's frame's origin (`null` for a page with no web address). */
     origin: z.string().max(300).optional(),
+    /** For `origin`: the element's accessible name, page text, cut to 80 characters (ADR-0036). */
+    name: z.string().max(80).optional(),
   }),
   z.strictObject({ ok: z.literal(false), error: BrowseErrorSchema, detail: line(300).optional() }),
 ]);
