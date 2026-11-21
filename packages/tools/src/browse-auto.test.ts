@@ -6,6 +6,7 @@ import type { BrowseTurn, ReviewAnswer } from "./browse/review.js";
 import type { ToolContext, ToolResult } from "./context.js";
 import { callTool } from "./index.js";
 import { browseAutoFixture, fakeReviewer, OTHER, tools } from "./test/browse-auto-fixture.js";
+import { urlKey } from "./tools/web.js";
 
 /** Browser auto mode's hard rules and task sites at work in `callTool` (ADR-0036 §2–§4). */
 const { db, pool } = createDatabase(inject("appUrl"));
@@ -102,6 +103,37 @@ describe("browser auto mode in callTool", () => {
     expect(isCard(await callTool(tools, "browser_open", open, steered))).toBe(true);
     expect(await cardText(steered)).toContain("not from you"); // a steered link still says so
     expect(r.prompts).toEqual([]);
+  });
+
+  it("a steered search carrying a memory value asks without a review (§2 rule 3)", async () => {
+    const r = fakeReviewer(allow);
+    for (const text of ["Greenwood Primary", "schools near Aarav"]) {
+      const c = ctx({ review: r.review, said: "find a swim school" });
+      const search = { ref: "e3", text, enter: true };
+      expect(isCard(await callTool(tools, "browser_type", search, c))).toBe(true);
+      expect(ran(c)).toBe(false);
+    }
+    expect(r.prompts).toEqual([]);
+  });
+
+  it("a page's own option asks on a task site too, with no review", async () => {
+    const r = fakeReviewer(allow);
+    const c = ctx({ review: r.review });
+    expect(isCard(await pick(c, "Gold plan"))).toBe(true);
+    expect(ran(c)).toBe(false);
+    expect(r.prompts).toEqual([]);
+  });
+
+  it("a card for a search result's link still says the link isn't the person's", async () => {
+    const turn: BrowseTurn = { flags: 2, clicks: { other: 0, task: 0 } };
+    const url = `${OTHER}/classes`;
+    const key = urlKey(url) ?? "";
+    const c = {
+      ...ctx({ review: fakeReviewer(allow).review, turn }),
+      searchedUrls: new Set([key]),
+    };
+    expect(isCard(await callTool(tools, "browser_open", { url }, c))).toBe(true);
+    expect(await cardText(c)).toContain("not from you");
   });
 
   it("parallel reviews can't run a step once the turn has two flags", async () => {

@@ -297,7 +297,12 @@ export async function callTool(
       hash,
       input: rawArgs,
       card: tool.card(args, {
-        own: auto === "card" && (facts?.typedGrounded === true || facts?.urlGrounded === true),
+        // The person's own: typed from their words, or a link in their message (not a search
+        // result, which `urlGrounded` also trusts), so the card doesn't say it came from elsewhere.
+        own:
+          auto === "card" &&
+          (facts?.typedGrounded === true ||
+            tool.facts?.(args, { ...ctx, searchedUrls: new Set() })?.urlGrounded === true),
       }),
       offer,
       quotesOutside: hasUntrustedOutput(tool, args),

@@ -168,6 +168,7 @@ Follow-up 2, first part, still behind `BROWSER_AUTO`. With it unset, nothing cha
   - Sensitive values (§2 rule 1). A value is detected on its own only conservatively: a card number that passes Luhn, an NRIC/FIN, PAN, SSN or 12-digit Aadhaar, or a full date in a past year. Phone numbers never count. Home address, password or code, health and money come only from the memory fact a value matches.
   - Memory provenance (§2 rule 2, §4). The typed value has to appear as whole words, any case, in a fact. It counts as trusted only if every fact holding it is `confirmed`, its primary source is `user_direct`, and no source came from a tainted turn.
   - The steered-link check (§2 rule 3): memory's names (people, schools, places) and sensitive values in the decoded link, except those in the person's message this turn.
+  - Steered searches (§2 rule 3): in a tainted turn, `browser_type` with `enter: true` whose text isn't the person's own words asks with no review when the text holds a memory value, a memory name or a sensitive value.
   - Task sites (§3): hosts parsed from links and bare domains in the person's own messages in this private chat within 24 hours. Forwards, reactions and edits don't count, and neither do business names or group chats. `www.` aside, a subdomain isn't the same site. `grantedSites` is the seam for §5.
 - **Hook** (`browse/review.ts` `browserAuto`, called from `callTool`), for `browser_open`, `browser_type` and `browser_select` in a person's own interactive turn, never a child's:
   - A hard rule makes the step a card with no review. That includes a step that would otherwise run, such as the person's own card number on a task site, or a value they typed themselves that memory classes as health, an address, a secret or money.
@@ -176,7 +177,7 @@ Follow-up 2, first part, still behind `BROWSER_AUTO`. With it unset, nothing cha
   - A reviewer `ask` counts as a flag in the toolhost's per-turn state (`TurnState.browsing`). After two flags, every governed step in that turn asks (§2 rule 4).
   - Every review and every hard-rule card is a `browser.review` audit event, now with `task_site`.
   - An auto mode card never offers a standing grant.
-  - `browser_select` gained a card. A pick's option counts as the person's when it is, exactly, whole words of their message this turn. Otherwise it is the page's (`neither`), and it asks with `value_from_page` and no model call, as typing does. Confirmed memory values are still reviewed.
+  - `browser_select` gained a card. A pick's option counts as the person's when it is, exactly, whole words of their message this turn. Otherwise it is the page's (`neither`), and in a tainted turn it asks with `value_from_page` and no model call, on a task site too, as typing does. Confirmed memory values are still reviewed.
 - **Next part:** clicks (the click-run counter and its thresholds), the origin read for clicks, and accessible names from the runner.
 
 ## References

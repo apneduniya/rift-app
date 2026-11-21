@@ -125,7 +125,7 @@ export interface AutoCall {
 /**
  * ADR-0036 §2 hard rules: why the step must ask whatever the reviewer would say, or null.
  * (1) a sensitive value; (2) a memory value not confirmed by the person directly, or from a
- * tainted turn; (3) a steered link carrying a memory name or a sensitive value; (4) the turn has
+ * tainted turn; (3) a steered link or search carrying a memory name or a sensitive value; (4) the turn has
  * had two reviewer flags. Rule 5 (unattended runs) is the hook's interactive-only check.
  */
 export async function hardRuleBlocks(
@@ -138,14 +138,19 @@ export async function hardRuleBlocks(
   if (!facts.grounded && facts.memory && !facts.memory.trusted) return "memory_unconfirmed";
   if (step.steeredUrl && ctx.claims.tainted && call.urlGrounded === false)
     if (steeredLeak(ctx, step.steeredUrl, await memoryNames(ctx))) return "steered_link_data";
+  // A steered search (typed and submitted with Enter, not the person's words) is rule 3 too.
+  const typed = call.args as { text?: string; enter?: boolean } | undefined;
+  if (call.tool === "browser_type" && typed?.enter && typed.text && ctx.claims.tainted)
+    if (!facts.grounded && (facts.memory || steeredLeak(ctx, typed.text, await memoryNames(ctx))))
+      return "steered_search_data";
   if ((ctx.browseTurn?.flags ?? 0) >= MAX_FLAGS) return "flag_limit";
   return null;
 }
 
 /**
  * Why a step that `decide()` lets run still goes to the reviewer in auto mode (§3, §4), or null:
- * in a tainted turn, typing or picking a memory value anywhere, or typing or picking on a site
- * that isn't a task site.
+ * in a tainted turn, typing or picking a memory value anywhere, typing or picking on a site that
+ * isn't a task site, or picking an option the person didn't say.
  */
 function autoGate(ctx: ToolContext, step: ReviewStep): string | null {
   if (!ctx.claims.tainted) return null;
@@ -153,6 +158,8 @@ function autoGate(ctx: ToolContext, step: ReviewStep): string | null {
     return step.tool === "browser_select" ? "memory_select" : "memory_typing";
   if (step.tool === "browser_type" && !step.taskSite) return "untrusted_site_typing";
   if (step.tool === "browser_select" && !step.taskSite) return "untrusted_site_select";
+  // A page's own option asks on a task site too, as typing the page's text does (`decide()`).
+  if (step.tool === "browser_select" && step.typed?.from === "neither") return "page_option";
   return null;
 }
 
