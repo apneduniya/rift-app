@@ -1,4 +1,5 @@
-import { createDatabase, schema } from "@rift/db";
+import { createDatabase, schema, withUser } from "@rift/db";
+import { eq } from "drizzle-orm";
 import type { BrowseStep } from "@rift/vault";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import type { BrowseTurn, ReviewAnswer } from "./browse/review.js";
@@ -19,6 +20,16 @@ const type = (c: ToolContext, text: string) =>
   callTool(tools, "browser_type", { ref: "e3", text }, c);
 const pick = (c: ToolContext, option: string) =>
   callTool(tools, "browser_select", { ref: "e4", option }, c);
+/** The text of the card this turn queued. */
+const cardText = async (c: ToolContext) => {
+  const rows = await withUser(c.db, c.claims.userId, (tx) =>
+    tx
+      .select({ preview: schema.approvalRequests.preview })
+      .from(schema.approvalRequests)
+      .where(eq(schema.approvalRequests.turnId, c.claims.turnId)),
+  );
+  return (rows[0]?.preview as { card?: string } | undefined)?.card ?? "";
+};
 const ran = (c: { steps: BrowseStep[] }) =>
   c.steps.some((s) => s.op === "type" || s.op === "select");
 
@@ -31,6 +42,8 @@ describe("browser auto mode in callTool", () => {
     expect(r.prompts).toEqual([]);
     const other = ctx({ review: r.review, origin: OTHER });
     expect(isCard(await type(other, "Nisha"))).toBe(true);
+    // Her own words: the card doesn't say they came from someone else.
+    expect(await cardText(other)).not.toContain("You didn't write it");
     expect(r.prompts[0]).toContain("The site is a task site the person named: no");
   });
 
@@ -83,9 +96,11 @@ describe("browser auto mode in callTool", () => {
     }
     const card = ctx({ review: r.review, said: "my card is 4111 1111 1111 1111" });
     expect(isCard(await type(card, "4111 1111 1111 1111"))).toBe(true); // own words, task site
+    expect(await cardText(card)).not.toContain("You didn't write it");
     const steered = ctx({ review: r.review, said: "find a swim school" });
     const open = { url: `${OTHER}/?child=Aarav` };
     expect(isCard(await callTool(tools, "browser_open", open, steered))).toBe(true);
+    expect(await cardText(steered)).toContain("not from you"); // a steered link still says so
     expect(r.prompts).toEqual([]);
   });
 
