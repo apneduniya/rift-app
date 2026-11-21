@@ -114,10 +114,9 @@ describe("browser auto mode in callTool", () => {
   it("if the person's role can't be read, the step asks", async () => {
     const r = fakeReviewer(allow);
     const c = ctx({ review: r.review, said: "my card is 4111 1111 1111 1111" });
-    const db = c.db;
     let failed = false;
     // Fail only the role lookup: the first query on household members.
-    const broken = new Proxy(db, {
+    const broken = new Proxy(c.db, {
       get(target, key, recv) {
         if (key !== "transaction") return Reflect.get(target, key, recv);
         return (fn: (tx: unknown) => Promise<unknown>, ...rest: unknown[]) =>
