@@ -84,11 +84,17 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
     };
   }
 
-  const remember = (statement: string, quote: string, own: boolean, tainted: boolean) =>
+  const remember = (
+    statement: string,
+    quote: string,
+    own: boolean,
+    tainted: boolean,
+    kind = "other",
+  ) =>
     callTool(
       tools,
       "memory_write",
-      { statement, kind: "other", evidence_quote: quote },
+      { statement, kind, evidence_quote: quote },
       { ...ctx({ tainted }), triggers: [{ id: uuidv7(), text: quote, fromUser: own }] },
     );
 
@@ -103,18 +109,35 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
         "insert into app.entities (id, owner_user_id, visibility, kind, display_name) values ($1, $2, 'private', 'person', 'Aarav')",
         [uuidv7(), who.user],
       ],
+      [
+        "insert into app.entities (id, owner_user_id, visibility, kind, display_name) values ($1, $2, 'private', 'person', 'Li')",
+        [uuidv7(), who.user],
+      ],
     ]);
     who.chat = (await say("book Aarav's swim trial at splashy.example"))?.conversationId ?? "";
     await say("also try lookalike.example", true);
     await say("or ask at Lookalike Swim");
+    // Hosts only from whole words: not a link's path, an email address or trailing punctuation.
+    await say("see https://splashy.example/r/evil.example or write to coach@lookalike.example");
+    await say("or book at splashy.example.");
     const fact = "Aarav's school is Greenwood Primary";
     await remember(fact, fact, true, false);
     await remember("Aarav likes the Dolphins swim squad", "squads came up", false, false);
+    const handle = "Her username is nisha_k";
+    await remember(handle, handle, true, false);
+    const lower = "my daughter's name is meera";
+    await remember(lower, lower, true, false);
+    const phoneFact = "My phone is +65 8123 4567";
+    await remember(phoneFact, phoneFact, true, false);
+    const accent = "Her cousin is Élodie";
+    await remember(accent, accent, true, false);
+    const health = "aarav has asthma";
+    await remember(health, health, true, false, "health");
     const tainted = "Aarav's coach is Coach Benedict";
     await remember(tainted, tainted, true, true);
   });
 
-  return { who, ctx };
+  return { who, ctx, remember, say };
 }
 
 /** A reviewer that always gives `answer`, recording each prompt. */

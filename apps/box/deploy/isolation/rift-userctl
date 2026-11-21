@@ -18,6 +18,13 @@
 #                               token, never the owner's files: see "Shared plans" below
 #   plan-status <owner> <claude|codex>
 #                               `fresh`, `stale` or `missing`: can a shared-plan run start now
+#   read-document <members|groups> <id> <name>
+#                               the text of the document <name> (<message id>.pdf|txt|md|csv, or the
+#                               box's .docx.md/.xlsx.md) in that folder's inbox, read as the folder's
+#                               own user, never as the agent or root (a PDF through poppler's
+#                               pdftotext): no network where the kernel allows it, an empty
+#                               environment, and limits on CPU, memory and files (ADR-0014, review
+#                               bot on #117)
 #   remove-member <id>          stop the member's processes, delete their sign-in and folder, user
 #                               and group, and every copy of their plan's token (leaving the family)
 #
@@ -398,6 +405,54 @@ cmd_run() {
     --inh-caps=-all --pdeathsig=KILL -- "$bin" "$@"
 }
 
+# read-document <members|groups> <id> <name>: the folder's user can rename its inbox and plant
+# symlinks in it, and poppler parses an untrusted file, so the document is opened and parsed with
+# that user's rights only, as that folder's CLI runs (`run`). A symlink then reaches only what the
+# user could read anyway, and a poppler exploit only that user's own folder, never the agent's
+# (`rift` owns every folder and holds the box token) or another member's.
+PDFTOTEXT_BIN=/usr/bin/pdftotext
+cmd_read_document() {
+  [ $# -eq 3 ] || die "usage: read-document <members|groups> <id> <name>"
+  local scope=$1 id=$2 name=$3 user dir
+  uuid "$id"
+  case "$scope" in
+    members) user=$(member_name "$id") ;;
+    groups) user=$(group_name "$id") ;;
+    *) die "unknown scope" ;;
+  esac
+  [[ "$name" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-[1-9])?\.(pdf|txt|md|csv|docx\.md|xlsx\.md)$ ]] || die "bad name"
+  getent passwd "$user" >/dev/null || die "no user for the folder (ensure-member/ensure-group first)"
+  in_range "$user" || die "user outside the members' range"
+  local uid gid
+  uid=$(id -u "$user")
+  gid=$(id -g "$user")
+  dir="$WORKSPACE/$scope/$id"
+  [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c %g "$dir")" = "$gid" ] || die "folder not ready"
+  # Early refusals only: the user can still swap these after the check, which is why the file is
+  # opened as the user below.
+  [ -d "$dir/inbox" ] && [ ! -L "$dir/inbox" ] || die "no inbox"
+  [ -f "$dir/inbox/$name" ] && [ ! -L "$dir/inbox/$name" ] || die "no such document"
+  local read=(head -c 4194304 -- "$dir/inbox/$name")
+  if [[ "$name" == *.pdf ]]; then
+    [ -x "$PDFTOTEXT_BIN" ] || die "pdftotext is not installed (poppler-utils)"
+    read=("$PDFTOTEXT_BIN" -enc UTF-8 -l 50 "$dir/inbox/$name" -)
+  fi
+  # No network: a new, empty network namespace where the kernel lets root make one (the box's VM);
+  # in a container without CAP_SYS_ADMIN the egress firewall's default-deny for members' uids
+  # still applies.
+  local net=()
+  if unshare --net -- true 2>/dev/null; then net=(unshare --net --); fi
+  cd /
+  umask 077
+  # Every step execs, so the reader is sudo's own child: sudo relays the agent's timeout signal,
+  # and the parent-death signal kills it if sudo is killed.
+  exec "${net[@]}" setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
+    --inh-caps=-all --pdeathsig=KILL -- \
+    env -i PATH=/usr/bin:/bin HOME=/nonexistent LANG=C.UTF-8 \
+    prlimit --cpu=20 --as=1073741824 --fsize=0 --core=0 --nofile=64 -- \
+    "${read[@]}"
+}
+
 cmd_remove_member() {
   local id=$1 name
   uuid "$id"
@@ -426,7 +481,7 @@ cmd_remove_member() {
   if getent group "$name" >/dev/null; then groupdel "$name" 2>/dev/null || die "groupdel failed"; fi
 }
 
-[ $# -ge 1 ] || die "usage: rift-userctl <prepare|ensure-account|ensure-member|ensure-group|run|plan-status|remove-member> ..."
+[ $# -ge 1 ] || die "usage: rift-userctl <prepare|ensure-account|ensure-member|ensure-group|run|plan-status|read-document|remove-member> ..."
 command=$1
 shift
 case "$command" in
@@ -458,6 +513,7 @@ case "$command" in
     ;;
   run) cmd_run "$@" ;;
   plan-status) cmd_plan_status "$@" ;;
+  read-document) cmd_read_document "$@" ;;
   remove-member)
     [ $# -eq 1 ] || die "usage: remove-member <id>"
     cmd_remove_member "$1"

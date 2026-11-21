@@ -14,7 +14,8 @@
     "lint": "oxlint --deny-warnings .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm lint && pnpm format:check && pnpm check:licences && pnpm typecheck && pnpm test",
+    "check:ci": "node --test scripts/ci/local.test.mjs",
+    "check": "pnpm check:ci && pnpm lint && pnpm format:check && pnpm check:licences && pnpm typecheck && pnpm test",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "dev:up": "scripts/dev/up.sh",
@@ -22,6 +23,7 @@
     "dev:tunnel": "scripts/dev/tunnel.sh",
     "check:licences": "node scripts/check-licences.mjs",
     "e2e:vault": "scripts/e2e/vault.sh",
+    "e2e:install-agent": "apps/box/deploy/boat/e2e/install-agent-e2e.sh",
     "e2e:visual": "scripts/e2e/visual.sh",
     "e2e:responsive": "VISUAL_SPEC=e2e/responsive.spec.ts scripts/e2e/visual.sh",
     "evals": "turbo run build --filter=@rift/evals^... --output-logs=errors-only && pnpm --filter @rift/evals run evals"

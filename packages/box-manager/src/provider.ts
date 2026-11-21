@@ -27,6 +27,10 @@ export interface BoxStarted {
   tokenReinstalled?: true;
   /** The template's system files (agent unit, firewall, isolation config) were put back (OT-056). */
   systemRepaired?: true;
+  /** The box agent was updated in place to this release's bundle (ADR-0037). */
+  agentUpdated?: { to: string };
+  /** An in-place update was needed but failed; the box runs its previous agent (ADR-0037). */
+  agentUpdateFailed?: { to: string; step: string };
 }
 
 export interface BoxHandle {

@@ -192,6 +192,111 @@ export async function requestApproval(ctx: ToolContext, req: CardRequest): Promi
 }
 
 /**
+ * The cards this turn queued in this chat (new ones and ones shown again), as sent. Same keys and
+ * status filter the worker uses to count the turn's reply (`turnReplied`): a card the gateway
+ * already failed or blocked never reached the person, so it doesn't count. A card still queued
+ * here can still fail on its own (the gateway marks one row failed and sends the next, so a card
+ * whose choices fail while plain text would go). Then a held "reply yes" follow-up leaves the
+ * person nothing. Accepted: it is a double failure, `turnReplied` already counts a queued card the
+ * same way, and the card is what they answer.
+ */
+export async function cardsThisTurn(
+  tx: Tx,
+  conversationId: string,
+  turnId: string,
+): Promise<string[]> {
+  const o = schema.outboxMessages;
+  const rows = await tx
+    .select({ payload: o.payload })
+    .from(o)
+    .where(
+      and(
+        eq(o.conversationId, conversationId),
+        sql`${o.status} not in ('failed', 'blocked')`,
+        sql`(${o.idempotencyKey} like ${`approval:%:${turnId}`}
+          or ${o.idempotencyKey} in (
+            select 'approval:' || a.id from ${schema.approvalRequests} a where a.turn_id = ${turnId}))`,
+      ),
+    );
+  return rows.map((r) => (r.payload as { text?: string }).text ?? "").filter(Boolean);
+}
+
+/**
+ * Words that only point at the card or say how to answer it ("I've sent you a card… just reply
+ * yes to confirm"). Never a negation, a time, a name, a correction or a state ("no", "not",
+ * "can't", "actually", "also", "has", "is", "done", "sent"): those are news, and keep the message.
+ */
+const ABOUT_THE_CARD = new Set(
+  (
+    "i ve ll m here s it its this the a an you your card approval above below " +
+    "check see just please reply answer tap type say with yes or and to confirm approve go ahead " +
+    "shall will for so of on in at once when"
+  ).split(" "),
+);
+
+/**
+ * A message is only a repeat if it points at the card or says how to answer it. Without one of
+ * these, a message made of card words is still news ("I've sent it." after an earlier action).
+ */
+const POINTS_AT_CARD = new Set(
+  "card approval above below reply answer tap approve confirm".split(" "),
+);
+
+/**
+ * A negation is always news, even when the card says it too: the vault card says Otie "won't
+ * submit" anything, and "I won't submit it. Reply yes on the card." is a cancellation, not a repeat.
+ */
+const NEGATION = /\b(no|not|never|none|nothing|nobody|cannot|instead|stop)\b|n['’]t\b/iu;
+
+/**
+ * How to answer a card ("Reply yes or no", "Tap Yes/No", "yes, no or always"): the card's own
+ * ask, so its "no" is not a negation. Only with "or" or "/" between, or "or always" after: "Yes,
+ * no problem" is not an answer phrase, and its "no" stays news.
+ */
+const ANSWERS =
+  /\byes\b[\s*_]*(?:(?:\/|\bor\b)[\s*_]*no\b|,[\s*_]*no\b[\s*_]*,?[\s*_]*or[\s*_]+always\b)/giu;
+
+/**
+ * Words that report what happened: always news, even when the card has them too (a drafted email
+ * can say "I've sent the report"). Except "sent you" or "send you" a card, and "to send" or "I'll
+ * send" in how to answer it ("Reply yes to send it").
+ */
+const STATE = new Set("sent send sending done has have had is was were did".split(" "));
+const cardTalk = (w: string, i: number, mine: readonly string[]) =>
+  (w === "sent" || w === "send" || w === "sending") &&
+  (mine[i + 1] === "you" || (w === "send" && ["to", "ll", "will"].includes(mine[i - 1] ?? "")));
+
+/** Where a card's fixed ask starts, after what it will do. */
+const CARD_ASK = "\n\nShall I go ahead?";
+
+const words = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/**
+ * A message that only says the card again ("I've sent you a card to add this for Arjun. Reply yes
+ * to confirm"): it points at the card, and every word of it is the card's own or only about the
+ * card. One word of news ("Also, swim moved to 5pm", "Arjun can't…", "Your card ending 4421…",
+ * "I've sent it") keeps the whole message.
+ */
+export function repeatsCard(message: string, card: string): boolean {
+  const text = message.replace(ANSWERS, "yes");
+  const mine = words(text);
+  if (mine.length < 3 || !mine.some((w) => POINTS_AT_CARD.has(w)) || NEGATION.test(text))
+    return false;
+  // Only what the card says will happen, from its heading: not its fixed ask ("Reply *yes* or
+  // *no*" would make "no" one of every card's words), nor a body it quotes after a blank line (an
+  // email's or a Teams post's own words are no proof the message is about the card).
+  const heading = (card.split(CARD_ASK)[0] ?? "").split("\n\n")[0] ?? "";
+  const theirs = new Set(words(heading));
+  return mine.every((w, i) =>
+    STATE.has(w) ? cardTalk(w, i, mine) : theirs.has(w) || ABOUT_THE_CARD.has(w),
+  );
+}
+
+/**
  * Queues the card in the person's chat. A card raised in a tainted turn may quote a page or mail
  * (a typing card's text, a link, a submit card's details), so its message is marked
  * `approval card`: later turns replay it fenced as outside content, not as Otie's own words
@@ -216,8 +321,8 @@ async function queueCard(
       idempotencyKey: key,
       payload: {
         text: always
-          ? `${card}\n\nShall I go ahead? Reply *yes*, *no*, or *always* to allow this for this site from now on.`
-          : `${card}\n\nShall I go ahead? Reply *yes* or *no*.`,
+          ? `${card}${CARD_ASK} Reply *yes*, *no*, or *always* to allow this for this site from now on.`
+          : `${card}${CARD_ASK} Reply *yes* or *no*.`,
         choices: [
           { id: "1", label: "Yes" },
           { id: "2", label: "No" },

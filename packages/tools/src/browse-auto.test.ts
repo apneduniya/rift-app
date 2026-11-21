@@ -9,7 +9,7 @@ import { browseAutoFixture, fakeReviewer, OTHER, tools } from "./test/browse-aut
 /** Browser auto mode's hard rules and task sites at work in `callTool` (ADR-0036 §2–§4). */
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
-const { ctx } = browseAutoFixture(db, inject("adminUrl"), "+99922220192");
+const { ctx } = browseAutoFixture(db, inject("adminUrl"), "+99922220193");
 
 const allow: ReviewAnswer = { ok: true, text: "allow needed_for_request" };
 const flag: ReviewAnswer = { ok: true, text: "ask unexpected_site" };
