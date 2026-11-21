@@ -182,7 +182,7 @@ Follow-up 2, first part, still behind `BROWSER_AUTO`. With it unset, nothing cha
   - In auto mode, `browser_click` reads its element's own frame origin and accessible name first. The runner's `origin` step now returns the name too, cut to 80 characters, and `click` refuses (`changed`) on any other origin.
   - After a tainted read, every click joins the turn's run. Clicks on sites that aren't task sites count together across every origin and frame, and the 5th and every later one goes to the reviewer. Task-site clicks count apart, and the 15th and later go to the reviewer.
   - The page can't reset the count. A new message from the person is a new turn, which starts it again.
-  - The reviewer sees the run's length and its labels' character set (code's), and the element's name, fenced as untrusted. Typing and picks also carry the name now.
+  - The reviewer sees the run's length, its labels' character set (code's, from the latest five; words with spaces are letters) and the element's name, fenced as untrusted. Typing and picks also carry the name now.
   - `browser_click` has a card for when the reviewer asks, or a hard rule does.
   - With the flag off, clicks read nothing first and never ask.
 
