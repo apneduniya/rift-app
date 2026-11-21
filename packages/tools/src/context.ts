@@ -4,7 +4,7 @@ import type { Database } from "@rift/db";
 import type { RiftTool } from "./registry.js";
 import type { TurnClaims } from "./turn-token.js";
 import type { BrowseClient } from "./browse/client.js";
-import type { StepReviewer } from "./browse/review.js";
+import type { BrowseTurn, StepReviewer } from "./browse/review.js";
 import type { WebClient } from "./web/exa.js";
 
 /** One connected account as the agent sees it: a label, never Composio's ids or tokens. */
@@ -129,6 +129,8 @@ export interface ToolContext {
    * `BROWSER_AUTO=1`. Absent: every gated browser step shows its card, as before.
    */
   reviewer?: StepReviewer;
+  /** Browser auto mode's per-turn state (reviewer flags, click runs), kept by the toolhost. */
+  browseTurn?: BrowseTurn;
   /** School portal reads run here (a browser worker is configured, ADR-0025). Unset: off. */
   browserReads?: boolean;
   /** How long `school_portal_read` waits for a quick read before answering (default 20 s). */

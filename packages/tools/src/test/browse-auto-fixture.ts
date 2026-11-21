@@ -4,7 +4,7 @@ import { seed, seedUser } from "@rift/db/testing";
 import type { BrowseStep } from "@rift/vault";
 import { beforeAll } from "vitest";
 import type { BrowseClient, BrowseOutcome } from "../browse/client.js";
-import type { ReviewAnswer } from "../browse/review.js";
+import type { BrowseTurn, ReviewAnswer } from "../browse/review.js";
 import type { ToolContext } from "../context.js";
 import { callTool, toolMap, V1_TOOLS } from "../index.js";
 
@@ -22,6 +22,7 @@ export interface CtxOptions {
   origin?: string;
   review?: ToolContext["reviewer"];
   tainted?: boolean;
+  turn?: BrowseTurn;
   said?: string;
 }
 
@@ -79,6 +80,7 @@ export function browseAutoFixture(db: Database, adminUrl: string, phone: string)
       browse,
       steps,
       ...(o.review ? { reviewer: o.review } : {}),
+      ...(o.turn ? { browseTurn: o.turn } : {}),
     };
   }
 

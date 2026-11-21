@@ -1,3 +1,5 @@
+import type { BrowseTurn } from "@rift/tools";
+
 /**
  * State that spans several tool calls. Per turn: receipts waiting for `send_to_user`. Per chat:
  * the links Otie's web searches returned (OT-009), kept while the chat is active, since the next
@@ -5,7 +7,10 @@
  * v1 (ADR-0012), so memory is enough; turn entries expire with the token.
  */
 export class TurnState {
-  private readonly turns = new Map<string, { receipts: string[]; expiresAt: number }>();
+  private readonly turns = new Map<
+    string,
+    { receipts: string[]; browsing: BrowseTurn; expiresAt: number }
+  >();
   private readonly chats = new Map<string, { searchedUrls: Set<string>; expiresAt: number }>();
 
   constructor(
@@ -16,13 +21,26 @@ export class TurnState {
   ) {}
 
   receipts(turnId: string): string[] {
+    return this.turn(turnId).receipts;
+  }
+
+  /**
+   * Browser auto mode's counts for this turn (ADR-0036): reviewer flags and click runs. A new
+   * message from the person is a new turn, so it starts them again.
+   */
+  browsing(turnId: string): BrowseTurn {
+    return this.turn(turnId).browsing;
+  }
+
+  private turn(turnId: string) {
     this.sweep();
     let entry = this.turns.get(turnId);
     if (!entry) {
-      entry = { receipts: [], expiresAt: this.now() + this.ttlMs };
+      const browsing = { flags: 0, clicks: { other: 0, task: 0 } };
+      entry = { receipts: [], browsing, expiresAt: this.now() + this.ttlMs };
       this.turns.set(turnId, entry);
     }
-    return entry.receipts;
+    return entry;
   }
 
   /** Links this chat's recent web searches returned; each use keeps them another idle gap. */

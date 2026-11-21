@@ -15,7 +15,6 @@ import type { BrowseClient, BrowseOutcome } from "./browse/client.js";
 import {
   MAX_URL,
   parseVerdict,
-  setHardRulesBuiltForTests,
   type ReviewAnswer,
   reviewInput,
   reviewStepOf,
@@ -63,8 +62,6 @@ async function person(name: string, phone: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  // The rest of this suite exercises the reviewer itself, as if the §2 rules were built.
-  setHardRulesBuiltForTests(true);
   parent = await person("Meera", "+99922220171");
   child = await person("Kabir", "+99922220172");
   const household = await withUser(db, parent, (tx) => ensureMyHousehold(tx));
@@ -138,20 +135,18 @@ const reviews = (user: string) =>
   );
 
 describe("browser auto mode reviewer (ADR-0036 §4)", () => {
-  it("until the §2 hard rules are built, an allow still shows the card (review bot on #102)", async () => {
-    setHardRulesBuiltForTests(false);
-    try {
-      // A steered open, the one path that reaches the reviewer: only the gate stops it here.
-      const before = (await reviews(parent)).length;
-      const r = reviewer({ ok: true, text: "allow needed_for_request" });
-      const c = ctx({ review: r.review });
-      expect(isCard(await callTool(tools, "browser_open", steered, c))).toBe(true);
-      expect(opened(c)).toEqual([]);
-      expect(r.calls).toHaveLength(0);
-      expect(await reviews(parent)).toHaveLength(before);
-    } finally {
-      setHardRulesBuiltForTests(true);
-    }
+  it("the §2 hard rules decide before the reviewer: a card number asks, an allow can't skip it", async () => {
+    const r = reviewer({ ok: true, text: "allow needed_for_request" });
+    const c = ctx({ review: r.review });
+    expect(
+      isCard(await callTool(tools, "browser_type", { ref: "e3", text: "4111 1111 1111 1111" }, c)),
+    ).toBe(true);
+    expect(typed(c)).toEqual([]);
+    expect(r.calls).toHaveLength(0);
+    expect((await reviews(parent)).at(-1)?.data).toMatchObject({
+      verdict: "ask",
+      reason: "sensitive_value",
+    });
   });
 
   it("BROWSER_AUTO off (no reviewer): a tainted step shows its card, as before", async () => {
@@ -246,8 +241,14 @@ describe("browser auto mode reviewer (ADR-0036 §4)", () => {
   });
 
   it("shows typed text only when code found it in the person's words", () => {
-    const fromPage = reviewInput(ctx(), reviewStepOf("browser_type", { text: "Greenwood" }, false));
-    const own = reviewInput(ctx(), reviewStepOf("browser_type", { text: "Kabir" }, true));
+    const fromPage = reviewInput(
+      ctx(),
+      reviewStepOf("browser_type", { text: "Greenwood" }, { grounded: false }),
+    );
+    const own = reviewInput(
+      ctx(),
+      reviewStepOf("browser_type", { text: "Kabir" }, { grounded: true }),
+    );
     expect(fromPage).toEqual({ ask: "value_from_page" });
     expect("prompt" in own && own.prompt).toContain('Text Otie would type or pick: "Kabir"');
   });

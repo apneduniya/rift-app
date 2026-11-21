@@ -88,6 +88,7 @@ export {
   reviewInput,
   reviewStepOf,
   type StepReviewer,
+  type BrowseTurn,
 } from "./browse/review.js";
 export { BROWSE_NOTICE, submitCard } from "./tools/browse.js";
 export { HELD_AS_REPEAT } from "./tools/send.js";

@@ -100,7 +100,8 @@ function stepTool<S extends z.ZodType>(spec: {
           facts: (a: z.infer<S>, ctx: ToolContext) => ({
             urlGrounded: urlGrounded(ctx, link.url(a)),
           }),
-          card: (a: z.infer<S>) => linkCard("Open this site in Otie's browser", link.url(a)),
+          card: (a: z.infer<S>, from?: { own: boolean }) =>
+            linkCard("Open this site in Otie's browser", link.url(a), from?.own),
         }
       : {}),
     async run(ctx, args) {
@@ -190,10 +191,13 @@ const quoted = (text: string): string =>
     return n > 0xffff ? `\\u{${n.toString(16)}}` : `\\u${n.toString(16).padStart(4, "0")}`;
   });
 
-/** The card for typing what the person didn't write into a page (#41), from the exact text. */
-export function typeCard(a: TypeArgs): string {
+/**
+ * The card for typing into a page (#41), from the exact text. Only text the person didn't write
+ * says so; browser auto mode can also ask for their own words (ADR-0036 §2, §4).
+ */
+export function typeCard(a: TypeArgs, from: { own: boolean } = { own: false }): string {
   return [
-    `Type this on ${a.origin} in Otie's browser? You didn't write it in this chat:`,
+    `Type this on ${a.origin} in Otie's browser?${from.own ? "" : " You didn't write it in this chat:"}`,
     // Quoted and escaped, so the text can't close the quote, break the line and pass off its own
     // words as the card's (review bot on #83).
     `${quoted(a.text)}${a.enter ? " (then press Enter)" : ""}`,
@@ -270,6 +274,13 @@ export const browserSelect = riftTool({
     if (list.origin === "null") return ownError(NO_ADDRESS_LIST);
     return { ok: true as const, args: { ...args, origin: list.origin } };
   },
+  // Only browser auto mode asks for a pick (ADR-0036 §4, a site that isn't a task site).
+  card: (a) =>
+    [
+      `Pick ${quoted(a.option)} on ${a.origin} in Otie's browser?`,
+      "",
+      "The site can read the choice, and send it on, before anything is submitted.",
+    ].join("\n"),
   async run(ctx, a) {
     const no = refusal(ctx);
     if (no || !ctx.browse) return fail(no ?? NO_BROWSER);
