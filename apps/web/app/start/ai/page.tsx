@@ -11,6 +11,7 @@ import { actionsClass, buttonClass, LogoTile, Notice, StatusChip } from "../../_
 import { SignUpCard } from "../_components/start-card";
 import { finishPlan } from "../actions";
 import { DevConnect, PlanConnect } from "./plan-connect";
+import { WarmBox } from "./warm-box";
 
 export const metadata: Metadata = { title: "Bring your AI plan" };
 
@@ -106,6 +107,7 @@ async function Ai({
           : undefined
       }
     >
+      {!fakePlan && connected.length === 0 && !familyPlan && <WarmBox />}
       <FilmHead
         title="Bring your AI plan"
         sub="Otie works on your own plan: your chats, your scheduled jobs and its tools, such as images and search. Connect Claude or ChatGPT, or both."

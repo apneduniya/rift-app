@@ -68,9 +68,10 @@ export interface RiftTool<S extends z.ZodType = z.ZodType, P = z.infer<S>> {
   stricter?: { when(args: P): boolean; policy: PolicyDescriptor<P> };
   /**
    * The approval card, rendered by code from the exact prepared arguments, never by the model
-   * (ADR-0010 §4). Required for tools that can reach other people.
+   * (ADR-0010 §4). Required for tools that can reach other people. `own`: the text or link is the
+   * person's own words this turn (a browser auto mode card), so the card mustn't say it isn't.
    */
-  card?(args: P): string;
+  card?(args: P, from?: { own: boolean }): string;
   /**
    * Writes worth listing on the person's Home ("what Otie did"): one line rendered by code, and
    * the inverse call that undoes it, if there is one (ADR-0010 §0 `undo: compensate`). Without
@@ -295,7 +296,14 @@ export async function callTool(
       capability: descriptor.capability,
       hash,
       input: rawArgs,
-      card: tool.card(args),
+      card: tool.card(args, {
+        // The person's own: typed from their words, or a link in their message (not a search
+        // result, which `urlGrounded` also trusts), so the card doesn't say it came from elsewhere.
+        own:
+          auto === "card" &&
+          (facts?.typedGrounded === true ||
+            tool.facts?.(args, { ...ctx, searchedUrls: new Set() })?.urlGrounded === true),
+      }),
       offer,
       quotesOutside: hasUntrustedOutput(tool, args),
     });

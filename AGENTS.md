@@ -39,6 +39,7 @@ pnpm check:licences                  # licence gate (ADR-0020), part of pnpm che
 pnpm --filter @rift/school-sim dev   # fake MIMS/SLS for the browser runner (ADR-0025); real portals only on staging (on since 2026-11-09) until the legal check
 pnpm e2e:vault                       # Vault + school-portal reads end to end in a throwaway Postgres (:55440), production portal build; not in pnpm check
 pnpm e2e:visual                      # Otie UI acceptance: every route at 1440/820/390 beside the prototype, zero CSP violations (production build, :55441); not in pnpm check
+pnpm e2e:install-agent              # the box agent's root installer (ADR-0037) run as root in a throwaway container: update, rollback, tokenless install and promotion, recovery; Docker; not in pnpm check
 pnpm e2e:responsive                  # every route and state (long, empty, child, expired) at 320–1920 plus landscape/short: overflow, overlap, 44px taps, 16px inputs, sticky bars, dialogs, focus; findings in /tmp/otie-responsive (RESPONSIVE_SHOTS=1 for screenshots); not in pnpm check
 VISUAL_SPEC=e2e/tasks.spec.ts scripts/e2e/visual.sh   # the Tasks page in a browser (tick, add, who handles what, alerts), production build; not in pnpm check
 VISUAL_SPEC=e2e/family-roles.spec.ts scripts/e2e/visual.sh   # roles on Family and access (invite an adult, promote, demote, make owner; ADR-0035), production build; not in pnpm check

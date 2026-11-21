@@ -5,7 +5,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentDriver, OneShotResult } from "@rift/agent-driver";
 import { z } from "zod";
 import { type Isolation, isolationOff } from "./isolation.js";
-import { inboxFile, MediaError, saveUpload } from "./media.js";
+import { withDocuments } from "./documents.js";
+import { convertOffice, inboxFile, MediaError, saveUpload } from "./media.js";
 import type { MemoryWatch } from "./metrics.js";
 import type { TranscribeResult, Transcriber } from "./transcriber.js";
 
@@ -52,7 +53,14 @@ export interface BoxAgentOptions {
    */
   isolation?: Pick<
     Isolation,
-    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved" | "reviewFolder"
+    | "mode"
+    | "account"
+    | "folder"
+    | "planStatus"
+    | "inboxModes"
+    | "inboxSaved"
+    | "reviewFolder"
+    | "documentText"
   >;
   now?: () => number;
 }
@@ -84,6 +92,11 @@ const TurnBody = z.strictObject({
   model: z.string().min(1).optional(),
   /** Photos for Codex's image input; each must be inside the turn's own folder. */
   images: z.array(z.string().min(1).max(1_000)).max(10).optional(),
+  /**
+   * Documents for Codex, which can't open files (no shell): the box adds their text to the prompt,
+   * fenced. Each must be inside the turn's own folder.
+   */
+  documents: z.array(z.string().min(1).max(1_000)).max(10).optional(),
 });
 /** A review is at most this long; the toolhost asks the person instead past it (ADR-0036). */
 export const REVIEW_MAX_MS = 8_000;
@@ -250,8 +263,11 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
       const folder = dirname(dirname(file.absolute));
       await isolation.folder(folder);
       const bytes = await saveUpload(req, root, file, isolation.inboxModes);
+      // Word and Excel: Otie reads the text the box makes from them (ADR-0037 §8).
+      const path =
+        file.class === "office" ? await convertOffice(file, isolation.inboxModes) : file.path;
       await isolation.inboxSaved?.(folder);
-      return json(res, 200, { path: file.path, bytes });
+      return json(res, 200, { path, bytes });
     }
     const body = (await readJson(req)) as Record<string, unknown>;
 
@@ -435,30 +451,47 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
         return json(res, 400, {
           error: "cwd must be a member's or group's folder inside the workspace",
         });
-      const { provider: _provider, account: _account, ...rest } = t.data;
-      const outside = (rest.images ?? []).some((p) => {
+      const { provider: _provider, account: _account, documents, ...rest } = t.data;
+      const outside = [...(rest.images ?? []), ...(documents ?? [])].some((p) => {
         const rel = relative(own, resolve(p));
         return !isAbsolute(p) || rel === "" || rel.startsWith("..") || isAbsolute(rel);
       });
-      if (outside) return json(res, 400, { error: "images must be inside the turn's folder" });
+      if (outside)
+        return json(res, 400, { error: "images and documents must be inside the turn's folder" });
       // The CLI runs as another user in exactly the turn folder, never below it.
       if (users && resolve(t.data.cwd) !== own)
         return json(res, 400, { error: "cwd must be the member's or group's folder itself" });
-      const request = { ...rest, denyPaths: await denyFor(own) };
-      await prepareAccount(t.data.account);
-      await isolation.folder(own);
-      if (!users) await mkdir(request.cwd, { recursive: true, mode: 0o700 });
-      // NDJSON: one event per line; the stream always ends with one `result` or `error`.
-      res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+      // Open from here, so /metrics never shows an idle box while documents are read (review bot
+      // on #117: a resize could stop it mid-parse).
+      openTurns++;
+      // The worker hanging up at any point from here, documents included (they can take minutes),
+      // cancels the turn or skips it: nobody would read its stream, and a re-run would run it
+      // twice (review bot on #117). `res` closes when the connection does; `req`'s own close can
+      // come as soon as its body is read.
       let gone = false;
-      req.on("close", () => {
+      res.on("close", () => {
         if (res.writableEnded) return;
         gone = true;
-        void d.cancel(request.turnId);
+        void d.cancel(t.data.turnId);
       });
-      openTurns++;
-      const account = users ? t.data.account : undefined;
       try {
+        const request = {
+          ...rest,
+          // Codex can't open files: their text goes into its prompt, fenced (ADR-0014 gap).
+          ...(t.data.provider === "codex" && documents?.length
+            ? {
+                // Read as the folder's own user (isolation), never as the agent.
+                prompt: await withDocuments(rest.prompt, own, documents, isolation.documentText),
+              }
+            : {}),
+          denyPaths: await denyFor(own),
+        };
+        await prepareAccount(t.data.account);
+        await isolation.folder(own);
+        if (!users) await mkdir(request.cwd, { recursive: true, mode: 0o700 });
+        // NDJSON: one event per line; the stream always ends with one `result` or `error`.
+        res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+        const account = users ? t.data.account : undefined;
         if (account) await enterUser(own, `${t.data.provider}:${account}`);
         try {
           // Someone else's plan: the helper hands the run the plan's access token. One that runs
@@ -469,7 +502,7 @@ export function createBoxAgent(opts: BoxAgentOptions): Server {
             res.write(
               `${JSON.stringify({ type: "error", code: "auth_required", fatal: false, message: "The shared plan's sign-in has expired; its owner needs to reconnect it." })}\n`,
             );
-          } else if (!gone)
+          } else if (!gone && !req.socket.destroyed)
             for await (const event of d.turn(request)) res.write(`${JSON.stringify(event)}\n`);
         } finally {
           if (account) leaveUser(own);

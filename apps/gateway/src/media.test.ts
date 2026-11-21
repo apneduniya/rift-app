@@ -48,6 +48,9 @@ const box: Server = createServer((req, res) => {
     if (req.headers["x-rift-box-token"] !== "t".repeat(32)) return res.writeHead(401).end();
     if (url.pathname === "/media/upload") {
       const data = await body(req);
+      // A Word or Excel file it can't read (a password-protected one isn't a zip): 415.
+      if (data.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])))
+        return res.writeHead(415, { "content-type": "application/json" }).end('{"error":"x"}');
       const key = `${url.searchParams.get("folder")}/inbox/${url.searchParams.get("name")}`;
       uploads.set(key, data);
       res.writeHead(200, { "content-type": "application/json" });
@@ -188,6 +191,24 @@ describe("handing attachments to the box", () => {
       media: [{ state: "failed", reason: "box" }],
       reply: MEDIA_REPLIES.unclear,
     });
+  });
+
+  it("marks a Word or Excel file the box can't read as unreadable, not a box failure (review bot on #116)", async () => {
+    const xlsx: MediaRef = {
+      kind: "document",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      handle: "h9",
+      fileName: "fees.xlsx",
+    };
+    const locked = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), Buffer.alloc(16)]);
+    const out = await handOff(
+      job([xlsx], "can you check this?"),
+      deps({ download: async () => locked }),
+    );
+    expect(out.media).toMatchObject([{ state: "failed", reason: "unreadable" }]);
+    // Sent with no caption, it gets the reply that asks for an unprotected copy, not a resend.
+    const bare = await handOff(job([xlsx]), deps({ download: async () => locked }));
+    expect(bare).toMatchObject({ reply: MEDIA_REPLIES.unreadable, answered: true });
   });
 
   it("never stays silent when the download or the box fails", async () => {

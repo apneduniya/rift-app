@@ -151,7 +151,7 @@ export interface AutoCall {
 /**
  * ADR-0036 §2 hard rules: why the step must ask whatever the reviewer would say, or null.
  * (1) a sensitive value; (2) a memory value not confirmed by the person directly, or from a
- * tainted turn; (3) a steered link carrying a memory name or a sensitive value; (4) the turn has
+ * tainted turn; (3) a steered link or search carrying a memory name or a sensitive value; (4) the turn has
  * had two reviewer flags. Rule 5 (unattended runs) is the hook's interactive-only check.
  */
 export async function hardRuleBlocks(
@@ -164,21 +164,28 @@ export async function hardRuleBlocks(
   if (!facts.grounded && facts.memory && !facts.memory.trusted) return "memory_unconfirmed";
   if (step.steeredUrl && ctx.claims.tainted && call.urlGrounded === false)
     if (steeredLeak(ctx, step.steeredUrl, await memoryNames(ctx))) return "steered_link_data";
+  // A steered search (typed and submitted with Enter, not the person's words) is rule 3 too.
+  const typed = call.args as { text?: string; enter?: boolean } | undefined;
+  if (call.tool === "browser_type" && typed?.enter && typed.text && ctx.claims.tainted)
+    if (!facts.grounded && (facts.memory || steeredLeak(ctx, typed.text, await memoryNames(ctx))))
+      return "steered_search_data";
   if ((ctx.browseTurn?.flags ?? 0) >= MAX_FLAGS) return "flag_limit";
   return null;
 }
 
 /**
  * Why a step that `decide()` lets run still goes to the reviewer in auto mode (§3, §4), or null:
- * in a tainted turn, typing a memory value anywhere, or typing or picking on a site that isn't a
- * task site.
+ * in a tainted turn, typing or picking a memory value anywhere, typing or picking on a site that
+ * isn't a task site, picking an option the person didn't say, or a click run past its threshold.
  */
 function autoGate(ctx: ToolContext, step: ReviewStep): string | null {
   if (!ctx.claims.tainted) return null;
-  if (step.tool === "browser_type" && step.typed?.from === "memory (confirmed, person-given)")
-    return "memory_typing";
+  if (step.typed?.from === "memory (confirmed, person-given)")
+    return step.tool === "browser_select" ? "memory_select" : "memory_typing";
   if (step.tool === "browser_type" && !step.taskSite) return "untrusted_site_typing";
   if (step.tool === "browser_select" && !step.taskSite) return "untrusted_site_select";
+  // A page's own option asks on a task site too, as typing the page's text does (`decide()`).
+  if (step.tool === "browser_select" && step.typed?.from === "neither") return "page_option";
   const run = step.clickRun?.length ?? 0;
   if (run >= (step.taskSite ? CLICK_RUN.task : CLICK_RUN.other)) return "click_run";
   return null;
@@ -302,7 +309,10 @@ export async function browserAuto(
   if (call.outcome !== "ask" && call.outcome !== "auto" && call.outcome !== "auto_notify")
     return null;
   if (call.outcome === "ask" && !REVIEWED_REASONS.has(call.reason)) return null;
-  if (await isChild(ctx).catch(() => true)) return null;
+  // A child keeps today's cards; if the role can't be read, ask rather than fall back to `decide()`.
+  const child = await isChild(ctx).catch(() => undefined);
+  if (child === undefined) return "card";
+  if (child) return null;
   const a = (call.args ?? {}) as { text?: string; option?: string; origin?: string };
   const value = a.text ?? a.option;
   // A pick has no `typedGrounded`: its option counts as the person's when they said it this turn.
@@ -311,7 +321,9 @@ export async function browserAuto(
     grounded,
     ...(value !== undefined
       ? {
-          memory: grounded ? null : await memoryMatch(ctx, value),
+          // Always looked up: only memory classes a value as address, health, secret or money
+          // (rule 1), even when the person typed it themselves; `grounded` only skips rule 2.
+          memory: await memoryMatch(ctx, value),
           sensitive: sensitiveIn(value, ctx.now),
         }
       : {}),
@@ -360,5 +372,7 @@ export async function browserAuto(
     latency_ms: "ask" in input ? 0 : Date.now() - started,
     attempts: "ask" in input ? 0 : (answer.attempts ?? 1),
   });
-  return stored && verdict === "allow" ? "run" : "card";
+  // Reviews in one turn can run in parallel: re-check rule 4 after this one, before running.
+  const overLimit = (ctx.browseTurn?.flags ?? 0) >= MAX_FLAGS;
+  return stored && verdict === "allow" && !overLimit ? "run" : "card";
 }

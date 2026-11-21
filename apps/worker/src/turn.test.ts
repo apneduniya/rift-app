@@ -1425,7 +1425,11 @@ describe("a turn that ends without a reply (fix/silent-turn)", () => {
     expect(row?.status).toBe("no_reply");
     expect(row?.outcome).toMatchObject({
       status: "success",
-      nudge: { status: "error", errorCode: "box_stream" },
+      nudge: {
+        status: "error",
+        errorCode: "box_stream",
+        stream: { kind: "bad_line", events: 0, firstByte: "json" },
+      },
       noReply: { reason: "no_reply_tool", nudged: false },
     });
     const out = await p.outbox();

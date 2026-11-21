@@ -103,3 +103,101 @@ describe("a box stream that breaks mid-turn (OT-053)", () => {
     expect(out).toMatchObject({ status: "error", errorCode: "box_stream" });
   });
 });
+
+describe("box_stream says what broke, without content (OT-126)", () => {
+  it("an NDJSON stream that drops: closed, with the events seen so far", async () => {
+    const out = await runBoxTurn(
+      box,
+      request,
+      dropsAfter({ type: "session_init", sessionId: "s1" }, { type: "tool_call", name: "x" }),
+    );
+    expect(out.stream).toEqual({ kind: "closed", events: 2, contentType: null, firstByte: "json" });
+  });
+
+  it("a box that answers 200 with an HTML page: bad_line, html, its content type", async () => {
+    const page = "<html><body>502 Bad Gateway</body></html>\n";
+    const out = await runBoxTurn(
+      box,
+      request,
+      async () => new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }),
+    );
+    expect(out).toMatchObject({ status: "error", errorCode: "box_stream" });
+    expect(out.stream).toEqual({
+      kind: "bad_line",
+      events: 0,
+      contentType: "text/html",
+      firstByte: "html",
+    });
+    expect(JSON.stringify(out)).not.toContain("Bad Gateway");
+  });
+
+  it("a one-line error page with no trailing newline: bad_line, not no_result", async () => {
+    const out = await runBoxTurn(
+      box,
+      request,
+      async () => new Response("Bad Gateway", { headers: { "content-type": "text/plain" } }),
+    );
+    expect(out).toMatchObject({ status: "error", errorCode: "box_stream" });
+    expect(out.stream).toEqual({
+      kind: "bad_line",
+      events: 0,
+      contentType: "text/plain",
+      firstByte: "other",
+    });
+    expect(JSON.stringify(out)).not.toContain("Bad Gateway");
+  });
+
+  it("a final event with no trailing newline still counts", async () => {
+    const out = await runBoxTurn(
+      box,
+      request,
+      async () => new Response('{"type":"result","subtype":"success"}'),
+    );
+    expect(out.status).toBe("success");
+    expect(out.stream).toBeUndefined();
+  });
+
+  it("a stream that closes before sending anything: closed, none", async () => {
+    const out = await runBoxTurn(box, request, dropsAfter());
+    expect(out.stream).toMatchObject({ kind: "closed", events: 0, firstByte: "none" });
+  });
+
+  it("a turn that ends normally has no stream note", async () => {
+    const out = await runBoxTurn(box, request, dropsAfter({ type: "result", subtype: "success" }));
+    expect(out.stream).toBeUndefined();
+  });
+});
+
+describe("a box agent from before documents (review bot on #117, ADR-0037 §6)", () => {
+  const bodies: Record<string, unknown>[] = [];
+  /** An old agent: its strict /turn schema refuses the `documents` key with a 400. */
+  const oldAgent: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    bodies.push(body);
+    if ("documents" in body) return new Response('{"error":"bad request"}', { status: 400 });
+    return new Response(`${JSON.stringify({ type: "result", subtype: "success" })}\n`);
+  };
+
+  it("sends the turn again once without documents, so Codex still answers from the path lines", async () => {
+    bodies.length = 0;
+    const out = await runBoxTurn(
+      box,
+      { ...request, documents: ["/w/members/u/inbox/a.pdf"] },
+      oldAgent,
+    );
+    expect(out.status).toBe("success");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).not.toHaveProperty("documents");
+    expect(bodies[1]?.["turnId"]).toBe("t1");
+  });
+
+  it("doesn't retry a 400 for a turn without documents", async () => {
+    bodies.length = 0;
+    const refuses: typeof fetch = async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response("{}", { status: 400 });
+    };
+    expect((await runBoxTurn(box, request, refuses)).errorCode).toBe("http_400");
+    expect(bodies).toHaveLength(1);
+  });
+});

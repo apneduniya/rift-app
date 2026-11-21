@@ -348,6 +348,8 @@ stateDiagram-v2
     Expired --> [*]
 ```
 
+The card is the whole ask: in the turn that raised it, `send_to_user` holds a plain message that only says it again ("I've sent you a card… reply yes"), so the person gets one ask, not two. Only a message that points at the card ("card", "above", "reply", "tap", "approve"…) and where every word is the card's own or only about the card is held: one word of news ("also", "can't", "no", "done", "sent it", another time) keeps all of it, and so does a message that never mentions the card ("I've sent it.") or has a negation, even one the card has too ("I won't submit it" after a card saying Otie won't submit anything); the card's own answer phrase ("reply yes or no", "Yes/No") is not a negation. An empty `choices` list counts as a plain message. Only the card's heading counts as its words: not its fixed "Shall I go ahead? Reply yes or no", nor an email or Teams body it quotes, and words that report what happened ("sent", "done", "has", "is") are news even when the card has them, and a card the gateway already failed or blocked doesn't count. The match is a guess on words, so a match is held, not dropped: the tool tells the agent, and it sends the message again with `news: true` if it says anything the card doesn't. Accepted gap: the held text is not kept, so if the guess is wrong and the turn ends before the agent sends it again, that message is lost, and no fallback note goes out because the card counts as the turn's reply (rare: it needs both a false match and no resend).
+
 ### 6.5 Connect a Google account from chat
 
 ```mermaid

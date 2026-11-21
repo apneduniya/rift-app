@@ -82,10 +82,13 @@ export function textGrounded(ctx: ToolContext, text: string): boolean {
   return ownMessages(ctx).some((msg) => whole.test(msg));
 }
 
-/** The card for opening a link outside content gave (OT-009), rendered from the exact URL. */
-export const linkCard = (what: string, url: string) =>
+/**
+ * The card for opening a link (OT-009), rendered from the exact URL. Only a link outside content
+ * gave says so; browser auto mode can also ask for the person's own link (ADR-0036 §2).
+ */
+export const linkCard = (what: string, url: string, own = false) =>
   [
-    `${what}? The link came from a message or page, not from you:`,
+    own ? `${what}?` : `${what}? The link came from a message or page, not from you:`,
     url,
     "",
     "Opening it sends a request to that site, including anything in the link.",

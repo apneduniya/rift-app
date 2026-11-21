@@ -1,7 +1,7 @@
 import type { BoxEndpoint, Boxes } from "@rift/box-manager";
 import { BoxUnavailable } from "@rift/box-manager";
 import { describe, expect, it } from "vitest";
-import { type PlanDeps, pollPlan, sendPlanCode, startPlanSignIn } from "./plan";
+import { type PlanDeps, pollPlan, sendPlanCode, startPlanSignIn, warmPlanBox } from "./plan";
 
 const endpoints: Record<string, BoxEndpoint> = {
   asha: {
@@ -94,6 +94,27 @@ describe("plan sign-in goes to the person's own household box (ADR-0016 §1a, §
     const twice = deps({}, 2);
     expect(await startPlanSignIn("asha", "claude", twice.d)).toEqual({ kind: "unavailable" });
     expect(twice.calls.filter((c) => c.url.pathname === "/auth/start")).toHaveLength(2);
+  });
+
+  it("warms the person's own box ahead of Connect, and a box that can't start is no error (OT-110)", async () => {
+    const started: string[] = [];
+    const warm = (userId: string) => {
+      const { d } = deps();
+      const boxes = d.boxes();
+      return warmPlanBox(userId, {
+        ...d,
+        boxes: () =>
+          ({
+            forSignIn: async (u: string) => {
+              started.push(u);
+              return boxes.forSignIn(u);
+            },
+          }) as unknown as Boxes,
+      });
+    };
+    await expect(warm("asha")).resolves.toBeUndefined();
+    await expect(warm("nobody")).resolves.toBeUndefined();
+    expect(started).toEqual(["asha", "nobody"]);
   });
 
   it("reports unavailable when the box can't be brought up", async () => {

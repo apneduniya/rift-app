@@ -115,6 +115,7 @@ describe("isolationUsers", () => {
         failNext = false;
         throw new Error("helper failed");
       }
+      if (args[0] === "read-document") return "Term fees 420\n";
       return args[0] === "plan-status" ? planOut : "";
     },
     spawn: (command, args, options) => {
@@ -197,6 +198,36 @@ describe("isolationUsers", () => {
     expect(() => iso.account("x; rm -rf /")).toThrow(/member id/);
   });
 
+  it("reads documents through the helper as the folder's own user, only from that folder's inbox", async () => {
+    const id = "0199f0a1-0000-7000-8000-000000000101";
+    helperCalls.length = 0;
+    expect(await iso.documentText(`${ROOT}/members/${B}/inbox/${id}.pdf`)).toBe("Term fees 420\n");
+    expect(await iso.documentText(`${ROOT}/groups/${G}/inbox/${id}.docx.md`)).toBe(
+      "Term fees 420\n",
+    );
+    expect(await iso.documentText(`${ROOT}/members/${B}/inbox/${id}-2.csv`)).toBe(
+      "Term fees 420\n",
+    );
+    expect(helperCalls).toEqual([
+      ["read-document", "members", B, `${id}.pdf`],
+      ["read-document", "groups", G, `${id}.docx.md`],
+      ["read-document", "members", B, `${id}-2.csv`],
+    ]);
+    for (const bad of [
+      `${ROOT}/members/${B}/${id}.pdf`,
+      `${ROOT}/members/${B}/inbox/../../${A}/inbox/${id}.pdf`,
+      `${ROOT}/accounts/${B}/inbox/${id}.pdf`,
+      `${ROOT}/members/${B}/inbox/notes.pdf`,
+      `${ROOT}/members/${B}/inbox/${id}.jpg`,
+      `${ROOT}/members/${B}/inbox/${id}.docx`,
+      `/etc/inbox/${id}.md`,
+    ])
+      expect(await iso.documentText(bad)).toBeNull();
+    expect(helperCalls).toHaveLength(3);
+    failNext = true;
+    expect(await iso.documentText(`${ROOT}/members/${B}/inbox/${id}.md`)).toBeNull();
+  });
+
   it("asks the helper once per user and folder, again after a failure or a removal", async () => {
     helperCalls.length = 0;
     await iso.account(A);
@@ -258,9 +289,17 @@ describe("box agent with separate users", () => {
   const reviewed: string[] = [];
   const isolation: Pick<
     Isolation,
-    "mode" | "account" | "folder" | "planStatus" | "inboxModes" | "inboxSaved" | "reviewFolder"
+    | "mode"
+    | "account"
+    | "folder"
+    | "planStatus"
+    | "inboxModes"
+    | "inboxSaved"
+    | "reviewFolder"
+    | "documentText"
   > = {
     mode: "users",
+    documentText: async () => null,
     account: async (id) => void prepared.push(`account ${id}`),
     folder: async (f) => {
       await new Promise((r) => setTimeout(r, folderDelay));

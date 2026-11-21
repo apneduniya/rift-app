@@ -14,7 +14,7 @@ import {
 /** Click runs in browser auto mode (ADR-0036 §4): counted per turn, by site, past a threshold. */
 const { db, pool } = createDatabase(inject("appUrl"));
 afterAll(() => pool.end());
-const { ctx } = browseAutoFixture(db, inject("adminUrl"), "+99922220193");
+const { ctx } = browseAutoFixture(db, inject("adminUrl"), "+99922220194");
 
 const flag: ReviewAnswer = { ok: true, text: "ask keypad_presses" };
 const newTurn = (): BrowseTurn => ({ flags: 0, clicks: { other: [], task: [] } });
