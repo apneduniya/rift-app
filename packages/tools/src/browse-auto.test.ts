@@ -54,6 +54,26 @@ describe("browser auto mode in callTool", () => {
     expect(r.prompts[0]).toContain("Where code found it: memory (confirmed, person-given)");
   });
 
+  it("a confirmed fact picked on a task site is reviewed too", async () => {
+    const r = fakeReviewer(allow);
+    const c = ctx({ review: r.review });
+    await pick(c, "Greenwood Primary");
+    expect(ran(c)).toBe(true);
+    expect(r.prompts).toHaveLength(1);
+    expect(r.prompts[0]).toContain("Where code found it: memory (confirmed, person-given)");
+  });
+
+  it("a sensitive fact asks even when the person typed it themselves on a task site", async () => {
+    const r = fakeReviewer(allow);
+    const said = "fill in asthma on splashy.example";
+    for (const step of [type, pick]) {
+      const c = ctx({ review: r.review, said });
+      expect(isCard(await step(c, "asthma"))).toBe(true);
+      expect(ran(c)).toBe(false);
+    }
+    expect(r.prompts).toEqual([]);
+  });
+
   it("hard rules ask without a review: a guessed or tainted fact, a card number, a leaky link", async () => {
     const r = fakeReviewer(allow);
     for (const text of ["Dolphins swim squad", "Coach Benedict"]) {

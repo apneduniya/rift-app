@@ -170,8 +170,8 @@ Follow-up 2, first part, still behind `BROWSER_AUTO`. With it unset, nothing cha
   - The steered-link check (§2 rule 3): memory's names (people, schools, places) and sensitive values in the decoded link, except those in the person's message this turn.
   - Task sites (§3): hosts parsed from links and bare domains in the person's own messages in this private chat within 24 hours. Forwards, reactions and edits don't count, and neither do business names or group chats. `www.` aside, a subdomain isn't the same site. `grantedSites` is the seam for §5.
 - **Hook** (`browse/review.ts` `browserAuto`, called from `callTool`), for `browser_open`, `browser_type` and `browser_select` in a person's own interactive turn, never a child's:
-  - A hard rule makes the step a card with no review. That includes a step that would otherwise run, such as the person's own card number on a task site.
-  - The reviewer gets today's `tainted_typing` and `tainted_url` asks. In a tainted turn it also gets typing a confirmed memory value anywhere, and typing or picking on a site that isn't a task site.
+  - A hard rule makes the step a card with no review. That includes a step that would otherwise run, such as the person's own card number on a task site, or a value they typed themselves that memory classes as health, an address, a secret or money.
+  - The reviewer gets today's `tainted_typing` and `tainted_url` asks. In a tainted turn it also gets typing or picking a confirmed memory value anywhere, and typing or picking on a site that isn't a task site.
   - On a task site, the person's own words still run with no review.
   - A reviewer `ask` counts as a flag in the toolhost's per-turn state (`TurnState.browsing`). After two flags, every governed step in that turn asks (§2 rule 4).
   - Every review and every hard-rule card is a `browser.review` audit event, now with `task_site`.

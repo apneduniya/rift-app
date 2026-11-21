@@ -144,13 +144,13 @@ export async function hardRuleBlocks(
 
 /**
  * Why a step that `decide()` lets run still goes to the reviewer in auto mode (§3, §4), or null:
- * in a tainted turn, typing a memory value anywhere, or typing or picking on a site that isn't a
- * task site.
+ * in a tainted turn, typing or picking a memory value anywhere, or typing or picking on a site
+ * that isn't a task site.
  */
 function autoGate(ctx: ToolContext, step: ReviewStep): string | null {
   if (!ctx.claims.tainted) return null;
-  if (step.tool === "browser_type" && step.typed?.from === "memory (confirmed, person-given)")
-    return "memory_typing";
+  if (step.typed?.from === "memory (confirmed, person-given)")
+    return step.tool === "browser_select" ? "memory_select" : "memory_typing";
   if (step.tool === "browser_type" && !step.taskSite) return "untrusted_site_typing";
   if (step.tool === "browser_select" && !step.taskSite) return "untrusted_site_select";
   return null;
@@ -283,7 +283,9 @@ export async function browserAuto(
     grounded,
     ...(value !== undefined
       ? {
-          memory: grounded ? null : await memoryMatch(ctx, value),
+          // Always looked up: only memory classes a value as address, health, secret or money
+          // (rule 1), even when the person typed it themselves; `grounded` only skips rule 2.
+          memory: await memoryMatch(ctx, value),
           sensitive: sensitiveIn(value, ctx.now),
         }
       : {}),
