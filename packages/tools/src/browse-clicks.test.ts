@@ -63,6 +63,33 @@ describe("click runs (§4)", () => {
     expect(r.prompts[0]).toContain("Click run: 15 clicks, labels are letters");
   });
 
+  it("reads the run's labels from its latest clicks: words with spaces are letters", async () => {
+    const r = fakeReviewer(flag);
+    const turn = newTurn();
+    await clicks(5, { review: r.review, origin: OTHER, turn, name: "Add to cart" });
+    expect(r.prompts[0]).toContain("Click run: 5 clicks, labels are letters");
+    // An earlier "Accept cookies" doesn't hide a keypad that follows it.
+    const keypad = newTurn();
+    await clicks(1, { review: r.review, origin: OTHER, turn: keypad, name: "Accept cookies" });
+    await clicks(5, { review: r.review, origin: OTHER, turn: keypad });
+    expect(r.prompts.at(-1)).toContain("Click run: 6 clicks, labels are digits");
+  });
+
+  it("a click whose element moved to another site says to look again, not to submit", async () => {
+    const c = ctx({ origin: OTHER });
+    const moved = {
+      ...c,
+      browse: {
+        step: async () => ({ ok: false as const, error: "changed" as const }),
+        close: async () => {},
+      },
+    };
+    const res = await callTool(tools, "browser_click", { ref: "e7" }, moved);
+    expect(res.ok).toBe(false);
+    expect(JSON.stringify(res)).toContain("browser_snapshot");
+    expect(JSON.stringify(res)).not.toContain("browser_submit");
+  });
+
   it('a click card for a frame with no web address says so, not "null"', () => {
     const card = tools.get("browser_click")?.card?.({ ref: "e7", origin: "null", name: "Pay" });
     expect(card).toContain('Tap "Pay" on a part of the page with no web address');

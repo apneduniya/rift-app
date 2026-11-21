@@ -27,6 +27,9 @@ const ref = z
 
 type Failure = Extract<BrowseOutcome, { ok: false }>["error"];
 
+const CLICK_MOVED =
+  "That element moved to another site or frame since Otie looked. Use browser_snapshot and try again.";
+
 const ERRORS: Record<Failure, string> = {
   no_session: "No page is open. Start with browser_open.",
   stale_ref: "That ref isn't on the page any more. Use browser_snapshot and a ref from it.",
@@ -167,7 +170,10 @@ export const browserClick = riftTool({
     const no = refusal(ctx);
     if (no || !ctx.browse) return fail(no ?? NO_BROWSER);
     const step: BrowseStep = { op: "click", ref: a.ref, ...(a.origin ? { origin: a.origin } : {}) };
-    return result(await ctx.browse.step(ctx.claims.userId, step));
+    const r = await ctx.browse.step(ctx.claims.userId, step);
+    // A click has no submit card: when its element moved to another site, look again (#106).
+    if (!r.ok && r.error === "changed") return fail(CLICK_MOVED);
+    return result(r);
   },
 });
 

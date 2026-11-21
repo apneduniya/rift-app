@@ -67,13 +67,19 @@ export interface BrowseTurn {
   clicks: { other: string[]; task: string[] };
 }
 
-/** The labels of a click run, by character set (§4), computed by code. */
-const charsetOf = (labels: readonly string[]): "digits" | "letters" | "mixed" =>
-  labels.every((l) => /^\d+$/.test(l.trim()))
-    ? "digits"
-    : labels.every((l) => /^\p{L}+$/u.test(l.trim()))
-      ? "letters"
-      : "mixed";
+/** How many of a run's latest labels its character set is read from (§4). */
+const CHARSET_WINDOW = 5;
+
+/**
+ * The labels of a click run, by character set (§4), computed by code from its latest clicks, so
+ * an earlier "Accept cookies" can't hide a keypad. Words with spaces ("Add to cart") are letters.
+ */
+const charsetOf = (labels: readonly string[]): "digits" | "letters" | "mixed" => {
+  const last = labels.slice(-CHARSET_WINDOW).map((l) => l.trim());
+  if (last.every((l) => /^\d+$/.test(l))) return "digits";
+  if (last.every((l) => /^\p{L}+(?:\s+\p{L}+)*$/u.test(l))) return "letters";
+  return "mixed";
+};
 
 /** Where code found a typed value (§4). */
 type Provenance = "the person's words this turn" | "memory (confirmed, person-given)" | "neither";
