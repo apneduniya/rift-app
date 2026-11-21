@@ -1,4 +1,4 @@
-import { createDatabase } from "@rift/db";
+import { createDatabase, schema } from "@rift/db";
 import type { BrowseStep } from "@rift/vault";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import type { BrowseTurn, ReviewAnswer } from "./browse/review.js";
@@ -87,6 +87,73 @@ describe("browser auto mode in callTool", () => {
     const open = { url: `${OTHER}/?child=Aarav` };
     expect(isCard(await callTool(tools, "browser_open", open, steered))).toBe(true);
     expect(r.prompts).toEqual([]);
+  });
+
+  it("parallel reviews can't run a step once the turn has two flags", async () => {
+    const turn: BrowseTurn = { flags: 0, clicks: { other: 0, task: 0 } };
+    let n = 0;
+    let all!: () => void;
+    const inReview = new Promise<void>((r) => (all = r));
+    // All three are in review at once; two flags come back, then the third allows.
+    const review = async (): Promise<ReviewAnswer> => {
+      const i = n++;
+      if (n === 3) all();
+      await inReview;
+      if (i < 2) return flag;
+      await new Promise((r) => setTimeout(r, 50));
+      return allow;
+    };
+    const cs = [0, 1, 2].map(() => ctx({ review, origin: OTHER, turn }));
+    const results = await Promise.all(cs.map((c) => type(c, "Nisha")));
+    expect(n).toBe(3);
+    expect(turn.flags).toBe(2);
+    expect(results.every(isCard)).toBe(true);
+    expect(cs.some(ran)).toBe(false);
+  });
+
+  it("if the person's role can't be read, the step asks", async () => {
+    const r = fakeReviewer(allow);
+    const c = ctx({ review: r.review, said: "my card is 4111 1111 1111 1111" });
+    const db = c.db;
+    let failed = false;
+    // Fail only the role lookup: the first query on household members.
+    const broken = new Proxy(db, {
+      get(target, key, recv) {
+        if (key !== "transaction") return Reflect.get(target, key, recv);
+        return (fn: (tx: unknown) => Promise<unknown>, ...rest: unknown[]) =>
+          target.transaction(
+            (tx) =>
+              fn(
+                new Proxy(tx, {
+                  get(t, k, rr) {
+                    if (k !== "select") return Reflect.get(t, k, rr);
+                    return (...a: unknown[]) => {
+                      const q = (t.select as (...x: unknown[]) => unknown)(...a) as {
+                        from: (tbl: unknown) => unknown;
+                      };
+                      return new Proxy(q, {
+                        get(qq, kk, r3) {
+                          if (kk !== "from") return Reflect.get(qq, kk, r3);
+                          return (tbl: unknown) => {
+                            if (!failed && tbl === schema.householdMembers) {
+                              failed = true;
+                              throw new Error("lookup failed");
+                            }
+                            return qq.from(tbl);
+                          };
+                        },
+                      });
+                    };
+                  },
+                }),
+              ),
+            ...(rest as []),
+          );
+      },
+    });
+    expect(isCard(await type({ ...c, db: broken }, "4111 1111 1111 1111"))).toBe(true);
+    expect(failed).toBe(true);
+    expect(ran(c)).toBe(false);
   });
 
   it("after two reviewer flags in a turn, every browser step asks, even one that would run", async () => {

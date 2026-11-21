@@ -274,7 +274,10 @@ export async function browserAuto(
   if (call.outcome !== "ask" && call.outcome !== "auto" && call.outcome !== "auto_notify")
     return null;
   if (call.outcome === "ask" && !REVIEWED_REASONS.has(call.reason)) return null;
-  if (await isChild(ctx).catch(() => true)) return null;
+  // A child keeps today's cards; if the role can't be read, ask rather than fall back to `decide()`.
+  const child = await isChild(ctx).catch(() => undefined);
+  if (child === undefined) return "card";
+  if (child) return null;
   const a = (call.args ?? {}) as { text?: string; option?: string; origin?: string };
   const value = a.text ?? a.option;
   // A pick has no `typedGrounded`: its option counts as the person's when they said it this turn.
@@ -327,5 +330,7 @@ export async function browserAuto(
     latency_ms: "ask" in input ? 0 : Date.now() - started,
     attempts: "ask" in input ? 0 : (answer.attempts ?? 1),
   });
-  return stored && verdict === "allow" ? "run" : "card";
+  // Reviews in one turn can run in parallel: re-check rule 4 after this one, before running.
+  const overLimit = (ctx.browseTurn?.flags ?? 0) >= MAX_FLAGS;
+  return stored && verdict === "allow" && !overLimit ? "run" : "card";
 }
