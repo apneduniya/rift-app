@@ -158,7 +158,8 @@ export const browserClick = riftTool({
   },
   card: (a: ClickArgs) =>
     [
-      `Tap ${a.name ? quoted(a.name) : "this"} on ${a.origin ?? "the page"} in Otie's browser?`,
+      // A frame with no web address reads as "null": say so in words (review bot on #106).
+      `Tap ${a.name ? quoted(a.name) : "this"} on ${a.origin === undefined ? "the page" : a.origin === "null" ? "a part of the page with no web address" : a.origin} in Otie's browser?`,
       "",
       "Otie wants your OK before this tap: tapping can submit or change things on the site.",
     ].join("\n"),

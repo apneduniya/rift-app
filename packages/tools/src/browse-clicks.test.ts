@@ -63,6 +63,12 @@ describe("click runs (§4)", () => {
     expect(r.prompts[0]).toContain("Click run: 15 clicks, labels are letters");
   });
 
+  it('a click card for a frame with no web address says so, not "null"', () => {
+    const card = tools.get("browser_click")?.card?.({ ref: "e7", origin: "null", name: "Pay" });
+    expect(card).toContain('Tap "Pay" on a part of the page with no web address');
+    expect(card).not.toContain("on null");
+  });
+
   it("clicks only on the origin it read, and with BROWSER_AUTO off nothing changes", async () => {
     const on = await clicks(1, {
       review: fakeReviewer(flag).review,
