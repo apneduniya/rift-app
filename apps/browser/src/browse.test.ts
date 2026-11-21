@@ -324,8 +324,10 @@ describe("browse session", () => {
     const r = await s.step({ op: "open", url: `${base}/srcdoc` });
     const o = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/) });
     expect(o.ok && o.origin).toBe(new URL(base).origin);
-    // Its accessible name too, for the reviewer (ADR-0036); a click checks the origin it was told.
-    expect(o.ok && o.name).toBe("Your name");
+    expect(o.ok && o.name).toBeUndefined(); // not asked: an older toolhost can't parse it
+    // Its accessible name when asked, for the reviewer (ADR-0036); a click checks its origin.
+    const named = await s.step({ op: "origin", ref: refOf(r, /textbox "Your name"/), name: true });
+    expect(named.ok && named.name).toBe("Your name");
     const elsewhere = {
       op: "click",
       ref: refOf(r, /textbox "Your name"/),

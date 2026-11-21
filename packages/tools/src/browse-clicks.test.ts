@@ -70,6 +70,8 @@ describe("click runs (§4)", () => {
       turn: newTurn(),
     });
     expect(on.steps).toContainEqual({ op: "click", ref: "e7", origin: OTHER });
+    // The element's name is asked for only in auto mode (an older toolhost can't parse it).
+    expect(on.steps).toContainEqual({ op: "origin", ref: "e7", name: true });
     const off = await clicks(20, { origin: OTHER, turn: newTurn() });
     expect(off.results.every((x) => x.ok && !isCard(x))).toBe(true);
     expect(off.steps.every((s) => JSON.stringify(s) === '{"op":"click","ref":"e7"}')).toBe(true);

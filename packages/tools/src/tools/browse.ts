@@ -160,7 +160,7 @@ export const browserClick = riftTool({
     [
       `Tap ${a.name ? quoted(a.name) : "this"} on ${a.origin ?? "the page"} in Otie's browser?`,
       "",
-      "Otie has tapped a lot on websites since your last message, and a check wasn't sure this tap is part of what you asked.",
+      "Otie wants your OK before this tap: tapping can submit or change things on the site.",
     ].join("\n"),
   async run(ctx, a: ClickArgs) {
     const no = refusal(ctx);
@@ -187,7 +187,13 @@ async function fieldOrigin(
   browse: NonNullable<ToolContext["browse"]>,
   elementRef: string,
 ): Promise<{ origin: string; name?: string } | { error: Failure }> {
-  const r = await browse.step(ctx.claims.userId, { op: "origin", ref: elementRef });
+  // The name only in auto mode: an older toolhost can't parse it in a reply (review bot on #106).
+  const step: BrowseStep = {
+    op: "origin",
+    ref: elementRef,
+    ...(ctx.reviewer ? { name: true } : {}),
+  };
+  const r = await browse.step(ctx.claims.userId, step);
   if (!r.ok) return { error: r.error };
   // The card prints it: only a bare http(s) origin or `null`, never other text.
   if (r.origin === undefined || !isOrigin(r.origin)) return { error: "error" };

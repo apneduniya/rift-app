@@ -58,7 +58,15 @@ export const BrowseStepSchema = z.discriminatedUnion("op", [
     origin: z.string().max(300).optional(),
   }),
   /** The origin of the frame an element is in (an iframe's, not the tab's): who can read it. */
-  z.strictObject({ op: z.literal("origin"), ref }),
+  z.strictObject({
+    op: z.literal("origin"),
+    ref,
+    /**
+     * Also return the element's accessible name (ADR-0036 §4). Asked only in browser auto mode, so
+     * an older toolhost, whose result schema has no `name`, never gets one back.
+     */
+    name: z.literal(true).optional(),
+  }),
   z.strictObject({
     op: z.literal("select"),
     ref,

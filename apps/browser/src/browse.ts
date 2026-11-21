@@ -374,8 +374,8 @@ export class BrowseSession {
         case "origin": {
           const el = await this.element(step.ref);
           const origin = await frameOrigin(el);
-          // Its accessible name, for browser auto mode's reviewer (ADR-0036 §4): page text, short.
-          const name = (await el.evaluate(probeElement)).label.slice(0, 80);
+          // Its accessible name, only when asked: for browser auto mode's reviewer (ADR-0036 §4).
+          const name = step.name ? (await el.evaluate(probeElement)).label.slice(0, 80) : "";
           // No new snapshot: that would rebuild the refs the model is about to type with (review bot on #83).
           const title = (await page.title().catch(() => "")).slice(0, 800);
           return {
